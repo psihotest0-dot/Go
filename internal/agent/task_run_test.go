@@ -90,11 +90,10 @@ func (w *countingWaker) Wake() { w.n++ }
 
 type taskRunEnv struct {
 	*attachmentEnv
-	o      *Orchestrator
-	model  *llm.MockLLM
-	plans  *taskplan.Store
-	waker  *countingWaker
-	others []string
+	o     *Orchestrator
+	model *llm.MockLLM
+	plans *taskplan.Store
+	waker *countingWaker
 }
 
 func newTaskRunEnv(t *testing.T) *taskRunEnv {

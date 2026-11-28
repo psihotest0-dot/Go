@@ -385,15 +385,6 @@ func (t *turnState) writeBacked(answer string) bool {
 	return wrote || (proposed && asksToConfirm.MatchString(answer))
 }
 
-func (t *turnState) filesWritten() int {
-	if t == nil {
-		return 0
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.fileWrites
-}
-
 // madeProposals lists the proposals the turn made.
 func (t *turnState) madeProposals() []proposals.Proposal {
 	if t == nil {
