@@ -103,6 +103,17 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-restore.ps1
 powershell -ExecutionPolicy Bypass -File scripts\verify-restore.ps1 -Fresh
 ```
 
+> **Внимание (2026-11-28):** временната база е в **същия** контейнер `db`, в който върви живата (таван на паметта 3 GB, `shared_buffers` 2 GB, `maintenance_work_mem` 1 GB). След дълга работа буферите са пълни и изграждането на HNSW индексите при възстановяването не се побира: ядрото убива процес (OOM) и PostgreSQL прекъсва всички връзки за ~10 s (потвърдените данни не се губят — възстановява се от WAL). Докато скриптът не е поправен, проверявайте дъмпа в **отделен временен контейнер** с по-малко памет за индексите, например:
+>
+> ```powershell
+> docker run -d --name verify-tmp --network none -m 1536m --shm-size 512m -e POSTGRES_PASSWORD=verify -v "<папката с дъмпа>:/in:ro" pgvector/pgvector:0.8.7-pg15-bookworm -c shared_buffers=128MB -c maintenance_work_mem=256MB -c max_parallel_maintenance_workers=0
+> # ~10 s, докато сървърът тръгне (docker exec verify-tmp pg_isready -U postgres -h 127.0.0.1)
+> docker exec verify-tmp pg_restore -U postgres -d postgres --no-owner --no-privileges --single-transaction --exit-on-error /in/<дъмп>.dump
+> docker rm -f -v verify-tmp
+> ```
+>
+> Същото важи за `restore.ps1`: ако падне със „server closed the connection unexpectedly“, пуснете `pg_restore` с `docker compose exec -e PGOPTIONS="-c maintenance_work_mem=256MB -c max_parallel_maintenance_workers=0" db pg_restore …`.
+
 Код на изхода: `0` — възстановяването минава и всички таблици съвпадат; `2` — възстановяването минава, но има различия (очаквано, ако дъмпът е по-стар от данните); друго — възстановяването пада. Таблицата `river_leader` е краткотраен „лиз“ на River и не се сравнява.
 
 ### 1.3 Втори носител и криптиране (ръчно)
