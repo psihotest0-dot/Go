@@ -77,6 +77,7 @@ func (o *Orchestrator) helpText() string {
 	b.WriteString("\n🌐 Интернет\n")
 	b.WriteString("• „Потърси в интернет …“\n")
 	b.WriteString("• „Според книгите и новините за …“ — търся и в книгите, и в интернет, и казвам кое откъде е\n")
+	b.WriteString("• „Според книгите …“ за нещо, за което в книгите няма нищо — казвам го и питам дали да потърся в интернет; „да“ търси\n")
 	b.WriteString("• „Прочети тази страница: <линк>“ (и PDF)\n")
 	if searcher, ok := o.tools.(webSearcher); ok && searcher.canResearch() && o.runPlans != nil && files {
 		b.WriteString("• „Намери в интернет статии за … и направи справочник във файл“ — търся, показвам страниците, " +

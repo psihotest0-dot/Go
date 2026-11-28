@@ -407,6 +407,7 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 					slog.Info("tool execution succeeded", "tool", tc.Function.Name, "result_bytes", len(resBytes))
 					countToolCall(tc.Function.Name, toolResultOK)
 					turn.addToolLog(toolLogLine(tc.Function.Name, args, res, len(resBytes)))
+					turn.noteBookSearch(tc.Function.Name, res)
 					turn.rememberCall(tc.Function.Name, key)
 					o.recordPlanEvidence(ctx, tc.Function.Name, args, res, len(resBytes))
 				}
@@ -532,6 +533,19 @@ func (o *Orchestrator) runRounds(
 		if forced == "" && searchesWebAgain(tools, messages) {
 			forced = "web_search"
 		}
+		// "Да" to "Да потърся ли в интернет?": the internet is searched (books_miss.go).
+		if forced == "" && yesToWebOffer(tools, messages) {
+			forced = "web_search"
+		}
+	}
+	// A question to the books: whether any passage of its search is on the subject is checked after
+	// the round of the search, and when none is the code answers (books_miss.go).
+	// The question is kept now: after a round the messages end with the results of the tools.
+	question := lastUserContent(messages)
+	checkMiss := (forced == searchDocumentsTool || thenForced == searchDocumentsTool || hasTool(require, searchDocumentsTool)) &&
+		booksMissTurn(turnFrom(ctx), tools, question)
+	if checkMiss {
+		turnFrom(ctx).watchBookSearch()
 	}
 
 	// active are the tools on offer in this round; a group of tools joins them when the
@@ -621,6 +635,22 @@ func (o *Orchestrator) runRounds(
 		// an earlier round.
 		toolBudget := o.limits().toolBudget(messages, active)
 		messages = append(messages, o.executeToolCalls(ctx, result.toolCalls, toolBudget)...)
+		if checkMiss {
+			text, decided := o.booksMissAnswer(ctx, question)
+			checkMiss = !decided
+			if text != "" {
+				if strings.TrimSpace(assistantContent.String()) != "" {
+					text = "\n\n" + text
+				}
+				assistantContent.WriteString(text)
+				if onDelta != nil {
+					if err := onDelta(text, ""); err != nil {
+						return assistantContent.String(), executed, err
+					}
+				}
+				return assistantContent.String(), executed, nil
+			}
+		}
 		before := active
 		active = o.nextTools(active, result.toolCalls, turnFrom(ctx))
 		if unlock {

@@ -614,7 +614,10 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	// A short query is taken for filler ("да", "hi"), and so was "CLBSV2" - the name of the
 	// file itself, which the model sends when it is asked what is in the file (measured on
 	// 2026-11-15). When the question names a file, the query is the file and is searched.
-	if !scoped && shouldSkipRetrieval(query) {
+	// A short query to a question that is not filler is a subject and is searched too: "според
+	// книгите кой е Зевс" searched for "Зевс" was skipped, and the model said the library had no
+	// book (the replay of 2026-11-28; also "Дао", "OCR", "Docker").
+	if !scoped && shouldSkipRetrieval(query) && shouldSkipRetrieval(currentQuery(ctx)) {
 		return map[string]interface{}{
 			"status":  statusSkipped,
 			"reason":  "query is conversational filler",

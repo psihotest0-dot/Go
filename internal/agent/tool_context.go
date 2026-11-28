@@ -99,6 +99,10 @@ type turnState struct {
 	// booksAndWeb: the turn searches the books and then the internet, and answers from both
 	// (books_web.go).
 	booksAndWeb bool
+	// bookWatch: the passages of the first search of the books are kept (bookSearched, bookPassages)
+	// for the check whether any is on the subject (books_miss.go).
+	bookWatch, bookSearched bool
+	bookPassages            []bookPassage
 	// since is the time from which a change of a file counts as work done for a question about
 	// how far the work is (requestSince); the zero time: not known.
 	since time.Time

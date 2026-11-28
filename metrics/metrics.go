@@ -275,6 +275,14 @@ var (
 		Name: "explain_dossier_total",
 		Help: "Dossiers of the explanation from the library, by result.",
 	}, []string{"result"})
+	// BooksMiss counts the checks of a question to the books whose search may hold nothing on its
+	// subject (internal/agent/books_miss.go), by result: "offered" (no passage on it: the code offered
+	// the internet), "empty" (no passage at all: offered too), "found" (the model answers), "failed"
+	// (the short call failed: the model answers).
+	BooksMiss = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "books_miss_total",
+		Help: "Checks whether the passages of a question to the books are on its subject, by result.",
+	}, []string{"result"})
 	AnswerPlans = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "answer_plan_total",
 		Help: "Turns the plan of an answer to a personal message looked at, by result.",

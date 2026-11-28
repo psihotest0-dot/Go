@@ -1,0 +1,293 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/api"
+	"go-monolith/metrics"
+)
+
+// The books have nothing on it (plan П55, phase 3, case Г; 2026-11-28). In Telegram on 2026-11-24 the
+// owner asked three times for an answer "only from my books" about OCR, was told three times that the
+// books had none, and then asked for the internet himself. Since 2026-11-26 such a question always
+// searches the books, and the model answers from the nearest passages: replayed on the real model, 32
+// questions "според книгите …" (go-monolith-backups\measurements\books_miss_2026-11-28), on the 12 whose
+// passages hold nothing on the subject it said so in 8 and offered the internet in 7; in the others it
+// stretched what it had - the passages of a book on coding theory became an answer on OCR, and with eight
+// passages none of which is on anger it wrote what Marcus Aurelius says about anger.
+//
+// After the search of such a turn the local model is asked, in a short call of its own, which passages
+// are about the subject of the question. On those 32 questions (3 times each, the same answer each time):
+// 0 wrongly "none" where a passage was on the subject, "none" on 12 of the 14 subjects the library has no
+// book on (one of the two others is right: a textbook of psychology on training dogs), about a second a
+// call. When none is, the code answers: what the search found nothing on, the nearest books, and whether
+// to search the internet; a yes searches it (yesToWebOffer).
+
+const (
+	// booksMissTimeout bounds the short call; past it the model answers as before.
+	booksMissTimeout = 20 * time.Second
+	// booksMissPassageRunes is how much of each passage the call reads (as measured).
+	booksMissPassageRunes = 500
+	// booksMissPassages is how many passages it reads at most: those of one search.
+	booksMissPassages = 8
+	// booksMissQuestion ends the answer of the code; a yes to it searches the internet.
+	booksMissQuestion = "Да потърся ли в интернет?"
+	// booksMissSubjectRunes bounds the subject the model names.
+	booksMissSubjectRunes = 80
+)
+
+const booksMissPrompt = `The person asked a question and wants the answer from their own books. A search of their library gave the numbered passages below. Decide whether the books have anything on the subject of the question. Answer with the JSON only.
+
+subject: the subject of the question in a few words, in the language of the question.
+about: the numbers of the passages that are about that subject - that would help to answer the question. A passage that only shares a word with the question, or only its broad field, is not about the subject. An empty list when no passage is.`
+
+func booksMissSchema() json.RawMessage {
+	// No maxItems: a bounded array made the local model loop (the themes of the memories, 2026-11-22).
+	raw, _ := json.Marshal(map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"subject": map[string]any{"type": "string", "maxLength": booksMissSubjectRunes},
+			"about":   map[string]any{"type": "array", "items": map[string]any{"type": "integer"}},
+		},
+		"required":             []string{"subject", "about"},
+		"additionalProperties": false,
+	})
+	return raw
+}
+
+type booksMissVerdict struct {
+	Subject string `json:"subject"`
+	About   []int  `json:"about"`
+}
+
+// bookPassage is a passage a search of the books gave the turn.
+type bookPassage struct {
+	file, text string
+}
+
+// Results of the check, for metrics.BooksMiss.
+const (
+	booksMissOffered = "offered" // no passage on the subject: the code offered the internet
+	booksMissFound   = "found"   // some passage is on it: the model answers
+	booksMissEmpty   = "empty"   // the search gave no passage at all: the code offered the internet
+	booksMissFailed  = "failed"  // the short call failed: the model answers
+)
+
+// booksMissTurn tells whether the passages of this turn's search are checked: the person named the
+// books as the source ("според книгите …", the button "Книги"), the internet can be searched, and the
+// turn is none of the recipes that answer otherwise - the books and the news together (books_web.go)
+// and the words of a book (passageQuoteNote).
+func booksMissTurn(turn *turnState, tools []openai.Tool, message string) bool {
+	if turn == nil || onlyTool(tools, "web_search") == nil || turn.isBooksAndWeb() || asksForPassage(message) {
+		return false
+	}
+	return asksByTheBooks(message) || turn.modeName() == ModeBooks
+}
+
+func (t *turnState) watchBookSearch() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.bookWatch, t.bookSearched, t.bookPassages = true, false, nil
+}
+
+// noteBookSearch keeps the passages of the first search of the books in a turn that is checked.
+func (t *turnState) noteBookSearch(tool string, res interface{}) {
+	if t == nil || tool != searchDocumentsTool {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.bookWatch || t.bookSearched {
+		return
+	}
+	m, ok := res.(map[string]interface{})
+	if !ok || m["status"] != "success" {
+		// A skipped or refused search says nothing about the books.
+		return
+	}
+	t.bookSearched = true
+	rows, _ := m["results"].([]map[string]interface{})
+	for _, r := range rows {
+		if earlier, _ := r["from_earlier_answer"].(bool); earlier {
+			continue
+		}
+		t.bookPassages = append(t.bookPassages, bookPassage{file: fmt.Sprint(r["file_name"]), text: fmt.Sprint(r["content"])})
+	}
+}
+
+// takeBookSearch is what the first search of the books gave, and ends the watch; searched is false
+// (and the watch goes on) while there was none - a turn may read an attached file first.
+func (t *turnState) takeBookSearch() (passages []bookPassage, searched bool) {
+	if t == nil {
+		return nil, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.bookSearched {
+		return nil, false
+	}
+	passages = t.bookPassages
+	t.bookWatch, t.bookSearched, t.bookPassages = false, false, nil
+	return passages, true
+}
+
+// booksMissAnswer is the answer of the code after a round of tools of a checked turn. decided is
+// false while the books were not searched yet; text is "" when the model is to answer: some passage
+// is on the subject, or the check failed.
+func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string) (text string, decided bool) {
+	passages, searched := turnFrom(ctx).takeBookSearch()
+	if !searched {
+		return "", false
+	}
+	subject := ""
+	if len(passages) == 0 {
+		metrics.BooksMiss.WithLabelValues(booksMissEmpty).Inc()
+	} else {
+		verdict, err := o.judgeBookPassages(ctx, message, passages)
+		if err != nil {
+			slog.WarnContext(ctx, "could not check whether the passages are on the subject; the model answers", "err", err)
+			metrics.BooksMiss.WithLabelValues(booksMissFailed).Inc()
+			return "", true
+		}
+		// Any number, even one outside the list, keeps the answer of the model: only an empty list
+		// says that nothing is on the subject.
+		if len(verdict.About) > 0 {
+			metrics.BooksMiss.WithLabelValues(booksMissFound).Inc()
+			return "", true
+		}
+		metrics.BooksMiss.WithLabelValues(booksMissOffered).Inc()
+		subject = verdict.Subject
+	}
+	slog.InfoContext(ctx, "the books have nothing on the subject; the internet is offered", "passages", len(passages))
+	// A yes is for the question asked last (waiting_proposals.go).
+	if userID, ok := ctx.Value(api.ParsedUserIDKey).(uuid.UUID); ok {
+		o.dropOtherProposals(ctx, userID, turnFrom(ctx).sessionID, "")
+	}
+	return booksMissText(subject, passages), true
+}
+
+// judgeBookPassages asks the local model which passages are about the subject of the question.
+func (o *Orchestrator) judgeBookPassages(ctx context.Context, message string, passages []bookPassage) (booksMissVerdict, error) {
+	if o.llmClient == nil {
+		return booksMissVerdict{}, errors.New("no local model")
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Question: %s\n\n", strings.TrimSpace(withoutClosingNote(message)))
+	for i, p := range passages {
+		if i == booksMissPassages {
+			break
+		}
+		fmt.Fprintf(&b, "[%d] %s\n%s\n\n", i+1, bookTitle(p.file), truncateRunes(strings.Join(strings.Fields(p.text), " "), booksMissPassageRunes))
+	}
+	callCtx, cancel := context.WithTimeout(ctx, booksMissTimeout)
+	defer cancel()
+	resp, err := o.llmClient.ChatWithJSONSchema(callCtx, openai.ChatCompletionRequest{
+		Messages: []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: booksMissPrompt}, {Role: openai.ChatMessageRoleUser, Content: b.String()}},
+		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
+		MaxTokens:   120,
+		Temperature: 0.1,
+	}, booksMissSchema())
+	if err != nil {
+		return booksMissVerdict{}, err
+	}
+	if len(resp.Choices) == 0 {
+		return booksMissVerdict{}, errors.New("the model gave no answer")
+	}
+	content := strings.TrimSpace(resp.Choices[0].Message.Content)
+	content = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(content, "```json"), "```"), "```")
+	var v booksMissVerdict
+	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &v); err != nil {
+		return booksMissVerdict{}, fmt.Errorf("the answer is not the JSON asked for (%d characters): %w", len(content), err)
+	}
+	return v, nil
+}
+
+// booksMissText is the answer of the code: what the search found nothing on, the books of the nearest
+// passages, and the question.
+func booksMissText(subject string, passages []bookPassage) string {
+	subject = truncateRunes(strings.Trim(strings.Join(strings.Fields(subject), " "), " .,;:!?\"'„“”«»"), booksMissSubjectRunes)
+	var b strings.Builder
+	if subject == "" {
+		b.WriteString("Търсенето в книгите ти не намери нищо по този въпрос")
+	} else {
+		fmt.Fprintf(&b, "Търсенето в книгите ти не намери нищо за „%s“", subject)
+	}
+	var books []string
+	seen := map[string]bool{}
+	for _, p := range passages {
+		if t := bookTitle(p.file); t != "" && !seen[t] && len(books) < 2 {
+			seen[t] = true
+			books = append(books, "„"+t+"“")
+		}
+	}
+	switch len(books) {
+	case 0:
+		b.WriteString(".")
+	case 1:
+		fmt.Fprintf(&b, " — най-близките откъси са от %s, но не са за това.", books[0])
+	default:
+		fmt.Fprintf(&b, " — най-близките откъси са от %s и %s, но не са за това.", books[0], books[1])
+	}
+	b.WriteString("\n\n" + booksMissQuestion)
+	return b.String()
+}
+
+// webOfferWords: the last sentence of an answer offers to look on the internet - the question of the
+// code ("Да потърся ли в интернет?") or the model's own ("Ако искаш, мога да потърся в интернет …",
+// "можем да потърсим … в интернет").
+var webOfferWords = regexp.MustCompile(`(?i)търс\p{L}*[^.?!\n]{0,80}(?:(?:в|по)\s+интернет|онлайн|в\s+мрежата)|(?:(?:в|по)\s+интернет|онлайн)[^.?!\n]{0,40}търс`)
+
+// lastSentence is the last sentence of a text.
+func lastSentence(text string) string {
+	text = strings.TrimSpace(text)
+	end := strings.TrimRight(text, ".?!… \n")
+	if at := strings.LastIndexAny(end, ".?!\n"); at >= 0 {
+		return strings.TrimSpace(text[at+1:])
+	}
+	return text
+}
+
+// yesToWebOffer tells whether the first round must search the internet: the message is a yes to an
+// answer whose last sentence offered it, and the tool is on offer. In the replay of 2026-11-28 the
+// model offered the internet itself in 7 of 12 answers that found nothing in the books; replayed with a
+// "да" after the offer (10 times), it searched in 6 and in the other 4 wrote "Намерих няколко …" or
+// "Търся в интернет…" without a call - which the lookup guard does not take, the sentence names no
+// place (lookup_guard.go).
+func yesToWebOffer(tools []openai.Tool, messages []openai.ChatCompletionMessage) bool {
+	if onlyTool(tools, "web_search") == nil || !isYes(withoutClosingNote(lastUserContent(messages))) {
+		return false
+	}
+	seenUser := false
+	for i := len(messages) - 1; i >= 0; i-- {
+		switch messages[i].Role {
+		case openai.ChatMessageRoleUser:
+			if seenUser {
+				return false
+			}
+			seenUser = true
+		case openai.ChatMessageRoleAssistant:
+			if !seenUser {
+				continue
+			}
+			answer := messages[i].Content
+			if at := strings.Index(answer, toolLogNoteHead); at >= 0 {
+				answer = answer[:at]
+			}
+			return webOfferWords.MatchString(lastSentence(answer))
+		}
+	}
+	return false
+}
