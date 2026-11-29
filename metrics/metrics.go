@@ -283,6 +283,18 @@ var (
 		Name: "books_miss_total",
 		Help: "Checks whether the passages of a question to the books are on its subject, by result.",
 	}, []string{"result"})
+	// SessionBookPins counts the words and the requests about the book a conversation is pinned to
+	// (agent/session_book.go, api/session_book.go): "pinned", "unpinned", "choice" (several books of
+	// the name, a list to choose from), "not_found"; and SessionBookSearches the turns whose first
+	// round the pin made search the book.
+	SessionBookPins = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "session_book_pins_total",
+		Help: "Pins and unpins of the book of a conversation, by result.",
+	}, []string{"result"})
+	SessionBookSearches = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "session_book_searches_total",
+		Help: "Turns of a conversation pinned to a book whose first round searched the book.",
+	})
 	AnswerPlans = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "answer_plan_total",
 		Help: "Turns the plan of an answer to a personal message looked at, by result.",

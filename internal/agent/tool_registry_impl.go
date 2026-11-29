@@ -601,6 +601,13 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	// other books, which then also showed up as sources (2026-11-15: 2 passages of the
 	// file, 6 of Freud, a cookbook and a book about vitamin B12).
 	scope, scoped := r.retrieval.FileNamedIn(ctx, userID, currentQuery(ctx), query)
+	// A conversation pinned to a book searches the book (session_book.go); a message that names
+	// another file searches that one, as asked. "А какво още има в нея?" still goes to the book of
+	// the earlier answer (named), which here is the pinned one or the one named before.
+	named := scoped
+	if book, pinned := turnFrom(ctx).pinnedBook(); pinned && !scoped {
+		scope, scoped = book, true
+	}
 
 	// The first search of an explanation from the library is the dossier of the code (explain.go);
 	// a question that names a file stays inside the file, as any search does.
@@ -649,7 +656,7 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 			results = mergePassages(limit, results, second)
 		}
 	}
-	results, earlier := r.withEarlierAnswer(ctx, userID, query, scoped, limit, results)
+	results, earlier := r.withEarlierAnswer(ctx, userID, query, named, limit, results)
 	if len(results) > 0 || len(earlier) > 0 {
 		turnFrom(ctx).markExternal(sourceSearchDocuments)
 	}

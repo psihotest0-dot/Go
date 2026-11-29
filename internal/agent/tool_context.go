@@ -128,6 +128,9 @@ type turnState struct {
 	taskRunning bool
 	// mode is the button of the message (turn_mode.go), "" for none.
 	mode string
+	// book is the book the conversation is pinned to, when hasBook (session_book.go).
+	book    sessionBook
+	hasBook bool
 }
 
 // markPlanActive records that this turn works on a plan in progress.

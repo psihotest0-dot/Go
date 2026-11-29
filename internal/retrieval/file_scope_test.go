@@ -128,3 +128,46 @@ func TestFileTitleCutsOnlyARealExtension(t *testing.T) {
 	assert.Equal(t, "Mr. Smith and others", fileTitle("Mr. Smith and others"), "the dot of a sentence is not an extension")
 	assert.Equal(t, "notes", fileTitle("notes"))
 }
+
+// "Закачи книгата <name>": the person writes as much of the name as they remember. Every word must
+// be in the file name, as a whole word or (from three letters on) as the start of one; a whole name
+// or title that is name wins alone.
+func TestMatchFilesLike(t *testing.T) {
+	lib := library(
+		"Python Cookbook, 3rd Edition.pdf",
+		"Python Crash Course.pdf",
+		"Дао дъ дзин.pdf",
+		"Дао дъ дзин - коментари.pdf",
+		"Сенека - Писма до Луцилий.pdf",
+		"modern C.pdf",
+		"Modern C++ Programming Cookbook.pdf",
+	)
+	names := func(files []NamedFile) []string {
+		var out []string
+		for _, f := range files {
+			out = append(out, f.Name)
+		}
+		return out
+	}
+	cases := []struct {
+		name, text string
+		want       []string
+	}{
+		{"part of the name", "python cookbook", []string{"Python Cookbook, 3rd Edition.pdf"}},
+		{"another case and quotes do not matter", "PYTHON  Cookbook", []string{"Python Cookbook, 3rd Edition.pdf"}},
+		{"two books with the word", "python", []string{"Python Cookbook, 3rd Edition.pdf", "Python Crash Course.pdf"}},
+		{"the whole title wins alone", "Дао дъ дзин", []string{"Дао дъ дзин.pdf"}},
+		{"the whole name with its extension too", "Дао дъ дзин.pdf", []string{"Дао дъ дзин.pdf"}},
+		{"the start of a word", "сенека писм", []string{"Сенека - Писма до Луцилий.pdf"}},
+		{"a word of two letters is whole", "дъ", []string{"Дао дъ дзин.pdf", "Дао дъ дзин - коментари.pdf"}},
+		{"a short word is not the start of others", "py", nil},
+		{"every word must be there", "python сенека", nil},
+		{"nothing", "Марк Аврелий", nil},
+		{"no words", " „“ ", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.want, names(matchFilesLike(lib, c.text)))
+		})
+	}
+}

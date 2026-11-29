@@ -281,6 +281,11 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 		})
 		conceptChunks = nil
 	}
+	// A conversation pinned to a book (session_book.go): the summaries of the other books are not
+	// what it is about.
+	if chatCtx.Book, chatCtx.HasBook = o.sessionBook(ctx, userID, req.SessionID); chatCtx.HasBook {
+		conceptChunks = onlyBookConcepts(conceptChunks, chatCtx.Book)
+	}
 
 	// Fetch Top Memories. Best effort as well, so a profile lookup failure does
 	// not abort the generation. They are fetched before the retrieved memories are

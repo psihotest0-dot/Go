@@ -163,6 +163,72 @@ func (s *RetrievalService) FileNamedIn(ctx context.Context, userID uuid.UUID, te
 	return matchNamedFile(files, texts...)
 }
 
+// minWordPrefixRunes: a word of a name looked for this long or longer also matches a longer word
+// of a file name that begins with it ("дисципл" finds "Дисциплината"); a shorter one must be a whole
+// word ("c" is not the start of every word with a "c").
+const minWordPrefixRunes = 3
+
+// matchFilesLike returns the files whose name holds every word of name (folded as foldName does),
+// each as a whole word or, from minWordPrefixRunes letters on, as the start of a word, in the order
+// of files (the newest first). A file whose whole name or title is name wins alone: "Дао дъ дзин"
+// is that book, not every book with those words in a longer title.
+func matchFilesLike(files []NamedFile, name string) []NamedFile {
+	want := strings.Fields(foldName(name))
+	if len(want) == 0 {
+		return nil
+	}
+	folded := strings.Join(want, " ")
+	for _, f := range files {
+		if foldName(f.Name) == folded || foldName(fileTitle(f.Name)) == folded {
+			return []NamedFile{f}
+		}
+	}
+	var out []NamedFile
+	for _, f := range files {
+		words := strings.Fields(foldName(f.Name))
+		if containsEveryWord(words, want) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// containsEveryWord tells whether every word of want is one of words, or the start of one of them
+// when it is minWordPrefixRunes letters or longer.
+func containsEveryWord(words, want []string) bool {
+	for _, w := range want {
+		prefix := utf8.RuneCountInString(w) >= minWordPrefixRunes
+		found := false
+		for _, have := range words {
+			if have == w || (prefix && strings.HasPrefix(have, w)) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// FilesNamedLike returns the completed files of the user's library that name means (see
+// matchFilesLike): for "закачи книгата <name>", where the person writes as much of the name as
+// they remember.
+func (s *RetrievalService) FilesNamedLike(ctx context.Context, userID uuid.UUID, name string) ([]NamedFile, error) {
+	rows, err := s.db.Queries.GetIngestedFiles(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the files: %w", err)
+	}
+	files := make([]NamedFile, 0, len(rows))
+	for _, r := range rows {
+		if r.Status == "completed" {
+			files = append(files, NamedFile{ID: r.ID, Name: r.FileName})
+		}
+	}
+	return matchFilesLike(files, name), nil
+}
+
 // SearchFileChunks is SearchRawChunks inside one file: for a question that names the
 // file ("what does CLBSV2.pdf say"). Everything that the search of the whole library
 // does to keep one book from filling the answer is off here (see SearchFileChunks in

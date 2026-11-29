@@ -1133,8 +1133,8 @@ paths:
     delete:
       summary: Delete a conversation for good
       description: |
-        Removes the messages of one chat session, its rolling summary, the agent traces and
-        the attached files, in one transaction. The user's memories are kept (they only lose
+        Removes the messages of one chat session, its rolling summary, the agent traces,
+        the attached files and the pinned book (`/chat/sessions/{id}/book`), in one transaction. The user's memories are kept (they only lose
         the link to the message they came from). A user message that the background memory
         analysis has not read yet is not deleted at once: it is moved out of the session and
         removed after it has been read (within about five minutes), so a fact told just
@@ -1155,6 +1155,79 @@ paths:
       responses:
         '204':
           description: Conversation deleted (or there was none)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /chat/sessions/{id}/book:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: The session id, as for `DELETE /chat/sessions/{id}`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    - $ref: '#/components/parameters/UserId'
+    get:
+      summary: The book the conversation is pinned to
+      description: |
+        While a book is pinned, every search of the books in the conversation stays inside it,
+        and the server searches it for each question of the person (not for a "да", a
+        "благодаря", a greeting, a request for the internet or for a file). A message that
+        names another file of the library searches that one. The pin is per conversation, so a
+        Telegram chat (`tg-<chat id>`) opened in the app shows the same book. The chat words
+        "закачи книгата <име>", "откачи книгата" and "коя книга е закачена?" (and `/pin`,
+        `/unpin` in the bot) are answered by the server and change the same pin, so a client
+        reads it again after a turn. A book deleted from the library is unpinned.
+      responses:
+        '200':
+          description: The pinned book, or `null`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionBookResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      summary: Pin a book of the library to the conversation
+      description: Pins a completed file of the user's library, in the place of the one pinned
+        before.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PinSessionBookRequest'
+      responses:
+        '200':
+          description: The book is pinned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionBookResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      summary: Unpin the book of the conversation
+      responses:
+        '204':
+          description: Unpinned (or none was pinned)
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2048,6 +2121,40 @@ components:
         updated_at:
           type: string
           format: date-time
+    SessionBook:
+      type: object
+      required:
+      - file_id
+      - file_name
+      - pinned_at
+      properties:
+        file_id:
+          type: string
+          format: uuid
+        file_name:
+          type: string
+        pinned_at:
+          type: string
+          format: date-time
+    SessionBookResponse:
+      type: object
+      required:
+      - book
+      properties:
+        book:
+          description: The pinned book; `null` when none is pinned.
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/SessionBook'
+    PinSessionBookRequest:
+      type: object
+      required:
+      - file_id
+      properties:
+        file_id:
+          type: string
+          format: uuid
+          description: The id of a completed file of the library (`GET /v1/files`).
     TelegramSession:
       type: object
       required:

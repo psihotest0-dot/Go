@@ -39,6 +39,10 @@ func (d *Database) DeleteFile(ctx context.Context, userID, fileID uuid.UUID) (in
 	if err != nil {
 		return 0, fmt.Errorf("delete chunks: %w", err)
 	}
+	// A conversation pinned to the file is pinned to nothing now (migration 46).
+	if _, err := q.DeleteFileSessionBooks(ctx, DeleteFileSessionBooksParams{UserID: userID, FileID: fileID}); err != nil {
+		return 0, fmt.Errorf("unpin the file: %w", err)
+	}
 
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit: %w", err)

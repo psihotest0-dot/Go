@@ -47,3 +47,23 @@ func TestEveryModeHasACommand(t *testing.T) {
 		assert.True(t, seen[m], m)
 	}
 }
+
+// "/pin <име>" and "/unpin" are the button of the app that pins the book of the conversation; the
+// code of the agent answers the words they become (agent/session_book.go). "/pin" alone asks which
+// book is pinned.
+func TestPinAndUnpinBecomeTheWordsOfTheChat(t *testing.T) {
+	f := newFixture(1)
+	f.bot.handleMessage(context.Background(), privateMessage(1, "/pin Дао дъ дзин"))
+	f.bot.handleMessage(context.Background(), privateMessage(1, "/pin"))
+	f.bot.handleMessage(context.Background(), privateMessage(1, "/unpin@Lili_bot"))
+
+	f.processor.mu.Lock()
+	defer f.processor.mu.Unlock()
+	require.Len(t, f.processor.reqs, 3)
+	assert.Equal(t, "закачи книгата Дао дъ дзин", f.processor.reqs[0].Content)
+	assert.Equal(t, "коя книга е закачена?", f.processor.reqs[1].Content)
+	assert.Equal(t, "откачи книгата", f.processor.reqs[2].Content)
+	for _, r := range f.processor.reqs {
+		assert.Empty(t, r.Mode, "the words, not a mode")
+	}
+}

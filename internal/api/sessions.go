@@ -30,9 +30,11 @@ func validSessionID(id string) bool {
 //
 //	DELETE /chat/sessions/{id}  delete the conversation (204; also when there is none)
 //	GET    /telegram/sessions   the Telegram conversations of the user
+//	GET, PUT, DELETE /chat/sessions/{id}/book  the book the conversation is pinned to (session_book.go)
 func (a *API) RegisterSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /chat/sessions/{id}", a.DeleteSessionHandler)
 	mux.HandleFunc("GET /telegram/sessions", a.ListTelegramSessionsHandler)
+	a.registerSessionBookRoutes(mux)
 }
 
 // TelegramSessionPrefix begins the session id of a conversation with a Telegram chat.
@@ -132,6 +134,7 @@ func (a *API) DeleteSessionHandler(w http.ResponseWriter, r *http.Request) {
 
 	slog.InfoContext(r.Context(), "chat session deleted",
 		slog.Int64("messages", res.Messages), slog.Int64("kept_for_memory_analysis", res.Retired),
-		slog.Int64("attachments", res.Attachments), slog.Int64("traces", res.Traces), slog.Int64("summaries", res.Summaries))
+		slog.Int64("attachments", res.Attachments), slog.Int64("traces", res.Traces), slog.Int64("summaries", res.Summaries),
+		slog.Int64("pinned_books", res.Books))
 	w.WriteHeader(http.StatusNoContent)
 }

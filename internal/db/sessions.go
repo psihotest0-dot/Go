@@ -20,10 +20,11 @@ type DeletedSession struct {
 	Traces      int64
 	Summaries   int64
 	Plans       int64 // the plans of the tasks of the conversation
+	Books       int64 // the book the conversation was pinned to (0 or 1)
 }
 
 // DeleteSession removes a chat session of a user: its messages, the rolling summary, the
-// agent traces and the attached files, in one transaction. A session that does not exist
+// agent traces, the attached files and the pinned book, in one transaction. A session that does not exist
 // is not an error (all counts are zero).
 //
 // Memories are kept. A memory only points at the message it came from, and that link is
@@ -52,6 +53,9 @@ func (d *Database) DeleteSession(ctx context.Context, userID uuid.UUID, sessionI
 	}
 	if res.Plans, err = q.DeleteSessionTaskPlans(ctx, DeleteSessionTaskPlansParams{UserID: userID, SessionID: sessionID}); err != nil {
 		return res, fmt.Errorf("delete task plans: %w", err)
+	}
+	if res.Books, err = q.UnpinSessionBook(ctx, UnpinSessionBookParams{UserID: userID, SessionID: sessionID}); err != nil {
+		return res, fmt.Errorf("unpin the book: %w", err)
 	}
 	if res.Messages, err = q.DeleteSessionMessages(ctx, DeleteSessionMessagesParams{UserID: userID, SessionID: sessionID}); err != nil {
 		return res, fmt.Errorf("delete messages: %w", err)

@@ -507,9 +507,19 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 	// A command of a mode ("/web цената на златото"): the text after it goes down that road
 	// (agent/turn_mode.go), as the buttons of the app send it.
 	content, mode := msg.Text, ""
-	if command == "reminders" {
+	switch command {
+	case "reminders":
 		// The list of the reminders: the code answers it (agent/reminder_answer.go).
 		content = "какви напомняния имам?"
+	case "pin":
+		// The book of the conversation (agent/session_book.go), the button of the app: "/pin <име>"
+		// pins it, "/pin" alone says which one is pinned.
+		content = "коя книга е закачена?"
+		if args != "" {
+			content = "закачи книгата " + args
+		}
+	case "unpin":
+		content = "откачи книгата"
 	}
 	if m, ok := modeCommands[command]; ok {
 		if args == "" {

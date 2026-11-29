@@ -537,6 +537,11 @@ func (o *Orchestrator) runRounds(
 		if forced == "" && yesToWebOffer(tools, messages) {
 			forced = "web_search"
 		}
+		// A conversation pinned to a book: a question is searched in the book (session_book.go).
+		if forced == "" && pinnedBookTurn(turnFrom(ctx), tools, lastUserContent(messages)) {
+			forced = searchDocumentsTool
+			metrics.SessionBookSearches.Inc()
+		}
 	}
 	// A question to the books: whether any passage of its search is on the subject is checked after
 	// the round of the search, and when none is the code answers (books_miss.go).

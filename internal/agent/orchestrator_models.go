@@ -69,4 +69,7 @@ type chatContext struct {
 	// EarlierAnswer is the last answer of the conversation that rested on passages of the
 	// library (earlier_answer.go).
 	EarlierAnswer earlierAnswer
+	// Book is the book the conversation is pinned to, when HasBook (session_book.go).
+	Book    sessionBook
+	HasBook bool
 }

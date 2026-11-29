@@ -74,6 +74,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// which proposals it made (see turnState).
 	ctx, turn := withTurn(ctx, req.SessionID, len(chatCtx.Chunks) > 0)
 	turn.setEarlierAnswer(chatCtx.EarlierAnswer)
+	turn.setPinnedBook(chatCtx.Book, chatCtx.HasBook)
 	var hidden, attached []string
 	for _, f := range plan.files {
 		attached = append(attached, f.Name)
@@ -101,9 +102,13 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	}
 	// In a mode the person asked for the road: none of these answers of the code (turn_mode.go).
 	if req.Mode == "" {
+		// "Закачи книгата …", "откачи книгата", "коя книга е закачена?": the code answers (session_book.go).
+		turn.setStatusAnswer(o.bookPinAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History, chatCtx.EarlierAnswer))
 		// A yes after a reminder or a report the server wrote while a proposal waited: the code asks
 		// again which question it is for (waiting_proposals.go).
-		turn.setStatusAnswer(o.yesAfterServerNotice(ctx, userID, req.SessionID, req.Content, chatCtx.History))
+		if turn.statusAnswerText() == "" {
+			turn.setStatusAnswer(o.yesAfterServerNotice(ctx, userID, req.SessionID, req.Content, chatCtx.History))
+		}
 		if turn.statusAnswerText() == "" {
 			turn.setStatusAnswer(o.statusAnswerFor(ctx, userID, req.Content, chatCtx.History, chatCtx.HistoryAt, statusPlan))
 		}
