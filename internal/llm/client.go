@@ -232,6 +232,22 @@ func (c *LemonadeClient) Chat(ctx context.Context, req openai.ChatCompletionRequ
 	return resp, err
 }
 
+// ErrBrokenChunk is a line of a stream that is not a chunk: go-openai hands every "data:" line
+// to json.Unmarshal, so an empty "data:" line or a cut one ends the stream with a JSON error
+// (2026-11-29, 17:17: "unexpected end of JSON input" after ~190 tokens, the turn failed and
+// "Регенерирай" went through). What arrived before it is whole; what was to come is lost.
+var ErrBrokenChunk = errors.New("the stream sent a line that is not a JSON chunk")
+
+// brokenChunk marks the JSON errors of go-openai's reading of a chunk as ErrBrokenChunk.
+func brokenChunk(err error) error {
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &syntaxErr) || errors.As(err, &typeErr) {
+		return fmt.Errorf("%w: %w", ErrBrokenChunk, err)
+	}
+	return err
+}
+
 // leasedStream keeps the model slot until the stream is finished: on EOF or on
 // Close, whichever comes first.
 type leasedStream struct {
@@ -243,6 +259,9 @@ func (s *leasedStream) Recv() (openai.ChatCompletionStreamResponse, error) {
 	resp, err := s.stream.Recv()
 	if errors.Is(err, io.EOF) {
 		s.release()
+	}
+	if err != nil {
+		err = brokenChunk(err)
 	}
 	if err == nil && resp.Usage != nil {
 		countTokens(*resp.Usage)

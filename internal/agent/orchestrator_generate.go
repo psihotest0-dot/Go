@@ -15,6 +15,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/llm"
 	"go-monolith/metrics"
 )
 
@@ -229,8 +230,35 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 //     with thinking on, which ended the loop in every measured case (4-9 s);
 //   - thinking was already on: the error is returned, the client gets the usual
 //     error frame and the question stays in the history for /chat/regenerate.
+//
+// A stream that sent a line that is not a chunk (llm.ErrBrokenChunk) is sent once more when
+// nothing of it was shown; when something was, the error stays (a second answer would follow
+// the first half, and the missing piece cannot be told).
 func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatCompletionRequest, onDelta deltaFunc) (streamResult, error) {
-	result, err := o.streamOnce(ctx, req, onDelta)
+	shown := false
+	tracked := onDelta
+	if onDelta != nil {
+		tracked = func(content, reasoning string) error {
+			shown = true
+			return onDelta(content, reasoning)
+		}
+	}
+	result, err := o.streamOnce(ctx, req, tracked)
+	if errors.Is(err, llm.ErrBrokenChunk) && ctx.Err() == nil {
+		if shown {
+			slog.WarnContext(ctx, "the stream broke after part of the answer was shown; the turn fails", "error", err)
+			metrics.LLMBrokenStreams.WithLabelValues("failed").Inc()
+			return result, err
+		}
+		slog.WarnContext(ctx, "the stream broke before it showed anything; asking again", "error", err)
+		metrics.LLMBrokenStreams.WithLabelValues("retried").Inc()
+		result, err = o.streamOnce(ctx, req, tracked)
+		if errors.Is(err, llm.ErrBrokenChunk) {
+			slog.WarnContext(ctx, "the stream broke again; the turn fails", "error", err)
+			metrics.LLMBrokenStreams.WithLabelValues("failed").Inc()
+			return result, err
+		}
+	}
 	if !errors.Is(err, errSilentStream) {
 		return result, err
 	}

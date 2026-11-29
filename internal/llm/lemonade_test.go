@@ -436,6 +436,54 @@ func TestChatStreamFreesSlotAtEndOfStream(t *testing.T) {
 	assert.Zero(t, active, "the model is done, even if the caller has not closed the stream yet")
 }
 
+// The error of 2026-11-29: an empty "data:" line in the middle of a stream. go-openai gives
+// "unexpected end of JSON input"; the client marks it so the agent can tell it from a network
+// error, and keeps the chunk that came before it.
+func TestChatStreamMarksALineThatIsNotAChunk(t *testing.T) {
+	for name, line := range map[string]string{
+		"an empty data line":       "data: \n\n",
+		"a cut chunk":              "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\n\n",
+		"a chunk of a wrong shape": "data: [1,2]\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newTestClient(t, Options{Model: "m"}, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, "data: {\"id\":\"1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n"+
+					line+"data: [DONE]\n\n")
+			})
+			stream, err := c.ChatStream(context.Background(), userRequest("hi"))
+			require.NoError(t, err)
+			defer stream.Close()
+
+			chunk, err := stream.Recv()
+			require.NoError(t, err)
+			assert.Equal(t, "hi", chunk.Choices[0].Delta.Content)
+
+			_, err = stream.Recv()
+			require.ErrorIs(t, err, ErrBrokenChunk)
+			if name == "an empty data line" {
+				assert.Contains(t, err.Error(), "unexpected end of JSON input", "the error of the live log")
+			}
+		})
+	}
+}
+
+// Other errors are not broken chunks: the end of the stream, and an error the server sends.
+func TestChatStreamDoesNotMarkOtherErrors(t *testing.T) {
+	c := newTestClient(t, Options{Model: "m"}, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"error\":{\"message\":\"the model crashed\",\"type\":\"server_error\"}}\n\n")
+	})
+	stream, err := c.ChatStream(context.Background(), userRequest("hi"))
+	require.NoError(t, err)
+	defer stream.Close()
+
+	_, err = stream.Recv()
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrBrokenChunk)
+	assert.NotErrorIs(t, brokenChunk(io.EOF), ErrBrokenChunk)
+}
+
 func TestChatStreamFailureFreesSlotAndReturnsNilStream(t *testing.T) {
 	var calls atomic.Int32
 	c := newTestClient(t, Options{Model: "m", Slots: 1, BackgroundSlots: 1}, func(w http.ResponseWriter, r *http.Request) {

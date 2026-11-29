@@ -45,6 +45,15 @@ var (
 		Help: "Chat completions cut off after the model streamed nothing for too long, by outcome.",
 	}, []string{"outcome"}) // outcome: retried, kept_partial, failed
 
+	// LLMBrokenStreams counts chat completions whose stream sent a line that is not a JSON
+	// chunk (2026-11-29: an empty "data:" line, "unexpected end of JSON input"). "retried"
+	// means nothing had been shown yet and the same request was sent once more, "failed" that
+	// text was already shown or the second stream broke too, so the turn ended with an error.
+	LLMBrokenStreams = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "llm_broken_streams_total",
+		Help: "Chat completions whose stream sent a line that is not a JSON chunk, by outcome.",
+	}, []string{"outcome"}) // outcome: retried, failed
+
 	// Proposals counts the writes the model asked for that wait for the user.
 	Proposals = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "agent_proposals_total",

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"testing"
@@ -26,7 +27,13 @@ type step struct {
 	// drip repeats this step for ever: a stream that keeps sending chunks (every
 	// wait) that carry nothing.
 	drip bool
+	// err ends the stream with this error instead of a chunk, after hook (if any) ran.
+	err  error
+	hook func()
 }
+
+// brokenChunk is what the client returns for a line of the stream that is not a chunk.
+var brokenChunk = fmt.Errorf("%w: unexpected end of JSON input", llm.ErrBrokenChunk)
 
 type scriptedStream struct {
 	ctx   context.Context
@@ -44,6 +51,12 @@ func (s *scriptedStream) Recv() (openai.ChatCompletionStreamResponse, error) {
 	if st.block {
 		<-s.ctx.Done()
 		return openai.ChatCompletionStreamResponse{}, s.ctx.Err()
+	}
+	if st.err != nil {
+		if st.hook != nil {
+			st.hook()
+		}
+		return openai.ChatCompletionStreamResponse{}, st.err
 	}
 	select {
 	case <-time.After(st.wait):
@@ -222,6 +235,114 @@ func TestAThinkingStreamIsNotSilence(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, "Готово", answer)
+	require.Len(t, model.requests, 1)
+}
+
+// The error of 2026-11-29, 17:17: the stream broke (a line that is not a chunk) before anything
+// was shown. The same request goes once more, as it was (thinking stays off), and the person
+// gets the answer instead of "Failed to generate a response".
+func TestABrokenStreamIsAskedAgainWhenNothingWasShown(t *testing.T) {
+	before := counterValue(t, metrics.LLMBrokenStreams.WithLabelValues("retried"))
+	model := &scriptedLLM{scripts: [][]step{
+		{{content: ""}, {err: brokenChunk}},
+		{{content: "Отговор"}},
+	}}
+	o := thinkingOff(model)
+	var shown []string
+	onDelta := func(content, _ string) error { shown = append(shown, content); return nil }
+
+	answer, _, err := o.generateResponse(context.Background(),
+		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Здравей"}}, nil, onDelta)
+
+	require.NoError(t, err)
+	require.Equal(t, "Отговор", answer)
+	require.Equal(t, []string{"Отговор"}, shown)
+	require.Len(t, model.requests, 2)
+	require.False(t, model.thinkingOf(1), "a broken line is not the silence of the empty thought: the request goes as it was")
+	require.Equal(t, before+1, counterValue(t, metrics.LLMBrokenStreams.WithLabelValues("retried")))
+}
+
+// Text the person already sees is not followed by a second answer: the error stays.
+func TestABrokenStreamAfterShownTextFails(t *testing.T) {
+	before := counterValue(t, metrics.LLMBrokenStreams.WithLabelValues("failed"))
+	model := &scriptedLLM{scripts: [][]step{
+		{{content: "Първата част."}, {err: brokenChunk}},
+		{{content: "не бива"}},
+	}}
+	o := thinkingOff(model)
+	var shown []string
+	onDelta := func(content, _ string) error { shown = append(shown, content); return nil }
+
+	_, _, err := o.generateResponse(context.Background(),
+		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Здравей"}}, nil, onDelta)
+
+	require.ErrorIs(t, err, llm.ErrBrokenChunk)
+	require.Equal(t, []string{"Първата част."}, shown)
+	require.Len(t, model.requests, 1)
+	require.Equal(t, before+1, counterValue(t, metrics.LLMBrokenStreams.WithLabelValues("failed")))
+}
+
+// Shown reasoning is shown too: the request is not sent again over it.
+func TestABrokenStreamAfterShownReasoningFails(t *testing.T) {
+	model := &scriptedLLM{scripts: [][]step{
+		{{reasoning: "мисля"}, {err: brokenChunk}},
+		{{content: "не бива"}},
+	}}
+	o := thinkingOff(model)
+	onDelta := func(string, string) error { return nil }
+
+	_, _, err := o.generateResponse(context.Background(),
+		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Здравей"}}, nil, onDelta)
+
+	require.ErrorIs(t, err, llm.ErrBrokenChunk)
+	require.Len(t, model.requests, 1)
+}
+
+// Once only: a second broken stream ends the turn with the error.
+func TestABrokenStreamIsAskedAgainOnlyOnce(t *testing.T) {
+	before := counterValue(t, metrics.LLMBrokenStreams.WithLabelValues("failed"))
+	model := &scriptedLLM{scripts: [][]step{
+		{{err: brokenChunk}},
+		{{err: brokenChunk}},
+		{{content: "не бива"}},
+	}}
+	o := thinkingOff(model)
+
+	_, err := generate(t, o)
+
+	require.ErrorIs(t, err, llm.ErrBrokenChunk)
+	require.Len(t, model.requests, 2)
+	require.Equal(t, before+1, counterValue(t, metrics.LLMBrokenStreams.WithLabelValues("failed")))
+}
+
+// Other stream errors are not asked again (a server error, the network).
+func TestAnotherStreamErrorIsNotAskedAgain(t *testing.T) {
+	model := &scriptedLLM{scripts: [][]step{
+		{{err: errors.New("error, the model crashed")}},
+		{{content: "не бива"}},
+	}}
+	o := thinkingOff(model)
+
+	_, err := generate(t, o)
+
+	require.Error(t, err)
+	require.Len(t, model.requests, 1)
+}
+
+// A person who left (the request cancelled) costs no second request.
+func TestABrokenStreamOfACancelledRequestIsNotAskedAgain(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	model := &scriptedLLM{scripts: [][]step{
+		{{err: brokenChunk, hook: cancel}},
+		{{content: "не бива"}},
+	}}
+	o := thinkingOff(model)
+
+	_, _, err := o.generateResponse(ctx,
+		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Здравей"}}, nil, nil)
+
+	require.Error(t, err)
 	require.Len(t, model.requests, 1)
 }
 
