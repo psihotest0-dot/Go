@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -33,7 +34,58 @@ const (
 
 	// planNoteMaxRunes caps the note, whatever the plan holds.
 	planNoteMaxRunes = 2400
+
+	// planMaxRefusals: after this many refused calls of the plan tools in one turn they are
+	// withdrawn until the turn ends (2026-11-29, 17:17: plan_update with no plan, then plan_set
+	// three times "step 1 has no text" - the four rounds of the turn went, and the answer was
+	// written with no tool at all, a made-up "how I analyse it").
+	planMaxRefusals = 3
+	// planWithdrawnNote is what the model reads with the refusal that withdraws them.
+	planWithdrawnNote = "The plan tools are withdrawn for this message: do not make a plan, do the work now with the other tools, or answer the user."
 )
+
+// planStepTextKeys are where a step's text is looked for when the model did not call it "text":
+// the step is understood, not refused.
+var planStepTextKeys = []string{"text", "step", "description", "action", "task", "title", "name", "content"}
+
+// planStepText is the text of one step the model sent as an object.
+func planStepText(step map[string]interface{}) string {
+	for _, key := range planStepTextKeys {
+		if s, ok := step[key].(string); ok && strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// planStepKeys lists the keys of a step for the refusal: the model sees what it sent, the log
+// shows what to accept next (the arguments themselves are not logged).
+func planStepKeys(step map[string]interface{}) string {
+	keys := make([]string, 0, len(step))
+	for k := range step {
+		keys = append(keys, fmt.Sprintf("%q", k))
+	}
+	slices.Sort(keys)
+	if len(keys) == 0 {
+		return "no keys"
+	}
+	return "the keys " + strings.Join(keys, ", ")
+}
+
+// refusedPlanCall counts a refused call of a plan tool in the turn; the one that reaches
+// planMaxRefusals withdraws the tools (nextTools) and says so to the model.
+func refusedPlanCall(ctx context.Context, err error) error {
+	var argErr *toolArgumentError
+	if err == nil || !errors.As(err, &argErr) {
+		return err
+	}
+	if turnFrom(ctx).refusePlanCall() != planMaxRefusals {
+		return err
+	}
+	planEvent("withdrawn")
+	slog.WarnContext(ctx, "the plan tools were refused too often; they are withdrawn for this turn", "refusals", planMaxRefusals)
+	return &toolArgumentError{tool: argErr.tool, reason: argErr.reason + ". " + planWithdrawnNote}
+}
 
 // planGroup is the group of the plan tools.
 func planGroup() toolGroup {
@@ -148,12 +200,20 @@ func (r *DefaultToolRegistry) executePlanSet(ctx context.Context, userID uuid.UU
 		return nil, missingArgError(planSetTool, "steps", example)
 	}
 	inputs := make([]taskplan.StepInput, 0, len(raw))
-	for _, item := range raw {
+	for i, item := range raw {
 		switch v := item.(type) {
 		case string: // a model that sends the texts only is understood
+			if strings.TrimSpace(v) == "" {
+				return nil, &toolArgumentError{tool: planSetTool, reason: fmt.Sprintf("step %d is empty; call the tool again with %s", i+1, example)}
+			}
 			inputs = append(inputs, taskplan.StepInput{Text: v})
 		case map[string]interface{}:
-			text, _ := v["text"].(string)
+			text := planStepText(v)
+			if text == "" {
+				return nil, &toolArgumentError{tool: planSetTool, reason: fmt.Sprintf(
+					"step %d has no \"text\" (it had %s); every step is {\"text\": \"<what to do>\", \"tool\": \"<tool>\"}: call the tool again with %s",
+					i+1, planStepKeys(v), example)}
+			}
 			tool, _ := v["tool"].(string)
 			inputs = append(inputs, taskplan.StepInput{Text: text, Tool: tool})
 		default:

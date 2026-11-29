@@ -100,9 +100,11 @@ func (r *DefaultToolRegistry) ExecuteTool(ctx context.Context, name string, args
 		case planStubTool:
 			return r.executePlanStub()
 		case planSetTool:
-			return r.executePlanSet(ctx, userID, args)
+			res, err := r.executePlanSet(ctx, userID, args)
+			return res, refusedPlanCall(ctx, err)
 		default:
-			return r.executePlanUpdate(ctx, userID, args)
+			res, err := r.executePlanUpdate(ctx, userID, args)
+			return res, refusedPlanCall(ctx, err)
 		}
 	case "save_global_rule":
 		return r.executeSaveGlobalRule(ctx, userID, args)

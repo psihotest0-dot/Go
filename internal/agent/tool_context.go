@@ -108,6 +108,9 @@ type turnState struct {
 	since time.Time
 	// planActive: the conversation has a plan in progress in this turn (see plan_tool.go).
 	planActive bool
+	// planRefusals counts the refused calls of the plan tools in this turn; at planMaxRefusals
+	// the tools are withdrawn (refusedPlanCall, nextTools).
+	planRefusals int
 	// toolLog is what the tools of the turn did, one line a call, written by the server and
 	// stored with the answer (see tool_log.go).
 	toolLog []string
@@ -141,6 +144,27 @@ func (t *turnState) markPlanActive() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.planActive = true
+}
+
+// refusePlanCall counts a refused call of a plan tool and returns how many there were.
+func (t *turnState) refusePlanCall() int {
+	if t == nil {
+		return 0
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.planRefusals++
+	return t.planRefusals
+}
+
+// planWithdrawn: the plan tools were refused too often in this turn and are not offered any more.
+func (t *turnState) planWithdrawn() bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.planRefusals >= planMaxRefusals
 }
 
 // extraRounds are the rounds for tools this turn gets more than the usual: those of a plan.

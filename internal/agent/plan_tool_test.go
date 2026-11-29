@@ -14,6 +14,7 @@ import (
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/taskplan"
+	"go-monolith/metrics"
 )
 
 func planEnv(t *testing.T) (*toolEnv, *taskplan.Store) {
@@ -161,6 +162,98 @@ func TestPlanSetRefusalsAreCallsTheModelCanFix(t *testing.T) {
 	plan, err := store.Active(context.Background(), e.userID, "s")
 	require.NoError(t, err)
 	assert.Nil(t, plan, "nothing was made")
+}
+
+// A step whose text the model put under another key is understood, not refused.
+func TestPlanSetUnderstandsAStepUnderAnotherKey(t *testing.T) {
+	e, store := planEnv(t)
+	ctx, _ := e.turn("s", false)
+
+	_, err := e.reg.ExecuteTool(ctx, planSetTool, map[string]interface{}{
+		"goal": "цел",
+		"steps": []interface{}{
+			map[string]interface{}{"step": "отвори статията", "tool": "web_fetch"},
+			map[string]interface{}{"description": "кажи какво пише"},
+			map[string]interface{}{"text": "", "action": "запиши бележка"},
+		},
+	})
+
+	require.NoError(t, err)
+	plan, err := store.Active(context.Background(), e.userID, "s")
+	require.NoError(t, err)
+	require.Len(t, plan.Steps, 3)
+	assert.Equal(t, "отвори статията", plan.Steps[0].Text)
+	assert.Equal(t, "web_fetch", plan.Steps[0].Tool)
+	assert.Equal(t, "кажи какво пише", plan.Steps[1].Text)
+	assert.Equal(t, "запиши бележка", plan.Steps[2].Text, "an empty text does not hide the text under another key")
+}
+
+// The refusal of 2026-11-29 ("step 1 has no text", three times the same) gave the model nothing
+// to mend it with: it now names the keys the step had and shows the shape to call with.
+func TestPlanSetRefusalOfAStepNamesItsKeysAndTheShape(t *testing.T) {
+	e, _ := planEnv(t)
+	ctx, _ := e.turn("s", false)
+
+	_, err := e.reg.ExecuteTool(ctx, planSetTool, map[string]interface{}{
+		"goal": "цел", "steps": []interface{}{"първа", map[string]interface{}{"tool": "web_fetch", "id": 2}},
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `step 2 has no "text" (it had the keys "id", "tool")`)
+	assert.Contains(t, err.Error(), `call the tool again with {"goal": "<the task>", "steps": [{"text": "<step>"`)
+
+	_, err = e.reg.ExecuteTool(ctx, planSetTool, map[string]interface{}{"goal": "цел", "steps": []interface{}{"  "}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "step 1 is empty; call the tool again with")
+}
+
+// The turn of 2026-11-29, 17:17: the stub, plan_update with no plan, then plan_set refused twice -
+// the third refusal withdraws the plan tools, the model is told so, and the rounds left are
+// for the work (before: four rounds of refusals and an answer with no tool at all).
+func TestThreeRefusedPlanCallsWithdrawThePlanTools(t *testing.T) {
+	e, store := planEnv(t)
+	ctx, _ := e.turn("s", false)
+	before := counterValue(t, metrics.TaskPlanEvents.WithLabelValues("withdrawn"))
+	bad := `{"goal":"анализ","steps":[{"tool":"none"}]}`
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{toolCallChunk(0, "c1", planStubTool, `{}`)},
+		{toolCallChunk(0, "c2", planUpdateTool, `{"step":1,"status":"doing"}`)},
+		{toolCallChunk(0, "c3", planSetTool, bad)},
+		{toolCallChunk(0, "c4", planSetTool, bad)},
+		{textChunk("Отговор без план.")},
+	}}
+	o := planOrchestrator(mock, e, store)
+
+	content, _, err := o.generateResponse(ctx,
+		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "как ще анализираш кода от всички книги"}}, o.turnTools(), nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Отговор без план.", content)
+	require.Len(t, mock.Requests, 5)
+	assert.Contains(t, toolNames(mock.Requests[3].Tools), planSetTool, "offered until the third refusal")
+	last := toolNames(mock.Requests[4].Tools)
+	assert.NotContains(t, last, planSetTool)
+	assert.NotContains(t, last, planUpdateTool)
+	assert.NotContains(t, last, planStubTool)
+	assert.Contains(t, last, searchDocumentsTool, "the other tools stay")
+	results := toolMessages(mock)
+	assert.NotContains(t, results[len(results)-2], planWithdrawnNote, "the second refusal does not withdraw")
+	assert.Contains(t, results[len(results)-1], planWithdrawnNote, "the model is told at the third")
+	assert.Equal(t, before+1, counterValue(t, metrics.TaskPlanEvents.WithLabelValues("withdrawn")))
+}
+
+// Only a refusal counts: a plan made after two refusals keeps its tools.
+func TestTwoRefusedPlanCallsKeepThePlanTools(t *testing.T) {
+	ctx, _ := withTurn(context.Background(), "s", false)
+	refused := &toolArgumentError{tool: planSetTool, reason: "step 1 is empty"}
+
+	assert.Equal(t, refused, refusedPlanCall(ctx, refused))
+	assert.NoError(t, refusedPlanCall(ctx, nil))
+	assert.Error(t, refusedPlanCall(ctx, assert.AnError), "a failure of the server is not the model's mistake")
+	assert.Equal(t, refused, refusedPlanCall(ctx, refused))
+	assert.False(t, turnFrom(ctx).planWithdrawn())
+	assert.Contains(t, refusedPlanCall(ctx, refused).Error(), planWithdrawnNote)
+	assert.True(t, turnFrom(ctx).planWithdrawn())
 }
 
 func TestPlanUpdateAcceptsDoneOnlyAfterTheToolSucceeded(t *testing.T) {

@@ -86,6 +86,9 @@ func (o *Orchestrator) nextTools(active []openai.Tool, calls []openai.ToolCall, 
 	if turn.has(sourceUserFiles) {
 		next = withoutTools(next, "web_search", "web_fetch")
 	}
+	if turn.planWithdrawn() {
+		next = withoutTools(next, planStubTool, planSetTool, planUpdateTool)
+	}
 	if turn.has(sourceWebSearch) || turn.has(sourceWebFetch) {
 		next = withoutTools(next, readFileTool)
 	}
