@@ -395,6 +395,7 @@ func TestAStandingBillIsKeptAndItsPaymentsAreWrittenBeforeTheirDays(t *testing.T
 
 	out = e.say(t, "да")
 	assert.Contains(t, out, "Записах постоянната сметка ✅")
+	e.keptOnTheClock(t)
 	kept, err := e.svc.KeptStanding(ctx, e.userID)
 	require.NoError(t, err)
 	require.Len(t, kept, 1)
@@ -469,7 +470,18 @@ func (e *billEnv) keptStandingWithPayment(t *testing.T) {
 	e.readsStanding(t, bills.StandingFields{Issuer: "Beispiel Spiele Club", Kind: "subscription", Summary: "Абонамент за игри"})
 	e.say(t, "запише че на всяка 28 дата имам сметка от 14 евро към beispeil spiele club")
 	require.Contains(t, e.say(t, "да"), "Записах постоянната сметка ✅")
+	e.keptOnTheClock(t)
 	e.at(25, 12, 11)
+}
+
+// keptOnTheClock dates the standing bills of the user at the clock of the tests (24.11.2026). The
+// database writes created_at with its own now(), and the first payment of a standing bill is the
+// first day from that one on: after 28.11.2026 the payment of the 28th was before it, and the
+// tests that walk it failed (found 2026-11-29).
+func (e *billEnv) keptOnTheClock(t *testing.T) {
+	t.Helper()
+	_, err := e.db.SqlDB.Exec(`UPDATE standing_bills SET created_at = $2 WHERE user_id = $1`, e.userID, reminderNow)
+	require.NoError(t, err)
 }
 
 func (e *billEnv) standingPayments(t *testing.T) (payments, reminders int) {
