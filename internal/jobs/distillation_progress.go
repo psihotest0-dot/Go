@@ -23,7 +23,7 @@ type DistillationFile struct {
 	Added  time.Time
 	// Parts are the batches of passages, each of which becomes one summary; Done is how many have it.
 	Parts, Done int
-	// Complete: the worker has nothing to do for the file (distillationNeeded). It may have fewer
+	// Complete: the startup scan leaves the file alone (distillationNeeded). It may have fewer
 	// summaries than parts: a batch the model failed on is left out, up to a fifth of them.
 	Complete bool
 	// LastSummary is when its last summary was written, zero when it has none.

@@ -85,12 +85,13 @@ func replyLogFields(resp openai.ChatCompletionResponse) []any {
 }
 
 // distillationTarget is the number of concept summaries a file with rawChunks
-// raw chunks must have before its distillation counts as complete: 80 % of one
-// summary per batch, rounded down. A file of a single batch (up to 5 chunks) thus
-// has a target of 0, on purpose: there is nothing worth summarising in so little
-// text (TestDistillationThresholdIsOneFunction pins it). The worker (to skip a
-// finished file) and the startup scan (to find an unfinished one) both ask this,
-// so they cannot disagree.
+// raw chunks must have before the startup scan leaves it alone: 80 % of one
+// summary per batch, rounded down, so that a file whose last few batches the model
+// cannot summarise is not queued at every start. A file of a single batch (up to 5
+// chunks) thus has a target of 0, on purpose: there is nothing worth summarising in
+// so little text (TestDistillationThresholdIsOneFunction pins it), and the worker
+// skips it too. A job that runs does every batch that is missing, whatever the
+// share: see worthDistilling.
 func distillationTarget(rawChunks int) int {
 	return distillationBatches(rawChunks) * 8 / 10
 }
@@ -101,9 +102,19 @@ func distillationBatches(rawChunks int) int {
 	return (rawChunks + distillationBatchSize - 1) / distillationBatchSize
 }
 
-// distillationNeeded reports whether a file still has to be distilled.
+// distillationNeeded reports whether a file still has to be distilled: whether the
+// startup scan queues it.
 func distillationNeeded(rawChunks, conceptChunks int) bool {
 	return rawChunks > 0 && conceptChunks < distillationTarget(rawChunks)
+}
+
+// worthDistilling reports whether a job that runs has work in the file: a batch without a
+// summary, in a file long enough to be distilled. The share of the target must not stop it: a job
+// that a shutdown interrupted at 88 % ran again, found the target reached and left the last 110
+// batches of a book without a summary for good (2026-12-02). How often the job has run is no sign
+// of it, because River takes the attempt of a stopped job back.
+func worthDistilling(rawChunks, conceptChunks int) bool {
+	return distillationTarget(rawChunks) > 0 && conceptChunks < distillationBatches(rawChunks)
 }
 
 // distillationInsertOpts allows one distillation job per file at a time. Two
@@ -241,11 +252,11 @@ func (w *DistillationWorker) Work(ctx context.Context, job *river.Job[Distillati
 	}
 
 	batchSize := distillationBatchSize
-	if !distillationNeeded(len(rawChunks), len(conceptChunks)) {
-		slog.Info("Distillation skipped (sufficient coverage)",
+	if !worthDistilling(len(rawChunks), len(conceptChunks)) {
+		slog.Info("Distillation skipped (nothing is missing)",
 			"file_id", job.Args.FileID,
 			"have", len(conceptChunks),
-			"needed", distillationTarget(len(rawChunks)))
+			"parts", distillationBatches(len(rawChunks)))
 		return nil
 	}
 
@@ -275,6 +286,8 @@ func (w *DistillationWorker) Work(ctx context.Context, job *river.Job[Distillati
 	successCount := 0
 	skipCount := 0
 	failCount := 0
+	// serviceFails are the failures of the model server and of the embedder, not of a reply.
+	serviceFails := 0
 	defer func() {
 		metrics.DistillationSummaries.WithLabelValues("ok").Add(float64(successCount))
 		metrics.DistillationSummaries.WithLabelValues("error").Add(float64(failCount))
@@ -369,6 +382,7 @@ Constraints:
 			}
 			slog.Error("failed to distill batch", "batch_start", i, "error", callErr)
 			failCount++
+			serviceFails++
 			continue
 		}
 		if replyErr != nil {
@@ -384,6 +398,7 @@ Constraints:
 			}
 			slog.Error("failed to embed distillation summary", "batch_start", i, "error", err)
 			failCount++
+			serviceFails++
 			continue
 		}
 		embedding := pgvector.NewVector(vectors[0])
@@ -429,7 +444,11 @@ Constraints:
 		"failed", failCount,
 		"concepts_created", successCount)
 
-	if successCount == 0 && failCount > 0 {
+	// Nothing was written: River runs the job again later. Not when the file has its share of the
+	// summaries and the model answered: the batches that are left are those it cannot summarise,
+	// and asking for them 25 times gives nothing.
+	if successCount == 0 && failCount > 0 &&
+		(serviceFails > 0 || distillationNeeded(len(rawChunks), len(conceptChunks))) {
 		return fmt.Errorf("all %d distillation batches failed for file %s", failCount, file.ID)
 	}
 

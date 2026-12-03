@@ -22,7 +22,8 @@ import (
 // The worker used to skip at "chunks/5 rounded up, times 0.8", the startup scan
 // enqueued at "chunks/5 rounded down, times 0.8" (in SQL): for 216 chunks 35
 // against 34, so a file could be too complete to enqueue and not complete
-// enough to skip. Both now ask distillationNeeded.
+// enough to skip. The scan now asks distillationNeeded; a job that runs does
+// whatever is missing (worthDistilling).
 func TestDistillationThresholdIsOneFunction(t *testing.T) {
 	cases := []struct {
 		raw, concepts int

@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/dbtest"
+	"go-monolith/internal/llm"
 )
 
 // cancelOnCallLLM behaves like the real client when the process is shutting
@@ -246,4 +248,108 @@ func TestDistillationFailsWhenNoBatchGivesAUsableReply(t *testing.T) {
 	assert.Contains(t, err.Error(), "all 2 distillation batches failed")
 	assert.Equal(t, 2*distillationAttempts, llmStub.calls)
 	assert.Empty(t, conceptSummaries(t, database, fileID), "an empty reply is not stored as an empty concept")
+}
+
+// summarise stores a summary for each of the first n batches of the file, as the worker does.
+func summarise(t *testing.T, database *db.Database, fileID uuid.UUID, n int) {
+	t.Helper()
+	_, err := database.SqlDB.ExecContext(context.Background(),
+		`INSERT INTO document_chunks (file_id, user_id, chunk_index, text, embedding, chunk_type, metadata)
+		 SELECT file_id, user_id, 1000 + min(chunk_index) / 5, 'earlier', $2, 'concept_summary',
+		        jsonb_build_object('source_chunk_ids', jsonb_agg(id), 'themes', '[]'::jsonb)
+		 FROM document_chunks WHERE file_id = $1 AND chunk_type = 'raw_text' AND chunk_index < 5 * $3::int
+		 GROUP BY file_id, user_id, chunk_index / 5`,
+		fileID, pgvector.NewVector(make([]float32, config.VectorDimension)), n)
+	require.NoError(t, err)
+	require.Len(t, conceptSummaries(t, database, fileID), n)
+}
+
+// failingLLM fails every call, as a model server that is not up.
+type failingLLM struct {
+	mockLLMClient
+	calls int
+}
+
+func (f *failingLLM) ChatWithJSONSchema(context.Context, openai.ChatCompletionRequest, interface{}) (openai.ChatCompletionResponse, error) {
+	f.calls++
+	return openai.ChatCompletionResponse{}, errors.New("connection refused")
+}
+
+func goodReplies(n int) []openai.ChatCompletionResponse {
+	out := make([]openai.ChatCompletionResponse, n)
+	for i := range out {
+		out[i] = modelReply(goodSummaryReply, openai.FinishReasonStop)
+	}
+	return out
+}
+
+func distill(database *db.Database, model llm.LLMClient, fileID uuid.UUID) error {
+	return NewDistillationWorker(database, model, &mockEmbedder{}).
+		Work(context.Background(), &river.Job[DistillationWorkerArgs]{Args: DistillationWorkerArgs{FileID: fileID}})
+}
+
+// A job that a shutdown interrupted runs again and does what is missing, also when the file has
+// the share of the summaries that the startup scan leaves alone (a book had 796 of 906 for good).
+func TestDistillationGoesOnAfterAnInterruptionPastTheTarget(t *testing.T) {
+	database, fileID := distillationFixture(t, 99) // 20 batches, the target is 16
+	summarise(t, database, fileID, 17)
+	require.False(t, distillationNeeded(99, 17))
+	model := &scriptedLLM{replies: goodReplies(3)}
+
+	require.NoError(t, distill(database, model, fileID))
+
+	assert.Equal(t, 3, model.calls, "only the batches without a summary")
+	assert.Len(t, conceptSummaries(t, database, fileID), 20)
+
+	require.NoError(t, distill(database, model, fileID))
+	assert.Equal(t, 3, model.calls, "nothing is missing any more")
+}
+
+// So little text is not distilled, whoever asks.
+func TestDistillationSkipsAFileOfOneBatch(t *testing.T) {
+	database, fileID := distillationFixture(t, 5)
+	model := &scriptedLLM{replies: goodReplies(1)}
+	require.NoError(t, distill(database, model, fileID))
+	assert.Zero(t, model.calls)
+	assert.Empty(t, conceptSummaries(t, database, fileID))
+}
+
+// Past the target, batches the model cannot summarise end the job; a server that is not up does not.
+func TestDistillationPastTheTargetIsTriedAgainOnlyWhenTheServerFailed(t *testing.T) {
+	database, fileID := distillationFixture(t, 100)
+	summarise(t, database, fileID, 18)
+
+	model := &scriptedLLM{} // replies without choices
+	require.NoError(t, distill(database, model, fileID), "asked again 25 times it gives nothing either")
+	assert.Equal(t, 2*distillationAttempts, model.calls)
+
+	down := &failingLLM{}
+	err := distill(database, down, fileID)
+	require.Error(t, err, "River runs it again when the server is up")
+	assert.Contains(t, err.Error(), "all 2 distillation batches failed")
+	assert.Equal(t, 2, down.calls)
+
+	noVectors := NewDistillationWorker(database, &scriptedLLM{replies: goodReplies(2)}, &brokenEmbedder{})
+	err = noVectors.Work(context.Background(), &river.Job[DistillationWorkerArgs]{Args: DistillationWorkerArgs{FileID: fileID}})
+	require.Error(t, err, "the embedder is down")
+	assert.Len(t, conceptSummaries(t, database, fileID), 18)
+}
+
+// brokenEmbedder fails every call.
+type brokenEmbedder struct{}
+
+func (brokenEmbedder) EmbedTexts(context.Context, []string, bool) ([][]float32, error) {
+	return nil, errors.New("connection refused")
+}
+
+func TestWorthDistilling(t *testing.T) {
+	for _, c := range []struct {
+		raw, concepts int
+		want          bool
+	}{
+		{0, 0, false}, {5, 0, false}, {6, 0, true}, {10, 1, true}, {10, 2, false}, {10, 3, false},
+		{4527, 796, true}, {4527, 905, true}, {4527, 906, false},
+	} {
+		assert.Equal(t, c.want, worthDistilling(c.raw, c.concepts), "%d chunks, %d summaries", c.raw, c.concepts)
+	}
 }
