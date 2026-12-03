@@ -120,6 +120,109 @@ func TestADeepSeekCallAsTheLastAnswerIsReplacedByAnHonestOne(t *testing.T) {
 	assert.Equal(t, roundsOverNote, last.Messages[len(last.Messages)-1].Content)
 }
 
+// What the model says before it calls a tool ("Проверявам сега…") is not the answer: when the
+// rounds run out, the last request is sent all the same (found 2026-12-03, the preamble was all
+// the user got).
+func TestWordsBeforeTheToolsDoNotStandForTheAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		preamble string // in the first round
+		seen     string // of the whole turn
+	}{
+		"no preamble":       {"", "Намерих две книги."},
+		"a preamble":        {"Проверявам сега… ", "Проверявам сега… \n\nНамерих две книги."},
+		"a hidden thought":  {"<think>hm</think>", "Намерих две книги."},
+		"a call as text":    {`<|tool_call>call:echo{}<tool_call|>`, "Намерих две книги."},
+		"spaces, new lines": {" \n", "Намерих две книги."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first := []openai.ChatCompletionStreamResponse{textChunk(tc.preamble), toolCallChunk(0, "call_1", "echo", `{}`)}
+			mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+				first,
+				{toolCallChunk(0, "call_2", "echo", `{}`)},
+				{toolCallChunk(0, "call_3", "echo", `{}`)},
+				{textChunk("Намерих две книги.")},
+			}}
+			o := newGenerateOrchestrator(mock, &fakeToolRegistry{result: "ok"})
+			var streamed strings.Builder
+
+			content, executed, err := o.generateResponse(t.Context(),
+				[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "hi"}}, []openai.Tool{{Type: openai.ToolTypeFunction}},
+				func(delta, _ string) error { streamed.WriteString(delta); return nil })
+
+			require.NoError(t, err)
+			assert.Len(t, executed, maxToolRounds)
+			require.Len(t, mock.Requests, maxToolRounds+2, "the last request, without tools, is sent")
+			last := mock.Requests[len(mock.Requests)-1]
+			assert.Empty(t, last.Tools)
+			assert.Equal(t, roundsOverNote, last.Messages[len(last.Messages)-1].Content)
+			assert.Equal(t, tc.seen, sanitizeAssistantText(content))
+			assert.Equal(t, content, streamed.String(), "what is stored is what was streamed")
+			assert.Equal(t, strings.Contains(tc.seen, "\n\n"), strings.Contains(content, "\n\n"),
+				"a gap only under words the user has seen")
+		})
+	}
+}
+
+// The text of the last round counts as the user sees it: a call written as text, or a thought, is
+// no answer.
+func TestHiddenTextOfTheLastRoundIsNoAnswer(t *testing.T) {
+	for _, hidden := range []string{`<|tool_call>call:echo{}<tool_call|>`, "<think>hm</think>"} {
+		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+			{toolCallChunk(0, "call_1", "echo", `{}`)},
+			{toolCallChunk(0, "call_2", "echo", `{}`)},
+			{textChunk(hidden), toolCallChunk(0, "call_3", "echo", `{}`)},
+			{textChunk("Намерих две книги.")},
+		}}
+		o := newGenerateOrchestrator(mock, &fakeToolRegistry{result: "ok"})
+
+		content, _, err := o.generateResponse(t.Context(),
+			[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "hi"}}, []openai.Tool{{Type: openai.ToolTypeFunction}}, nil)
+
+		require.NoError(t, err)
+		assert.Equal(t, "Намерих две книги.", sanitizeAssistantText(content), hidden)
+	}
+}
+
+// The words of a round that still asks for tools after the rounds ran out were written after the
+// results: they may be the whole answer, and a second one would repeat it.
+func TestWordsOfTheLastRoundAreNotAnsweredAgain(t *testing.T) {
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{textChunk("Проверявам. "), toolCallChunk(0, "call_1", "echo", `{}`)},
+		{toolCallChunk(0, "call_2", "echo", `{}`)},
+		{textChunk("Намерих две книги."), toolCallChunk(0, "call_3", "echo", `{}`)},
+		{textChunk("Намерих две книги, пак.")},
+	}}
+	o := newGenerateOrchestrator(mock, &fakeToolRegistry{result: "ok"})
+
+	content, executed, err := o.generateResponse(t.Context(),
+		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "hi"}}, []openai.Tool{{Type: openai.ToolTypeFunction}}, nil)
+
+	require.NoError(t, err)
+	assert.Len(t, executed, maxToolRounds)
+	assert.Len(t, mock.Requests, maxToolRounds+1)
+	assert.Equal(t, "Проверявам. Намерих две книги.", content)
+}
+
+// A preamble and then nothing the user can see: the honest answer follows it.
+func TestAPreambleAndNoAnswerEndsWithTheHonestOne(t *testing.T) {
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{textChunk("Проверявам сега…"), toolCallChunk(0, "call_1", "echo", `{}`)},
+		{toolCallChunk(0, "call_2", "echo", `{}`)},
+		{toolCallChunk(0, "call_3", "echo", `{}`)},
+		{textChunk(`<|tool_call>call:echo{}<tool_call|>`)},
+	}}
+	o := newGenerateOrchestrator(mock, &fakeToolRegistry{result: "ok"})
+	var streamed strings.Builder
+
+	content, _, err := o.generateResponse(t.Context(),
+		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "hi"}}, []openai.Tool{{Type: openai.ToolTypeFunction}},
+		func(delta, _ string) error { streamed.WriteString(delta); return nil })
+
+	require.NoError(t, err)
+	assert.Equal(t, "Проверявам сега…\n\n"+stuckAnswer, sanitizeAssistantText(content))
+	assert.Equal(t, content, streamed.String())
+}
+
 func TestAnAnswerWithWordsIsLeftAloneAfterTools(t *testing.T) {
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", "echo", `{}`)},

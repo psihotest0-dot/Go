@@ -594,6 +594,9 @@ func (o *Orchestrator) runRounds(
 	// for the text of the file (4 of about 30 turns in the live acceptance, 2026-11-14).
 	// As with the forced first round, only these tools are offered and a call is required.
 	asked := require
+	// lastRound is what the model wrote in the round the rounds for tools ran out in, next to the
+	// calls that are not run any more.
+	lastRound := ""
 	for {
 		req := o.chatRequest(messages, active)
 		switch {
@@ -648,9 +651,11 @@ func (o *Orchestrator) runRounds(
 			rounds = max(rounds, maxToolRounds+planned)
 		}
 		if toolRounds >= rounds && !unlock {
+			lastRound = sanitizeAssistantText(result.content)
 			slog.WarnContext(ctx, "tool round limit reached, answering without further tools",
 				"rounds", toolRounds,
-				"pending_tool_calls", len(result.toolCalls))
+				"pending_tool_calls", len(result.toolCalls),
+				"last_round_chars", utf8.RuneCountInString(lastRound))
 			break
 		}
 
@@ -691,28 +696,43 @@ func (o *Orchestrator) runRounds(
 		}
 	}
 
-	// The model asked for tools but never produced prose. Ask again with tools
-	// disabled so it has to answer in text. The tool results are already part of
-	// the conversation, so nothing is repeated here: an earlier version appended
-	// them a second time, which doubled the prompt of the final call.
-	if strings.TrimSpace(assistantContent.String()) == "" {
-		last := append(slices.Clone(messages), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: roundsOverNote})
-		result, err := o.streamWithRescue(ctx, o.chatRequest(last, nil), onDelta)
-		assistantContent.WriteString(result.content)
-		if err != nil {
+	// The rounds for tools ran out (this point is reached only then: an answer returns above).
+	// What counts as an answer is what the user can see of the last round, written after the
+	// results of the last tools: "Проверявам сега…" of an earlier round is not one, and with the
+	// whole turn looked at it was all the user got (found 2026-12-03). Words in the last round
+	// are left alone, they may be the whole answer.
+	if lastRound != "" {
+		return assistantContent.String(), executed, nil
+	}
+	say := func(text string) error {
+		assistantContent.WriteString(text)
+		if onDelta == nil {
+			return nil
+		}
+		return onDelta(text, "")
+	}
+	if sanitizeAssistantText(assistantContent.String()) != "" {
+		if err := say("\n\n"); err != nil {
 			return assistantContent.String(), executed, err
 		}
 	}
 
-	// The rounds for tools ran out (this point is reached only then: an answer returns above)
-	// and what is left is nothing the user can see - the model wrote the next call as text,
-	// and the filter removes that. Say so.
-	if sanitizeAssistantText(assistantContent.String()) == "" {
-		assistantContent.WriteString(stuckAnswer)
-		if onDelta != nil {
-			if err := onDelta(stuckAnswer, ""); err != nil {
-				return assistantContent.String(), executed, err
-			}
+	// The model asked for tools but never produced prose. Ask again with tools
+	// disabled so it has to answer in text. The tool results are already part of
+	// the conversation, so nothing is repeated here: an earlier version appended
+	// them a second time, which doubled the prompt of the final call.
+	last := append(slices.Clone(messages), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: roundsOverNote})
+	result, err := o.streamWithRescue(ctx, o.chatRequest(last, nil), onDelta)
+	assistantContent.WriteString(result.content)
+	if err != nil {
+		return assistantContent.String(), executed, err
+	}
+
+	// What is left is nothing the user can see - the model wrote the next call as text, and the
+	// filter removes that. Say so.
+	if sanitizeAssistantText(result.content) == "" {
+		if err := say(stuckAnswer); err != nil {
+			return assistantContent.String(), executed, err
 		}
 	}
 
