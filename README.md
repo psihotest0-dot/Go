@@ -48,7 +48,7 @@ The pipeline implements:
 2. **State Management**: Facts change atomically within a single SQL transaction: a memory is `candidate` or `active`. If a new fact contradicts an older one explicitly, the older one is deleted and the new one becomes `active` (said again later, the old fact is stored anew). Until 2026-11-14 a replaced fact stayed as `superseded`, out of every search; migration 00029 deleted those rows and removed the status.
 3. **Concurrency**: Implements PostgreSQL advisory locks using explicit `conn` handles and `crc32(UUID)` keys to prevent concurrent workers processing the same user's memory tree.
    *Warning: Session-level advisory locks do not work properly when used with PgBouncer in transaction pooling mode.*
-4. **Distillation** (`ENABLE_DISTILLATION`, on by default): after a book is ingested, the LLM writes concept summaries of it in the background. This is slow (it can take days for a large library) and shares the model with the chat through the background share of the slots (`LLM_BACKGROUND_SLOTS`).
+4. **Distillation** (`ENABLE_DISTILLATION`, on by default): after a book is ingested, the LLM writes concept summaries of it in the background. This is slow (it can take days for a large library) and shares the model with the chat through the background share of the slots (`LLM_BACKGROUND_SLOTS`). A job that a shutdown stops goes on later with the parts that have no summary yet. "До къде стигна дистилацията на файловете" in the chat tells how far it is (`STATUS_ANSWER_ENABLED`).
 
 ### Vector Search
 Retrieval operates via **Hybrid Search**, combining:
