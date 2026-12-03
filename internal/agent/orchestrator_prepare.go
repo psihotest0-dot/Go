@@ -109,6 +109,10 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		if turn.statusAnswerText() == "" {
 			turn.setStatusAnswer(o.yesAfterServerNotice(ctx, userID, req.SessionID, req.Content, chatCtx.History))
 		}
+		// "До къде стигна дистилацията на файловете?": before "докъде стигна" of other work (distillation_answer.go).
+		if turn.statusAnswerText() == "" {
+			turn.setStatusAnswer(o.distillationAnswer(ctx, userID, req.Content, chatCtx.History))
+		}
 		if turn.statusAnswerText() == "" {
 			turn.setStatusAnswer(o.statusAnswerFor(ctx, userID, req.Content, chatCtx.History, chatCtx.HistoryAt, statusPlan))
 		}

@@ -95,6 +95,9 @@ type Orchestrator struct {
 	explainDossier, explainCloud bool
 	// statusAnswer is STATUS_ANSWER_ENABLED: "успя ли?" is answered by the code (status_answer.go).
 	statusAnswer bool
+	// distillation reads how far the distillation of the files is (distillation_answer.go); nil: the
+	// model answers.
+	distillation distillationReader
 	// helpAnswer is HELP_ANSWER_ENABLED: "какво можеш?" is answered by the code (help_answer.go).
 	helpAnswer bool
 	// reminders: the reminders of the chat (reminder_answer.go); nil means off.

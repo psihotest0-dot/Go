@@ -268,6 +268,9 @@ func run() error {
 	}
 	if cfg.StatusAnswerEnabled {
 		orchestrator.WithStatusAnswer()
+		orchestrator.WithDistillationStatus(func(ctx context.Context, userID uuid.UUID, since time.Time) ([]jobs.DistillationFile, error) {
+			return jobs.DistillationProgress(ctx, database, userID, since)
+		})
 		logger.Info("the answer to a question about the work comes from the code")
 	}
 	if cfg.HelpAnswerEnabled {

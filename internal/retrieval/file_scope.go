@@ -193,6 +193,9 @@ func matchFilesLike(files []NamedFile, name string) []NamedFile {
 	return out
 }
 
+// MatchFilesLike is matchFilesLike for a caller that has the files already.
+func MatchFilesLike(files []NamedFile, name string) []NamedFile { return matchFilesLike(files, name) }
+
 // containsEveryWord tells whether every word of want is one of words, or the start of one of them
 // when it is minWordPrefixRunes letters or longer.
 func containsEveryWord(words, want []string) bool {

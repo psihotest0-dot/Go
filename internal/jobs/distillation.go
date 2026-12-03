@@ -92,8 +92,13 @@ func replyLogFields(resp openai.ChatCompletionResponse) []any {
 // finished file) and the startup scan (to find an unfinished one) both ask this,
 // so they cannot disagree.
 func distillationTarget(rawChunks int) int {
-	batches := (rawChunks + distillationBatchSize - 1) / distillationBatchSize
-	return batches * 8 / 10
+	return distillationBatches(rawChunks) * 8 / 10
+}
+
+// distillationBatches is how many batches, each of which becomes one summary, a file with
+// rawChunks raw chunks has.
+func distillationBatches(rawChunks int) int {
+	return (rawChunks + distillationBatchSize - 1) / distillationBatchSize
 }
 
 // distillationNeeded reports whether a file still has to be distilled.
