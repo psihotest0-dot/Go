@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -47,10 +48,22 @@ const (
 	maxPinMessageRunes = 200
 	// pinChoiceListed is how many books of a name the answer lists to choose from.
 	pinChoiceListed = 8
+	// maxPinNameRunes: a name written as an answer to the question which book is short, and
+	// maxPinNameWords is how many words it may have to be taken for one when nothing else in it
+	// says so and no book has it.
+	maxPinNameRunes = 100
+	maxPinNameWords = 3
 )
 
-// pinChoiceIntro begins the answer that lists the books of a name; a number after it picks one.
-const pinChoiceIntro = "Има няколко книги с "
+// The answers of the code that a name of a book answers (pinNameAfter), by how they begin.
+const (
+	// pinChoiceIntro begins the answer that lists the books of a name; a number after it picks one.
+	pinChoiceIntro = "Има няколко книги с "
+	// pinWhichIntro begins the question which book to pin.
+	pinWhichIntro = "Коя книга да закача към разговора?"
+	// pinNotFoundIntro begins the answer that no book has the name.
+	pinNotFoundIntro = "Не намерих в библиотеката книга с "
+)
 
 var (
 	// pinRequest: "закачи книгата …", "закачи към разговора …", "pin the book …". What comes after
@@ -68,17 +81,25 @@ var (
 		`(?:откачи|unpin)(?:\s+(?:книгата|я|нея|го|the\s+book|it))?(?:\s+(?:от|from)\s+(?:този\s+|this\s+)?(?:разговора|чата|conversation|chat))?|` +
 		`махни\s+закачената\s+книга` +
 		`)[\s.!]*$`)
-	// pinQuestion: "коя книга е закачена?", "има ли закачена книга?".
-	pinQuestion = regexp.MustCompile(`(?i)^\s*(?:` +
-		`коя\s+книга\s+е\s+закачена|има\s+ли\s+закачена\s+книга|закачена\s+ли\s+е\s+(?:някоя\s+)?книга|` +
-		`which\s+book\s+is\s+pinned|is\s+(?:a|any)\s+book\s+pinned` +
-		`)[\s?!.]*$`)
+	// pinQuestion: "коя книга е закачена?", "има ли закачена книга?", and after a request "закачи ли
+	// я?", "закачена ли е?", "успя ли да я закачиш?" - the model answered these from what it had said
+	// itself ("Да, тя е в контекста", 2026-11-29 17:11, with nothing pinned).
+	pinQuestion = regexp.MustCompile(`(?i)^\s*(?:(?:а|и|ами|е|добре)[,\s]+)?(?:` +
+		`коя\s+книга\s+(?:е\s+закачена|закачи)|има\s+ли\s+закачена\s+книга|` +
+		`закачена\s+ли\s+е(?:\s+вече)?(?:\s+(?:(?:някоя|тази)\s+)?книга(?:та)?(?:\s.{1,100})?)?|` +
+		`(?:книгата\s+)?(?:закачи|закачила)\s+ли(?:\s+си)?(?:\s+(?:я|го|се))?(?:\s+вече)?(?:\s+книгата(?:\s.{1,100})?)?|` +
+		`успя\s+ли\s+да\s+(?:я\s+|го\s+)?закачиш(?:\s+(?:я|книгата(?:\s.{1,100})?))?|` +
+		`which\s+book\s+(?:is\s+pinned|did\s+you\s+pin)|is\s+(?:a|any)\s+book\s+pinned|is\s+(?:it|the\s+book)\s+pinned|` +
+		`did\s+you\s+pin\s+(?:it|the\s+book)` +
+		`)(?:\s+(?:към|в|на|to)\s+(?:този\s+|this\s+)?(?:разговора?|чата?|conversation|chat))?[\s?!.]*$`)
 	// pinChoiceNumber: the number of a book of the list ("2", "2.", "номер 2").
 	pinChoiceNumber = regexp.MustCompile(`(?i)^\s*(?:номер\s+|№\s*)?(\d{1,2})[.)]?\s*$`)
 	// pinChoiceLine: a line of that list, "2. <the whole name>".
 	pinChoiceLine = regexp.MustCompile(`(?m)^(\d{1,2})\. (.+)$`)
 	// pinNameQuotes are the quotes around a name.
 	pinNameQuotes = "„“”\"'«»‘’ "
+	// latinLetter: a name in Latin letters, as most of the books of the library have.
+	latinLetter = regexp.MustCompile(`[A-Za-z]`)
 
 	// pinnedSmallTalk: a greeting, "как си?" and the like - not a question to the book.
 	pinnedSmallTalk = regexp.MustCompile(`(?i)^\s*(?:(?:здравей|здравейте|здрасти|привет|добро\s+утро|добър\s+ден|добър\s+вечер|лека\s+нощ|чао|hi|hello|hey|good\s+(?:morning|evening|night))[\s,!.]*)*` +
@@ -135,12 +156,17 @@ func (o *Orchestrator) bookPinAnswer(ctx context.Context, userID uuid.UUID, sess
 	}
 	name, bare, ok := pinNameOf(message)
 	if !ok {
-		return ""
+		// "Artificial Intelligence" after "Коя книга да закача?". With no book of that name the other
+		// answers of the code come first (pinNameNotFound).
+		if name, _ = pinNameAfter(message, history); name == "" {
+			return ""
+		}
+		bare = true
 	}
 	if name == "" || pinThis.MatchString(name) {
 		book, found := o.earlierBook(ctx, userID, earlier)
 		if !found {
-			return "Коя книга да закача към разговора? Напиши „закачи книгата <име>“ (стига и част от името) или я избери от менюто ⊕ → „Закачи книга“ във Flet."
+			return pinWhichIntro + " Напиши името ѝ (стига и част от него) или я избери от менюто ⊕ → „Закачи книга“ във Flet."
 		}
 		return o.pinBook(ctx, userID, session, book, false)
 	}
@@ -157,8 +183,7 @@ func (o *Orchestrator) bookPinAnswer(ctx context.Context, userID uuid.UUID, sess
 		// "закачи Python Cookbook" with no book of that name: not a request to pin.
 		return ""
 	case len(files) == 0:
-		metrics.SessionBookPins.WithLabelValues("not_found").Inc()
-		return fmt.Sprintf("Не намерих в библиотеката книга с „%s“ в името. Напиши друга част от името или избери книгата от менюто ⊕ → „Закачи книга“ във Flet.", name)
+		return pinNotFound(name)
 	case len(files) == 1:
 		return o.pinBook(ctx, userID, session, files[0], false)
 	}
@@ -174,6 +199,67 @@ func (o *Orchestrator) bookPinAnswer(ctx context.Context, userID uuid.UUID, sess
 	}
 	b.WriteString("Напиши номера на книгата, която да закача, или по-точно името ѝ.")
 	return b.String()
+}
+
+// pinNotFound is the answer that no book of the library has the name.
+func pinNotFound(name string) string {
+	metrics.SessionBookPins.WithLabelValues("not_found").Inc()
+	return fmt.Sprintf("%s„%s“ в името, затова не закачих нищо. Напиши друга част от името или избери книгата от менюто ⊕ → „Закачи книга“ във Flet.", pinNotFoundIntro, name)
+}
+
+// pinNameNotFound is the answer to a name that no book has, written after the question which book
+// to pin, "" for any other message. It is asked after the other answers of the code: "покажи
+// сметките" there is no name of a book. Left to the model such a message is answered "ще я закача",
+// and nothing is pinned (2026-11-29).
+func (o *Orchestrator) pinNameNotFound(message string, history []openai.ChatCompletionMessage) string {
+	if o.db == nil || o.retrieval == nil {
+		return ""
+	}
+	name, sure := pinNameAfter(message, history)
+	if !sure {
+		return ""
+	}
+	return pinNotFound(name)
+}
+
+// pinNameAfter is the name in a short message right after an answer of the code that asks for the
+// name of a book to pin, "" when the message is something else. Whether the library has the book is
+// for the caller; sure tells that even a name no book has is one - it is in Latin letters or quotes
+// or comes after the word for a book, or is a few words after the question itself - and not a
+// question or something else the person wants now.
+func pinNameAfter(message string, history []openai.ChatCompletionMessage) (name string, sure bool) {
+	answer, ok := answerBeforeLast(history)
+	asked := strings.HasPrefix(answer, pinWhichIntro) || strings.HasPrefix(answer, pinChoiceIntro)
+	if !ok || (!asked && !strings.HasPrefix(answer, pinNotFoundIntro)) {
+		return "", false
+	}
+	message = strings.TrimSpace(message)
+	latin := latinLetter.MatchString(message)
+	switch {
+	case message == "" || utf8.RuneCountInString(message) > maxPinNameRunes,
+		pinChoiceNumber.MatchString(message), adaptiveFullRegex.MatchString(message),
+		isNo(message), isStop(message), isYes(message) && !latin: // "Go Programming" begins with a yes
+		return "", false
+	}
+	name, bare, isRequest := pinNameOf(message)
+	if !isRequest {
+		// The same words around the name as in a request.
+		name, bare, _ = pinNameOf("закачи " + message)
+	}
+	if name == "" || pinThis.MatchString(name) {
+		return "", false
+	}
+	sure = !bare || latin || strings.ContainsAny(message, "„“”\"«»") || (asked && len(strings.Fields(name)) <= maxPinNameWords)
+	if strings.HasSuffix(message, "?") || startsWithQuestionWord(message) {
+		sure = false
+	}
+	return name, sure
+}
+
+// startsWithQuestionWord tells whether the first word of the message is one of questionWords.
+func startsWithQuestionWord(message string) bool {
+	fields := strings.Fields(strings.ToLower(message))
+	return len(fields) > 0 && slices.Contains(questionWords, strings.Trim(fields[0], ",.!?"))
 }
 
 // pinChoiceOf is the whole name of the book a number picks from the list of the answer before

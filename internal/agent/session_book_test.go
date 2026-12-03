@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -65,6 +66,90 @@ func TestUnpinAndPinQuestionWords(t *testing.T) {
 		assert.True(t, pinQuestion.MatchString(m), m)
 	}
 	assert.False(t, pinQuestion.MatchString("коя книга е най-добра?"))
+}
+
+// Whether the book was pinned is asked in many words, and the model answers from what it has said.
+func TestPinQuestionAfterARequest(t *testing.T) {
+	for _, m := range []string{
+		"закачи ли я?", "Закачи ли?", "закачи ли книгата", "закачи ли книгата Artificial Intelligence?", "закачи ли се?",
+		"закачила ли си я?", "книгата закачи ли се?", "а закачи ли я към разговора?", "закачи ли я вече?",
+		"закачена ли е?", "закачена ли е вече?", "закачена ли е книгата Python Cookbook?", "закачена ли е тази книга",
+		"закачена ли е към този разговор?", "успя ли да я закачиш?", "успя ли да закачиш книгата?", "коя книга закачи?",
+		"is it pinned?", "did you pin the book?", "which book did you pin?",
+	} {
+		assert.True(t, pinQuestion.MatchString(m), m)
+	}
+	for _, m := range []string{
+		"закачи ли колата на ремонт?", "закачи книгата Python Cookbook", "закачи я", "закачена ли е картината?",
+		"успя ли?", "успя ли да прочетеш книгата?", "закачи ли обявата и какво каза шефът?", "did you pin the photo?",
+	} {
+		assert.False(t, pinQuestion.MatchString(m), m)
+	}
+}
+
+// answerThen is a conversation whose last answer is answer and whose last message is message.
+func answerThen(answer, message string) []openai.ChatCompletionMessage {
+	return []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleUser, Content: "закачи книгата в разговора"},
+		{Role: openai.ChatMessageRoleAssistant, Content: answer},
+		{Role: openai.ChatMessageRoleUser, Content: message},
+	}
+}
+
+func TestPinNameAfter(t *testing.T) {
+	which := pinWhichIntro + " Напиши името ѝ."
+	list := pinChoiceIntro + "„python“ в името:\n1. Python Cookbook.pdf\n2. Python Crash Course.pdf\nНапиши номера."
+	notFound := pinNotFoundIntro + "„Pithon“ в името, затова не закачих нищо."
+	cases := []struct {
+		answer, message, name string
+		sure                  bool
+	}{
+		{which, "Artificial Intelligence", "Artificial Intelligence", true},
+		{which, "книгата Artificial Intelligence към разговора.", "Artificial Intelligence", true},
+		{which, "„Дао дъ дзин“", "Дао дъ дзин", true},
+		{which, "Сенека", "Сенека", true},
+		{which, "закачи Сенека", "Сенека", true},
+		{which, "книгата за силата на навика от онзи автор", "за силата на навика от онзи автор", true},
+		{which, "разкажи ми виц за двама програмисти", "разкажи ми виц за двама програмисти", false},
+		{which, "Go Programming", "Go Programming", true},
+		{which, "какво е pinning?", "какво е pinning", false},
+		{which, "Какво е това", "Какво е това", false},
+		{list, "crash course", "crash course", true},
+		{notFound, "Python Cookbook", "Python Cookbook", true},
+		{notFound, "Сенека", "Сенека", false},
+		{which, "2", "", false},
+		{which, "не", "", false},
+		{which, "няма нужда", "", false},
+		{which, "стоп", "", false},
+		{which, "да", "", false},
+		{which, "хайде", "", false},
+		{which, "благодаря", "", false},
+		{which, "тази книга", "", false},
+		{which, "Сенека\nи още нещо", "", false},
+		{which, "книга " + longName(), "", false},
+		{which, strings.Repeat("Python ", 20), "", false},
+		{notFound, "„Дао дъ дзин“", "Дао дъ дзин", true},
+		{which, "Python Cookbook?", "Python Cookbook", false},
+		{"Коя книга искаш да прочета?", "Artificial Intelligence", "", false},
+		{"Има няколко книги, които ми харесват.", "Artificial Intelligence", "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.message, func(t *testing.T) {
+			name, sure := pinNameAfter(c.message, answerThen(c.answer, c.message))
+			assert.Equal(t, c.name, name)
+			assert.Equal(t, c.sure, sure)
+		})
+	}
+
+	name, _ := pinNameAfter("Сенека", []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleAssistant, Content: which},
+		{Role: openai.ChatMessageRoleUser, Content: "няма значение"},
+		{Role: openai.ChatMessageRoleAssistant, Content: "Добре."},
+		{Role: openai.ChatMessageRoleUser, Content: "Сенека"},
+	})
+	assert.Equal(t, "", name, "the question is an answer ago")
+	name, _ = pinNameAfter("Сенека", nil)
+	assert.Equal(t, "", name)
 }
 
 // pinnedTurn is the state of a turn of a conversation pinned to a book.
@@ -271,6 +356,80 @@ func TestTheWordsPinListAndUnpinTheBook(t *testing.T) {
 	// Another conversation has its own pin.
 	assert.Contains(t, o.bookPinAnswer(ctx, e.userID, "other", "закачи книгата сенека", nil, earlierAnswer{}), "Закачих")
 	assert.Equal(t, "", pinned())
+}
+
+// The name written as an answer to the question which book pins it (2026-11-29 17:10: it went to the
+// model, which said that it pins, and nothing was pinned).
+func TestANameAfterTheQuestionPinsTheBook(t *testing.T) {
+	e := newToolEnv(t)
+	e.book(t, "Python Cookbook, 3rd Edition.pdf", 1)
+	e.book(t, "Python Crash Course.pdf", 1)
+	e.book(t, "Сенека - Писма.pdf", 1)
+	o := bookOrchestrator(e)
+	ctx := context.Background()
+	say := func(answer, message string) (first, last string) {
+		history := answerThen(answer, message)
+		return o.bookPinAnswer(ctx, e.userID, "s", message, history, earlierAnswer{}), o.pinNameNotFound(message, history)
+	}
+	pinned := func() string {
+		b, ok := o.sessionBook(ctx, e.userID, "s")
+		if !ok {
+			return ""
+		}
+		return b.Name
+	}
+
+	which := o.bookPinAnswer(ctx, e.userID, "s", "закачи книгата в разговора", nil, earlierAnswer{})
+	require.True(t, strings.HasPrefix(which, pinWhichIntro), which)
+
+	first, _ := say(which, "сенека")
+	assert.Contains(t, first, "📌 Закачих „Сенека - Писма.pdf“ към този разговор")
+	assert.Equal(t, "Сенека - Писма.pdf", pinned())
+	first, _ = say("Добре.", "Python Crash")
+	assert.Equal(t, "", first, "no question before it")
+	assert.Equal(t, "Сенека - Писма.pdf", pinned())
+
+	list, _ := say(which, "Python")
+	require.True(t, strings.HasPrefix(list, pinChoiceIntro), list)
+	assert.Equal(t, "Сенека - Писма.pdf", pinned(), "a list pins nothing")
+	first, _ = say(list, "crash course")
+	assert.Contains(t, first, "Закачих „Python Crash Course.pdf“")
+
+	first, last := say(which, "Artificial Inteligence")
+	assert.Equal(t, "", first, "the other answers of the code come first")
+	require.True(t, strings.HasPrefix(last, pinNotFoundIntro+"„Artificial Inteligence“"), last)
+	assert.Contains(t, last, "не закачих нищо")
+	first, _ = say(last, "Cookbook")
+	assert.Contains(t, first, "Закачих „Python Cookbook, 3rd Edition.pdf“")
+
+	for _, m := range []string{"какво е Python?", "разкажи ми виц за двама програмисти", "не", "благодаря"} {
+		first, last = say(which, m)
+		assert.Equal(t, "", first+last, m)
+	}
+	assert.Equal(t, "Python Cookbook, 3rd Edition.pdf", pinned())
+}
+
+// The turn itself: that no book has the name is the last word of the code, after its other answers.
+func TestTheTurnSaysThatNoBookHasTheName(t *testing.T) {
+	e := newAttachmentEnv(t)
+	e.book(t, "Сенека - Писма.pdf", 1)
+	o := orchestratorWith(t, e, answeringModel()).WithHelpAnswer()
+	ask := func(session, message string) string {
+		for _, m := range answerThen(pinWhichIntro+" Напиши името ѝ.", message) {
+			storeTurnMessages(t, e, session, [2]string{m.Role, m.Content})
+		}
+		prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: session, Content: message}, false)
+		require.NoError(t, err)
+		return prep.turn.statusAnswerText()
+	}
+	assert.Contains(t, ask("a", "Artificial Intelligence"), pinNotFoundIntro+"„Artificial Intelligence“")
+	assert.Contains(t, ask("b", "сенека"), "Закачих „Сенека - Писма.pdf“")
+	assert.Contains(t, ask("c", "закачена ли е?"), "няма закачена книга")
+	help := ask("d", "какво можеш")
+	assert.NotEmpty(t, help)
+	assert.NotContains(t, help, pinNotFoundIntro)
+	help = ask("e", "покажи какво можеш")
+	assert.NotContains(t, help, pinNotFoundIntro)
 }
 
 // "Закачи тази книга" after an answer from a book pins that book.

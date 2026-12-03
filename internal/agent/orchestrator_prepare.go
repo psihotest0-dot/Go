@@ -132,6 +132,10 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		if turn.statusAnswerText() == "" {
 			turn.setStatusAnswer(o.reminderAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History, false))
 		}
+		// A name no book has, after "Коя книга да закача?" (session_book.go).
+		if turn.statusAnswerText() == "" {
+			turn.setStatusAnswer(o.pinNameNotFound(req.Content, chatCtx.History))
+		}
 	}
 	if plan.hasText() {
 		turn.markExternal(sourceAttachments)
