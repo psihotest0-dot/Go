@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
 
@@ -158,6 +159,12 @@ scan:
 			// byte per iteration, which made long runs of '<' quadratic.
 			if len(f.buffer) > streamFilterMaxBuffered {
 				cut := len(f.buffer) - streamFilterMaxBuffered
+				// Never inside a letter: each piece becomes a JSON frame of its own, and the two
+				// halves of a Cyrillic letter would be shown as two U+FFFD. Forward, so that the
+				// buffer keeps its bound.
+				for cut < len(f.buffer) && !utf8.RuneStart(f.buffer[cut]) {
+					cut++
+				}
 				out.WriteString(f.buffer[:cut])
 				f.buffer = f.buffer[cut:]
 			}

@@ -3,6 +3,7 @@ package agent
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestStreamFilter(t *testing.T) {
@@ -169,5 +170,43 @@ func TestFirstMarkerIsTheEarliestOfTheClosers(t *testing.T) {
 	}
 	if s, e := firstMarker("nothing here", streamFilterDSMLClose); s != -1 || e != 0 {
 		t.Errorf("no marker: got %d, %d", s, e)
+	}
+}
+
+// A "<" that opens no tag is flushed in pieces, and each piece is a JSON frame of its own: half a
+// Cyrillic letter in it is shown as U+FFFD. Every size of chunk from every start is tried - with an
+// unlucky pick of one size the two-byte letters hide it (2026-12-03: 243 of 630 such streams broke).
+func TestStreamFilterNeverCutsALetter(t *testing.T) {
+	texts := []string{
+		"Ако x < 5 тогава стойността е малка и продължаваме нататък с обяснението на кода.",
+		"Ако x <десет то е малко и продължаваме нататък с обяснението на кода.",
+		"for i := 0; i < len(списък); i++ обхожда всички елементи на списъка един по един",
+		"a < b, три байта „“ … и четири 🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂 накрая",
+	}
+	for _, text := range texts {
+		runes := []rune(text)
+		for size := 1; size <= 14; size++ {
+			for start := 0; start < size; start++ {
+				filter := &streamFilter{}
+				var out strings.Builder
+				show := func(piece string) {
+					if !utf8.ValidString(piece) {
+						t.Fatalf("a letter was cut: piece %q of %q (chunks of %d, start %d)", piece, text, size, start)
+					}
+					out.WriteString(piece)
+				}
+				show(filter.Process(string(runes[:start])))
+				for i := start; i < len(runes); i += size {
+					show(filter.Process(string(runes[i:min(i+size, len(runes))])))
+					if len(filter.buffer) > streamFilterMaxBuffered {
+						t.Fatalf("the buffer holds %d bytes", len(filter.buffer))
+					}
+				}
+				show(filter.Flush())
+				if out.String() != text {
+					t.Fatalf("got %q, want %q (chunks of %d, start %d)", out.String(), text, size, start)
+				}
+			}
+		}
 	}
 }
