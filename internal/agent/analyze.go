@@ -311,8 +311,9 @@ func analysisFile(files []attachments.File, message string) (attachments.File, b
 }
 
 // analysisNote is the note of a turn of the button "Анализ", or the answer of the code when there
-// is no file to analyse. shown are the names of the attached files the prompt shows in full.
-func (o *Orchestrator) analysisNote(ctx context.Context, userID uuid.UUID, session, message string, shown map[string]bool) (note, answer string) {
+// is no file to analyse. shown are the names of the attached files the prompt shows in full; byWords:
+// the analysis was asked for in words, without the button (analyze_words.go).
+func (o *Orchestrator) analysisNote(ctx context.Context, userID uuid.UUID, session, message string, shown map[string]bool, byWords bool) (note, answer string) {
 	if o.attachments == nil {
 		return "", modeOffText(ModeAnalyze)
 	}
@@ -358,7 +359,7 @@ func (o *Orchestrator) analysisNote(ctx context.Context, userID uuid.UUID, sessi
 		parts, unseen = splitParts(lines, analyzeDocTokens)
 		o.readParts(ctx, file.Name, lines, parts)
 	}
-	return analysisText(file, topic, books, shown[file.Name], parts, unseen), ""
+	return analysisText(file, topic, books, shown[file.Name], parts, unseen, byWords), ""
 }
 
 // analysisText is the note itself.
@@ -474,10 +475,14 @@ func partsText(name string, lines []string, parts []docPart, unseen int) string 
 	return b.String()
 }
 
-func analysisText(file attachments.File, topic docTopic, books []bookPassages, inPrompt bool, parts []docPart, unseen int) string {
+func analysisText(file attachments.File, topic docTopic, books []bookPassages, inPrompt bool, parts []docPart, unseen int, byWords bool) string {
 	var b strings.Builder
 	subject := strings.Join(slices.DeleteFunc(append([]string{topic.Language}, topic.Keywords...), func(s string) bool { return s == "" }), ", ")
-	fmt.Fprintf(&b, "[Note for the answer: the person pressed the button \"Анализ\" - analyse the attached file %q (%d lines; subject: %s, %s).", file.Name, file.Lines, topic.Category, subject)
+	asked := `the person pressed the button "Анализ"`
+	if byWords {
+		asked = "the person asked for an analysis by the books"
+	}
+	fmt.Fprintf(&b, "[Note for the answer: %s - analyse the attached file %q (%d lines; subject: %s, %s).", asked, file.Name, file.Lines, topic.Category, subject)
 	if inPrompt {
 		b.WriteString(" Its text is above, in the attached files.")
 	} else {

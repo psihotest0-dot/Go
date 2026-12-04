@@ -189,22 +189,16 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	} else if req.Mode == ModeAnalyze {
 		// The button of the analysis has no tool to require: the code finds the document and the
 		// books of its subject and gives them to the model next to the message (analyze.go).
-		shown := map[string]bool{}
-		for _, f := range plan.files {
-			shown[f.Name] = f.Inline != ""
-		}
-		note, answer := o.analysisNote(ctx, userID, req.SessionID, req.Content, shown)
-		if answer != "" {
-			turn.setStatusAnswer(answer)
-		} else {
-			turn.setMode(ModeAnalyze)
-			chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
-		}
+		chatCtx.History = o.analyse(ctx, userID, req.SessionID, req.Content, plan.files, false, turn, chatCtx.History)
 	} else if req.Mode == "" && turn.statusAnswerText() == "" {
-		// A question about the whole of an attached file the conversation cannot hold: the code reads
-		// it in parts, as "Анализ" does (attachment_whole.go). No reading is forced: with the note the
-		// message is longer than a question about a file (attachmentAskMaxRunes).
-		if note, name := o.wholeFileNote(ctx, userID, req.SessionID, req.Content, hidden); note != "" {
+		if len(plan.files) > 0 && asksToAnalyseByTheBooks(req.Content, attached) {
+			// "Как от всички книги ще го анализираш" with a file attached: the road of the button (P63,
+			// analyze_words.go). It forces nothing, so no plan either.
+			chatCtx.History = o.analyse(ctx, userID, req.SessionID, req.Content, plan.files, true, turn, chatCtx.History)
+		} else if note, name := o.wholeFileNote(ctx, userID, req.SessionID, req.Content, hidden); note != "" {
+			// A question about the whole of an attached file the conversation cannot hold: the code
+			// reads it in parts, as "Анализ" does (attachment_whole.go). No reading is forced: with the
+			// note the message is longer than a question about a file (attachmentAskMaxRunes).
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			turn.setWholeFile(name)
 		}

@@ -585,12 +585,34 @@ func mergePassages(limit int, lists ...[]retrieval.SearchResult) []retrieval.Sea
 	return merged
 }
 
+// attachedCodeSubject is the subject of the attached file of code a query only names (codeSubject),
+// or "".
+func (r *DefaultToolRegistry) attachedCodeSubject(ctx context.Context, userID uuid.UUID, query string) string {
+	query = strings.TrimSpace(query)
+	session := turnFrom(ctx).session()
+	// A query that is not the name of a file of code ("asyncio GUI") asks the store nothing.
+	if language, _ := languageOf(query); r.attachments == nil || session == "" || language == "" {
+		return ""
+	}
+	file, err := r.attachments.Find(ctx, userID, session, query)
+	if err != nil {
+		return ""
+	}
+	return codeSubject(file.Name, file.Content)
+}
+
 func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	query, err := searchQueryArg(ctx, "search_documents", args)
 	if err != nil {
 		return nil, err
 	}
 	queryEN, _ := stringArg(args, queryENArg)
+	// The name of an attached file of code is no subject: its language and packages are (code_language.go).
+	subjectOf := ""
+	if subject := r.attachedCodeSubject(ctx, userID, query); subject != "" {
+		slog.InfoContext(ctx, "a search for the name of an attached file searches its subject", "subject", subject)
+		subjectOf, query, queryEN = query, subject, ""
+	}
 	// A search about programming in a conversation with attached code gets the language of the
 	// code (code_language.go): the library has books on many languages.
 	if language := turnFrom(ctx).attachedLanguage(); language != "" {
@@ -702,6 +724,10 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 		// The model should know that these are the passages of that file only, not the
 		// best ones of the library.
 		out["searched_only_in_file"] = scope.Name
+	}
+	if subjectOf != "" {
+		// The model asked for the name of a file: it should know what was searched instead.
+		out["searched_for"] = fmt.Sprintf("%s (the subject of the attached file %s)", query, subjectOf)
 	}
 	return out, nil
 }
