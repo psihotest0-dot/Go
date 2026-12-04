@@ -54,7 +54,7 @@ func toMemoryDTO(m db.Memory) MemoryDTO {
 const (
 	// ScoreTypeDistance: the cosine distance between the question and the source,
 	// the unit the search limits are measured in (smaller is closer; the summaries
-	// that pass the limit are at 0.10-0.17). It is not a percentage: with the
+	// that pass the limit are at 0.10-0.14). It is not a percentage: with the
 	// embedding model in use even unrelated texts are at 0.15-0.30, so
 	// (1 - distance) * 100 gave 82-85 % for noise.
 	ScoreTypeDistance = "distance"

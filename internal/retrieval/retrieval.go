@@ -40,6 +40,15 @@ const (
 	// 47), because the text half of the search and the 400 candidates decide what is
 	// returned; 0.17 returns 0.3-0.5 of a passage less per question. Left at 0.20: a
 	// right passage that is dropped costs more than one the model ignores.
+	//
+	// 2026-12-04, 210 files (258 578 chunks), 93 questions the books answer (40 of them
+	// about the new books) and 43 messages they do not (plan item P85): the nearest
+	// chunk is at 0.062-0.189 and 0.111-0.199, so the limit still separates nothing,
+	// but right passages now lie beyond 0.16 too (17 of 37 at 0.16-0.17, 4 of 10 at
+	// 0.19). A right book among the first eight for 84 of 93 (the old 47: 44); limits
+	// from 0.16 to 0.25 and margins from 0 to 0.05 move that by 1-3. Kept. The misses
+	// are Bulgarian questions to English books; their English wording (query_en of
+	// search_documents) finds the right book for 8 of 8.
 	chunkMaxDistance = 0.20
 
 	// chunkCrossLanguageMargin is added to chunkMaxDistance for a chunk written in
@@ -68,6 +77,10 @@ const (
 	// right book among the first eight passages for 43 of 47 questions with them, 41
 	// without (42 and 40 among the first five); limits of 0.22 and 0.30 gave the same
 	// 42 and 43, 0.20 one less.
+	//
+	// 2026-12-04, 210 files: the nearest summary of all 93 questions the books answer is
+	// within 0.228; themes help the new questions (34 of 40 with them, 32 without) and
+	// not the old ones (50 and 51 of 53). Kept.
 	conceptMaxDistance = 0.25
 
 	// contextConceptMaxDistance is the limit for the summaries that go into the chat
@@ -89,7 +102,18 @@ const (
 	// a summary below 0.17, and 68 % of the summaries below 0.17 come from a right
 	// book (between 0.17 and 0.21 it is 24-57 %, the worst bucket 0.18-0.19). Kept. The sample
 	// of messages is small; look at it again if an unrelated idea turns up in a reply.
-	contextConceptMaxDistance = 0.17
+	//
+	// 2026-12-04, 210 files (51 790 summaries), plan item P85: the made-up messages were
+	// still beyond it (2 of 43 below 0.17), but the owner's real ones were not. Of 341
+	// real messages, 58 had a summary below 0.17 and about 2 of those were on topic (the
+	// rest: requests about links, files, code and the bot next to a summary of Go file
+	// handling, of a book's cover, or one that only says its text was too short - that
+	// one was the nearest to 20 of them); 19 stored answers had carried such a summary,
+	// 1 on topic. Below 0.14: 2 of the 341, the one on topic among them. Questions the
+	// books answer keep a right idea below 0.14 for 26 of 93 (45 below 0.17); their
+	// passages come from search_documents in any case. Lowered to 0.14. Re-measure on
+	// the real messages, not on made-up ones: they are much nearer to the summaries.
+	contextConceptMaxDistance = 0.14
 
 	// conceptMatchCount is how many concept summaries a search may return.
 	conceptMatchCount = 3

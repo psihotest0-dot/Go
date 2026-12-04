@@ -183,15 +183,18 @@ func (e *chunkEnv) contextSummaries(t *testing.T, question string) []string {
 
 // The summaries that go into the chat prompt must be close: the model weaves them
 // into its answer, so an unrelated one - which the books' hub summaries are for any
-// short remark, at 0.17-0.21 - does harm. 56 files measured on 2026-11-06.
+// short remark, at 0.17-0.21 - does harm. 56 files measured on 2026-11-06. With 210
+// files the owner's real messages - about links, files, code - reached summaries at
+// 0.14-0.17 that were not on topic (P85, 2026-12-04), so 0.15 stays out too.
 func TestSearchForContextKeepsOnlyCloseConceptSummaries(t *testing.T) {
 	e := newChunkEnv(t, []chunkSpec{
+		{text: "Summary at 0.13", distance: 0.13, chunkType: "concept_summary"},
 		{text: "Summary at 0.15", distance: 0.15, chunkType: "concept_summary"},
 		{text: "Summary at 0.20", distance: 0.20, chunkType: "concept_summary"},
 		{text: "Summary at 0.30", distance: 0.30, chunkType: "concept_summary"},
 	})
 
-	assert.Equal(t, []string{"Summary at 0.15"}, e.contextSummaries(t, "зюзюфлекс"))
+	assert.Equal(t, []string{"Summary at 0.13"}, e.contextSummaries(t, "зюзюфлекс"))
 }
 
 // The tool search takes the themes of summaries up to the wider limit: that is what
@@ -272,10 +275,10 @@ func TestSearchRawChunksWithoutAVectorMatchRecordsNoDistance(t *testing.T) {
 }
 
 // The search for the summaries of the prompt is measured on its own, after its
-// limit of 0.17.
+// limit of 0.14.
 func TestSearchForContextMeasuresTheNearestSummary(t *testing.T) {
 	e := newChunkEnv(t, []chunkSpec{
-		{text: "Summary at 0.15", distance: 0.15, chunkType: "concept_summary"},
+		{text: "Summary at 0.13", distance: 0.13, chunkType: "concept_summary"},
 		{text: "Summary at 0.12", distance: 0.12, chunkType: "concept_summary"},
 		{text: "Summary at 0.30", distance: 0.30, chunkType: "concept_summary"},
 	})

@@ -114,21 +114,21 @@ func TestLoadContextDoesNotRepeatTheProfileAndShowsDistances(t *testing.T) {
 	e.memory(t, "Ивайло се казва.", 5, 0.10)
 	e.memory(t, "малко уморен днес", 5, 0.12)
 	e.memory(t, "промени по един друг проект", 5, 0.20)
-	e.summaries(t, map[string]float64{"Close summary": 0.15, "Closer summary": 0.12, "Far summary": 0.20})
+	e.summaries(t, map[string]float64{"Close summary": 0.13, "Closer summary": 0.12, "Far summary": 0.20})
 
 	chatCtx, memoryIDs := e.load(t)
 
 	assert.ElementsMatch(t, []string{"Ивайло се казва.", "малко уморен днес", "промени по един друг проект"}, chatCtx.TopMemories)
 	assert.Empty(t, chatCtx.Memories, "all three are in the profile already")
 	assert.Empty(t, memoryIDs)
-	assert.Equal(t, []string{"Closer summary", "Close summary"}, chatCtx.Chunks, "the far summary (0.20: inside the tool search's limit of 0.25, outside the prompt's 0.17) stays out")
+	assert.Equal(t, []string{"Closer summary", "Close summary"}, chatCtx.Chunks, "the far summary (0.20: inside the tool search's limit of 0.25, outside the prompt's 0.14) stays out")
 
 	require.Len(t, chatCtx.Sources, 2)
 	assert.Equal(t, api.SourceInfo{
 		ChunkID: chatCtx.Sources[0].ChunkID, FileName: "book.txt", ContentSnippet: "Closer summary",
 		Score: 0.12, ScoreType: api.ScoreTypeDistance, SourceType: "concept",
 	}, chatCtx.Sources[0], "the closest first, as a distance")
-	assert.Equal(t, 0.15, chatCtx.Sources[1].Score)
+	assert.Equal(t, 0.13, chatCtx.Sources[1].Score)
 }
 
 // A question about the library gets no concept summaries, in the prompt or in the
@@ -168,7 +168,7 @@ func TestLoadContextStillFindsAMemoryOutsideTheProfile(t *testing.T) {
 		e.memory(t, "important and far "+uuid.NewString(), 9, 0.90)
 	}
 	e.memory(t, "unimportant but near", 1, 0.10)
-	e.summaries(t, map[string]float64{"Close summary": 0.15})
+	e.summaries(t, map[string]float64{"Close summary": 0.13})
 
 	chatCtx, memoryIDs := e.load(t)
 
