@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -114,6 +115,24 @@ func TestEachLinkIsOpenedAndSaidWhatItIs(t *testing.T) {
 	assert.Contains(t, text, "не пуска програми")
 	assert.Contains(t, text, "по-голям от 50,0 MB")
 	assert.Contains(t, text, "Могат да се добавят в библиотеката: 2")
+}
+
+// Two PDFs are counted by one extractor (P71): a new one for each PDF ran the PDF tools for their
+// versions and logged its settings each time.
+func TestTheLinkCheckMakesOnePDFExtractor(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	pdf := func() *webfetch.Document {
+		return &webfetch.Document{Name: "p.pdf", Kind: webfetch.KindPDF, Body: bytes.NewReader([]byte("%PDF-1.4 x"))}
+	}
+	r := addTool(&fakeFetcher{docs: map[string]*webfetch.Document{"https://a.example/1.pdf": pdf(), "https://a.example/2.pdf": pdf()}}, &fakeAdder{})
+
+	probes := r.probeLinks(context.Background(), uuid.New(), []string{"https://a.example/1.pdf", "https://a.example/2.pdf"})
+
+	require.Len(t, probes, 2)
+	assert.LessOrEqual(t, strings.Count(logs.String(), "PDF OCR settings"), 1, logs.String())
 }
 
 func TestALinkWhoseDocumentIsInTheLibraryIsSaidToBeThere(t *testing.T) {

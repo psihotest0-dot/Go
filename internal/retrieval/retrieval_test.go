@@ -3,7 +3,9 @@ package retrieval_test
 import "fmt"
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -429,4 +431,28 @@ func TestRetrieval_SearchAll_Fallback_TextSearchChunksError(t *testing.T) {
 
 	_, _, err = svc.SearchAll(context.Background(), userID, query, 10)
 	require.ErrorContains(t, err, "text fallback chunk fail")
+}
+
+// A cancelled turn searches nothing more (P71): the embedder stopped because of the context, not
+// because it is broken, so there is no warning about it and no search by the text alone (which
+// database/sql would refuse anyway, after the work around it was done and logged).
+func TestRetrieval_CancelledSearchIsNoEmbedderFailure(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer mockDB.Close()
+	d := &db.Database{SqlDB: mockDB, Queries: db.New(mockDB)}
+	svc := retrieval.NewRetrievalService(d, &llm.MockEmbedderWithConfig{Err: context.Canceled})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	_, _, err = svc.SearchAll(ctx, uuid.New(), "anything", 10)
+	assert.Equal(t, context.Canceled, err)
+	_, err = svc.SearchFileChunks(ctx, uuid.New(), uuid.New(), "anything", 10)
+	assert.Equal(t, context.Canceled, err)
+	assert.NotContains(t, logs.String(), "embedder failed")
+	require.NoError(t, mock.ExpectationsWereMet())
 }

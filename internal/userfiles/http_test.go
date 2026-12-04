@@ -172,3 +172,41 @@ func TestHTTPRefusals(t *testing.T) {
 	_, err = s.Stat(alice, "a.txt")
 	require.NoError(t, err, "none of the refusals removed the file")
 }
+
+// Reading makes no folder (P71): the list of a user who never wrote a file is empty, a file of
+// theirs is not found, and only a new file makes the folder.
+func TestAReadingMakesNoFolder(t *testing.T) {
+	s, dir := newStore(t, Limits{})
+
+	rec := serve(t, s, bob, http.MethodGet, "/workspace/files")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var got listResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Empty(t, got.Files)
+	assert.NotNil(t, got.Files, "an empty list, not null")
+	assert.Zero(t, got.TotalBytes)
+	assert.Equal(t, http.StatusNotFound, serve(t, s, bob, http.MethodGet, "/workspace/files/a.txt").Code)
+	assert.Equal(t, http.StatusNotFound, serve(t, s, bob, http.MethodDelete, "/workspace/files/a.txt").Code)
+	files, bytes, err := s.Usage(bob)
+	require.NoError(t, err)
+	assert.Zero(t, files)
+	assert.Zero(t, bytes)
+	for _, err := range []error{
+		func() error { _, err := s.Read(bob, "a.txt", 1, 10); return err }(),
+		func() error { _, err := s.Stat(bob, "a.txt"); return err }(),
+		func() error { _, err := s.Previous(bob, "a.txt"); return err }(),
+		func() error { _, err := s.Append(bob, "a.txt", "x"); return err }(),
+		func() error { _, err := s.Replace(bob, "a.txt", "x"); return err }(),
+	} {
+		assert.ErrorIs(t, err, ErrNotFound)
+	}
+	_, err = os.Stat(filepath.Join(dir, bob.String()))
+	assert.ErrorIs(t, err, os.ErrNotExist, "no folder was made")
+
+	_, err = s.Create(bob, "a.txt", "x")
+	require.NoError(t, err)
+	files2, total, err := s.Listing(bob)
+	require.NoError(t, err)
+	assert.Len(t, files2, 1)
+	assert.EqualValues(t, 1, total)
+}

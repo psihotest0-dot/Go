@@ -159,6 +159,9 @@ func TestDistillationETA(t *testing.T) {
 	assert.Equal(t, "\nОстават общо 250 части; при сегашната скорост (10,0 в минута) — около 25 мин.",
 		eta(running(50, 50, at(22, 25)), before), "the book before it worked in the window too")
 	assert.Equal(t, "\nОстават общо 300 части.", eta(running(0, distillationMinRecent-1, at(22, 25))), "too little to tell a speed from")
+	firstMinute := running(7, 7, distillNow.Add(-30*time.Second))
+	assert.Equal(t, "\nОстават общо 293 части; при сегашната скорост (14,0 в минута) — около 21 мин.", eta(firstMinute),
+		"in the first minute the speed is since the start, not over a minute")
 	assert.Equal(t, "\nОстават общо 100 части.", eta(waiting), "nothing works")
 	stopped := waiting
 	stopped.Recent = 60
@@ -182,6 +185,8 @@ func TestDistillationFileText(t *testing.T) {
 	waiting := jobs.DistillationFile{Name: "Б.pdf", Status: "completed", Parts: 20, Job: "available", JobID: 9}
 	all := []jobs.DistillationFile{quiet, waiting, {Name: "В.pdf", Job: "available", JobID: 7}, {Name: "Г.pdf", Job: "available", JobID: 11}, doneBook("Д", 1, 1, at(1, 0))}
 	assert.Equal(t, "„Б.pdf“ — чака ред, пред нея: 2; 20 части", distillationFileText(waiting, all, distillNow))
+	assert.Equal(t, "„Б.pdf“ — чака ред; 20 части", distillationFileText(waiting, []jobs.DistillationFile{waiting}, distillNow),
+		"nothing of the person's before it: no \"пред нея: 0\"")
 
 	assert.Equal(t, "„А“ — недовършена, 10 от 50 части; сървърът я поема при следващото си пускане",
 		distillationFileText(jobs.DistillationFile{Name: "А", Status: "completed", Parts: 50, Done: 10}, nil, distillNow))

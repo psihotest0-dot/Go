@@ -172,6 +172,11 @@ type SearchResult struct {
 func (s *RetrievalService) embedQuery(ctx context.Context, query string) ([]float32, error) {
 	vectors, err := s.embedder.EmbedTexts(ctx, []string{query}, true)
 	if err != nil {
+		// A turn that was cancelled (the person went away, the server stops) searches nothing more:
+		// the embedder did not fail, and the text-only search would only be thrown away (P71).
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		slog.WarnContext(ctx, "embedder failed, falling back to text-only search", "error", err)
 		return nil, nil
 	}

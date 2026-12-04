@@ -191,6 +191,11 @@ func (r *DefaultToolRegistry) probeOne(ctx context.Context, userID uuid.UUID, p 
 	slog.InfoContext(ctx, "link check: done", "host", hostOf(p.Link), "kind", p.Kind, "bytes", p.Bytes, "pages", p.Pages)
 }
 
+// probePDFExtractor is the one extractor of the link check, made at its first PDF: a new one for
+// each PDF ran three tools for their versions and wrote four lines of log (~64 ms) before the page
+// count (P71). Only pdfinfo is used, so no OCR.
+var probePDFExtractor = sync.OnceValue(func() *ingest.PDFExtractor { return ingest.NewPDFExtractor().WithoutOCR() })
+
 // probePDF reads a PDF into a temporary file (pdfinfo needs one) and counts its pages.
 func (r *DefaultToolRegistry) probePDF(ctx context.Context, body io.Reader, hasher hash.Hash, p *linkProbe) error {
 	tmp, err := os.CreateTemp("", "link-check-*.pdf")
@@ -206,7 +211,7 @@ func (r *DefaultToolRegistry) probePDF(ctx context.Context, body io.Reader, hash
 		return err
 	}
 	p.Bytes = n
-	if pages, known, err := ingest.NewPDFExtractor().PageCount(ctx, tmp.Name()); err == nil && known {
+	if pages, known, err := probePDFExtractor().PageCount(ctx, tmp.Name()); err == nil && known {
 		p.Pages = pages
 	}
 	return nil

@@ -196,8 +196,25 @@ func (s *Store) lock(userID uuid.UUID) func() {
 	return m.Unlock
 }
 
-// userRoot opens the user's folder, making it on first use. The user comes from the
-// session; the model never names one.
+// existingRoot opens the user's folder for a reading or a change of a file that is there:
+// ErrNotFound when the user has no folder yet. A reading makes no folder (P71: GET
+// /workspace/files made one for every user it was asked about).
+func (s *Store) existingRoot(userID uuid.UUID) (*os.Root, error) {
+	if userID == uuid.Nil {
+		return nil, errors.New("userfiles: no user")
+	}
+	root, err := s.base.OpenRoot(userID.String())
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("userfiles: failed to open the folder of the user: %w", err)
+	}
+	return root, nil
+}
+
+// userRoot opens the user's folder, making it on first use: for a new file. The user comes
+// from the session; the model never names one.
 func (s *Store) userRoot(userID uuid.UUID) (*os.Root, error) {
 	if userID == uuid.Nil {
 		return nil, errors.New("userfiles: no user")
@@ -253,31 +270,23 @@ func checkText(content string) error {
 // List returns the files the model may use, by name. Anything else in the folder (a
 // subfolder, a link, a file of another kind, a temporary file) is not listed.
 func (s *Store) List(userID uuid.UUID) ([]Info, error) {
-	root, err := s.userRoot(userID)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	return listFiles(root)
+	files, _, err := s.Listing(userID)
+	return files, err
 }
 
-func listFiles(root *os.Root) ([]Info, error) {
-	entries, err := fs.ReadDir(root.FS(), ".")
+// Listing is List and the bytes of Usage from one reading of the folder (the list of the
+// HTTP route). A user without a folder has nothing.
+func (s *Store) Listing(userID uuid.UUID) ([]Info, int64, error) {
+	root, err := s.existingRoot(userID)
+	if errors.Is(err, ErrNotFound) {
+		return []Info{}, 0, nil
+	}
 	if err != nil {
-		return nil, fmt.Errorf("userfiles: failed to list the files: %w", err)
+		return nil, 0, err
 	}
-	files := make([]Info, 0, len(entries))
-	for _, e := range entries {
-		if ValidateName(e.Name()) != nil {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		files = append(files, Info{Name: e.Name(), Size: info.Size(), Modified: info.ModTime()})
-	}
-	return files, nil
+	defer root.Close()
+	files, u, err := scan(root)
+	return files, u.bytes, err
 }
 
 type usage struct {
@@ -288,11 +297,19 @@ type usage struct {
 // usageOf counts what the user has: the number of files and, in bytes, the files and
 // the previous versions together.
 func usageOf(root *os.Root) (usage, error) {
+	_, u, err := scan(root)
+	return u, err
+}
+
+// scan reads the folder once: the files the model may use, by name (List), and what the
+// user has (usageOf).
+func scan(root *os.Root) ([]Info, usage, error) {
 	var u usage
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		return u, fmt.Errorf("userfiles: failed to count the files: %w", err)
+		return nil, u, fmt.Errorf("userfiles: failed to read the folder: %w", err)
 	}
+	files := make([]Info, 0, len(entries))
 	for _, e := range entries {
 		if e.IsDir() {
 			if e.Name() == previousDir {
@@ -313,9 +330,10 @@ func usageOf(root *os.Root) (usage, error) {
 		u.bytes += info.Size()
 		if ValidateName(e.Name()) == nil {
 			u.files++
+			files = append(files, Info{Name: e.Name(), Size: info.Size(), Modified: info.ModTime()})
 		}
 	}
-	return u, nil
+	return files, u, nil
 }
 
 // sweep removes the temporary files a write that died halfway left behind.
@@ -340,7 +358,7 @@ func (s *Store) Read(userID uuid.UUID, name string, startLine, maxLines int) (Pa
 	if err := ValidateName(name); err != nil {
 		return Part{}, err
 	}
-	root, err := s.userRoot(userID)
+	root, err := s.existingRoot(userID)
 	if err != nil {
 		return Part{}, err
 	}
@@ -536,7 +554,7 @@ func (s *Store) Replace(userID uuid.UUID, name, content string) (Info, error) {
 	}
 	unlock := s.lock(userID)
 	defer unlock()
-	root, err := s.userRoot(userID)
+	root, err := s.existingRoot(userID)
 	if err != nil {
 		return Info{}, err
 	}
@@ -587,7 +605,7 @@ func (s *Store) Append(userID uuid.UUID, name, text string) (Info, error) {
 	}
 	unlock := s.lock(userID)
 	defer unlock()
-	root, err := s.userRoot(userID)
+	root, err := s.existingRoot(userID)
 	if err != nil {
 		return Info{}, err
 	}
@@ -642,7 +660,7 @@ func (s *Store) Previous(userID uuid.UUID, name string) (string, error) {
 	if err := ValidateName(name); err != nil {
 		return "", err
 	}
-	root, err := s.userRoot(userID)
+	root, err := s.existingRoot(userID)
 	if err != nil {
 		return "", err
 	}
@@ -723,7 +741,7 @@ func (s *Store) Stat(userID uuid.UUID, name string) (Info, error) {
 	if err := ValidateName(name); err != nil {
 		return Info{}, err
 	}
-	root, err := s.userRoot(userID)
+	root, err := s.existingRoot(userID)
 	if err != nil {
 		return Info{}, err
 	}
@@ -744,7 +762,10 @@ func (s *Store) Stat(userID uuid.UUID, name string) (Info, error) {
 // Usage counts the user's files and the bytes they take together with the previous
 // versions: what the limits are measured against.
 func (s *Store) Usage(userID uuid.UUID) (files int, bytes int64, err error) {
-	root, err := s.userRoot(userID)
+	root, err := s.existingRoot(userID)
+	if errors.Is(err, ErrNotFound) {
+		return 0, 0, nil
+	}
 	if err != nil {
 		return 0, 0, err
 	}
@@ -762,7 +783,7 @@ func (s *Store) Text(userID uuid.UUID, name string) (string, Info, error) {
 	if err := ValidateName(name); err != nil {
 		return "", Info{}, err
 	}
-	root, err := s.userRoot(userID)
+	root, err := s.existingRoot(userID)
 	if err != nil {
 		return "", Info{}, err
 	}
@@ -789,7 +810,7 @@ func (s *Store) Delete(userID uuid.UUID, name string) error {
 	}
 	unlock := s.lock(userID)
 	defer unlock()
-	root, err := s.userRoot(userID)
+	root, err := s.existingRoot(userID)
 	if err != nil {
 		return err
 	}

@@ -276,6 +276,11 @@ func distillationFileText(f jobs.DistillationFile, files []jobs.DistillationFile
 				before++
 			}
 		}
+		// "пред нея: 0" was said of a file behind a book of another user (the queue is one, only
+		// the person's own files are counted) or behind a job not taken yet (P106).
+		if before == 0 {
+			return fmt.Sprintf("%sчака ред; %s", name, partsOf(f))
+		}
 		return fmt.Sprintf("%sчака ред, пред нея: %d; %s", name, before, partsOf(f))
 	case !f.Complete:
 		return fmt.Sprintf("%sнедовършена, %s; сървърът я поема при следващото си пускане", name, partsOf(f))
@@ -323,10 +328,12 @@ func distillationETA(g distillationGroups, now time.Time) string {
 	if recent < distillationMinRecent || len(g.running) == 0 {
 		return text + "."
 	}
-	// The work began within the window (nothing was written before it): the speed is since then.
+	// The work began within the window (nothing was written before it): the speed is since then,
+	// even in its first minute (P106: a floor of a minute said 7 a minute at the 30th second, when
+	// it was 15). distillationMinRecent summaries are enough to tell a speed from.
 	window := distillationRecent
-	if began := now.Sub(g.running[0].JobStarted); recent == inWork && began < window {
-		window = max(began, time.Minute)
+	if began := now.Sub(g.running[0].JobStarted); recent == inWork && began > 0 && began < window {
+		window = began
 	}
 	perMinute := float64(recent) / window.Minutes()
 	minutes := int(float64(left)/perMinute + 0.5)

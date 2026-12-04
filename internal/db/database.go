@@ -52,9 +52,10 @@ func Connect(ctx context.Context, connString string) (*Database, error) {
 		return nil, fmt.Errorf("unable to ping database: %w", err)
 	}
 
+	// OpenDBFromPool keeps no idle connection in the *sql.DB (SetMaxIdleConns(0)): the pool manages
+	// them. Ten kept here were ten connections taken from the pool and held for nothing (P71).
 	sqlDb := stdlib.OpenDBFromPool(pool)
 	sqlDb.SetMaxOpenConns(50)
-	sqlDb.SetMaxIdleConns(10)
 	sqlDb.SetConnMaxLifetime(time.Hour)
 
 	return &Database{

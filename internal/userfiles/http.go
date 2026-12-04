@@ -74,14 +74,9 @@ func (s *Store) listHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	files, err := s.List(userID)
+	files, total, err := s.Listing(userID)
 	if err != nil {
 		fail(w, r, "list the user's files", err)
-		return
-	}
-	_, total, err := s.Usage(userID)
-	if err != nil {
-		fail(w, r, "count the user's files", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, listResponse{
