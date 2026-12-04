@@ -34,6 +34,11 @@ func SetJSONReadDeadline(w http.ResponseWriter) {
 	setReadDeadline(w, jsonReadTimeout)
 }
 
+// SetUploadReadDeadline limits how long the rest of a file upload may take.
+func SetUploadReadDeadline(w http.ResponseWriter) {
+	setReadDeadline(w, uploadReadTimeout)
+}
+
 func setReadDeadline(w http.ResponseWriter, d time.Duration) {
 	err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(d))
 	// Writers that cannot do this (httptest recorders) are not an error.

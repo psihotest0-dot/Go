@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"go-monolith/internal/db"
 	"go-monolith/internal/taskplan"
 )
 
@@ -36,7 +37,7 @@ func (a *API) TaskPlanHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sessionID := r.URL.Query().Get("session_id")
-	if !validSessionID(sessionID) {
+	if !db.ValidSessionID(sessionID) {
 		http.Error(w, "session_id must be 1 to 128 characters without control characters", http.StatusBadRequest)
 		return
 	}

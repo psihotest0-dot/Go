@@ -6,24 +6,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"go-monolith/internal/db"
 )
-
-// maxSessionIDRunes matches the check on chat_attachments.session_id.
-const maxSessionIDRunes = 128
-
-// validSessionID: 1 to 128 characters, none of them a control character.
-func validSessionID(id string) bool {
-	if n := utf8.RuneCountInString(id); n < 1 || n > maxSessionIDRunes {
-		return false
-	}
-	return !strings.ContainsFunc(id, unicode.IsControl)
-}
 
 // RegisterSessionRoutes adds the chat session endpoints to a mux whose requests already
 // carry the user:
@@ -121,7 +108,7 @@ func (a *API) DeleteSessionHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sessionID := r.PathValue("id")
-	if !validSessionID(sessionID) || strings.HasPrefix(sessionID, db.RetiredSessionPrefix) {
+	if !db.ValidSessionID(sessionID) || strings.HasPrefix(sessionID, db.RetiredSessionPrefix) {
 		http.Error(w, "invalid session id", http.StatusBadRequest)
 		return
 	}

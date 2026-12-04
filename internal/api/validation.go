@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/sqlc-dev/pqtype"
+
+	"go-monolith/internal/db"
 )
 
 const (
@@ -21,7 +23,7 @@ const (
 
 	// maxSessionIDChars bounds the session key. It is used as an index key and
 	// is never legitimately long.
-	maxSessionIDChars = 128
+	maxSessionIDChars = db.MaxSessionIDRunes
 
 	// maxContentChars bounds a single message or memory body. Anything longer is
 	// dropped by the prompt budget anyway, so accepting it only wastes storage.
@@ -102,13 +104,13 @@ func validateContent(content string) error {
 	return nil
 }
 
-// validateSessionID rejects blank or oversized session keys.
+// validateSessionID rejects session keys that db.ValidSessionID does not take.
 func validateSessionID(sessionID string) error {
 	if strings.TrimSpace(sessionID) == "" {
 		return errors.New("session_id is required")
 	}
-	if utf8.RuneCountInString(sessionID) > maxSessionIDChars {
-		return fmt.Errorf("session_id must be at most %d characters", maxSessionIDChars)
+	if !db.ValidSessionID(sessionID) {
+		return fmt.Errorf("session_id must be at most %d characters, without control characters", maxSessionIDChars)
 	}
 	return nil
 }

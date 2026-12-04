@@ -20,6 +20,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/reminders"
 	"go-monolith/metrics"
 )
@@ -133,6 +134,10 @@ func (s *Service) read(ctx context.Context, userID uuid.UUID, session, name stri
 	}
 	text, err := reader.Extract(ctx, bytes.NewReader(data))
 	if err != nil {
+		if errors.Is(err, ingest.ErrPictureTooLarge) {
+			metrics.Bills.WithLabelValues("too_many_pixels").Inc()
+			return fmt.Sprintf("Снимката е твърде голяма — над %d мегапиксела. Намали я (или я снимай с по-малка резолюция) и я качи пак.", ingest.MaxPicturePixels/1_000_000)
+		}
 		metrics.Bills.WithLabelValues("unread").Inc()
 		slog.WarnContext(ctx, "a bill could not be read", "err", err)
 		return "Не успях да прочета файла (PDF или снимка). Опитай с друг файл или с по-ясен скан."

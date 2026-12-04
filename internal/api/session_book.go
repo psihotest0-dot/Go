@@ -56,7 +56,7 @@ func sessionOf(w http.ResponseWriter, r *http.Request) (uuid.UUID, string, bool)
 		return uuid.Nil, "", false
 	}
 	sessionID := r.PathValue("id")
-	if !validSessionID(sessionID) || strings.HasPrefix(sessionID, db.RetiredSessionPrefix) {
+	if !db.ValidSessionID(sessionID) || strings.HasPrefix(sessionID, db.RetiredSessionPrefix) {
 		http.Error(w, "invalid session id", http.StatusBadRequest)
 		return uuid.Nil, "", false
 	}

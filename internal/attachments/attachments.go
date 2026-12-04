@@ -39,7 +39,7 @@ const (
 	// MaxNameRunes bounds a file name.
 	MaxNameRunes = 120
 	// MaxSessionIDRunes matches the check in the database.
-	MaxSessionIDRunes = 128
+	MaxSessionIDRunes = db.MaxSessionIDRunes
 
 	// StaleAfter is how long an attachment lives without being attached again.
 	// A deleted conversation takes its files with it (DELETE /chat/sessions/{id}); for the
@@ -162,18 +162,7 @@ func SplitLines(content string) []string {
 	return strings.Split(strings.TrimSuffix(content, "\n"), "\n")
 }
 
-func validSession(sessionID string) bool {
-	n := utf8.RuneCountInString(sessionID)
-	if n < 1 || n > MaxSessionIDRunes {
-		return false
-	}
-	for _, r := range sessionID {
-		if unicode.IsControl(r) {
-			return false
-		}
-	}
-	return true
-}
+func validSession(sessionID string) bool { return db.ValidSessionID(sessionID) }
 
 func hashOf(content string) string {
 	sum := sha256.Sum256([]byte(content))

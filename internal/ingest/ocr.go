@@ -135,6 +135,11 @@ func (e *ImageOCRExtractor) Supports(mimeType, ext string) bool {
 
 // Extract extracts text from the image reader using the Tesseract CLI.
 func (e *ImageOCRExtractor) Extract(ctx context.Context, r io.Reader) (string, error) {
+	// A picture too big to decode is refused before it is read (P72).
+	r, err := checkPictureSize(r)
+	if err != nil {
+		return "", err
+	}
 	if e.photo {
 		data, err := io.ReadAll(r)
 		if err != nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"go-monolith/internal/api"
+	"go-monolith/internal/db"
 )
 
 // RegisterRoutes adds POST /v1/bills: a multipart form with "file" (the PDF or the picture of a
@@ -27,6 +28,8 @@ func (s *Service) uploadHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	// A slow client does not hold the connection for ever (P73).
+	api.SetUploadReadDeadline(w)
 	r.Body = http.MaxBytesReader(w, r.Body, MaxFileBytes+1<<20)
 	reader, err := r.MultipartReader()
 	if err != nil {
@@ -51,7 +54,9 @@ func (s *Service) uploadHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		switch part.FormName() {
 		case "session_id":
-			b, _ := io.ReadAll(io.LimitReader(part, 200))
+			// Room for the longest valid id in any script, and a byte more: a longer one stays too long
+			// after the cut, so the check below refuses it (P73; 200 bytes cut 129 Cyrillic letters to 100).
+			b, _ := io.ReadAll(io.LimitReader(part, 4*db.MaxSessionIDRunes+1))
 			session = strings.TrimSpace(string(b))
 		case "file":
 			name = part.FileName()
@@ -70,6 +75,17 @@ func (s *Service) uploadHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if session == "" || data == nil {
 		http.Error(w, "file and session_id are required", http.StatusBadRequest)
+		return
+	}
+	// The rule of every endpoint (P73): a bad id would only fail when the conversation is written.
+	if !db.ValidSessionID(session) {
+		http.Error(w, "session_id must be 1 to 128 characters without control characters", http.StatusBadRequest)
+		return
+	}
+	// A file over the limit but inside the room left for the form (20-21 MB) is too large as well,
+	// and is said so as one over the form's room is (P73; before, a 200 with the answer of Read).
+	if len(data) > MaxFileBytes {
+		http.Error(w, "the file is too large", http.StatusRequestEntityTooLarge)
 		return
 	}
 	message, err := s.Read(r.Context(), userID, session, name, data)

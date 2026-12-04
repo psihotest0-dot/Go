@@ -57,7 +57,7 @@ var (
 func IsPermanent(err error) bool {
 	for _, target := range []error{
 		ErrEmptyFile, ErrNoText, ErrInputTooLarge, ErrTextTooLarge,
-		ErrUnsupported, ErrArchiveTooLarge, ErrPasswordProtected,
+		ErrUnsupported, ErrArchiveTooLarge, ErrPasswordProtected, ErrPictureTooLarge,
 	} {
 		if errors.Is(err, target) {
 			return true
