@@ -733,11 +733,64 @@ func TestSendReplySplitsLongTextWithoutBreakingRunes(t *testing.T) {
 	require.Greater(t, len(parts), 1)
 	var joined []string
 	for _, p := range parts {
-		assert.LessOrEqual(t, utf8.RuneCountInString(p), maxReplyRunes)
+		assert.LessOrEqual(t, utf8.RuneCountInString(p), maxReplyUnits)
 		assert.True(t, utf8.ValidString(p))
 		joined = append(joined, p)
 	}
 	assert.Equal(t, strings.Fields(text), strings.Fields(strings.Join(joined, " ")), "no words may be lost or cut")
+}
+
+// P82 (the analysis of 2026-12-03): Telegram counts a message in UTF-16 code units, and an emoji
+// past the Basic Multilingual Plane is two; the pieces were cut at 4000 characters.
+func TestARepliesWithEmojiAreCutAtTelegramsMeasure(t *testing.T) {
+	text := strings.Repeat("🙂 ", 3000) // 3000 emoji: 6000 characters, 9000 units
+	for name, send := range map[string]func(*Bot){
+		"a reply":        func(b *Bot) { b.sendReply(42, text) },
+		"an answer":      func(b *Bot) { b.sendAnswer(42, text) },
+		"one emoji word": func(b *Bot) { b.sendAnswer(42, strings.Repeat("🙂", 3000)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(42)
+			send(f.bot)
+			parts := f.sender.texts()
+			require.Greater(t, len(parts), 1)
+			emoji := 0
+			for _, p := range parts {
+				assert.LessOrEqual(t, utf16Len([]rune(p)), maxReplyUnits)
+				assert.True(t, utf8.ValidString(p), "no emoji is cut in two")
+				emoji += strings.Count(p, "🙂")
+			}
+			assert.Equal(t, 3000, emoji, "no emoji is lost")
+		})
+	}
+}
+
+// P82: "message is too long" was logged and the piece was lost. It is sent in two halves now, and
+// a piece that is always refused stops after a few halvings instead of going on.
+func TestAPieceTelegramFindsTooLongIsSentInTwo(t *testing.T) {
+	tooLongErr := &tgbotapi.Error{Code: 400, Message: "Bad Request: message is too long"}
+	f := newFixture(42)
+	f.sender.reject = func(m tgbotapi.MessageConfig) error {
+		if utf16Len([]rune(m.Text)) > 2500 {
+			return tooLongErr
+		}
+		return nil
+	}
+	text := strings.TrimSpace(strings.Repeat("дума ", 780)) // 3899 characters: one piece
+	f.bot.sendAnswer(42, text)
+	parts := f.sender.texts()
+	require.Len(t, parts, 2)
+	assert.Equal(t, strings.Fields(text), strings.Fields(strings.Join(parts, " ")), "no words are lost")
+
+	always := newFixture(42)
+	always.sender.reject = func(tgbotapi.MessageConfig) error { return tooLongErr }
+	always.bot.sendAnswer(42, text)
+	assert.Empty(t, always.sender.texts())
+	assert.Len(t, always.sender.attempts, 1+2+4, "halved down to quarters of about 975, then it gives up")
+
+	assert.True(t, tooLong(fmt.Errorf("send: %w", tooLongErr)))
+	assert.False(t, tooLong(&tgbotapi.Error{Code: 500, Message: "message is too long"}))
+	assert.False(t, tooLong(errors.New("message is too long")))
 }
 
 func TestParseCommand(t *testing.T) {

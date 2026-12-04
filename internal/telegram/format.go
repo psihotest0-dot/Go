@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -295,21 +296,45 @@ func findCloser(s string, from int, marker string) int {
 	return -1
 }
 
-// splitReply cuts an answer into pieces of at most limit characters, at a blank line if it can,
-// else at a line end, else at a space. A code block that a cut falls into is closed at the end
-// of its piece and opened again at the start of the next one, so every piece converts on its own.
+// utf16Len is the length of runes as Telegram counts it: in UTF-16 code units, so a character
+// past the Basic Multilingual Plane (most emoji) counts two.
+func utf16Len(runes []rune) int {
+	n := 0
+	for _, r := range runes {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// runesWithin is how many of runes, from the start, fit in units UTF-16 code units.
+func runesWithin(runes []rune, units int) int {
+	n := 0
+	for i, r := range runes {
+		n += utf16.RuneLen(r)
+		if n > units {
+			return i
+		}
+	}
+	return len(runes)
+}
+
+// splitReply cuts an answer into pieces of at most limit UTF-16 code units (Telegram's measure:
+// P82, the analysis of 2026-12-03 - counted in characters, a piece with many emoji passed the
+// 4096 of Telegram and was refused), at a blank line if it can, else at a line end, else at a
+// space. A code block that a cut falls into is closed at the end of its piece and opened again at
+// the start of the next one, so every piece converts on its own.
 func splitReply(text string, limit int) []string {
 	const fence = "```"
 	var chunks []string
 	rest := []rune(text)
 	prefix := ""
 	for len(rest) > 0 {
-		room := limit - utf8.RuneCountInString(prefix) - len(fence) - 1 // for the closing fence
-		if len(rest) <= limit-utf8.RuneCountInString(prefix) {
+		room := limit - utf16Len([]rune(prefix)) - len(fence) - 1 // for the closing fence
+		if utf16Len(rest) <= limit-utf16Len([]rune(prefix)) {
 			chunks = append(chunks, prefix+string(rest))
 			break
 		}
-		cut := cutPoint(rest, room)
+		cut := cutPoint(rest, max(runesWithin(rest, room), 1))
 		piece := prefix + strings.TrimRight(string(rest[:cut]), " \t\n")
 		prefix = ""
 		if insideFence(piece) {

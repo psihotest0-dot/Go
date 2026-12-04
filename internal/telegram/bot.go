@@ -33,8 +33,14 @@ const (
 	// chatTurnTimeout bounds one question-answer round.
 	chatTurnTimeout = 3 * time.Minute
 
-	// maxReplyRunes is below Telegram's 4096 character limit per message.
-	maxReplyRunes = 4000
+	// maxReplyUnits is below Telegram's limit of 4096 per message, which counts UTF-16 code
+	// units (an emoji past the Basic Multilingual Plane is two).
+	maxReplyUnits = 4000
+
+	// minResplitUnits: a piece Telegram finds too long is sent in two halves, and a half again,
+	// down to this: a shorter piece is not cut (its length is not what is wrong, and its halves
+	// would be refused the same). From 4000, that is two halvings at most.
+	minResplitUnits = maxReplyUnits / 4
 
 	// shutdownGrace is how long Start waits for in-flight turns after cancellation.
 	shutdownGrace = 10 * time.Second
@@ -817,13 +823,14 @@ func (b *Bot) releaseSlot() { <-b.slots }
 func (b *Bot) sendReply(chatID int64, text string) {
 	runes := []rune(text)
 	for len(runes) > 0 {
-		if len(runes) <= maxReplyRunes {
+		if utf16Len(runes) <= maxReplyUnits {
 			b.send(chatID, string(runes))
 			return
 		}
 
-		splitIndex := maxReplyRunes
-		for i := maxReplyRunes; i > 0; i-- {
+		fit := runesWithin(runes, maxReplyUnits)
+		splitIndex := fit
+		for i := fit; i > 0; i-- {
 			if runes[i] == ' ' || runes[i] == '\n' || runes[i] == '\t' {
 				splitIndex = i
 				break
@@ -910,31 +917,54 @@ func cutRunes(s string, n int) string {
 }
 
 // sendAnswer sends an answer of the model: its Markdown as the HTML Telegram shows (bold, italics,
-// code, links), in pieces that each convert on their own. When Telegram refuses a piece it
-// cannot parse, the piece is sent again as the plain text it was; any other failure is logged
-// and the piece is not repeated (it may have arrived).
+// code, links), in pieces that each convert on their own (sendPiece).
 func (b *Bot) sendAnswer(chatID int64, text string) {
-	for _, piece := range splitReply(text, maxReplyRunes) {
+	for _, piece := range splitReply(text, maxReplyUnits) {
 		if strings.TrimSpace(piece) == "" {
 			continue
 		}
-		formatted := markdownToHTML(piece)
-		if strings.TrimSpace(formatted) == "" {
-			b.send(chatID, piece)
-			continue
-		}
-		msg := tgbotapi.NewMessage(chatID, formatted)
-		msg.ParseMode = tgbotapi.ModeHTML
-		_, err := b.sender.Send(msg)
-		switch {
-		case err == nil:
-		case refusedMarkup(err):
-			slog.Warn("Telegram refused the formatted reply; sending it as plain text", slog.Int64("chat_id", chatID))
-			b.send(chatID, piece)
-		default:
-			slog.Error("Failed to send telegram reply", slog.Any("error", err), slog.Int64("chat_id", chatID))
-		}
+		b.sendPiece(chatID, piece)
 	}
+}
+
+// sendPiece sends one piece of an answer. When Telegram refuses it as markup it cannot parse, it
+// is sent again as the plain text it was; when Telegram finds it too long, it is sent in two
+// halves (P82: the piece was only logged and lost); any other failure is logged and the piece
+// is not repeated (it may have arrived).
+func (b *Bot) sendPiece(chatID int64, piece string) {
+	formatted := markdownToHTML(piece)
+	if strings.TrimSpace(formatted) == "" {
+		b.send(chatID, piece)
+		return
+	}
+	msg := tgbotapi.NewMessage(chatID, formatted)
+	msg.ParseMode = tgbotapi.ModeHTML
+	_, err := b.sender.Send(msg)
+	switch {
+	case err == nil:
+	case refusedMarkup(err):
+		slog.Warn("Telegram refused the formatted reply; sending it as plain text", slog.Int64("chat_id", chatID))
+		b.send(chatID, piece)
+	case tooLong(err) && utf16Len([]rune(piece)) >= minResplitUnits:
+		units := utf16Len([]rune(piece))
+		slog.Warn("Telegram found a piece of a reply too long; sending it in two", slog.Int64("chat_id", chatID),
+			slog.Int("utf16_units", units))
+		// Half of it, and the room splitReply keeps for closing a code block: two pieces.
+		for _, half := range splitReply(piece, (units+1)/2+len("```")+1) {
+			if strings.TrimSpace(half) != "" {
+				b.sendPiece(chatID, half)
+			}
+		}
+	default:
+		slog.Error("Failed to send telegram reply", slog.Any("error", err), slog.Int64("chat_id", chatID))
+	}
+}
+
+// tooLong reports whether Telegram answered "message is too long".
+func tooLong(err error) bool {
+	var apiErr *tgbotapi.Error
+	return errors.As(err, &apiErr) && apiErr.Code == http.StatusBadRequest &&
+		strings.Contains(strings.ToLower(apiErr.Message), "message is too long")
 }
 
 // refusedMarkup reports whether Telegram answered "can't parse entities": the HTML of a message
