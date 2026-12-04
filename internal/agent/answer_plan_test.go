@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -322,6 +323,38 @@ func streamedText(t *testing.T, body string) string {
 		}
 	}
 	return b.String()
+}
+
+// P69 (the analysis of 2026-12-03): "Регенерирай" did not pass plan_events on (the app sends it,
+// the contract promises it), and repeated the new answer in Telegram with its marks [n]. Both
+// as on the ordinary path now.
+func TestARegeneratedPlannedAnswerSendsItsMemoriesAndTelegramGetsNoMarks(t *testing.T) {
+	model := &llm.MockLLM{StreamChunks: []openai.ChatCompletionStreamResponse{textChunk("Почини си на дивана [1].")}}
+	e, o, _ := plannedEnv(t, model)
+	var mu sync.Mutex
+	var mirroredAnswers []string
+	o.SetReplyMirror(func(_ context.Context, _ uuid.UUID, _, _, answer string, regenerated bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if regenerated {
+			mirroredAnswers = append(mirroredAnswers, answer)
+		}
+	})
+	storeTurnMessages(t, e, "tg-6901", [2]string{"user", tiredMessage}, [2]string{"assistant", "Стар отговор."})
+
+	body, _ := json.Marshal(RegenerateRequest{SessionID: "tg-6901", PlanEvents: true})
+	req := httptest.NewRequest(http.MethodPost, "/chat/regenerate", bytes.NewReader(body))
+	req = req.WithContext(context.WithValue(req.Context(), api.ParsedUserIDKey, e.userID))
+	rec := httptest.NewRecorder()
+	o.HandleRegenerate(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	frame := "event: plan\ndata: {\"remembered\":[\"" + sofaMemory + "\"]}\n\n"
+	assert.Contains(t, rec.Body.String(), frame, "the memories the regenerated answer used")
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, mirroredAnswers, 1)
+	assert.Equal(t, "Почини си на дивана.", mirroredAnswers[0], "no [1] in Telegram")
 }
 
 // A regenerated answer of a planned turn is planned again, and stored without marks, with its plan.

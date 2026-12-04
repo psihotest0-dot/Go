@@ -297,6 +297,9 @@ type RegenerateRequest struct {
 	UsePaid *bool `json:"use_paid,omitempty"`
 	// QueueEvents is the same as in ChatRequest.
 	QueueEvents bool `json:"queue_events,omitempty"`
+	// PlanEvents is the same as in ChatRequest (P69: the client sent it and the contract
+	// promised it, but the regeneration dropped it).
+	PlanEvents bool `json:"plan_events,omitempty"`
 }
 
 // regeneratedCodeNote follows an answer of the code said again by "Регенерирай" (it is shown, not
@@ -407,10 +410,11 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 		lastUserMode = ""
 	}
 	req := ChatRequest{
-		SessionID: regenReq.SessionID,
-		Content:   lastUserContent,
-		UsePaid:   regenReq.UsePaid,
-		Mode:      lastUserMode,
+		SessionID:  regenReq.SessionID,
+		Content:    lastUserContent,
+		UsePaid:    regenReq.UsePaid,
+		Mode:       lastUserMode,
+		PlanEvents: regenReq.PlanEvents,
 	}
 
 	// See HandleStreamChat: tool calls fall back to the user turn when the
@@ -463,8 +467,9 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 		"response_length": len(assistantContent),
 	})
 
-	// The new answer of a conversation shared with Telegram is repeated in the chat too.
-	o.mirrorReply(ctx, userID, req.SessionID, lastUserContent, assistantContent, true)
+	// The new answer of a conversation shared with Telegram is repeated in the chat too, without
+	// the marks [n] of a planned answer, as on the ordinary path (P69: they went to Telegram).
+	o.mirrorReply(ctx, userID, req.SessionID, lastUserContent, prep.turn.withoutPlanMarksIfPlanned(assistantContent), true)
 }
 
 // refuseBusy answers a request that waited for its conversation and ran out of time. A client
