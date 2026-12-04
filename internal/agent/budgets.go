@@ -73,6 +73,14 @@ const (
 	// 4 370 keeps about 140 of slack.
 	fixedPromptTokens = 4370
 
+	// leanPromptSavingTokens is what LEAN_PROMPT_ENABLED takes off the template (P84, the
+	// analysis of 2026-12-03): with the Gemma tokenizer the template is 3 180 tokens full and
+	// 2 296 lean, measured on 2026-12-03 and again on 2026-12-04. The budgets left those 884 to
+	// nothing; the room goes to the passages of the prompt and the history now. The tool that
+	// reads an attached file (255 more) is taken out only for a turn without a file, so it is
+	// not counted here.
+	leanPromptSavingTokens = 884
+
 	// toolFloorTokens is what the derived budgets leave free for tool results
 	// even when the conversation and the dynamic prompt are as large as they may
 	// get. The live check showed why: with everything full and no floor, a round
@@ -110,8 +118,11 @@ type budgets struct {
 	historyTokens       int
 	historyMessages     int
 	toolResultTokens    int
-	// extraFixedTokens is what the groups of tools cost on top of fixedPromptTokens: the
-	// stub of each is in every request (see toolGroup).
+	// fixedTokens is the room of the template and the tool definitions: fixedPromptTokens, less
+	// leanPromptSavingTokens with the lean prompt.
+	fixedTokens int
+	// extraFixedTokens is what the groups of tools cost on top of fixedTokens: the stub of
+	// each is in every request (see toolGroup).
 	extraFixedTokens int
 	// thinking lets the model reason before it answers.
 	thinking bool
@@ -126,6 +137,7 @@ type budgets struct {
 // legacyBudgets are the built-in budgets for an unknown window.
 func legacyBudgets() budgets {
 	return budgets{
+		fixedTokens:         fixedPromptTokens,
 		promptContextTokens: defaultPromptContextTokens,
 		historyTokens:       defaultHistoryTokens,
 		historyMessages:     defaultHistoryMessages,
@@ -149,6 +161,11 @@ func newBudgets(cfg *config.Config) budgets {
 		temperature:         cfg.LLMTemperature,
 		topP:                cfg.LLMTopP,
 		presencePenalty:     cfg.LLMPresencePenalty,
+		fixedTokens:         fixedPromptTokens,
+	}
+	// main turns the lean prompt on (Orchestrator.WithLeanPrompt) by the same setting.
+	if cfg.LeanPromptEnabled {
+		b.fixedTokens -= leanPromptSavingTokens
 	}
 
 	if b.contextTokens > 0 {
@@ -167,7 +184,7 @@ func newBudgets(cfg *config.Config) budgets {
 		if cfg.TaskPlanEnabled {
 			b.extraFixedTokens += planStubTokens()
 		}
-		room := b.contextTokens - b.answerTokens - fixedPromptTokens - b.extraFixedTokens - maxSummaryTokens - toolFloorTokens - b.contextTokens/20
+		room := b.contextTokens - b.answerTokens - b.fixedTokens - b.extraFixedTokens - maxSummaryTokens - toolFloorTokens - b.contextTokens/20
 		if room < minDerivedRoom {
 			room = minDerivedRoom
 		}
@@ -206,7 +223,7 @@ func newBudgets(cfg *config.Config) budgets {
 // worstCaseTokens is the largest request the budgets allow when every section
 // is full and the answer uses all of its reserve.
 func (b budgets) worstCaseTokens() int {
-	return fixedPromptTokens + b.extraFixedTokens + maxSummaryTokens + b.promptContextTokens + b.historyTokens + b.answerTokens
+	return b.fixedTokens + b.extraFixedTokens + maxSummaryTokens + b.promptContextTokens + b.historyTokens + b.answerTokens
 }
 
 // log reports the effective budgets, and warns when they cannot all fit.
