@@ -117,6 +117,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'kept', $13, $14)
 ON CONFLICT (user_id, file_hash) WHERE status = 'kept' DO NOTHING
 RETURNING *;
 
+-- name: StandingPaymentHashes :many
+-- The days of a standing bill whose payments are written (the file_hash of each, under the same
+-- condition as the unique index): a pass skips them instead of asking again for each past month.
+SELECT file_hash FROM bills WHERE user_id = $1 AND standing_id = $2 AND status = 'kept';
+
 -- name: SetBillReminder :exec
 UPDATE bills SET reminder_id = $3, updated_at = now() WHERE id = $1 AND user_id = $2;
 

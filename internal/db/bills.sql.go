@@ -907,6 +907,40 @@ func (q *Queries) SimilarKeptBills(ctx context.Context, arg SimilarKeptBillsPara
 	return items, nil
 }
 
+const standingPaymentHashes = `-- name: StandingPaymentHashes :many
+SELECT file_hash FROM bills WHERE user_id = $1 AND standing_id = $2 AND status = 'kept'
+`
+
+type StandingPaymentHashesParams struct {
+	UserID     uuid.UUID     `json:"user_id"`
+	StandingID sql.NullInt64 `json:"standing_id"`
+}
+
+// The days of a standing bill whose payments are written (the file_hash of each, under the same
+// condition as the unique index): a pass skips them instead of asking again for each past month.
+func (q *Queries) StandingPaymentHashes(ctx context.Context, arg StandingPaymentHashesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, standingPaymentHashes, arg.UserID, arg.StandingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var file_hash string
+		if err := rows.Scan(&file_hash); err != nil {
+			return nil, err
+		}
+		items = append(items, file_hash)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const standingPaymentsOfKindBetween = `-- name: StandingPaymentsOfKindBetween :many
 SELECT id, user_id, session_id, issuer, kind, amount_cents, currency, invoice_date, due_date, paid_date, payment, repeat, summary, file_name, file_hash, status, reminder_id, created_at, updated_at, standing_id, remind_days_before FROM bills
 WHERE user_id = $1 AND status = 'kept' AND standing_id IS NOT NULL AND kind = $2

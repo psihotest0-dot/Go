@@ -606,9 +606,26 @@ func (s *Service) StandingPass(ctx context.Context) error {
 }
 
 // standingPayments writes the payments of one standing bill up to standingLeadDays from today.
+//
+// The days whose payments are written are read once and skipped (the analysis of 2026-12-03, P75):
+// every pass, every ten minutes, asked for each month since the bill was kept whether a document
+// stood for it and tried to write its payment again - 2 880 requests a day for five bills, more
+// each month. A day whose payment failed is not written, and the next pass tries it again.
 func (s *Service) standingPayments(ctx context.Context, r db.StandingBill, today reminders.Day) error {
 	st := standingFromRow(r, s.loc)
+	hashes, err := s.q.StandingPaymentHashes(ctx, db.StandingPaymentHashesParams{UserID: r.UserID, StandingID: sql.NullInt64{Int64: st.ID, Valid: true}})
+	if err != nil {
+		return err
+	}
+	written := make(map[string]bool, len(hashes))
+	for _, h := range hashes {
+		written[h] = true
+	}
 	for _, day := range standingDays(st, today.AddDays(standingLeadDays)) {
+		hash := standingHash(st.ID, day)
+		if written[hash] {
+			continue
+		}
 		month := monthPeriod(day.Year, day.Month)
 		documented, err := s.documentedIn(ctx, r.UserID, st, month)
 		if err != nil {
@@ -625,7 +642,7 @@ func (s *Service) standingPayments(ctx context.Context, r db.StandingBill, today
 		written, reminded, err := s.writeStandingPayment(ctx, db.InsertStandingPaymentParams{
 			UserID: r.UserID, SessionID: r.SessionID, Issuer: st.Issuer, Kind: st.Kind, AmountCents: st.Cents, Currency: st.Currency,
 			DueDate: sql.NullTime{Time: due, Valid: true}, Payment: st.Payment, Repeat: repeat, Summary: st.Summary,
-			FileName: standingFileName, FileHash: fmt.Sprintf("standing:%d:%04d-%02d", st.ID, day.Year, day.Month),
+			FileName: standingFileName, FileHash: hash,
 			StandingID: sql.NullInt64{Int64: st.ID, Valid: true}, RemindDaysBefore: int32(st.RemindBefore),
 		})
 		if err != nil {
@@ -644,6 +661,11 @@ func (s *Service) standingPayments(ctx context.Context, r db.StandingBill, today
 		}
 	}
 	return nil
+}
+
+// standingHash is the file_hash of the payment of a standing bill on a day: one a month.
+func standingHash(id int64, day reminders.Day) string {
+	return fmt.Sprintf("standing:%d:%04d-%02d", id, day.Year, day.Month)
 }
 
 // writeStandingPayment writes the payment of a standing bill of one day with the reminder of its

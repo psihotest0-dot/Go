@@ -513,6 +513,63 @@ func TestAPaymentOfAStandingBillIsWrittenWithItsReminderOrNotAtAll(t *testing.T)
 	assert.Len(t, active, 1)
 }
 
+// countWrites counts every try to insert a row of the user into table, kept or not (a sequence is
+// not rolled back, and a BEFORE trigger runs before ON CONFLICT DO NOTHING drops the row).
+func (e *billEnv) countWrites(t *testing.T, table string) func() int64 {
+	t.Helper()
+	name := fmt.Sprintf("count_insert_%s_%s", table, strings.ReplaceAll(e.userID.String(), "-", ""))
+	for _, q := range []string{
+		`CREATE SEQUENCE ` + name,
+		`CREATE OR REPLACE FUNCTION ` + name + `() RETURNS trigger AS $$ BEGIN PERFORM nextval('` + name + `'); RETURN NEW; END $$ LANGUAGE plpgsql`,
+		fmt.Sprintf(`CREATE TRIGGER %s BEFORE INSERT ON %s FOR EACH ROW WHEN (NEW.user_id = '%s') EXECUTE FUNCTION %s()`, name, table, e.userID, name),
+	} {
+		_, err := e.db.SqlDB.Exec(q)
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() {
+		_, _ = e.db.SqlDB.Exec(fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON %s`, name, table))
+		_, _ = e.db.SqlDB.Exec(`DROP FUNCTION IF EXISTS ` + name + `()`)
+		_, _ = e.db.SqlDB.Exec(`DROP SEQUENCE IF EXISTS ` + name)
+	})
+	return func() int64 {
+		var n int64
+		var called bool
+		require.NoError(t, e.db.SqlDB.QueryRow(`SELECT last_value, is_called FROM `+name).Scan(&n, &called))
+		if !called {
+			return 0
+		}
+		return n
+	}
+}
+
+// P75 (the analysis of 2026-12-03): every pass, every ten minutes, went through every month since
+// the standing bill was kept and tried to write its payment again (and asked whether a document
+// stood for it). The written months are skipped now; only a new one is tried.
+func TestAPassDoesNotWriteAgainThePaymentsThatAreWritten(t *testing.T) {
+	e := newBillEnv(t)
+	e.keptStandingWithPayment(t)
+	ctx := context.Background()
+	on := func(year int, month time.Month, day int) {
+		bills.SetClock(e.svc, func() time.Time { return time.Date(year, month, day, 12, 0, 0, 0, reminders.Location()) })
+	}
+
+	on(2027, 3, 25) // November to March: five payments
+	require.NoError(t, e.svc.StandingPass(ctx))
+	payments, _ := e.standingPayments(t)
+	require.Equal(t, 5, payments)
+
+	tries := e.countWrites(t, "bills")
+	require.NoError(t, e.svc.StandingPass(ctx))
+	require.NoError(t, e.svc.StandingPass(ctx))
+	assert.Zero(t, tries(), "the written months are not tried again")
+
+	on(2027, 4, 25)
+	require.NoError(t, e.svc.StandingPass(ctx))
+	assert.Equal(t, int64(1), tries(), "only the new month is tried")
+	payments, _ = e.standingPayments(t)
+	assert.Equal(t, 6, payments)
+}
+
 // The code review of 2026-11-27: the removal of a standing bill dropped the errors of the removal of
 // its payment and its reminder, removed the bill all the same and said "махнати".
 func TestAStandingBillIsRemovedWholeOrNotAtAll(t *testing.T) {
