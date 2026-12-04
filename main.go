@@ -183,7 +183,11 @@ func run() error {
 		// don't exit, just continue without it if it fails
 	}
 
-	riverClient, err := jobs.NewRiverClient(startupCtx, database.Pool, database, llmClient, embedder, catMgr, jobs.Options{MemoryThemes: cfg.MemoryThemesEnabled})
+	// The notice of a file whose distillation has finished goes to Telegram; who sends it (the
+	// orchestrator) is built after River starts, so it is set below.
+	distillationNotice := &jobs.DistillationNotice{}
+	riverClient, err := jobs.NewRiverClient(startupCtx, database.Pool, database, llmClient, embedder, catMgr,
+		jobs.Options{MemoryThemes: cfg.MemoryThemesEnabled, DistillationNotice: distillationNotice})
 	if err != nil {
 		return fmt.Errorf("failed to create river client: %w", err)
 	}
@@ -215,6 +219,7 @@ func run() error {
 	attachmentService := attachments.NewService(database)
 	toolRegistry := agent.NewDefaultToolRegistry(retrievalService, database, proposalService).WithAttachments(attachmentService)
 	orchestrator := agent.NewOrchestrator(database, retrievalService, llmClient, toolRegistry).WithAttachments(attachmentService)
+	distillationNotice.Set(orchestrator.NotifyPerson)
 
 	// The user's own text files (plan item P44): off unless FILES_ENABLED. If the folder
 	// cannot be opened the server runs without them.

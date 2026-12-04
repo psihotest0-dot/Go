@@ -19,6 +19,8 @@ import (
 type Options struct {
 	// MemoryThemes (MEMORY_THEMES_ENABLED) runs the theme job of the memories (memory_themes.go).
 	MemoryThemes bool
+	// DistillationNotice tells the person when a file has been distilled; nil tells nobody.
+	DistillationNotice *DistillationNotice
 }
 
 func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Database, llmClient llm.LLMClient, embedder llm.Embedder, catMgr *retrieval.CategoryManager, opts Options) (*river.Client[pgx.Tx], error) {
@@ -27,7 +29,7 @@ func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Databa
 	river.AddWorker(workers, NewMemoryConsolidationWorker(database, llmClient, embedder))
 	river.AddWorker(workers, NewEmbeddingCacheGCWorker(database))
 	river.AddWorker(workers, NewIngestFileWorker(database, embedder, catMgr))
-	river.AddWorker(workers, NewDistillationWorker(database, llmClient, embedder))
+	river.AddWorker(workers, NewDistillationWorker(database, llmClient, embedder).WithNotice(opts.DistillationNotice))
 	// The worker is always there, so that a job left in the queue when the flag was turned off
 	// still finishes; only the periodic insert follows the flag.
 	river.AddWorker(workers, NewMemoryThemesWorker(database, llmClient, embedder))

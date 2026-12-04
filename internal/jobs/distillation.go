@@ -190,6 +190,9 @@ type DistillationWorker struct {
 	embedder  llm.Embedder
 	// enabled is ENABLE_DISTILLATION, read once when the worker is built.
 	enabled bool
+	// notice tells the person when a file has been distilled (distillation_notice.go); nil tells
+	// nobody.
+	notice *DistillationNotice
 }
 
 func NewDistillationWorker(dbClient *db.Database, llmClient llm.LLMClient, embedder llm.Embedder) *DistillationWorker {
@@ -458,5 +461,8 @@ Constraints:
 			"success", successCount, "failed", failCount)
 	}
 
+	if distilledNow(len(rawChunks), len(conceptChunks), successCount) {
+		w.tellDistilled(ctx, file, len(conceptChunks)+successCount, distillationBatches(len(rawChunks)))
+	}
 	return nil
 }

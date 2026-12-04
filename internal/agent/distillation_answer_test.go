@@ -274,5 +274,6 @@ func TestHelpSaysHowToAskForTheDistillation(t *testing.T) {
 	assert.NotContains(t, o.helpText(), "дистилацията")
 	o.WithDistillationStatus(func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return nil, nil })
 	assert.Contains(t, o.helpText(), "„До къде стигна дистилацията на файловете?“")
+	assert.Contains(t, o.helpText(), "когато файл е готов, ти пиша в Telegram")
 	assert.True(t, asksForDistillation("До къде стигна дистилацията на файловете?", []openai.ChatCompletionMessage{}))
 }
