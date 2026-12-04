@@ -12,7 +12,10 @@ var errNotPublic = errors.New("the address is not a public one")
 
 // blockedPrefixes are the ranges that are not "private" to net/netip but are not the
 // internet either: shared address space of carriers, protocol assignments, benchmarking,
-// the reserved block, and the ways to write an IPv4 address inside an IPv6 one.
+// the reserved block, and the ways to write an IPv4 address inside an IPv6 one. The last three
+// (the analysis of 2026-12-03, P81): NAT64 for local use (RFC 8215; the IPv4 address behind it can
+// be anywhere in the 48 bits after it, so it cannot be checked like 64:ff9b::/96), the block that
+// is thrown away (RFC 6666) and Teredo (a tunnel to an IPv4 address that may be inside).
 var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
@@ -23,6 +26,9 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("203.0.113.0/24"),
 	netip.MustParsePrefix("240.0.0.0/4"),
 	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/32"),
 }
 
 // isPublic tells whether ip is an address of the public internet. The address is the one

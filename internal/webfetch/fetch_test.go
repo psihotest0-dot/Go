@@ -58,7 +58,10 @@ func reasonOf(t *testing.T, err error) Reason {
 }
 
 func TestIsPublic(t *testing.T) {
-	public := []string{"8.8.8.8", "1.1.1.1", "151.101.1.69", "2606:4700:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1"}
+	public := []string{"8.8.8.8", "1.1.1.1", "151.101.1.69", "2606:4700:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1",
+		"2001:4860:4860::8888", // a real 2001: address, beside Teredo's 2001::/32
+		"64:ff9b:2::1",         // beside the local NAT64
+	}
 	for _, a := range public {
 		assert.True(t, isPublic(netip.MustParseAddr(a)), a)
 	}
@@ -78,6 +81,11 @@ func TestIsPublic(t *testing.T) {
 		"2002:7f00:1::1",   // 6to4 of 127.0.0.1
 		"2002:c0a8:101::1", // 6to4 of 192.168.1.1
 		"2001:db8::1",      // documentation
+		"64:ff9b:1::a00:1", // NAT64 for local use (P81)
+		"64:ff9b:1:ffff::1",
+		"100::1",                   // thrown away
+		"2001:0:4136:e378::1",      // Teredo
+		"2001:0:ffff:ffff:ffff::1", //
 	}
 	for _, a := range local {
 		assert.False(t, isPublic(netip.MustParseAddr(a)), a)
