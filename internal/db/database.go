@@ -11,9 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lib/pq"
-
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	goose "github.com/pressly/goose/v3"
@@ -163,9 +160,7 @@ func (db *Database) CreateMemoryWithCheck(ctx context.Context, params CreateMemo
 	// Create new memory
 	mem, err := db.Queries.CreateMemory(ctx, params)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		var pqErr *pq.Error
-		if (errors.As(err, &pgErr) && pgErr.Code == "23505") || (errors.As(err, &pqErr) && pqErr.Code == "23505") {
+		if IsUniqueViolation(err) {
 			// Memory exists, unique constraint violated
 			existing, getErr := db.Queries.GetMemoryByHash(ctx, GetMemoryByHashParams{
 				UserID:      params.UserID,
@@ -196,9 +191,7 @@ func (db *Database) UpdateMemoryWithCheck(ctx context.Context, params UpdateMemo
 
 	mem, err := db.Queries.UpdateMemory(ctx, params)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		var pqErr *pq.Error
-		if (errors.As(err, &pgErr) && pgErr.Code == "23505") || (errors.As(err, &pqErr) && pqErr.Code == "23505") {
+		if IsUniqueViolation(err) {
 			return Memory{}, ErrMemoryExists
 		}
 		return Memory{}, err

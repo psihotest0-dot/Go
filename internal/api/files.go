@@ -220,11 +220,11 @@ func (a *API) registerUpload(ctx context.Context, riverClient *river.Client[pgx.
 		UserID:   userID,
 		FileHash: upload.hash,
 	})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return db.IngestedFile{}, false, &registerError{msg: "failed to check existing file by hash", err: err}
-	}
-	if err == nil && existingFile.ID != uuid.Nil {
+	switch {
+	case err == nil:
 		return existingFile, true, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return db.IngestedFile{}, false, &registerError{msg: "failed to check existing file by hash", err: err}
 	}
 
 	ingestedFile, err := a.db.Queries.CreateIngestedFile(ctx, db.CreateIngestedFileParams{
@@ -236,6 +236,18 @@ func (a *API) registerUpload(ctx context.Context, riverClient *river.Client[pgx.
 		Status:    "pending",
 		LocalPath: upload.path,
 	})
+	if db.IsUniqueViolation(err) {
+		// The same file uploaded twice at once (P77): the other upload recorded it between the
+		// look-up above and this insert. It is the same file, as for an upload after it.
+		existingFile, getErr := a.db.Queries.GetIngestedFileByHash(ctx, db.GetIngestedFileByHashParams{
+			UserID:   userID,
+			FileHash: upload.hash,
+		})
+		if getErr != nil {
+			return db.IngestedFile{}, false, &registerError{msg: "failed to read the file another upload recorded", err: getErr}
+		}
+		return existingFile, true, nil
+	}
 	if err != nil {
 		return db.IngestedFile{}, false, &registerError{msg: "failed to record file in database", err: err}
 	}
