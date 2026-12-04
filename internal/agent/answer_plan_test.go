@@ -254,13 +254,39 @@ func TestWithoutPlanMarks(t *testing.T) {
 		{"Диванът [1], баницата [2] и разходката [3].", "Диванът, баницата и разходката."},
 		{"[1] В началото.", " В началото."},
 		{"Без знаци.", "Без знаци."},
-		{"Масив [a] и [ 1 ] остават.", "Масив [a] и [ 1 ] остават."},
+		{"Масив [a] остава.", "Масив [a] остава."},
+		// P70 (the analysis of 2026-12-03): marks of several memories and with spaces.
+		{"Диванът и баницата [1, 2].", "Диванът и баницата."},
+		{"Диванът [1,2].", "Диванът."},
+		{"Диванът [ 1 ].", "Диванът."},
+		{"Диванът [1-2].", "Диванът."},
+		{"Диванът [1 – 3].", "Диванът."},
+		{"Диванът [1; 2].", "Диванът."},
+		{"Диванът [1][2].", "Диванът."},
+		// Not marks: a decimal, a year, a word, a list of words.
+		{"Версия [12.3] и година [2024].", "Версия [12.3] и година [2024]."},
+		{"Масив [x] и [a, b].", "Масив [x] и [a, b]."},
+		{"Списък [1, a].", "Списък [1, a]."},
+		{"Празно [] и [,].", "Празно [] и [,]."},
 	} {
 		got, _ := withoutPlanMarks(tc.in)
 		assert.Equal(t, tc.out, got, tc.in)
 	}
 	_, marks := withoutPlanMarks("a [2] b [1] c [2] d [12]")
 	assert.Equal(t, []int{2, 1, 2, 12}, marks)
+
+	// Every memory a mark names is counted, all of a range.
+	for in, want := range map[string][]int{
+		"x [1, 2] y [ 3 ]": {1, 2, 3},
+		"x [1-3]":          {1, 2, 3},
+		"x [3-1]":          {3, 1},
+		"x [1-40]":         {1, 40},
+		"x [1-2-3]":        {1, 2, 3},
+		"x [2;4, 5–6]":     {2, 4, 5, 6},
+	} {
+		_, marks := withoutPlanMarks(in)
+		assert.Equal(t, want, marks, in)
+	}
 }
 
 func TestThePlanMarkFilterOfTheStream(t *testing.T) {
@@ -269,6 +295,11 @@ func TestThePlanMarkFilterOfTheStream(t *testing.T) {
 		{"Почини си [", "1]. Заслужаваш го."},
 		{"Почини си ", "[1", "]. Заслужаваш го."},
 		{"Почини си", " ", "[", "1", "]", ". Заслужаваш го."},
+		// P70: marks of several memories, split anywhere.
+		{"Почини си [1", ", ", "2]. Заслужаваш го."},
+		{"Почини си [", " 1 ", "]. Заслужаваш го."},
+		{"Почини си [1", "-", "2", "]. Заслужаваш го."},
+		{"Почини си [1, 2", "]", ". Заслужаваш го."},
 	} {
 		f := &planMarkFilter{}
 		var b strings.Builder
@@ -282,6 +313,9 @@ func TestThePlanMarkFilterOfTheStream(t *testing.T) {
 	f := &planMarkFilter{}
 	out := f.Process("Масив [") + f.Process("a] и интервал ") + f.Process("накрая") + f.Flush()
 	assert.Equal(t, "Масив [a] и интервал накрая", out)
+	f = &planMarkFilter{}
+	out = f.Process("Списък [1, ") + f.Process("a] и версия [12") + f.Process(".3] край") + f.Flush()
+	assert.Equal(t, "Списък [1, a] и версия [12.3] край", out)
 	// A text that ends on a space or a "[" keeps it at the end.
 	f = &planMarkFilter{}
 	assert.Equal(t, "край [", f.Process("край [")+f.Flush())

@@ -195,15 +195,51 @@ func (o *Orchestrator) recentlyPlannedMemories(ctx context.Context, userID uuid.
 }
 
 // planMark is a memory mark of a planned answer with the spaces before it: "на дивана [1]." is
-// "на дивана.".
-var planMark = regexp.MustCompile(`[ \t]*\[(\d{1,2})\]`)
+// "на дивана.". A mark may name several memories, and have spaces inside (P70, the analysis of
+// 2026-12-03: "[1, 2]", "[1,2]", "[ 1 ]", "[1-2]" stayed in the answer): numbers of one or two
+// digits apart by a comma, a semicolon or a dash. "[12.3]", "[2024]", "[x]" are no marks.
+var planMark = regexp.MustCompile(`[ \t]*\[[ \t]*(\d{1,2}(?:[ \t]*[,;\-–][ \t]*\d{1,2})*)[ \t]*\]`)
+
+// markSeparator parts the numbers of one mark; markRange is "1-3", "1 – 3".
+var (
+	markSeparator = regexp.MustCompile(`[ \t]*[,;][ \t]*`)
+	markRange     = regexp.MustCompile(`^(\d{1,2})[ \t]*[\-–][ \t]*(\d{1,2})$`)
+	markNumber    = regexp.MustCompile(`\d{1,2}`)
+)
+
+// maxMarkRange: a range of more memories than this is no range of memories; only its ends count.
+const maxMarkRange = 10
+
+// markNumbers are the memories one mark names, all of a range.
+func markNumbers(inner string) []int {
+	var out []int
+	for _, part := range markSeparator.Split(strings.TrimSpace(inner), -1) {
+		if m := markRange.FindStringSubmatch(part); m != nil {
+			from, _ := strconv.Atoi(m[1])
+			to, _ := strconv.Atoi(m[2])
+			if from <= to && to-from < maxMarkRange {
+				for n := from; n <= to; n++ {
+					out = append(out, n)
+				}
+			} else {
+				out = append(out, from, to)
+			}
+			continue
+		}
+		// A dash between more than two numbers ("1-2-3"): each of them.
+		for _, d := range markNumber.FindAllString(part, -1) {
+			n, _ := strconv.Atoi(d)
+			out = append(out, n)
+		}
+	}
+	return out
+}
 
 // withoutPlanMarks is text without its memory marks, with the numbers it marked.
 func withoutPlanMarks(text string) (string, []int) {
 	var marks []int
 	for _, m := range planMark.FindAllStringSubmatch(text, -1) {
-		n, _ := strconv.Atoi(m[1])
-		marks = append(marks, n)
+		marks = append(marks, markNumbers(m[1])...)
 	}
 	return planMark.ReplaceAllString(text, ""), marks
 }
@@ -332,7 +368,9 @@ type planMarkFilter struct {
 	buf string
 }
 
-var pendingPlanMark = regexp.MustCompile(`[ \t]*(\[\d{0,2})?$`)
+// pendingPlanMark is the end of a piece that may be the start of a mark: "[", "[ 1", "[1, ",
+// "[1-" (P70: marks of several memories, with spaces).
+var pendingPlanMark = regexp.MustCompile(`[ \t]*(\[[0-9 \t,;\-–]{0,24})?$`)
 
 func (f *planMarkFilter) Process(s string) string {
 	f.buf = planMark.ReplaceAllString(f.buf+s, "")
