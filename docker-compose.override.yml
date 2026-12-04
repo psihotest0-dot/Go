@@ -2,8 +2,12 @@ services:
   db:
     # PostgreSQL 15 with pgvector 0.8.7 on Debian 12 (the same base and glibc as the old
     # ankane/pgvector:v0.5.1 = PostgreSQL 15.4 + pgvector 0.5.1, so text indexes keep their order).
-    # The tag is pinned: a new minor version of PostgreSQL or pgvector is a decision, not a surprise.
-    image: pgvector/pgvector:0.8.7-pg15-bookworm
+    # Pinned by digest, not only by tag: the publisher re-pushes the same tag when PostgreSQL gets
+    # a minor release (0.8.7-pg15-bookworm went from 15.19 to 15.20 on 2026-11-12), so the tag alone
+    # would change the server under us at the next pull. This digest is PostgreSQL 15.20 + pgvector
+    # 0.8.7 (since 2026-12-04, P108); the same digest is in .github/workflows/go.yml. A new minor
+    # version is a decision: dump, change the digest in all four places, recreate db and backup.
+    image: pgvector/pgvector:0.8.7-pg15-bookworm@sha256:e0b617fffc06dd37323ee99873c7a8683f19f1dce34633670262b0113ce32638
     restart: unless-stopped
     # Worst case: the shared_buffers that actually fill (the database is ~0.8 GB, so ~1 GB, not the
     # full 2 GB) + one maintenance_work_mem (1 GB, an index build) + the backends. If the database
@@ -57,7 +61,8 @@ services:
   # (the daily Windows task): the two use different folders and never prune each other.
   # What the script does, step by step: scripts/db-backup-loop.sh.
   backup:
-    image: pgvector/pgvector:0.8.7-pg15-bookworm   # the same image as db: its pg_dump always matches the server
+    # The same image (and digest) as db: its pg_dump always matches the server.
+    image: pgvector/pgvector:0.8.7-pg15-bookworm@sha256:e0b617fffc06dd37323ee99873c7a8683f19f1dce34633670262b0113ce32638
     restart: unless-stopped
     mem_limit: 512m                 # steady ~10 MB; pg_dump runs briefly
     memswap_limit: 512m
