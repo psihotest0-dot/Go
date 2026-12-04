@@ -698,3 +698,33 @@ func TestAPageTakesTheDefaultLimit(t *testing.T) {
 	assert.Equal(t, DefaultMaxPageBytes, s.limits.MaxPageBytes)
 	assert.NoError(t, s.CheckPage(strings.Repeat("x", DefaultMaxFileBytes+1)), "a page may be larger than a file of the model")
 }
+
+// P79 (the analysis of 2026-12-03): a file that grew between the look at its size and its reading
+// was read cut at the limit and one byte, and taken as the whole file. It is refused as too big.
+func TestAFileThatGrowsWhileItIsReadIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.md")
+	require.NoError(t, os.WriteFile(path, []byte("short"), 0o600))
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer root.Close()
+
+	data, err := readBounded(root, "notes.md", 10)
+	require.NoError(t, err)
+	assert.Equal(t, "short", string(data))
+
+	t.Cleanup(func() { afterStat = func() {} })
+	afterStat = func() { require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("x", 50)), 0o600)) }
+	_, err = readBounded(root, "notes.md", 10)
+	require.Error(t, err)
+	var bad *InvalidError
+	assert.True(t, errors.As(err, &bad), "%v", err)
+	assert.Contains(t, err.Error(), "too big to read here")
+
+	// Grown to exactly the limit: still the whole file.
+	require.NoError(t, os.WriteFile(path, []byte("short"), 0o600))
+	afterStat = func() { require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("y", 10)), 0o600)) }
+	data, err = readBounded(root, "notes.md", 10)
+	require.NoError(t, err)
+	assert.Equal(t, strings.Repeat("y", 10), string(data))
+}

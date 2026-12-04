@@ -445,7 +445,13 @@ func cutAtRune(s string, maxBytes int) string {
 	return s[:cut]
 }
 
-// readBounded reads a regular file of at most max bytes.
+// afterStat runs between the look at the size of a file and its reading (the tests grow the file
+// there).
+var afterStat = func() {}
+
+// readBounded reads a regular file of at most max bytes. The size is checked again after the
+// reading (P79, the analysis of 2026-12-03): a file that grew after its size was looked at was
+// read cut at max+1 bytes and taken as the whole file.
 func readBounded(root *os.Root, name string, max int) ([]byte, error) {
 	f, err := root.Open(name)
 	if err != nil {
@@ -465,9 +471,13 @@ func readBounded(root *os.Root, name string, max int) ([]byte, error) {
 	if info.Size() > int64(max) {
 		return nil, invalid("%s is too big to read here (%d bytes)", name, info.Size())
 	}
+	afterStat()
 	data, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
 	if err != nil {
 		return nil, fmt.Errorf("userfiles: failed to read %s: %w", name, err)
+	}
+	if len(data) > max {
+		return nil, invalid("%s is too big to read here (it grew past %d bytes while it was read)", name, max)
 	}
 	return data, nil
 }
