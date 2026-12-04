@@ -286,7 +286,6 @@ func (s *Service) Proposed(ctx context.Context, userID uuid.UUID, session string
 	return &b, nil
 }
 
-// Drop forgets the bill that waits in the conversation.
 // inTx runs work in one transaction, committed when it gives no error.
 func (s *Service) inTx(ctx context.Context, work func(tx *sql.Tx) (bool, error)) (bool, error) {
 	tx, err := s.d.SqlDB.BeginTx(ctx, nil)
@@ -304,31 +303,48 @@ func (s *Service) inTx(ctx context.Context, work func(tx *sql.Tx) (bool, error))
 	return ok, nil
 }
 
+// Drop forgets the bill that waits in the conversation.
 func (s *Service) Drop(ctx context.Context, userID uuid.UUID, session string) error {
 	_, err := s.q.DropProposedBill(ctx, db.DropProposedBillParams{UserID: userID, SessionID: session})
 	return err
+}
+
+// errReminderNotKept: the reminder of a bill could not be written; the bill is kept without it.
+var errReminderNotKept = errors.New("the reminder of the bill could not be kept")
+
+// keepWithReminder keeps the bill and, when plan has one, the reminder of its due day, tied, in one
+// transaction (P76, the analysis of 2026-12-03): a bill that could not be kept cancelled its
+// reminder after it and dropped the error of that, so a live reminder could stay for a bill that
+// was never kept. It gives errReminderNotKept, and nothing written, when the reminder failed.
+func (s *Service) keepWithReminder(ctx context.Context, userID uuid.UUID, session string, p Bill, plan ReminderPlan) (reminded bool, err error) {
+	return s.inTx(ctx, func(tx *sql.Tx) (bool, error) {
+		var reminderID sql.NullInt64
+		if plan.Text != "" && s.reminders != nil {
+			r, err := s.reminders.WithTx(tx).CreateAt(ctx, userID, session, plan.Text, plan.At, s.loc)
+			if err != nil {
+				return false, fmt.Errorf("%w: %w", errReminderNotKept, err)
+			}
+			reminderID = sql.NullInt64{Int64: r.ID, Valid: true}
+		}
+		if _, err := s.q.WithTx(tx).KeepBill(ctx, db.KeepBillParams{ID: p.ID, UserID: userID, ReminderID: reminderID}); err != nil {
+			return false, err
+		}
+		return reminderID.Valid, nil
+	})
 }
 
 // Keep keeps the bill that waits in the conversation, with the reminder of its due day when it
 // needs one, and says what was done.
 func (s *Service) Keep(ctx context.Context, userID uuid.UUID, session string, p Bill) string {
 	now := s.now()
-	var reminderID sql.NullInt64
 	plan := PlanReminder(p, now, s.loc)
-	var kept reminders.Reminder
-	if plan.Text != "" && s.reminders != nil {
-		r, err := s.reminders.CreateAt(ctx, userID, session, plan.Text, plan.At, s.loc)
-		if err != nil {
-			slog.WarnContext(ctx, "the reminder of a bill could not be kept", "err", err)
-			plan = ReminderPlan{Why: "напомнянето не можа да се запише (грешка в базата)"}
-		} else {
-			kept, reminderID = r, sql.NullInt64{Int64: r.ID, Valid: true}
-		}
+	reminded, err := s.keepWithReminder(ctx, userID, session, p, plan)
+	if errors.Is(err, errReminderNotKept) {
+		slog.WarnContext(ctx, "the reminder of a bill could not be kept", "err", err)
+		plan = ReminderPlan{Why: "напомнянето не можа да се запише (грешка в базата)"}
+		reminded, err = s.keepWithReminder(ctx, userID, session, p, plan)
 	}
-	if _, err := s.q.KeepBill(ctx, db.KeepBillParams{ID: p.ID, UserID: userID, ReminderID: reminderID}); err != nil {
-		if reminderID.Valid {
-			_, _ = s.reminders.Cancel(ctx, userID, kept.ID)
-		}
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "Тази сметка вече е записана (или отказана)."
 		}
@@ -340,7 +356,7 @@ func (s *Service) Keep(ctx context.Context, userID uuid.UUID, session string, p 
 	}
 	metrics.Bills.WithLabelValues("kept").Inc()
 	text := "Записах сметката ✅ " + oneLine(p, s.loc) + "."
-	if reminderID.Valid {
+	if reminded {
 		if s.wake != nil {
 			s.wake()
 		}
@@ -416,15 +432,29 @@ func (s *Service) MarkPaid(ctx context.Context, userID uuid.UUID, message string
 	case 1:
 		i := pick[0]
 		today := reminders.DayOf(s.now(), s.loc).UTC()
-		n, err := s.q.MarkBillPaid(ctx, db.MarkBillPaidParams{ID: unpaid[i].ID, UserID: userID, PaidDate: sql.NullTime{Time: today, Valid: true}})
-		if err != nil || n == 0 {
+		// The bill is paid and its reminder cancelled in one transaction, or neither (P76): the error
+		// of the cancel was dropped, and a paid bill kept the reminder to pay it.
+		var marked bool
+		cancelled, err := s.inTx(ctx, func(tx *sql.Tx) (bool, error) {
+			n, err := s.q.WithTx(tx).MarkBillPaid(ctx, db.MarkBillPaidParams{ID: unpaid[i].ID, UserID: userID, PaidDate: sql.NullTime{Time: today, Valid: true}})
+			if err != nil || n == 0 {
+				return false, err
+			}
+			marked = true
+			if raw[i].ReminderID.Valid && s.reminders != nil {
+				return s.reminders.WithTx(tx).Cancel(ctx, userID, raw[i].ReminderID.Int64)
+			}
+			return false, nil
+		})
+		if err != nil || !marked {
+			if err != nil {
+				slog.WarnContext(ctx, "a bill could not be marked paid", "err", err)
+			}
 			return "Не успях да отбележа сметката като платена. Опитай пак след малко.", true
 		}
 		text := "Отбелязах като платена ✅ " + oneLine(unpaid[i], s.loc) + "."
-		if raw[i].ReminderID.Valid && s.reminders != nil {
-			if cancelled, _ := s.reminders.Cancel(ctx, userID, raw[i].ReminderID.Int64); cancelled {
-				text += " Напомнянето ѝ е махнато."
-			}
+		if cancelled {
+			text += " Напомнянето ѝ е махнато."
 		}
 		metrics.Bills.WithLabelValues("paid").Inc()
 		return text, true

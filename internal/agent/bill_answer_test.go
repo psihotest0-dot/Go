@@ -121,6 +121,66 @@ func TestPaidMarksTheBillAndCancelsItsReminder(t *testing.T) {
 	assert.Contains(t, out, "Видях го.", "nothing is unpaid: the model answers")
 }
 
+// P76 (the analysis of 2026-12-03): "платих" marked the bill paid and then cancelled its reminder,
+// dropping the error of the cancel - a paid bill kept the reminder to pay it. Both are one
+// transaction now: neither, and it is said; the next "платих" does both.
+func TestPaidIsTheBillAndItsReminderOrNeither(t *testing.T) {
+	e := newBillEnv(t)
+	ctx := context.Background()
+	f := madeUpFields
+	f.Payment = bills.Transfer
+	e.reads(t, f)
+	_, err := e.svc.Read(ctx, e.userID, e.session, "rechnung.pdf", []byte("%PDF-1.4 x"))
+	require.NoError(t, err)
+	e.say(t, "да")
+
+	stop := e.failWrites(t, "reminders", "UPDATE")
+	out := e.say(t, "платих телефона")
+	assert.Contains(t, out, "Не успях да отбележа сметката като платена")
+	unpaid, _, err := e.svc.Unpaid(ctx, e.userID)
+	require.NoError(t, err)
+	assert.Len(t, unpaid, 1, "the bill is not paid")
+	active, _ := e.store.Active(ctx, e.userID)
+	assert.Len(t, active, 1, "and its reminder stays")
+
+	stop()
+	out = e.say(t, "платих телефона")
+	assert.Contains(t, out, "Отбелязах като платена ✅")
+	assert.Contains(t, out, "Напомнянето ѝ е махнато")
+	active, _ = e.store.Active(ctx, e.userID)
+	assert.Empty(t, active)
+}
+
+// P76: a bill that could not be kept cancelled the reminder it had just written, and dropped the
+// error of that - a reminder stayed for a bill that was never kept. Both are one transaction now.
+func TestABillIsKeptWithItsReminderOrNeither(t *testing.T) {
+	e := newBillEnv(t)
+	ctx := context.Background()
+	e.reads(t, madeUpFields)
+	_, err := e.svc.Read(ctx, e.userID, e.session, "rechnung.pdf", []byte("%PDF-1.4 x"))
+	require.NoError(t, err)
+
+	stopBills := e.failWrites(t, "bills", "UPDATE")
+	stopCancel := e.failWrites(t, "reminders", "UPDATE")
+	assert.Contains(t, e.say(t, "да"), "Не успях да запиша сметката")
+	active, _ := e.store.Active(ctx, e.userID)
+	assert.Empty(t, active, "no reminder for a bill that is not kept")
+	stopBills()
+	stopCancel()
+
+	// The reminder fails: the bill is kept without it, and it is said.
+	stop := e.failWrites(t, "reminders", "INSERT")
+	out := e.say(t, "да")
+	assert.Contains(t, out, "Записах сметката ✅")
+	assert.Contains(t, out, "Без напомняне: напомнянето не можа да се запише")
+	stop()
+	active, _ = e.store.Active(ctx, e.userID)
+	assert.Empty(t, active)
+	var kept int
+	require.NoError(t, e.db.SqlDB.QueryRow(`SELECT count(*) FROM bills WHERE user_id = $1 AND status = 'kept' AND reminder_id IS NULL`, e.userID).Scan(&kept))
+	assert.Equal(t, 1, kept)
+}
+
 func TestAnUnsupportedFileIsSaidSo(t *testing.T) {
 	e := newBillEnv(t)
 	out, _ := e.svc.Read(context.Background(), e.userID, e.session, "notes.docx", []byte("PK\x03\x04"))
