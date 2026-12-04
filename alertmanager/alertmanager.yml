@@ -11,7 +11,7 @@
 # after the alert starts (so that a burst becomes one message), a change in the group after 5 minutes
 # at the earliest, and a still-firing alert is repeated every 6 hours (critical: every 2 hours).
 # "Resolved" is sent too. Check the file with:
-#   docker run --rm --entrypoint amtool -v "C:\GO\alertmanager:/etc/alertmanager:ro" prom/alertmanager:v0.34.2 check-config /etc/alertmanager/alertmanager.yml
+#   docker run --rm --entrypoint amtool -v "C:\GO\alertmanager:/etc/alertmanager:ro" prom/alertmanager:v0.35.1 check-config /etc/alertmanager/alertmanager.yml
 global:
   resolve_timeout: 5m
 

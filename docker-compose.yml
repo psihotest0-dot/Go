@@ -30,13 +30,15 @@ services:
       - CUDA_VISIBLE_DEVICES=-1
 
   prometheus:
-    image: prom/prometheus:v3.15.0
+    image: prom/prometheus:v3.16.0
     restart: unless-stopped
     mem_limit: 1g          # steady ~50 MB
     memswap_limit: 1g
     volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
-      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml
+      # Read-only: Prometheus only reads its configuration. A Windows bind-mounted file is not
+      # re-read by the running container: after an edit, `docker restart go-prometheus-1`.
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       # The time series (the image keeps them in /prometheus). A named volume,
       # so they survive `docker compose down` and are easy to find; without this
       # line Docker makes an anonymous volume with a hash for a name.
@@ -53,7 +55,7 @@ services:
   # the chat id are read from alertmanager/secrets/, which git ignores: create them once with
   # scripts/alertmanager-secrets.ps1. Without those files only this service fails; the rest is unaffected.
   alertmanager:
-    image: prom/alertmanager:v0.34.2
+    image: prom/alertmanager:v0.35.1
     restart: unless-stopped
     mem_limit: 256m        # steady ~20 MB
     memswap_limit: 256m
@@ -71,7 +73,7 @@ services:
       retries: 3
 
   grafana:
-    image: grafana/grafana:13.2.3
+    image: grafana/grafana:13.2.7
     restart: unless-stopped
     mem_limit: 1536m       # steady ~430 MB, peak 1.1 GB at start (provisioning)
     memswap_limit: 1536m

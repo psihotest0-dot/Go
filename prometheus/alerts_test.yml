@@ -1,7 +1,7 @@
 # Unit tests of alerts.yml. Generated from the rules and edited by hand since;
 # run from the repository root:
 #
-#   docker run --rm --entrypoint promtool -v "${PWD}/prometheus:/etc/prometheus:ro" #     prom/prometheus:v3.15.0 test rules /etc/prometheus/alerts_test.yml
+#   docker run --rm --entrypoint promtool -v "${PWD}/prometheus:/etc/prometheus:ro" #     prom/prometheus:v3.16.0 test rules /etc/prometheus/alerts_test.yml
 
 rule_files:
 - alerts.yml
