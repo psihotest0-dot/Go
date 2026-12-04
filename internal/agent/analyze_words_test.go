@@ -22,6 +22,9 @@ func TestAsksToAnalyseByTheBooks(t *testing.T) {
 		"оцени това по книгите",
 		"what do you think of this according to my books",
 		"как ще го анализираш според базата",
+		// The real message of 29.11 17:17: "разкачих" is no adding to the library (P65).
+		"провери го отново,сега разкачих книгата и искам да проверя как от всички книги в базата ще го анализираш",
+		"прикачих го, анализирай го според книгите",
 	} {
 		assert.True(t, asksToAnalyseByTheBooks(m, names), m)
 	}

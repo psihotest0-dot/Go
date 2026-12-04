@@ -26,6 +26,9 @@ func TestAsksToAddToLibrary(t *testing.T) {
 		"Запиши цялата статия във файл: https://arxiv.org/abs/1706.03762",
 		"Има ли в библиотеката ми нещо като https://example.org/a?",
 		"Какво е качеството на https://example.org/a в сравнение с библиотеката?",
+		// "качи" inside a word is attaching or pinning, not adding (P65).
+		"Закачи книгата от https://example.org/a.pdf в разговора, не я пипай в библиотеката",
+		"Прикачих https://example.org/a.pdf - има ли нещо такова в библиотеката?",
 	}
 	for _, m := range yes {
 		assert.True(t, asksToAddToLibrary(m), m)

@@ -121,8 +121,13 @@ func (r *DefaultToolRegistry) WithLibraryAdd(f documentFetcher, a libraryAdder) 
 }
 
 var (
-	libraryWord    = regexp.MustCompile(`(?i)(библиотек|\blibrary\b)`)
-	libraryAddVerb = regexp.MustCompile(`(?i)(добав|свал|качи|качва|качете|сложи|постав|запиш|запаз|прибав|\badd\b|\bput\b|\bsave\b|download|import|upload)`)
+	libraryWord = regexp.MustCompile(`(?i)(библиотек|\blibrary\b)`)
+	// libraryAddVerb: a word for adding, uploading, saving. A Bulgarian stem counts only at the start
+	// of a word (P65): "качи" inside "прикачих", "разкачих", "закачи", "откачи" is attaching a file to
+	// the conversation or pinning a book, not adding to the library - and "провери го отново, сега
+	// разкачих книгата … как от всички книги в базата ще го анализираш" (29.11) was refused the road of
+	// "Анализ" by it, and went to the plan.
+	libraryAddVerb = regexp.MustCompile(`(?i)(?:(?:^|\P{L})(?:добав|свал|качи|качва|качете|сложи|постав|запиш|запаз|прибав)|\badd\b|\bput\b|\bsave\b|download|import|upload)`)
 )
 
 // asksToAddToLibrary tells whether a message asks for the document behind a link it holds to go
