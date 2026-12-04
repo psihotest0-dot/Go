@@ -311,6 +311,10 @@ func (s *Service) journalServed(ctx context.Context, req *Request, raw []byte, r
 	}()
 }
 
+// WaitJournal waits until the rows journalServed writes in the background are written: the
+// shutdown waits for them before it closes the database (P74).
+func (s *Service) WaitJournal() { s.served.Wait() }
+
 // verdictCache remembers the verdict of a signal for a while.
 type verdictCache struct {
 	mu    sync.Mutex

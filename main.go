@@ -25,6 +25,7 @@ import (
 	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
+	"go-monolith/internal/background"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
@@ -80,6 +81,10 @@ func (h *LevelFilterHandler) WithGroup(name string) slog.Handler {
 // summaryShutdownWait is how long shutdown waits for the rolling summaries that chat turns
 // started in the background.
 const summaryShutdownWait = 15 * time.Second
+
+// backgroundShutdownWait is how long shutdown waits for the loops of the server (package
+// background) before it closes the files, River and the database.
+const backgroundShutdownWait = 15 * time.Second
 
 // newLogFile is the rotating backend.log. When it reaches maxMB megabytes it is
 // compressed and kept as the one backup (backend-<time>.log.gz), so the logs
@@ -261,6 +266,12 @@ func run() error {
 		}
 	}
 
+	// The loops of the server: cancelled and waited for before the files, River and the database
+	// close (P74). The deferred Stop is for a start that fails after them; a normal shutdown stops
+	// them below, after the HTTP server and before the rolling summaries.
+	loops := background.New(ctx, logger)
+	defer loops.Stop(backgroundShutdownWait)
+
 	// The plan of a task (package taskplan): off unless TASK_PLAN_ENABLED. The server keeps the
 	// plan of a conversation and checks that a step is done before it is marked so.
 	if cfg.LeanPromptEnabled {
@@ -306,14 +317,7 @@ func run() error {
 				// A research on the internet reads the pages the search found, from this machine.
 				runner.WithPages(toolRegistry)
 			}
-			go func() {
-				defer func() {
-					if r := recover(); r != nil {
-						logger.Error("the runner of tasks panicked; the tasks wait for a restart", slog.Any("error", r))
-					}
-				}()
-				runner.Run(ctx)
-			}()
+			loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)
 			orchestrator.WithTaskRun(runPlans, runner)
 			logger.Info("the server walks tasks over many documents itself")
 		}
@@ -327,14 +331,7 @@ func run() error {
 		reminderStore = reminders.NewStore(database)
 		reminderRunner := reminders.NewRunner(database, reminderStore, orchestrator.NotifyOutside)
 		reminderWake = reminderRunner.Wake
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					logger.Error("the sender of the reminders panicked; the reminders wait for a restart", slog.Any("error", r))
-				}
-			}()
-			reminderRunner.Run(ctx)
-		}()
+		loops.Go("the sender of the reminders", "the reminders wait for a restart", reminderRunner.Run)
 		orchestrator.WithReminders(reminderStore, reminders.NewExtractor(llmClient), reminderRunner.Wake)
 		logger.Info("the reminders are on")
 	}
@@ -365,23 +362,11 @@ func run() error {
 		})
 		orchestrator.WithBills(billService)
 		// The payments of the standing bills, a few days before each of their days (bills/standing.go).
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					logger.Error("the payments of the standing bills panicked; they wait for a restart", slog.Any("error", r))
-				}
-			}()
-			billService.RunStanding(ctx)
-		}()
+		loops.Go("the payments of the standing bills", "they wait for a restart", billService.RunStanding)
 		if cfg.BillsReportEnabled {
-			go func() {
-				defer func() {
-					if r := recover(); r != nil {
-						logger.Error("the monthly report of the bills panicked; it waits for a restart", slog.Any("error", r))
-					}
-				}()
+			loops.Go("the monthly report of the bills", "it waits for a restart", func(ctx context.Context) {
 				billService.RunReports(ctx, orchestrator.NotifyOutside)
-			}()
+			})
 		}
 		logger.Info("the bills are on", "reminders", reminderStore != nil, "ocr_languages", billLangs)
 	}
@@ -400,14 +385,11 @@ func run() error {
 	}
 
 	if cfg.TelegramBotToken != "" {
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					logger.Error("telegram bot panicked", slog.Any("error", r))
-				}
-			}()
+		// telegram.Run returns after the turns it started have ended (waitForTurns): waiting for it
+		// is waiting for them.
+		loops.Go("the telegram bot", "it waits for a restart", func(ctx context.Context) {
 			telegram.Run(ctx, cfg.TelegramBotToken, cfg.TelegramAllowedChatIDs, orchestrator, database.Pool, proposalService, cfg.TelegramLLM == "local")
-		}()
+		})
 	}
 
 	mux := http.NewServeMux()
@@ -458,7 +440,9 @@ func run() error {
 			logger.Warn("could not work out what the paid model cost today; counting from zero", slog.Any("error", err))
 		}
 		paid.Guard().Resume(ctx, db.NewPaidSpendStore(database.Queries), spent)
-		go llm.WatchBalance(ctx, paid.Key(), llm.BalanceInterval, logger)
+		loops.Go("the balance of the paid account", "it waits for a restart", func(ctx context.Context) {
+			llm.WatchBalance(ctx, paid.Key(), llm.BalanceInterval, logger)
+		})
 		if client, name, library := llm.ChatClient(cfg, paid, logger); client != nil {
 			orchestrator.WithPaidModel(client, name, library)
 		}
@@ -471,7 +455,14 @@ func run() error {
 		logger.Info("the explanation from the library is on", slog.Bool("written_by_the_paid_model", cloud))
 	}
 	oracleModel := llm.OracleClient(cfg, llmClient, paid, logger)
-	oracleHandler := oracle.NewHandler(oracle.NewService(oracleModel, oracleStore), oracleStore, cfg.OracleToken)
+	oracleService := oracle.NewService(oracleModel, oracleStore)
+	// The rows of the answers served from memory are written in the background; the shutdown
+	// waits for them with the loops.
+	loops.Go("the journal of the Oracle", "its rows may be lost", func(ctx context.Context) {
+		<-ctx.Done()
+		oracleService.WaitJournal()
+	})
+	oracleHandler := oracle.NewHandler(oracleService, oracleStore, cfg.OracleToken)
 	oracleHandler.RegisterReadRoutes(protectedMux)
 	switch {
 	case oracle.TokenUsable(cfg.OracleToken):
@@ -566,6 +557,12 @@ func run() error {
 		logger.Error("server shutdown failed", slog.Any("error", err))
 	} else {
 		logger.Info("server stopped gracefully")
+	}
+
+	// The loops end before the summaries are waited for: a turn of the Telegram bot that is still
+	// running may start one.
+	if loops.Stop(backgroundShutdownWait) {
+		logger.Info("background loops stopped")
 	}
 
 	// A rolling summary that is still being written when the database closes is lost
