@@ -99,12 +99,13 @@ func TestAQuestionAboutTheNewsSearchesFirst(t *testing.T) {
 }
 
 // Through the whole turn: a file too big for the prompt is read first; a small one, shown in
-// full, is left to the model.
+// full, is left to the model. A question about the whole of the big file gets it in parts instead
+// (attachment_whole_test.go).
 func TestTheTurnReadsABigAttachedFileFirst(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.attach(t, e.userID, "big", "huge.go", bigFile())
 	model := answeringModel()
-	askAboutFiles(t, orchestratorWith(t, e, model), e.userID, "big")
+	sendMessage(t, orchestratorWith(t, e, model), e.userID, "big", "къде е handler42 в този файл")
 	require.NotEmpty(t, model.Requests)
 	assert.Equal(t, "required", model.Requests[0].ToolChoice)
 	assert.Equal(t, []string{readAttachmentTool}, toolNames(model.Requests[0].Tools))

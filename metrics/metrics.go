@@ -355,10 +355,11 @@ var (
 
 	// Analyses counts the turns of the button "Анализ" by result: books (passages of the books of
 	// the subject were found), no_books, no_file, topic_failed, and the parts of a big file the
-	// local model wrote notes on: part, part_failed.
+	// local model wrote notes on: part, part_failed. whole_file: a turn without the button that asked
+	// about the whole of an attached file too big for it, read in parts the same way (P66).
 	Analyses = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "analyses_total",
-		Help: "Analyses of an attached file by result (books, no_books, no_file, topic_failed, part, part_failed).",
+		Help: "Analyses of an attached file by result (books, no_books, no_file, topic_failed, part, part_failed, whole_file).",
 	}, []string{"result"})
 
 	// Reminders counts the reminders by event (plan item И8): proposed (said back to the person),

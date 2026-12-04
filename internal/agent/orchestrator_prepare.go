@@ -200,6 +200,14 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			turn.setMode(ModeAnalyze)
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 		}
+	} else if req.Mode == "" && turn.statusAnswerText() == "" {
+		// A question about the whole of an attached file the conversation cannot hold: the code reads
+		// it in parts, as "Анализ" does (attachment_whole.go). No reading is forced: with the note the
+		// message is longer than a question about a file (attachmentAskMaxRunes).
+		if note, name := o.wholeFileNote(ctx, userID, req.SessionID, req.Content, hidden); note != "" {
+			chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
+			turn.setWholeFile(name)
+		}
 	} else if req.Mode != "" {
 		if _, required := o.modeTools(tools, req.Mode, turn); len(required) > 0 {
 			turn.setMode(req.Mode)

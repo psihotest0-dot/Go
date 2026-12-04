@@ -294,7 +294,10 @@ func (o *Orchestrator) generateGuarded(
 	// A page read from its copy in the Wayback Machine: the model was told to say so, and on
 	// 2026-11-26 it did not (wayback.go).
 	copies := turnFrom(ctx).archiveReport()
-	for _, line := range []string{note, report, copies} {
+	// An attached file the turn wanted to read on and did not read to the end (attachment_whole.go):
+	// on 2026-11-29 the answer analysed lines 1-327 of 501 as the file.
+	unread := turnFrom(ctx).attachmentReport()
+	for _, line := range []string{note, report, copies, unread} {
 		if line == "" {
 			continue
 		}

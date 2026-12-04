@@ -359,6 +359,9 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 	// notes end a successful result (see toolResultNote); the budget counts them
 	// and a result that has to be cut keeps its note.
 	notes := make([]string, len(calls))
+	// results are the results of the calls that worked, before they became text: a reading of an
+	// attached file is cut at a line (fitAttachmentRead).
+	results := make([]interface{}, len(calls))
 
 	for i, tc := range calls {
 		var content string
@@ -429,6 +432,7 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 						break
 					}
 					content = string(resBytes)
+					results[i] = res
 					if note := toolResultNote(ctx, tc.Function.Name); note != "" {
 						notes[i] = toolNoteSeparator + note
 					}
@@ -454,6 +458,7 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 	messages := make([]openai.ChatCompletionMessage, 0, len(calls))
 	for i, tc := range calls {
 		content, note := contents[i], notes[i]
+		cut, fittedEnd := false, 0
 		if sizes[i] > allowed[i] {
 			slog.WarnContext(ctx, "tool result cut to fit the context window",
 				"tool", tc.Function.Name, "result_tokens", sizes[i], "allowed_tokens", allowed[i], "round_budget", budgetTokens)
@@ -461,7 +466,25 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 				// No room for the passages, so there is nothing to quote from.
 				note = ""
 			}
-			content = fitToolResult(content, allowed[i]-estimateTokens(note))
+			cut = true
+			fitted, end, ok := "", 0, false
+			if tc.Function.Name == readAttachmentTool {
+				fitted, end, ok = fitAttachmentRead(results[i], allowed[i]-estimateTokens(note))
+			}
+			if ok {
+				content, fittedEnd = fitted, end
+			} else {
+				content = fitToolResult(content, allowed[i]-estimateTokens(note))
+			}
+		}
+		if name, from, to, total, ok := readSpan(results[i]); ok && tc.Function.Name == readAttachmentTool {
+			switch {
+			case fittedEnd > 0:
+				to = fittedEnd
+			case cut:
+				to = from - 1 // cut without a line boundary: no line counts as read
+			}
+			turnFrom(ctx).noteAttachmentRead(name, from, to, total, cut)
 		}
 		content += note
 
@@ -652,6 +675,7 @@ func (o *Orchestrator) runRounds(
 		}
 		if toolRounds >= rounds && !unlock {
 			lastRound = sanitizeAssistantText(result.content)
+			turnFrom(ctx).noteLeftoverReads(result.toolCalls)
 			slog.WarnContext(ctx, "tool round limit reached, answering without further tools",
 				"rounds", toolRounds,
 				"pending_tool_calls", len(result.toolCalls),
