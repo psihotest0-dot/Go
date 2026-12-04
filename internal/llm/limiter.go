@@ -28,6 +28,32 @@ func WithBackground(ctx context.Context) context.Context {
 	return context.WithValue(ctx, backgroundKey{}, true)
 }
 
+type callTimeoutKey struct{}
+
+// WithCallTimeout bounds each request to the model made with ctx to d, counted from the moment
+// it has its slot: the wait behind the chat for a slot is not the model hanging (P80, the
+// analysis of 2026-12-03 - a hung server held a batch of the distillation for the 90 minutes
+// of its job). A request cut by it fails with context.DeadlineExceeded and is not tried again.
+// It is not a ResponseHeaderTimeout of the client: an answer without a stream sends its headers
+// only when it is written, and a long one is no hang.
+func WithCallTimeout(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, callTimeoutKey{}, d)
+}
+
+// CallTimeout is the bound WithCallTimeout put on ctx, 0 for none.
+func CallTimeout(ctx context.Context) time.Duration {
+	d, _ := ctx.Value(callTimeoutKey{}).(time.Duration)
+	return d
+}
+
+// callContext is ctx bounded by its CallTimeout, for one request that has its slot.
+func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if d := CallTimeout(ctx); d > 0 {
+		return context.WithTimeout(ctx, d)
+	}
+	return ctx, func() {}
+}
+
 // IsBackground reports whether ctx was marked with WithBackground.
 func IsBackground(ctx context.Context) bool {
 	background, _ := ctx.Value(backgroundKey{}).(bool)

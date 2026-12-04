@@ -43,6 +43,11 @@ const distillationBatchSize = 5
 // is not repeated here, the client already retries those.
 const distillationAttempts = 2
 
+// distillationCallTimeout bounds one request for the summary of a batch, from the moment it has
+// its slot (llm.WithCallTimeout; P80): a server that hangs held the batch, and the job, for the 90
+// minutes of the job. An answer is at most 800 tokens; it takes well under a minute.
+const distillationCallTimeout = 3 * time.Minute
+
 // parseDistillationReply returns the summary in the model's reply, or an error
 // that says why the reply is unusable: no choice at all (used to be skipped
 // without a trace), JSON that does not parse (a reply cut off by max_tokens), or
@@ -51,14 +56,7 @@ func parseDistillationReply(resp openai.ChatCompletionResponse) (DistillationSch
 	if len(resp.Choices) == 0 {
 		return DistillationSchema{}, errors.New("the reply has no choices")
 	}
-	content := resp.Choices[0].Message.Content
-	// Clean up potential markdown formatting
-	if len(content) > 7 && content[:7] == "```json" {
-		content = content[7:]
-		if len(content) > 3 && content[len(content)-3:] == "```" {
-			content = content[:len(content)-3]
-		}
-	}
+	content := withoutCodeFence(resp.Choices[0].Message.Content)
 
 	var result DistillationSchema
 	if err := json.Unmarshal([]byte(content), &result); err != nil {
@@ -68,6 +66,21 @@ func parseDistillationReply(resp openai.ChatCompletionResponse) (DistillationSch
 		return DistillationSchema{}, errors.New("the summary is empty")
 	}
 	return result, nil
+}
+
+// withoutCodeFence is the reply without the markdown fence a model may put around the JSON:
+// "```json", "```JSON" or a bare "```" before it, with space or a new line before that, and "```"
+// after it, with space after that (P80; only "```json" at the very start was taken).
+func withoutCodeFence(content string) string {
+	s := strings.TrimSpace(content)
+	if !strings.HasPrefix(s, "```") {
+		return content
+	}
+	s = strings.TrimPrefix(s, "```")
+	if len(s) >= 4 && strings.EqualFold(s[:4], "json") {
+		s = s[4:]
+	}
+	return strings.TrimSpace(strings.TrimSuffix(s, "```"))
 }
 
 // replyLogFields describes a reply for the log: why it ended (finish_reason
@@ -363,7 +376,7 @@ Constraints:
 		var result DistillationSchema
 		var callErr, replyErr error
 		for attempt := 1; attempt <= distillationAttempts; attempt++ {
-			resp, err := w.llmClient.ChatWithJSONSchema(ctx, req, DistillationSchema{})
+			resp, err := w.llmClient.ChatWithJSONSchema(llm.WithCallTimeout(ctx, distillationCallTimeout), req, DistillationSchema{})
 			if err != nil {
 				callErr = err
 				break

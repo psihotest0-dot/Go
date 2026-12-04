@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	pgvector "github.com/pgvector/pgvector-go"
@@ -121,6 +122,13 @@ func TestParseDistillationReply(t *testing.T) {
 	}{
 		{"a good reply", modelReply(goodSummaryReply, openai.FinishReasonStop), "A short summary of the batch.", ""},
 		{"a reply in a markdown fence", modelReply("```json\n"+goodSummaryReply+"```", openai.FinishReasonStop), "A short summary of the batch.", ""},
+		// P80: the fences the old check did not take.
+		{"a fence after a new line", modelReply("\n```json\n"+goodSummaryReply+"\n```", openai.FinishReasonStop), "A short summary of the batch.", ""},
+		{"a fence in capitals", modelReply("```JSON\n"+goodSummaryReply+"```", openai.FinishReasonStop), "A short summary of the batch.", ""},
+		{"a fence with a new line after it", modelReply("```json\n"+goodSummaryReply+"\n```\n", openai.FinishReasonStop), "A short summary of the batch.", ""},
+		{"a bare fence", modelReply("```\n"+goodSummaryReply+"\n```", openai.FinishReasonStop), "A short summary of the batch.", ""},
+		{"a fence without its end", modelReply("```json\n"+goodSummaryReply, openai.FinishReasonStop), "A short summary of the batch.", ""},
+		{"no fence, space around", modelReply("  "+goodSummaryReply+"\n", openai.FinishReasonStop), "A short summary of the batch.", ""},
 		{"a reply cut off at max_tokens", modelReply(loopedReply, openai.FinishReasonLength), "", "unexpected end of JSON input"},
 		{"an empty reply", modelReply("", openai.FinishReasonStop), "", "unexpected end of JSON input"},
 		{"an empty summary", modelReply(`{"summary": "  ", "themes": []}`, openai.FinishReasonStop), "", "the summary is empty"},
@@ -262,6 +270,32 @@ func summarise(t *testing.T, database *db.Database, fileID uuid.UUID, n int) {
 		fileID, pgvector.NewVector(make([]float32, config.VectorDimension)), n)
 	require.NoError(t, err)
 	require.Len(t, conceptSummaries(t, database, fileID), n)
+}
+
+// timeoutRecordingLLM keeps the bound on each request for a summary.
+type timeoutRecordingLLM struct {
+	mockLLMClient
+	timeouts   []time.Duration
+	background []bool
+}
+
+func (r *timeoutRecordingLLM) ChatWithJSONSchema(ctx context.Context, _ openai.ChatCompletionRequest, _ interface{}) (openai.ChatCompletionResponse, error) {
+	r.timeouts = append(r.timeouts, llm.CallTimeout(ctx))
+	r.background = append(r.background, llm.IsBackground(ctx))
+	return modelReply(goodSummaryReply, openai.FinishReasonStop), nil
+}
+
+// P80 (the analysis of 2026-12-03): a server that hangs held a batch for the 90 minutes of the
+// job. Each request for a summary is bounded now, from the moment it has its slot.
+func TestEachBatchOfTheDistillationHasItsBound(t *testing.T) {
+	database, fileID := distillationFixture(t, 15)
+	model := &timeoutRecordingLLM{}
+	require.NoError(t, distill(database, model, fileID))
+	require.Len(t, model.timeouts, 3)
+	for i := range model.timeouts {
+		assert.Equal(t, distillationCallTimeout, model.timeouts[i])
+		assert.True(t, model.background[i], "still background work")
+	}
 }
 
 // failingLLM fails every call, as a model server that is not up.

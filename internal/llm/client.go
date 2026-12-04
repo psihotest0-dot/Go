@@ -224,9 +224,11 @@ func (c *LemonadeClient) Chat(ctx context.Context, req openai.ChatCompletionRequ
 			return acquireErr
 		}
 		defer release()
+		callCtx, cancel := callContext(ctx)
+		defer cancel()
 
 		var callErr error
-		resp, callErr = c.client.CreateChatCompletion(ctx, req)
+		resp, callErr = c.client.CreateChatCompletion(callCtx, req)
 		return callErr
 	})
 	return resp, err
@@ -404,9 +406,11 @@ func (c *LemonadeClient) ChatWithJSONSchema(ctx context.Context, req openai.Chat
 			return acquireErr
 		}
 		defer release()
+		callCtx, cancel := callContext(ctx)
+		defer cancel()
 
 		var callErr error
-		resp, callErr = c.postChat(ctx, bodyBytes)
+		resp, callErr = c.postChat(callCtx, bodyBytes)
 		return callErr
 	})
 	return resp, err
