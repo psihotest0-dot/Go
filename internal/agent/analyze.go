@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
@@ -257,14 +259,25 @@ func (o *Orchestrator) booksFor(ctx context.Context, userID uuid.UUID, topic doc
 	if len(titled) > 0 {
 		// The books of the language: each one searched on its own, the best three kept.
 		for _, id := range titled {
-			res, err := o.retrieval.SearchFileChunks(ctx, userID, id, query, analyzePassagesPerBook)
+			res, err := o.retrieval.SearchFileChunks(ctx, userID, id, query, analyzeSearchLimit)
 			if err != nil {
-				return nil, err
+				if ctx.Err() != nil {
+					return nil, err
+				}
+				// One book that could not be searched does not take the passages of the others
+				// with it (P62).
+				slog.WarnContext(ctx, "a book could not be searched for the analysis", "file", names[id], "err", err)
+				continue
 			}
-			add(names[id], res)
+			// Without the embedder SearchFileChunks searches the whole library: the passages of
+			// other books would be labelled with the name of this one (P62). Hence also the wider
+			// limit: the book's own passages are then among more of the library's.
+			add(names[id], passagesOf(res, names[id]))
 		}
 	} else {
-		res, err := o.retrieval.SearchChunks(ctx, userID, query, analyzeSearchLimit)
+		// The passages of the books only: SearchChunks also brings the English summaries of the
+		// concepts, which the note would show as passages of a book (P83).
+		res, err := o.retrieval.SearchRawChunks(ctx, userID, query, analyzeSearchLimit)
 		if err != nil {
 			return nil, err
 		}
@@ -290,16 +303,28 @@ func (o *Orchestrator) booksFor(ctx context.Context, userID uuid.UUID, topic doc
 	return found, nil
 }
 
-// analysisFile is the attached file to analyse: the one the message names, else the newest.
+// passagesOf keeps the passages of the file named name.
+func passagesOf(res []retrieval.SearchResult, name string) []retrieval.SearchResult {
+	return slices.DeleteFunc(res, func(r retrieval.SearchResult) bool { return r.FileName != name })
+}
+
+// analysisFile is the attached file to analyse: the one the message names, else the newest. A
+// name counts only as a whole name, and the longest one named wins: "old_main.py" is not "main.py"
+// (P62).
 func analysisFile(files []attachments.File, message string) (attachments.File, bool) {
 	if len(files) == 0 {
 		return attachments.File{}, false
 	}
 	lower := strings.ToLower(message)
+	var named attachments.File
+	longest := 0
 	for _, f := range files {
-		if strings.Contains(lower, strings.ToLower(f.Name)) {
-			return f, true
+		if name := strings.ToLower(f.Name); len(name) > longest && namesFile(lower, name) {
+			named, longest = f, len(name)
 		}
+	}
+	if longest > 0 {
+		return named, true
 	}
 	newest := files[0]
 	for _, f := range files[1:] {
@@ -308,6 +333,39 @@ func analysisFile(files []attachments.File, message string) (attachments.File, b
 		}
 	}
 	return newest, true
+}
+
+// namesFile tells whether message has name as a whole name: not a part of a longer one
+// ("old_main.py", "main.py.bak"). A full stop or a dash after it ends the name only when no letter
+// or digit follows ("анализирай main.py.").
+func namesFile(message, name string) bool {
+	if name == "" {
+		return false
+	}
+	for from := 0; ; {
+		i := strings.Index(message[from:], name)
+		if i < 0 {
+			return false
+		}
+		i += from
+		before, _ := utf8.DecodeLastRuneInString(message[:i])
+		rest := message[i+len(name):]
+		after, size := utf8.DecodeRuneInString(rest)
+		if (i == 0 || !inName(before) && before != '.' && before != '-') &&
+			(rest == "" || !inName(after) && ((after != '.' && after != '-') || !startsName(rest[size:]))) {
+			return true
+		}
+		from = i + 1
+	}
+}
+
+// inName: a letter, a digit or "_", which a file name goes on with.
+func inName(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// startsName: s begins with a letter or a digit.
+func startsName(s string) bool {
+	r, _ := utf8.DecodeRuneInString(s)
+	return s != "" && (unicode.IsLetter(r) || unicode.IsDigit(r))
 }
 
 // analysisNote is the note of a turn of the button "Анализ", or the answer of the code when there

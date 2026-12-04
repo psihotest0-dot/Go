@@ -8,17 +8,22 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/pgvector/pgvector-go"
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/api"
+	"go-monolith/internal/attachments"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
+	"go-monolith/internal/retrieval"
 )
 
 func TestLanguageOf(t *testing.T) {
@@ -41,7 +46,7 @@ func TestLanguageOf(t *testing.T) {
 }
 
 // seedBook puts a finished book of a category into the library of the test user.
-func (e *attachmentEnv) seedBook(t *testing.T, name, category string, texts ...string) {
+func (e *attachmentEnv) seedBook(t *testing.T, name, category string, texts ...string) uuid.UUID {
 	t.Helper()
 	ctx := context.Background()
 	file, err := e.db.Queries.CreateIngestedFile(ctx, db.CreateIngestedFileParams{
@@ -64,6 +69,37 @@ func (e *attachmentEnv) seedBook(t *testing.T, name, category string, texts ...s
 		arg.Metadatas = append(arg.Metadatas, "{}")
 	}
 	require.NoError(t, e.db.Queries.CreateDocumentChunksBatch(ctx, arg))
+	return file.ID
+}
+
+// seedConcept gives a book a summary of a concept, as the distillation writes it, with the vector
+// of near (the mock embedder gives the same text the same vector: distance 0 to a search for it).
+func (e *attachmentEnv) seedConcept(t *testing.T, file uuid.UUID, summary, near string) {
+	t.Helper()
+	ctx := context.Background()
+	vectors, err := (&llm.MockEmbedder{}).EmbedTexts(ctx, []string{near}, true)
+	require.NoError(t, err)
+	require.NoError(t, e.db.Queries.CreateDocumentChunksBatch(ctx, db.CreateDocumentChunksBatchParams{
+		FileIds: []uuid.UUID{file}, UserIds: []uuid.UUID{e.userID}, ChunkIndices: []int32{100},
+		Texts: []string{summary}, Embeddings: []pgvector.Vector{pgvector.NewVector(vectors[0])},
+		ChunkTypes: []string{"concept_summary"}, Metadatas: []string{`{"themes":["dreams"]}`},
+		EmbeddingModel: config.DefaultEmbedModel,
+	}))
+}
+
+// onceBrokenEmbedder gives a vector of the wrong size the first time it is asked for query, which
+// makes that one search fail.
+type onceBrokenEmbedder struct {
+	llm.MockEmbedder
+	query  string
+	broken atomic.Bool
+}
+
+func (m *onceBrokenEmbedder) EmbedTexts(ctx context.Context, texts []string, isQuery bool) ([][]float32, error) {
+	if len(texts) == 1 && texts[0] == m.query && m.broken.CompareAndSwap(false, true) {
+		return [][]float32{{1, 2, 3}}, nil
+	}
+	return m.MockEmbedder.EmbedTexts(ctx, texts, isQuery)
 }
 
 // topicModel is the chat model of a test that also remembers what it was given to read the topic.
@@ -295,6 +331,87 @@ func TestTheFileTheMessageNamesIsAnalysed(t *testing.T) {
 
 	assert.Contains(t, lastUserOf(t, model), `"first.py"`)
 	assert.True(t, strings.Contains(model.topicRead, "print('one')"))
+}
+
+// A name counts only whole, and the longest named wins (P62): "old_main.py" is not "main.py".
+func TestTheFileIsNamedWhole(t *testing.T) {
+	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	file := func(name string, minute int) attachments.File {
+		return attachments.File{Info: attachments.Info{Name: name, CreatedAt: at.Add(time.Duration(minute) * time.Minute)}}
+	}
+	for _, c := range []struct {
+		files   []attachments.File
+		message string
+		want    string
+	}{
+		{[]attachments.File{file("main.py", 2), file("old_main.py", 1)}, "анализирай old_main.py", "old_main.py"},
+		{[]attachments.File{file("old_main.py", 2), file("main.py", 1)}, "анализирай main.py.", "main.py"},
+		{[]attachments.File{file("main.py", 1), file("notes.txt", 2)}, "виж main.py.bak", "notes.txt"},
+		{[]attachments.File{file("main.py", 1), file("notes.txt", 2)}, "виж my-main.py", "notes.txt"},
+		{[]attachments.File{file("main.py", 1), file("notes.txt", 2)}, "виж ./Main.PY, моля", "main.py"},
+		{[]attachments.File{file("бележки.txt", 1), file("x.txt", 2)}, "прегледай бележки.txt", "бележки.txt"},
+		{[]attachments.File{file("a.go", 1), file("data.go", 2)}, "анализирай a.go", "a.go"},
+		{[]attachments.File{file("my main.py", 1), file("main.py", 2)}, "виж my main.py", "my main.py"},
+		{[]attachments.File{file("main.py", 1), file("notes.txt", 2)}, "виж old_main.py", "notes.txt"},
+		{[]attachments.File{file("main.py", 1), file("notes.txt", 2)}, "виж main.py,моля", "main.py"},
+		{[]attachments.File{file("main.py", 1), file("notes.txt", 2)}, "не old_main.py, а main.py", "main.py"},
+	} {
+		got, ok := analysisFile(c.files, c.message)
+		require.True(t, ok)
+		assert.Equal(t, c.want, got.Name, c.message)
+	}
+}
+
+// One book of the language that could not be searched leaves the passages of the others (P62).
+func TestOneBookThatFailsKeepsTheOthers(t *testing.T) {
+	e := newAttachmentEnv(t)
+	e.seedBook(t, "Python Cookbook.pdf", "programming", "Cookbook: run coroutines in an event loop.")
+	e.seedBook(t, "Python Tricks.pdf", "programming", "Tricks: an asyncio queue between two tasks.")
+	e.attach(t, e.userID, "a8", "main.py", flutterApp)
+	model := analysisModel(t, docTopic{Category: "programming", Keywords: []string{"asyncio", "GUI"}, Language: "python"})
+	o := analysisOrchestrator(t, e, model)
+	o.retrieval = retrieval.NewRetrievalService(e.db, &onceBrokenEmbedder{query: "Python asyncio GUI"})
+
+	analyse(t, o, e, "a8", "анализирай")
+
+	note := lastUserOf(t, model)
+	assert.NotContains(t, note, "has no book on this subject")
+	assert.Contains(t, note, "Passages of the person's books")
+	assert.NotEqual(t, strings.Contains(note, "Cookbook:"), strings.Contains(note, "Tricks:"), "the passages of the one book that was searched")
+}
+
+// Without the embedder the search of a book is the search of the whole library: a passage of
+// another book is not labelled with the name of this one (P62).
+func TestWithoutTheEmbedderNoOtherBookTakesTheName(t *testing.T) {
+	e := newAttachmentEnv(t)
+	e.seedBook(t, "Python Cookbook.pdf", "programming", "Python asyncio GUI: run coroutines in an event loop.")
+	e.seedBook(t, "Freud.pdf", "psychology", "The ego of a Python asyncio GUI programmer.")
+	e.attach(t, e.userID, "a9", "main.py", flutterApp)
+	model := analysisModel(t, docTopic{Category: "programming", Keywords: []string{"asyncio", "GUI"}, Language: "python"})
+	o := analysisOrchestrator(t, e, model)
+	o.retrieval = retrieval.NewRetrievalService(e.db, &llm.MockEmbedderWithConfig{Err: assert.AnError})
+
+	analyse(t, o, e, "a9", "анализирай")
+
+	note := lastUserOf(t, model)
+	assert.Contains(t, note, "run coroutines", "the book's own passage")
+	assert.NotContains(t, note, "ego", "a passage of another book")
+}
+
+// The analysis of a text shows the passages of the books, not the English summaries of the
+// concepts as if they were passages (P83).
+func TestAnAnalysisShowsNoSummaryAsAPassage(t *testing.T) {
+	e := newAttachmentEnv(t)
+	freud := e.seedBook(t, "Freud.pdf", "psychology", "Dreams are the royal road to the unconscious.")
+	e.seedConcept(t, freud, "SUMMARY: the theory of dreams in brief.", "dreams unconscious")
+	e.attach(t, e.userID, "a10", "article.md", "Why we dream: a short article about the unconscious mind and sleep.\n")
+	model := analysisModel(t, docTopic{Category: "psychology", Keywords: []string{"dreams", "unconscious"}})
+
+	analyse(t, analysisOrchestrator(t, e, model), e, "a10", "какво мислиш за статията")
+
+	note := lastUserOf(t, model)
+	assert.Contains(t, note, "royal road")
+	assert.NotContains(t, note, "SUMMARY")
 }
 
 // "Какво мислиш за този код" with a file too big for the prompt would read it first (attachment_force.go);

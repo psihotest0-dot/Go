@@ -236,7 +236,9 @@ func (s *RetrievalService) FilesNamedLike(ctx context.Context, userID uuid.UUID,
 // file ("what does CLBSV2.pdf say"). Everything that the search of the whole library
 // does to keep one book from filling the answer is off here (see SearchFileChunks in
 // files.sql), so the answer is the passages of that file, nothing else. Without the
-// embedder it has no vector to rank by and searches the whole library as before.
+// embedder it has no vector to rank by and searches the whole library as before: each
+// result then carries the name of its own file, and a caller that labels the passages
+// with the name of this one keeps only those first (the analysis, P62).
 func (s *RetrievalService) SearchFileChunks(ctx context.Context, userID, fileID uuid.UUID, query string, limit int) ([]SearchResult, error) {
 	start := time.Now()
 	defer func() {
