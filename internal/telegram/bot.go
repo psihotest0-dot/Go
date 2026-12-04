@@ -660,6 +660,8 @@ func (b *Bot) handleProposalCommand(ctx context.Context, chatID int64, userID uu
 		b.sendReply(chatID, "Няма такова предложение.")
 	case errors.Is(err, proposals.ErrNotPending):
 		b.sendReply(chatID, "Това предложение вече е решено.")
+	case errors.Is(err, proposals.ErrExpired):
+		b.sendReply(chatID, fmt.Sprintf("Това предложение е изтекло (чакаше повече от %d дни) — помоли ме да го предложа пак.", int(proposals.PendingTTL.Hours()/24)))
 	case errors.Is(err, proposals.ErrTooManyRules):
 		b.sendReply(chatID, fmt.Sprintf("Вече има %d глобални правила — първо изтрий някое от приложението.", proposals.MaxActiveRules))
 	case errors.Is(err, proposals.ErrTooManyStyleNotes):

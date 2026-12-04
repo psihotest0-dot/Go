@@ -128,6 +128,7 @@ func TestProposalCommandErrors(t *testing.T) {
 		{name: "zero", text: "/approve 0", expect: "/approve <номер>"},
 		{name: "unknown id", text: "/approve 99", expect: "Няма такова предложение"},
 		{name: "decided already", text: "/approve 1", err: proposals.ErrNotPending, expect: "вече е решено"},
+		{name: "expired", text: "/reject 1", err: proposals.ErrExpired, expect: "изтекло (чакаше повече от 14 дни)"},
 		{name: "too many rules", text: "/approve 1", err: proposals.ErrTooManyRules, expect: "глобални правила"},
 		{name: "failure", text: "/approve 1", err: errors.New("db is down"), expect: "Възникна грешка"},
 	}

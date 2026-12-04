@@ -102,6 +102,9 @@ var (
 	ErrNotFound = errors.New("proposal not found")
 	// ErrNotPending: the proposal has been decided already.
 	ErrNotPending = errors.New("proposal already decided")
+	// ErrExpired: the proposal waited longer than PendingTTL (P78). The list hides it already;
+	// an answer to it (an old button in Telegram, a page left open) is not applied either.
+	ErrExpired = errors.New("proposal expired")
 	// ErrTooManyPending: the user has MaxPending open proposals.
 	ErrTooManyPending = errors.New("too many proposals are waiting for an answer")
 	// ErrTooManyRules: the user has MaxActiveRules rules.
@@ -609,6 +612,11 @@ func (s *Service) Approve(ctx context.Context, userID uuid.UUID, id int64) (Prop
 
 // claim moves an open proposal to status, or says why it cannot.
 func (s *Service) claim(ctx context.Context, userID uuid.UUID, id int64, status string) (db.PendingAction, error) {
+	// The age only grows: a proposal past PendingTTL now is past it at the update too.
+	open, err := s.db.Queries.GetPendingAction(ctx, db.GetPendingActionParams{ID: id, UserID: userID})
+	if err == nil && open.Status == StatusPending && open.CreatedAt.Before(s.now().Add(-PendingTTL)) {
+		return db.PendingAction{}, ErrExpired
+	}
 	row, err := s.db.Queries.DecidePendingAction(ctx, db.DecidePendingActionParams{ID: id, UserID: userID, Status: status})
 	if err == nil {
 		return row, nil

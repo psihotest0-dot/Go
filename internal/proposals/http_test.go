@@ -128,3 +128,19 @@ func TestHTTPRuleLimitIsUnprocessable(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, pending, 1, "the proposal stays open")
 }
+
+// P78: an expired proposal is a conflict, as a decided one is - the page says "Вече е решено или е
+// изтекло." - and its body says which.
+func TestHTTPExpiredIsAConflict(t *testing.T) {
+	e := newEnv(t, nil)
+	p, err := e.svc.ProposeRule(e.ctx, e.userID, "s", "k", "v", nil)
+	require.NoError(t, err)
+	_, err = e.database.Pool.Exec(e.ctx, "UPDATE pending_actions SET created_at = now() - $1::interval WHERE id = $2",
+		fmt.Sprintf("%d hours", int(PendingTTL.Hours())+1), p.ID)
+	require.NoError(t, err)
+
+	rec := e.serve(t, e.userID, http.MethodPost, fmt.Sprintf("/proposals/%d/approve", p.ID))
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.Contains(t, rec.Body.String(), "proposal expired")
+	assert.Empty(t, e.rules(t, e.userID))
+}

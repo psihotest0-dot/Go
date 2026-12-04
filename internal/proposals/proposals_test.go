@@ -470,3 +470,28 @@ func TestStyleNoteLimitIsSeparateFromTheRules(t *testing.T) {
 	assert.Len(t, e.styleNotes(t, e.userID), MaxStyleNotes)
 	assert.Contains(t, e.styleNotes(t, e.userID), "нова стойност")
 }
+
+// P78: a proposal past PendingTTL is neither applied nor rejected when it is answered (an old
+// Telegram button, a page left open), though the list hid it already; a younger one is.
+func TestAnExpiredProposalIsNotDecided(t *testing.T) {
+	e := newEnv(t, nil)
+	old, err := e.svc.ProposeRule(e.ctx, e.userID, "s", "language", "Говори на български", nil)
+	require.NoError(t, err)
+	young, err := e.svc.ProposeRule(e.ctx, e.userID, "s", "tone", "Бъди кратка", nil)
+	require.NoError(t, err)
+	_, err = e.database.Pool.Exec(e.ctx, "UPDATE pending_actions SET created_at = now() - $1::interval WHERE id = $2",
+		fmt.Sprintf("%d hours", int(PendingTTL.Hours())+1), old.ID)
+	require.NoError(t, err)
+
+	_, err = e.svc.Approve(e.ctx, e.userID, old.ID)
+	assert.ErrorIs(t, err, ErrExpired)
+	_, err = e.svc.Reject(e.ctx, e.userID, old.ID)
+	assert.ErrorIs(t, err, ErrExpired)
+	assert.Empty(t, e.rules(t, e.userID), "the expired rule was not saved")
+
+	_, err = e.svc.Approve(e.ctx, e.userID, young.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Бъди кратка"}, e.rules(t, e.userID))
+	_, err = e.svc.Approve(e.ctx, e.userID, 999999999)
+	assert.ErrorIs(t, err, ErrNotFound)
+}
