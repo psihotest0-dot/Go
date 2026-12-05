@@ -31,6 +31,29 @@ type fakeBotAPI struct {
 	// it cannot read; every sendMessage, refused or not, leaves its parse_mode in modes.
 	refuseHTML bool
 	modes      []string
+
+	// allowedUpdates is the allowed_updates of the last getUpdates; markups the reply_markup of
+	// every sendMessage.
+	allowedUpdates string
+	markups        []string
+}
+
+// addPress queues the press of a button with data under message 7 of the chat.
+func (f *fakeBotAPI) addPress(data string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pending = append(f.pending, map[string]any{
+		"update_id": len(f.pending) + 100,
+		"callback_query": map[string]any{
+			"id": "cq1", "data": data, "chat_instance": "ci",
+			"from": map[string]any{"id": 42, "is_bot": false, "first_name": "Owner"},
+			"message": map[string]any{
+				"message_id": 7, "date": 0, "text": "Да започна ли?",
+				"chat":         map[string]any{"id": 42, "type": "private"},
+				"reply_markup": map[string]any{"inline_keyboard": [][]map[string]any{{{"text": "✅ Да", "callback_data": "yes"}, {"text": "❌ Не", "callback_data": "no"}}}},
+			},
+		},
+	})
 }
 
 func newFakeBotAPI(t *testing.T, texts ...string) *fakeBotAPI {
@@ -59,6 +82,7 @@ func (f *fakeBotAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"id": 1, "is_bot": true, "first_name": "Test", "username": "test_bot"})
 	case "getUpdates":
 		f.mu.Lock()
+		f.allowedUpdates = r.Form.Get("allowed_updates")
 		updates := f.pending
 		f.pending = nil
 		f.mu.Unlock()
@@ -80,6 +104,7 @@ func (f *fakeBotAPI) serve(w http.ResponseWriter, r *http.Request) {
 		mode := r.Form.Get("parse_mode")
 		f.mu.Lock()
 		f.modes = append(f.modes, mode)
+		f.markups = append(f.markups, r.Form.Get("reply_markup"))
 		refuse := f.refuseHTML && mode == "HTML"
 		if !refuse {
 			f.events = append(f.events, "message: "+r.Form.Get("text"))
@@ -93,6 +118,16 @@ func (f *fakeBotAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply(map[string]any{"message_id": 100, "date": 0, "chat": map[string]any{"id": 42, "type": "private"}, "text": r.Form.Get("text")})
+	case "answerCallbackQuery":
+		f.mu.Lock()
+		f.events = append(f.events, "answered "+r.Form.Get("callback_query_id"))
+		f.mu.Unlock()
+		reply(true)
+	case "editMessageReplyMarkup":
+		f.mu.Lock()
+		f.events = append(f.events, "edit "+r.Form.Get("message_id")+" "+r.Form.Get("reply_markup"))
+		f.mu.Unlock()
+		reply(map[string]any{"message_id": 7, "date": 0, "chat": map[string]any{"id": 42, "type": "private"}, "text": "Да започна ли?"})
 	default:
 		http.NotFound(w, r)
 	}
@@ -196,6 +231,48 @@ func TestTheRealClientTurnsTelegramsRefusalOfMarkupIntoPlainText(t *testing.T) {
 	api.mu.Lock()
 	defer api.mu.Unlock()
 	assert.Equal(t, []string{"HTML", ""}, api.modes, "the formatted try, then the plain one")
+}
+
+// P100 through the real loop and the real library: the bot asks for the presses of buttons, a
+// press of "Да" is answered (the library's Request takes Telegram's "true"), the keyboard is
+// changed, and "да" reaches the model as a message of the chat; an answer that waits for a yes
+// goes out with its keyboard.
+func TestThePressOfAButtonGoesThroughTheRealLoop(t *testing.T) {
+	api := newFakeBotAPI(t)
+	api.addPress("yes")
+	bot, err := newAPI("123:TEST-TOKEN", api.srv.URL+"/bot%s/%s")
+	require.NoError(t, err)
+	processor := &fakeProcessor{answer: "Започвам.\n\nДа я запиша ли?"}
+	b := newBot(bot, processor, newFakeStore(), newFakeDesk(), []int64{42})
+	b.api = bot
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { b.Start(ctx); close(done) }()
+	defer func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("Start did not return after the cancel")
+		}
+	}()
+
+	require.Eventually(t, func() bool { return len(api.messages()) == 1 }, 10*time.Second, 20*time.Millisecond,
+		"the answer arrives; got %v", api.log())
+
+	processor.mu.Lock()
+	assert.Equal(t, "да", processor.reqs[0].Content)
+	processor.mu.Unlock()
+	events := api.log()
+	assert.Equal(t, "answered cq1", events[0], "the press is answered first: %v", events)
+	assert.Contains(t, events, `edit 7 {"inline_keyboard":[[{"text":"✅ Да","callback_data":"done"}]]}`)
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	assert.Contains(t, api.allowedUpdates, "callback_query")
+	assert.Contains(t, api.allowedUpdates, "message")
+	require.Len(t, api.markups, 1)
+	assert.Contains(t, api.markups[0], `"callback_data":"yes"`)
 }
 
 func indexOf(events []string, want string) int {

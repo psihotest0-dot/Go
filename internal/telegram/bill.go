@@ -55,7 +55,8 @@ func (b *Bot) handleBill(ctx context.Context, chatID int64, userID uuid.UUID, ms
 	if err != nil {
 		slog.Error("a bill was read but not written into the conversation", slog.Any("error", err))
 	}
-	b.sendReply(chatID, text)
+	// "Да я запиша ли?": the buttons "Да" and "Не" under it (buttons.go).
+	b.sendReplyWith(chatID, text, yesNoMarkup(text))
 }
 
 // downloadFile fetches the file of a message. Its address holds the token: the client is the bot's

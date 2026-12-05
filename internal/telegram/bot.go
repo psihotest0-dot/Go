@@ -68,6 +68,9 @@ const (
 // sender is the part of the Telegram API the handlers write to.
 type sender interface {
 	Send(c tgbotapi.Chattable) (tgbotapi.Message, error)
+	// Request is for what returns no message: the answer to a press of a button (Send would
+	// fail to read its "true" as a message).
+	Request(c tgbotapi.Chattable) (*tgbotapi.APIResponse, error)
 }
 
 // chatProcessor answers one user turn; *agent.Orchestrator implements it.
@@ -160,6 +163,10 @@ type Bot struct {
 	strangerLog   *throttle
 	strangerSlots chan struct{}
 
+	// lastPress is the last button pressed in each allowed chat (buttons.go, firstPress).
+	pressMu   sync.Mutex
+	lastPress map[int64]string
+
 	wg sync.WaitGroup
 }
 
@@ -177,6 +184,7 @@ func newBot(s sender, processor chatProcessor, store userStore, desk proposalDes
 		slots:       make(chan struct{}, maxConcurrentChats),
 		typingEvery: typingInterval,
 		chatTails:   make(map[int64]<-chan struct{}),
+		lastPress:   make(map[int64]string),
 
 		idReplies:     newThrottle(idReplyEvery, maxThrottledChats),
 		strangerLog:   newThrottle(strangerLogEvery, maxThrottledChats),
@@ -287,6 +295,8 @@ func (b *Bot) Start(ctx context.Context) {
 
 	u := tgbotapi.NewUpdate(0)
 	u.Timeout = 60
+	// The presses of the buttons (buttons.go) besides the messages; nothing else is served.
+	u.AllowedUpdates = []string{"message", "callback_query"}
 
 	updates := b.api.GetUpdatesChan(u)
 	// Without this the long-poll goroutine keeps running after Start returns.
@@ -302,8 +312,11 @@ func (b *Bot) Start(ctx context.Context) {
 			if !ok {
 				return
 			}
-			if update.Message != nil {
+			switch {
+			case update.Message != nil:
 				b.dispatch(ctx, update.Message)
+			case update.CallbackQuery != nil:
+				b.dispatchCallback(ctx, update.CallbackQuery)
 			}
 		}
 	}
@@ -579,7 +592,7 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 		b.sendAnswer(chatID, withRemembered(answer, turn.Remembered))
 	}
 	if len(turn.Proposals) > 0 {
-		b.sendReply(chatID, proposalNotice(turn.Proposals))
+		b.sendProposals(chatID, turn.Proposals)
 	}
 }
 
@@ -639,7 +652,7 @@ func (b *Bot) handleProposalCommand(ctx context.Context, chatID int64, userID uu
 			b.sendReply(chatID, "Няма предложения, които чакат потвърждение.")
 			return
 		}
-		b.sendReply(chatID, proposalNotice(list))
+		b.sendProposals(chatID, list)
 		return
 	}
 
@@ -678,6 +691,15 @@ func (b *Bot) handleProposalCommand(ctx context.Context, chatID int64, userID uu
 		slog.Error("Failed to decide a proposal", slog.Any("error", err), slog.Int64("chat_id", chatID), slog.Int64("proposal_id", id))
 		b.sendReply(chatID, "Възникна грешка. Опитай отново.")
 	}
+}
+
+// sendProposals sends the list of proposals with a row of buttons for each (buttons.go).
+func (b *Bot) sendProposals(chatID int64, list []proposals.Proposal) {
+	ids := make([]int64, 0, len(list))
+	for _, p := range list {
+		ids = append(ids, p.ID)
+	}
+	b.sendReplyWith(chatID, proposalNotice(list), proposalMarkup(ids))
 }
 
 // proposalNotice lists proposals with the commands that decide them.
@@ -821,10 +843,16 @@ func (b *Bot) acquireSlot(ctx context.Context) bool {
 func (b *Bot) releaseSlot() { <-b.slots }
 
 func (b *Bot) sendReply(chatID int64, text string) {
+	b.sendReplyWith(chatID, text, nil)
+}
+
+// sendReplyWith sends a plain text in parts Telegram takes, with the keyboard under the last
+// (nil: none).
+func (b *Bot) sendReplyWith(chatID int64, text string, markup any) {
 	runes := []rune(text)
 	for len(runes) > 0 {
 		if utf16Len(runes) <= maxReplyUnits {
-			b.send(chatID, string(runes))
+			b.sendWith(chatID, string(runes), markup)
 			return
 		}
 
@@ -917,42 +945,62 @@ func cutRunes(s string, n int) string {
 }
 
 // sendAnswer sends an answer of the model: its Markdown as the HTML Telegram shows (bold, italics,
-// code, links), in pieces that each convert on their own (sendPiece).
+// code, links), in pieces that each convert on their own (sendPiece). An answer that waits for a
+// yes has the buttons "Да" and "Не" under its last piece (buttons.go).
 func (b *Bot) sendAnswer(chatID int64, text string) {
-	for _, piece := range splitReply(text, maxReplyUnits) {
-		if strings.TrimSpace(piece) == "" {
-			continue
+	pieces := nonEmpty(splitReply(text, maxReplyUnits))
+	markup := yesNoMarkup(text)
+	for i, piece := range pieces {
+		if i == len(pieces)-1 {
+			b.sendPiece(chatID, piece, markup)
+		} else {
+			b.sendPiece(chatID, piece, nil)
 		}
-		b.sendPiece(chatID, piece)
 	}
 }
 
-// sendPiece sends one piece of an answer. When Telegram refuses it as markup it cannot parse, it
-// is sent again as the plain text it was; when Telegram finds it too long, it is sent in two
-// halves (P82: the piece was only logged and lost); any other failure is logged and the piece
-// is not repeated (it may have arrived).
-func (b *Bot) sendPiece(chatID int64, piece string) {
+// nonEmpty keeps the pieces with more than white space.
+func nonEmpty(pieces []string) []string {
+	out := pieces[:0:0]
+	for _, piece := range pieces {
+		if strings.TrimSpace(piece) != "" {
+			out = append(out, piece)
+		}
+	}
+	return out
+}
+
+// sendPiece sends one piece of an answer, with the keyboard under it (nil: none). When Telegram
+// refuses it as markup it cannot parse, it is sent again as the plain text it was; when Telegram
+// finds it too long, it is sent in two halves (P82: the piece was only logged and lost), the
+// keyboard under the second; any other failure is logged and the piece is not repeated (it may
+// have arrived).
+func (b *Bot) sendPiece(chatID int64, piece string, markup any) {
 	formatted := markdownToHTML(piece)
 	if strings.TrimSpace(formatted) == "" {
-		b.send(chatID, piece)
+		b.sendWith(chatID, piece, markup)
 		return
 	}
 	msg := tgbotapi.NewMessage(chatID, formatted)
 	msg.ParseMode = tgbotapi.ModeHTML
+	msg.ReplyMarkup = markup
 	_, err := b.sender.Send(msg)
 	switch {
 	case err == nil:
 	case refusedMarkup(err):
 		slog.Warn("Telegram refused the formatted reply; sending it as plain text", slog.Int64("chat_id", chatID))
-		b.send(chatID, piece)
+		b.sendWith(chatID, piece, markup)
 	case tooLong(err) && utf16Len([]rune(piece)) >= minResplitUnits:
 		units := utf16Len([]rune(piece))
 		slog.Warn("Telegram found a piece of a reply too long; sending it in two", slog.Int64("chat_id", chatID),
 			slog.Int("utf16_units", units))
 		// Half of it, and the room splitReply keeps for closing a code block: two pieces.
-		for _, half := range splitReply(piece, (units+1)/2+len("```")+1) {
-			if strings.TrimSpace(half) != "" {
-				b.sendPiece(chatID, half)
+		halves := nonEmpty(splitReply(piece, (units+1)/2+len("```")+1))
+		for i, half := range halves {
+			if i == len(halves)-1 {
+				b.sendPiece(chatID, half, markup)
+			} else {
+				b.sendPiece(chatID, half, nil)
 			}
 		}
 	default:
@@ -976,10 +1024,17 @@ func refusedMarkup(err error) bool {
 }
 
 func (b *Bot) send(chatID int64, text string) {
+	b.sendWith(chatID, text, nil)
+}
+
+// sendWith sends a plain text with the keyboard under it (nil: none).
+func (b *Bot) sendWith(chatID int64, text string, markup any) {
 	if utf8.RuneCountInString(text) == 0 {
 		return
 	}
-	if _, err := b.sender.Send(tgbotapi.NewMessage(chatID, text)); err != nil {
+	msg := tgbotapi.NewMessage(chatID, text)
+	msg.ReplyMarkup = markup
+	if _, err := b.sender.Send(msg); err != nil {
 		slog.Error("Failed to send telegram reply", slog.Any("error", err), slog.Int64("chat_id", chatID))
 	}
 }

@@ -36,6 +36,30 @@ type fakeSender struct {
 	// attempts, and only the ones that went through are in messages.
 	reject   func(tgbotapi.MessageConfig) error
 	attempts []tgbotapi.MessageConfig
+
+	// requests are what went through Request: the answers to presses and the changed keyboards.
+	requests []tgbotapi.Chattable
+}
+
+func (s *fakeSender) Request(c tgbotapi.Chattable) (*tgbotapi.APIResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.requests = append(s.requests, c)
+	return &tgbotapi.APIResponse{Ok: true}, nil
+}
+
+// requestLog returns what went through Request.
+func (s *fakeSender) requestLog() []tgbotapi.Chattable {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]tgbotapi.Chattable(nil), s.requests...)
+}
+
+// sentMessages returns the messages that went through, with their keyboards.
+func (s *fakeSender) sentMessages() []tgbotapi.MessageConfig {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]tgbotapi.MessageConfig(nil), s.messages...)
 }
 
 func (s *fakeSender) Send(c tgbotapi.Chattable) (tgbotapi.Message, error) {
