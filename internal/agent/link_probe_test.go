@@ -224,6 +224,32 @@ func askAboutFilesWith(t *testing.T, o *Orchestrator, userID uuid.UUID, session,
 	return rec.Body.String()
 }
 
+// The EPUB a book page gives (P61) is read to its end for its size and said as a book.
+func TestTheEPUBOfABookPageIsSaidToBeABook(t *testing.T) {
+	book := []byte("PK\x03\x04" + strings.Repeat("x", 5000))
+	f := &fakeFetcher{docs: map[string]*webfetch.Document{
+		"https://chitanka.info/book/12100-staeno-zlo": {Name: "Стаено зло.epub", Title: "Стаено зло", Kind: webfetch.KindEPUB, Body: bytes.NewReader(book)},
+	}}
+	r := addTool(f, &fakeAdder{})
+
+	probes := r.probeLinks(context.Background(), uuid.New(), []string{"https://chitanka.info/book/12100-staeno-zlo"})
+
+	require.Len(t, probes, 1)
+	assert.Equal(t, webfetch.KindEPUB, probes[0].Kind)
+	assert.Equal(t, int64(len(book)), probes[0].Bytes)
+	assert.Zero(t, probes[0].Words, "an EPUB is not read as a page")
+	assert.Equal(t, "електронна книга (EPUB), 5 KB", probeLine(probes[0], 50<<20))
+	assert.Equal(t, "TXT файл, 5 KB", probeLine(linkProbe{Kind: webfetch.KindTXT, Bytes: 5000}, 50<<20))
+}
+
+func TestTheKindOfALibraryFileIsItsExtension(t *testing.T) {
+	assert.Equal(t, webfetch.KindPDF, kindOfFile("Paper.PDF"))
+	assert.Equal(t, webfetch.KindEPUB, kindOfFile("Стаено зло.epub"))
+	assert.Equal(t, webfetch.KindDOCX, kindOfFile("notes.docx"))
+	assert.Equal(t, webfetch.KindTXT, kindOfFile("notes.txt"))
+	assert.Equal(t, webfetch.KindHTML, kindOfFile("A Tug of War.html"))
+}
+
 func TestACopyOfTheWaybackMachineIsSaidToBeOne(t *testing.T) {
 	p := linkProbe{Link: "https://alpha.example/a", Title: "Trading Costs", Kind: webfetch.KindHTML, Words: 3128,
 		Archived: time.Date(2026, 7, 16, 0, 0, 0, 0, time.UTC), Because: string(webfetch.ReasonBlocked)}

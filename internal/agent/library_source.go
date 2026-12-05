@@ -53,8 +53,11 @@ func (r *DefaultToolRegistry) rememberSource(ctx context.Context, userID, fileID
 
 // kindOfFile is the kind of a document of the library by its name, for the link check.
 func kindOfFile(name string) webfetch.Kind {
-	if strings.HasSuffix(strings.ToLower(name), ".pdf") {
-		return webfetch.KindPDF
+	lower := strings.ToLower(name)
+	for _, k := range []webfetch.Kind{webfetch.KindPDF, webfetch.KindEPUB, webfetch.KindDOCX, webfetch.KindTXT} {
+		if strings.HasSuffix(lower, "."+string(k)) {
+			return k
+		}
 	}
 	return webfetch.KindHTML
 }

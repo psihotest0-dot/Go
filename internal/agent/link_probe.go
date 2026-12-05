@@ -172,10 +172,13 @@ func (r *DefaultToolRegistry) probeOne(ctx context.Context, userID uuid.UUID, p 
 	}
 
 	hasher := sha256.New()
-	if doc.Kind == webfetch.KindPDF {
+	switch doc.Kind {
+	case webfetch.KindPDF:
 		err = r.probePDF(ctx, doc.Body, hasher, p)
-	} else {
+	case webfetch.KindHTML:
 		err = probePage(ctx, doc.Body, hasher, p)
+	default: // the file of a page (EPUB, DOCX, TXT): its size and hash
+		p.Bytes, err = io.Copy(hasher, doc.Body)
 	}
 	if err != nil {
 		p.Reason = probeReason(ctx, err)
@@ -340,7 +343,8 @@ func probeLine(p linkProbe, maxBytes int64) string {
 		return "не се отваря"
 	}
 	var line string
-	if p.Kind == webfetch.KindPDF {
+	switch p.Kind {
+	case webfetch.KindPDF:
 		line = "PDF, " + sizeWords(p.Bytes)
 		if p.Pages > 0 {
 			line += fmt.Sprintf(", %d %s", p.Pages, plural(p.Pages, "страница", "страници"))
@@ -348,7 +352,11 @@ func probeLine(p linkProbe, maxBytes int64) string {
 		if p.Pages >= 150 {
 			line += " — по-скоро книга"
 		}
-	} else {
+	case webfetch.KindEPUB:
+		line = "електронна книга (EPUB), " + sizeWords(p.Bytes)
+	case webfetch.KindDOCX, webfetch.KindTXT:
+		line = strings.ToUpper(string(p.Kind)) + " файл, " + sizeWords(p.Bytes)
+	default:
 		line = "статия (уеб страница)"
 		if p.Words > 0 {
 			line += fmt.Sprintf(", ≈ %s думи", thousands(roundWords(p.Words)))

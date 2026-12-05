@@ -218,11 +218,13 @@ func (f *Fetcher) allowed(raw string) error {
 //   - a PDF is taken as it is;
 //   - a page that names its PDF (<meta name="citation_pdf_url">, which the journals and
 //     working paper series put on the page of an article) gives that PDF;
+//   - a page that links its own file - an EPUB, PDF, DOCX or TXT whose address belongs to the
+//     page, the page of a book in an online library (pagefile.go) - gives that file;
 //   - a page with the text of an article (at least MinPageRunes of it) is taken as HTML;
 //   - a page with less text is refused: it is the abstract, and the library would hold a
 //     file that looks like the article and is not.
 func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Document, error) {
-	return f.fetch(ctx, rawURL, func(page *url.URL, named string) (string, bool) {
+	return f.fetch(ctx, rawURL, nil, func(page *url.URL, named string) (string, bool) {
 		target, err := page.Parse(named)
 		if err != nil || (target.Scheme != "http" && target.Scheme != "https") {
 			return "", false
@@ -231,9 +233,10 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Document, error) {
 	})
 }
 
-// fetch is Fetch; pdfAt is where the PDF a page names (as written on the page) is taken from: the
-// address it gives on the page itself, or its copy in the Wayback Machine (Archived).
-func (f *Fetcher) fetch(ctx context.Context, rawURL string, pdfAt func(page *url.URL, named string) (string, bool)) (*Document, error) {
+// fetch is Fetch; fileAt is where a file the page names (as written on the page) is taken from: the
+// address it gives on the page itself, or its copy in the Wayback Machine (Archived). origin is the
+// address the links of the page are read against (the original site of a copy); nil: the page's own.
+func (f *Fetcher) fetch(ctx context.Context, rawURL string, origin *url.URL, fileAt func(page *url.URL, named string) (string, bool)) (*Document, error) {
 	if err := f.allowed(rawURL); err != nil {
 		return nil, err
 	}
@@ -259,19 +262,22 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, pdfAt func(page *url
 	}
 	meta := readMeta(page)
 	final := resp.Request.URL
+	base := origin
+	if base == nil {
+		base = final
+	}
+	title := strings.Join(strings.Fields(meta.title), " ")
 
-	var pdfFailure *Error
+	var fileFailure *Error
+	failedKind := KindPDF
 	if meta.pdfURL != "" {
-		if target, ok := pdfAt(final, meta.pdfURL); ok {
-			doc, perr := f.fetchPDF(ctx, target, nameFromTitle(meta.title, ".pdf"))
+		if target, ok := fileAt(base, meta.pdfURL); ok {
+			doc, perr := f.fetchFile(ctx, target, KindPDF, nameFromTitle(meta.title, ".pdf"))
 			if perr == nil {
-				doc.Title = strings.Join(strings.Fields(meta.title), " ")
+				doc.Title = title
 				return doc, nil
 			}
-			var e *Error
-			if errors.As(perr, &e) {
-				pdfFailure = e
-			}
+			fileFailure = asError(perr)
 		}
 	}
 
@@ -279,10 +285,35 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, pdfAt func(page *url
 	if err != nil {
 		return nil, &Error{Reason: ReasonUnsupported, Detail: "the page could not be read as HTML"}
 	}
-	if n := utf8.RuneCountInString(text); n < f.minPageRunes {
+	n := utf8.RuneCountInString(text)
+	files := pageFiles(page, base)
+	for _, pf := range filesToTry(files, meta.citation, n < f.minPageRunes) {
+		target, ok := fileAt(base, pf.url)
+		if !ok {
+			continue
+		}
+		name := nameFromTitle(meta.title, "."+string(pf.kind))
+		if name == "" {
+			name = nameFromURL(base, "."+string(pf.kind))
+		}
+		doc, ferr := f.fetchFile(ctx, target, pf.kind, name)
+		if ferr == nil {
+			doc.Title = title
+			return doc, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ferr
+		}
+		fileFailure, failedKind = asError(ferr), pf.kind
+	}
+
+	if n < f.minPageRunes {
 		detail := fmt.Sprintf("the page holds only %d characters of text (an abstract or a landing page), not the article", n)
-		if pdfFailure != nil {
-			detail += "; its PDF could not be taken (" + string(pdfFailure.Reason) + ")"
+		switch {
+		case fileFailure != nil:
+			detail += "; its " + strings.ToUpper(string(failedKind)) + " could not be taken (" + string(fileFailure.Reason) + ")"
+		case len(files) > 1:
+			detail += fmt.Sprintf("; it links %d files the library reads, none of them clearly its own: the link of the one wanted is needed", len(files))
 		}
 		return nil, &Error{Reason: ReasonAbstractOnly, Detail: detail}
 	}
@@ -293,8 +324,14 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, pdfAt func(page *url
 	return &Document{Name: name, Title: strings.Join(strings.Fields(meta.title), " "), Kind: KindHTML, Body: bytes.NewReader(page), Final: final.String()}, nil
 }
 
-// fetchPDF downloads a PDF that a page named.
-func (f *Fetcher) fetchPDF(ctx context.Context, rawURL, name string) (*Document, error) {
+// fetchFile downloads a file of the kind that a page named; a body that is not of the kind (a
+// login page, a viewer) is refused. A page "your download has started" that sends on to the file
+// on its own site (<meta http-equiv="refresh">, Standard Ebooks) is followed once.
+func (f *Fetcher) fetchFile(ctx context.Context, rawURL string, kind Kind, name string) (*Document, error) {
+	return f.fetchFileOnce(ctx, rawURL, kind, name, true)
+}
+
+func (f *Fetcher) fetchFileOnce(ctx context.Context, rawURL string, kind Kind, name string, followRefresh bool) (*Document, error) {
 	if err := f.allowed(rawURL); err != nil {
 		return nil, err
 	}
@@ -304,30 +341,58 @@ func (f *Fetcher) fetchPDF(ctx context.Context, rawURL, name string) (*Document,
 	}
 	body := bufio.NewReaderSize(resp.Body, 8192)
 	head, _ := body.Peek(headBytesForPDF)
-	if !isPDF(head) {
-		_ = resp.Body.Close()
-		return nil, &Error{Reason: ReasonUnsupported, Detail: "the link that should hold the PDF does not"}
+	contentType := resp.Header.Get("Content-Type")
+	if isKind(kind, contentType, head) {
+		return f.fileDocument(resp, body, kind, name)
 	}
-	return f.pdfDocument(resp, body, name)
+	refusal := &Error{Reason: ReasonUnsupported, Detail: "the link that should hold the " + strings.ToUpper(string(kind)) + " does not"}
+	if !followRefresh || !isHTML(contentType, head) {
+		_ = resp.Body.Close()
+		return nil, refusal
+	}
+	page, err := readLimited(body, refreshPageBytes)
+	_ = resp.Body.Close()
+	if err != nil {
+		return nil, refusal
+	}
+	next := refreshTarget(page, resp.Request.URL)
+	if next == nil {
+		return nil, refusal
+	}
+	return f.fetchFileOnce(ctx, next.String(), kind, name, false)
 }
 
-// pdfDocument wraps the body of a response that is a PDF. The body is limited while it is
-// read: a server that does not say how large it is cannot send more than the limit.
+// pdfDocument wraps the body of a response that is a PDF.
 func (f *Fetcher) pdfDocument(resp *http.Response, body *bufio.Reader, name string) (*Document, error) {
+	return f.fileDocument(resp, body, KindPDF, name)
+}
+
+// fileDocument wraps the body of a response that is a file of the kind. The body is limited while
+// it is read: a server that does not say how large it is cannot send more than the limit.
+func (f *Fetcher) fileDocument(resp *http.Response, body *bufio.Reader, kind Kind, name string) (*Document, error) {
 	if resp.ContentLength > f.maxBytes {
 		_ = resp.Body.Close()
-		return nil, &Error{Reason: ReasonTooLarge, Detail: fmt.Sprintf("the PDF is %d MB; the limit is %d MB", resp.ContentLength>>20, f.maxBytes>>20)}
+		return nil, &Error{Reason: ReasonTooLarge, Detail: fmt.Sprintf("the %s is %d MB; the limit is %d MB", strings.ToUpper(string(kind)), resp.ContentLength>>20, f.maxBytes>>20)}
 	}
 	if name == "" {
-		name = nameFromURL(resp.Request.URL, ".pdf")
+		name = nameFromURL(resp.Request.URL, "."+string(kind))
 	}
 	return &Document{
 		Name:   name,
-		Kind:   KindPDF,
+		Kind:   kind,
 		Body:   &limitedBody{r: body, left: f.maxBytes},
 		Final:  resp.Request.URL.String(),
 		closer: resp.Body,
 	}, nil
+}
+
+// asError is the *Error in err, or nil.
+func asError(err error) *Error {
+	var e *Error
+	if errors.As(err, &e) {
+		return e
+	}
+	return nil
 }
 
 // get makes the request and turns what is not a 200 into an Error.
@@ -454,6 +519,8 @@ func shortType(contentType string) string {
 type pageMeta struct {
 	pdfURL string
 	title  string
+	// citation: the title is citation_title, i.e. the page is the page of a publication.
+	citation bool
 }
 
 // readMeta reads citation_pdf_url, citation_title and <title> from the head of a page.
@@ -500,6 +567,7 @@ func readMeta(page []byte) pageMeta {
 				case "citation_title":
 					if meta.title == "" {
 						meta.title = strings.TrimSpace(content)
+						meta.citation = meta.title != ""
 					}
 				}
 			}

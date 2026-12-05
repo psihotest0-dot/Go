@@ -30,8 +30,8 @@ const (
 const ReasonNotArchived Reason = "not_archived"
 
 // Archived downloads the newest copy of rawURL that the Wayback Machine kept with status 200, the
-// way Fetch downloads the page itself: a PDF as it is, the PDF a page names (its copy in the
-// archive), or the text of an article. The Document has the day of the copy in Archived and the
+// way Fetch downloads the page itself: a PDF as it is, the PDF or the own file a page names (its
+// copy in the archive), or the text of an article. The Document has the day of the copy in Archived and the
 // address of the copy in Final. ReasonNotArchived when the archive has no copy; when the archive
 // itself cannot be asked, the Error says so in its Detail.
 func (f *Fetcher) Archived(ctx context.Context, rawURL string) (*Document, error) {
@@ -53,14 +53,15 @@ func (f *Fetcher) Archived(ctx context.Context, rawURL string) (*Document, error
 	copyOf := func(link string) string { return f.wayback + "/web/" + stamp + "id_/" + link }
 	// The PDF a copied page names is the PDF of the original site: its copy is asked for (the
 	// archive answers with its nearest copy, or 404), never the site itself.
-	pdfAt := func(_ *url.URL, named string) (string, bool) {
+	fileAt := func(_ *url.URL, named string) (string, bool) {
 		target, err := original.Parse(named)
 		if err != nil || (target.Scheme != "http" && target.Scheme != "https") {
 			return "", false
 		}
 		return copyOf(target.String()), true
 	}
-	doc, err := f.fetch(ctx, copyOf(kept), pdfAt)
+	// The links of the copy are the site's own (the raw copy), so they are read against the original.
+	doc, err := f.fetch(ctx, copyOf(kept), original, fileAt)
 	if err != nil {
 		var e *Error
 		if errors.As(err, &e) {

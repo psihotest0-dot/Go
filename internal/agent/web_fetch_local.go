@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -54,6 +55,8 @@ type localPageFetcher struct {
 	docs documentFetcher
 	html ingest.Extractor
 	pdf  ingest.Extractor
+	// files read the other files a page may give (P61): EPUB, DOCX, TXT.
+	files map[webfetch.Kind]ingest.Extractor
 }
 
 // NewLocalPageFetcher is the local fetcher of web_fetch: any page with text is taken (not only an
@@ -71,6 +74,11 @@ func NewLocalPageFetcher() pageFetcher {
 		}),
 		html: ingest.NewHTMLExtractor(),
 		pdf:  ingest.NewPDFExtractor().WithoutOCR(),
+		files: map[webfetch.Kind]ingest.Extractor{
+			webfetch.KindEPUB: ingest.NewEPUBExtractor(),
+			webfetch.KindDOCX: ingest.NewDOCXExtractor(),
+			webfetch.KindTXT:  ingest.NewTextExtractor(),
+		},
 	}
 }
 
@@ -94,9 +102,17 @@ func (f *localPageFetcher) FetchText(ctx context.Context, rawURL string) (string
 
 // textOf is the title and the text of a downloaded document.
 func (f *localPageFetcher) textOf(ctx context.Context, doc *webfetch.Document) (string, string, error) {
-	extractor := f.html
-	if doc.Kind == webfetch.KindPDF {
+	var extractor ingest.Extractor
+	switch doc.Kind {
+	case webfetch.KindPDF:
 		extractor = f.pdf
+	case webfetch.KindHTML:
+		extractor = f.html
+	default:
+		extractor = f.files[doc.Kind]
+	}
+	if extractor == nil {
+		return "", "", &webfetch.Error{Reason: webfetch.ReasonUnsupported, Detail: "a " + string(doc.Kind) + " file is not read here"}
 	}
 	text, err := extractor.Extract(ctx, doc.Body)
 	if err != nil {
@@ -111,7 +127,7 @@ func (f *localPageFetcher) textOf(ctx context.Context, doc *webfetch.Document) (
 	}
 	title := doc.Title
 	if title == "" {
-		title = strings.TrimSuffix(strings.TrimSuffix(doc.Name, ".pdf"), ".html")
+		title = strings.TrimSuffix(doc.Name, path.Ext(doc.Name))
 	}
 	return title, text, nil
 }

@@ -267,6 +267,30 @@ func TestTheLocalFetcherReadsAPDFAsAPDF(t *testing.T) {
 	assert.Equal(t, "A page", title)
 }
 
+// The EPUB a book page gives (P61) goes to the extractor of EPUBs; the real fetcher has one.
+func TestTheLocalFetcherReadsTheEPUBOfABookPage(t *testing.T) {
+	f := &localPageFetcher{
+		docs:  fakeDocs{&webfetch.Document{Name: "Стаено зло.epub", Kind: webfetch.KindEPUB, Body: strings.NewReader("PK")}},
+		html:  fakeExtractor{text: "the text of a page " + strings.Repeat(pageText, 3)},
+		files: map[webfetch.Kind]ingest.Extractor{webfetch.KindEPUB: fakeExtractor{text: "the text of a book " + strings.Repeat(pageText, 3)}},
+	}
+	title, text, _, err := f.FetchText(t.Context(), "https://chitanka.info/book/12100-staeno-zlo")
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(text, "the text of a book"), text)
+	assert.Equal(t, "Стаено зло", title)
+
+	f.files = nil
+	_, _, _, err = f.FetchText(t.Context(), "https://chitanka.info/book/12100-staeno-zlo")
+	var fe *webfetch.Error
+	require.ErrorAs(t, err, &fe, "a kind without an extractor is not read as a page")
+	assert.Equal(t, webfetch.ReasonUnsupported, fe.Reason)
+
+	real := NewLocalPageFetcher().(*localPageFetcher)
+	for _, k := range []webfetch.Kind{webfetch.KindEPUB, webfetch.KindDOCX, webfetch.KindTXT} {
+		assert.NotNil(t, real.files[k], k)
+	}
+}
+
 // A PDF that passes the limit while it is read says so; a PDF that is only scans has no text.
 func TestTheLocalFetcherSaysWhyAPDFGaveNothing(t *testing.T) {
 	pdf := &webfetch.Document{Name: "big.pdf", Kind: webfetch.KindPDF, Body: strings.NewReader("%PDF")}
