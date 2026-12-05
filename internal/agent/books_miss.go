@@ -157,6 +157,7 @@ func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string) (tex
 	if len(passages) == 0 {
 		metrics.BooksMiss.WithLabelValues(booksMissEmpty).Inc()
 	} else {
+		sayStatus(ctx, statusCheckingExcerpts)
 		verdict, err := o.judgeBookPassages(ctx, message, passages)
 		if err != nil {
 			slog.WarnContext(ctx, "could not check whether the passages are on the subject; the model answers", "err", err)

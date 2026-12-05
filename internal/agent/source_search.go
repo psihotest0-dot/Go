@@ -512,11 +512,21 @@ func (o *Orchestrator) findSources(ctx context.Context, userID uuid.UUID, refs [
 	defer cancel()
 	slots := make(chan struct{}, addConcurrency)
 	var wg sync.WaitGroup
+	var wanted []*sourceFind
 	for i := range finds {
 		f := &finds[i]
 		if f.Probe != nil && f.Probe.Reason == "" {
 			continue // the person's own link gives the document
 		}
+		wanted = append(wanted, f)
+	}
+	// The person counts the searches as they end (P101), in order (see probeLinks).
+	var countMu sync.Mutex
+	searched := 0
+	if len(wanted) > 0 {
+		sayStatus(ctx, fmt.Sprintf(statusSearchingSources, 0, len(wanted)))
+	}
+	for _, f := range wanted {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -527,6 +537,10 @@ func (o *Orchestrator) findSources(ctx context.Context, userID uuid.UUID, refs [
 			}
 			defer func() { <-slots }()
 			o.findOne(ctx, f, searcher, scholar)
+			countMu.Lock()
+			searched++
+			sayStatus(ctx, fmt.Sprintf(statusSearchingSources, searched, len(wanted)))
+			countMu.Unlock()
 		}()
 	}
 	wg.Wait()

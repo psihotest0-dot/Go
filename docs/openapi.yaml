@@ -545,6 +545,17 @@ paths:
           reply to end. Sent once, before every other frame; the status 200 goes
           out with it, so a failure after it comes as an `event: error` frame;
 
+        * `event: status` with `{"status": "..."}` - only when the request has
+          `status_events` true: what the reply is doing while it shows no text,
+          in the words the person reads ("Търся в книгите: „Марк Аврелий“…",
+          "Чета част 3 от 8 на „доклад.txt“…", "Проверявам линковете: 4 от
+          10…", "Чакам модела — зает е с друга работа…" when the model has been
+          busy with other work for a second). Any number of them, anywhere
+          before the end, never the same one twice in a row; the newest is what
+          is going on now, and text of the answer takes its place. Not stored,
+          not part of the answer. The first one sends the status 200, so a
+          failure after it comes as an `event: error` frame;
+
         * `event: sources` - first: a JSON array of `SourceInfo` (the
           documents and memories in the prompt; `[]` when none);
 
@@ -629,6 +640,13 @@ paths:
                   description: >-
                     Ask for `event: plan` with the memories a planned answer used. A client
                     that does not know the frame must not ask for it. Left out: false.
+                status_events:
+                  type: boolean
+                  description: >-
+                    Ask for `event: status` frames that say what the reply is doing while it
+                    shows no text (a search, a page or a file read, the parts of a long file,
+                    a wait for the model). A client that does not know the frame must not ask
+                    for it. Left out: false.
                 mode:
                   type: string
                   enum: [books, web, library, files, memory, style, reminder, analyze]
@@ -723,6 +741,9 @@ paths:
                   type: boolean
                   description: As for `/chat/stream`.
                 plan_events:
+                  type: boolean
+                  description: As for `/chat/stream`.
+                status_events:
                   type: boolean
                   description: As for `/chat/stream`.
       responses:

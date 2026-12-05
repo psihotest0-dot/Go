@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"net/http"
 	"sync"
 	"time"
 
@@ -102,28 +101,7 @@ func (s *sessionLocks) lock(ctx context.Context, userID uuid.UUID, sessionID str
 	}
 }
 
-// beginQueuedStream starts the event stream with the frame "queued" for a client that asked to
-// be told it has to wait (queue_events). It reports whether the stream has begun: from then on
-// a failure cannot be an HTTP status, only an "error" frame (see chatFailure).
-func beginQueuedStream(w http.ResponseWriter) bool {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		return false
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	_, _ = w.Write([]byte("event: queued\ndata: {}\n\n"))
-	flusher.Flush()
-	return true
-}
-
-// chatFailure reports a failure of a turn: as an HTTP status while the response has not begun,
-// as the terminal "error" frame once the stream has (streaming).
-func chatFailure(w http.ResponseWriter, streaming bool, status int, message string) {
-	if flusher, ok := w.(http.Flusher); ok && streaming {
-		writeSSEError(w, flusher, message)
-		return
-	}
-	http.Error(w, message, status)
-}
+// queuedFrame begins the event stream of a client that asked to be told it has to wait
+// (queue_events). From then on a failure cannot be an HTTP status, only an "error" frame (see
+// streamOut.failure).
+const queuedFrame = "event: queued\ndata: {}\n\n"

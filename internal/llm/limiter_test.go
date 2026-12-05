@@ -274,6 +274,65 @@ func TestSlotLimiterReleaseIsIdempotent(t *testing.T) {
 	assert.Zero(t, activeBG)
 }
 
+// noticeSoon makes the chat's notice of a long wait come after d (P101).
+func noticeSoon(t *testing.T, d time.Duration) {
+	t.Helper()
+	previous := slotWaitNoticeAfter
+	slotWaitNoticeAfter = d
+	t.Cleanup(func() { slotWaitNoticeAfter = previous })
+}
+
+// A chat turn that waits for the model is told so once, after the wait has lasted; the slot is
+// still handed to it when it frees.
+func TestSlotLimiterTellsAChatTurnThatWaitsLongOnce(t *testing.T) {
+	noticeSoon(t, 20*time.Millisecond)
+	l := newSlotLimiter(1, 1)
+	releaseHolder := mustGrant(t, acquireAsync(context.Background(), l, true))
+
+	var told atomic.Int32
+	ctx := WithSlotWaitNotice(context.Background(), func() { told.Add(1) })
+	waiting := acquireAsync(ctx, l, false)
+	eventually(t, "the waiting turn is told", func() bool { return told.Load() == 1 })
+	time.Sleep(100 * time.Millisecond)
+	assert.Equal(t, int32(1), told.Load(), "once, however long the wait")
+
+	releaseHolder()
+	mustGrant(t, waiting)()
+	assert.Equal(t, int32(1), told.Load())
+}
+
+// A free slot, background work and a turn that leaves before the time are never told.
+func TestSlotLimiterDoesNotTellAWaitThatDidNotLast(t *testing.T) {
+	noticeSoon(t, 60*time.Millisecond)
+	var told atomic.Int32
+	ctx := WithSlotWaitNotice(context.Background(), func() { told.Add(1) })
+
+	l := newSlotLimiter(2, 1)
+	release, err := l.acquire(ctx, false)
+	require.NoError(t, err)
+	time.Sleep(100 * time.Millisecond)
+	release()
+	assert.Zero(t, told.Load(), "a slot that was free at once")
+
+	busy := newSlotLimiter(1, 1)
+	releaseHolder := mustGrant(t, acquireAsync(context.Background(), busy, false))
+	background := acquireAsync(ctx, busy, true)
+	time.Sleep(150 * time.Millisecond)
+	assert.Zero(t, told.Load(), "background work tells nobody")
+
+	leaving, cancel := context.WithCancel(ctx)
+	left := acquireAsync(leaving, busy, false)
+	time.Sleep(10 * time.Millisecond)
+	cancel()
+	res := <-left
+	assert.ErrorIs(t, res.err, context.Canceled)
+	time.Sleep(100 * time.Millisecond)
+	assert.Zero(t, told.Load(), "a turn that left is not told after it left")
+
+	releaseHolder()
+	mustGrant(t, background)()
+}
+
 func TestWithBackgroundMarksContext(t *testing.T) {
 	assert.False(t, IsBackground(context.Background()))
 	assert.True(t, IsBackground(WithBackground(context.Background())))

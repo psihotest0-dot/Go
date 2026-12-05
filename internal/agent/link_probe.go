@@ -127,6 +127,11 @@ func (r *DefaultToolRegistry) probeLinks(ctx context.Context, userID uuid.UUID, 
 	out := make([]linkProbe, len(links))
 	slots := make(chan struct{}, addConcurrency)
 	var wg sync.WaitGroup
+	// The person counts the links as they are checked (P101): a list of ten takes a while. The
+	// count is said under its lock, so that "3 от 10" never comes after "4 от 10".
+	var countMu sync.Mutex
+	checked := 0
+	sayStatus(ctx, fmt.Sprintf(statusCheckingLinks, 0, len(links)))
 	for i, link := range links {
 		out[i].Link = link
 		wg.Add(1)
@@ -140,6 +145,10 @@ func (r *DefaultToolRegistry) probeLinks(ctx context.Context, userID uuid.UUID, 
 			}
 			defer func() { <-slots }()
 			r.probeOne(ctx, userID, &out[i])
+			countMu.Lock()
+			checked++
+			sayStatus(ctx, fmt.Sprintf(statusCheckingLinks, checked, len(links)))
+			countMu.Unlock()
 		}()
 	}
 	wg.Wait()

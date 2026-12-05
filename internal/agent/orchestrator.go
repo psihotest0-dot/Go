@@ -238,17 +238,20 @@ func (o *Orchestrator) HandleStreamChat(w http.ResponseWriter, r *http.Request) 
 	// One turn at a time in a conversation, from the question to the stored answer: the
 	// next one (the app and Telegram share a conversation) reads the history only after this
 	// answer is in it. The wait is part of the request's time.
-	streaming := false
+	out := newStreamOut(w, req.StatusEvents)
+	defer out.end()
 	unlock, err := o.sessions.lock(ctx, userID, req.SessionID, func() {
 		if req.QueueEvents {
-			streaming = beginQueuedStream(w)
+			out.send(queuedFrame)
 		}
 	})
 	if err != nil {
-		o.refuseBusy(ctx, w, streaming, err, req.SessionID)
+		o.refuseBusy(ctx, out, err, req.SessionID)
 		return
 	}
 	defer unlock()
+	// The work before the answer (a link checked, a file read in parts) says what it does (P101).
+	r = r.WithContext(withStreamOut(r.Context(), out))
 
 	// The user turn is stored before generation because the prompt history is
 	// read back from the database. A failed generation therefore leaves the
@@ -257,17 +260,18 @@ func (o *Orchestrator) HandleStreamChat(w http.ResponseWriter, r *http.Request) 
 	// LLM error.
 	if err := o.saveUserMessage(r.Context(), userID, req.SessionID, req.Content, req.Mode); err != nil {
 		slog.ErrorContext(ctx, "failed to save user message", "err", err)
-		chatFailure(w, streaming, http.StatusInternalServerError, "internal server error")
+		out.failure(http.StatusInternalServerError, "internal server error")
 		return
 	}
 
 	prep, err := o.prepareTurn(r.Context(), userID, req, false)
 	if err != nil {
-		// Streaming has not started (unless the client waited in a queue and was told so),
-		// so the client can still receive a normal HTTP error instead of a "200 OK" with an
-		// empty body that leaves the caller waiting for events that never arrive.
+		// Streaming has not started (unless the client waited in a queue or was told what the
+		// turn does, and was told so), so the client can still receive a normal HTTP error
+		// instead of a "200 OK" with an empty body that leaves the caller waiting for events
+		// that never arrive.
 		slog.ErrorContext(ctx, "failed to prepare the chat turn", "err", err, "session_id", req.SessionID)
-		chatFailure(w, streaming, http.StatusInternalServerError, "internal server error")
+		out.failure(http.StatusInternalServerError, "internal server error")
 		return
 	}
 	r = r.WithContext(prep.ctx)
@@ -311,6 +315,8 @@ type RegenerateRequest struct {
 	// PlanEvents is the same as in ChatRequest (P69: the client sent it and the contract
 	// promised it, but the regeneration dropped it).
 	PlanEvents bool `json:"plan_events,omitempty"`
+	// StatusEvents is the same as in ChatRequest.
+	StatusEvents bool `json:"status_events,omitempty"`
 }
 
 // regeneratedCodeNote follows an answer of the code said again by "Регенерирай" (it is shown, not
@@ -350,17 +356,19 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 
 	// Like a new turn, a regeneration has the conversation to itself: the answer it replaces
 	// is picked out below, and a turn that came in meanwhile must not lose its answer to it.
-	streaming := false
+	out := newStreamOut(w, regenReq.StatusEvents)
+	defer out.end()
 	unlock, err := o.sessions.lock(ctx, userID, regenReq.SessionID, func() {
 		if regenReq.QueueEvents {
-			streaming = beginQueuedStream(w)
+			out.send(queuedFrame)
 		}
 	})
 	if err != nil {
-		o.refuseBusy(ctx, w, streaming, err, regenReq.SessionID)
+		o.refuseBusy(ctx, out, err, regenReq.SessionID)
 		return
 	}
 	defer unlock()
+	r = r.WithContext(withStreamOut(r.Context(), out))
 
 	dbMsgs, err := o.db.Queries.GetMessagesBySession(r.Context(), db.GetMessagesBySessionParams{
 		UserID:    userID,
@@ -369,7 +377,7 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to get messages", "err", err)
-		chatFailure(w, streaming, http.StatusInternalServerError, "internal server error")
+		out.failure(http.StatusInternalServerError, "internal server error")
 		return
 	}
 
@@ -396,7 +404,7 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 
 	if lastUserContent == "" {
 		slog.WarnContext(ctx, "no user message found to regenerate from", slog.String("session_id", regenReq.SessionID))
-		chatFailure(w, streaming, http.StatusBadRequest, "no user message found to regenerate from")
+		out.failure(http.StatusBadRequest, "no user message found to regenerate from")
 		return
 	}
 
@@ -439,7 +447,7 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 		// the client can still receive a normal HTTP error instead of a "200 OK" with an
 		// empty body.
 		slog.ErrorContext(ctx, "failed to prepare the chat turn", "err", err, "session_id", req.SessionID)
-		chatFailure(w, streaming, http.StatusInternalServerError, "internal server error")
+		out.failure(http.StatusInternalServerError, "internal server error")
 		return
 	}
 	r = r.WithContext(prep.ctx)
@@ -485,13 +493,13 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 
 // refuseBusy answers a request that waited for its conversation and ran out of time. A client
 // that has left (cancelled) is owed nothing.
-func (o *Orchestrator) refuseBusy(ctx context.Context, w http.ResponseWriter, streaming bool, err error, sessionID string) {
+func (o *Orchestrator) refuseBusy(ctx context.Context, out *streamOut, err error, sessionID string) {
 	if errors.Is(err, context.Canceled) {
 		slog.InfoContext(ctx, "the client left while it waited for its conversation", "session_id", sessionID)
 		return
 	}
 	slog.WarnContext(ctx, "the conversation stayed busy", "err", err, "session_id", sessionID)
-	chatFailure(w, streaming, http.StatusServiceUnavailable, busyMessage)
+	out.failure(http.StatusServiceUnavailable, busyMessage)
 }
 
 // ChatTurn is the outcome of a chat turn run without HTTP.

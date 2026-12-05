@@ -263,11 +263,17 @@ const copiedToolRecord = "[System record"
 // client that reads the history, or sends the next message, as soon as the stream
 // ends must find the answer there. It is not called when the generation fails.
 func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, sessionID string, finalMessages []openai.ChatCompletionMessage, tools []openai.Tool, sources []api.SourceInfo, beforeDone func(content string, toolCalls []openai.ToolCall)) (assistantContent string, err error) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		slog.ErrorContext(r.Context(), "streaming unsupported", "err", fmt.Errorf("response writer does not support flushing"))
 		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
 		return "", errors.New("streaming unsupported")
+	}
+	// The turn's writer, which a "queued" or a "status" frame may have begun already; a caller
+	// without one (a test) gets its own, without statuses. Every frame goes through it: the
+	// statuses can come from other goroutines (status_events.go).
+	out := streamOutFrom(r.Context())
+	if out == nil {
+		out = newStreamOut(w, false)
 	}
 
 	filter := &streamFilter{}
@@ -290,16 +296,14 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 	defer func() {
 		if rcv := recover(); rcv != nil {
 			slog.ErrorContext(r.Context(), "panic in streamResponse", "panic", rcv, "session_id", sessionID)
-			writeSSEError(w, flusher, "Internal error occurred")
+			out.fail("Internal error occurred")
 			assistantContent = ""
 			err = fmt.Errorf("panic while streaming response: %v", rcv)
 		}
 		filter.Reset()
 	}()
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
+	out.begin()
 
 	// The contract promises a list, "[]" when there are none; a nil slice would
 	// be marshalled as "null".
@@ -308,8 +312,7 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 		firstSources = []api.SourceInfo{}
 	}
 	sourcesBytes, _ := json.Marshal(firstSources)
-	fmt.Fprintf(w, "event: sources\ndata: %s\n\n", string(sourcesBytes))
-	flusher.Flush()
+	out.send("event: sources\ndata: " + string(sourcesBytes) + "\n\n")
 
 	// The passages the model finds with a tool while it works are not in that first
 	// frame. They follow in a second "sources" frame, as soon as the text that is
@@ -324,8 +327,7 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 		}
 		announced = append(announced, fresh...)
 		freshBytes, _ := json.Marshal(fresh)
-		fmt.Fprintf(w, "event: sources\ndata: %s\n\n", string(freshBytes))
-		flusher.Flush()
+		out.send("event: sources\ndata: " + string(freshBytes) + "\n\n")
 	}
 
 	onDelta := func(content, reasoning string) error {
@@ -338,19 +340,13 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 		sendFoundSources()
 
 		if reasoning != "" {
-			dataMap := map[string]string{"reasoning_content": reasoning}
-			dataBytes, _ := json.Marshal(dataMap)
-			fmt.Fprintf(w, "data: %s\n\n", string(dataBytes))
-			flusher.Flush()
+			out.sendData(map[string]string{"reasoning_content": reasoning})
 		}
 
 		if content != "" {
 			filteredContent := shown(filter.Process(content))
 			if filteredContent != "" {
-				dataMap := map[string]string{"content": filteredContent}
-				dataBytes, _ := json.Marshal(dataMap)
-				fmt.Fprintf(w, "data: %s\n\n", string(dataBytes))
-				flusher.Flush()
+				out.sendData(map[string]string{"content": filteredContent})
 			}
 		}
 		return nil
@@ -367,7 +363,7 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 		// a generic message and a request_id to find the details in the log.
 		reqID, _ := r.Context().Value(api.RequestIDKey).(string)
 		slog.Error("generation failed", "error", err, "session_id", sessionID, "request_id", reqID)
-		writeSSEError(w, flusher, streamErrorMessage(reqID))
+		out.fail(streamErrorMessage(reqID))
 		return assistantContent, err
 	}
 
@@ -376,10 +372,7 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 		flushed += marks.Flush()
 	}
 	if flushed != "" {
-		dataMap := map[string]string{"content": flushed}
-		dataBytes, _ := json.Marshal(dataMap)
-		fmt.Fprintf(w, "data: %s\n\n", string(dataBytes))
-		flusher.Flush()
+		out.sendData(map[string]string{"content": flushed})
 	}
 
 	// An answer that streamed nothing after the last tool call still owes the
@@ -389,14 +382,12 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 	// Writes the model asked for wait for the user; tell the client so it can ask.
 	if made := turnFrom(r.Context()).madeProposals(); len(made) > 0 {
 		proposalBytes, _ := json.Marshal(made)
-		fmt.Fprintf(w, "event: proposals\ndata: %s\n\n", string(proposalBytes))
-		flusher.Flush()
+		out.send("event: proposals\ndata: " + string(proposalBytes) + "\n\n")
 	}
 
 	// Who answered, for the client to show; only while the paid model is configured.
 	if frame := o.modelEvent(r.Context()); frame != "" {
-		fmt.Fprint(w, frame)
-		flusher.Flush()
+		out.send(frame)
 	}
 
 	if beforeDone != nil {
@@ -405,12 +396,10 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 
 	// The memories the answer used (after beforeDone: it stores the plan with its marks).
 	if frame := turnFrom(r.Context()).planFrame(); frame != "" {
-		fmt.Fprint(w, frame)
-		flusher.Flush()
+		out.send(frame)
 	}
 
-	fmt.Fprintf(w, "data: [DONE]\n\n")
-	flusher.Flush()
+	out.done()
 
 	return assistantContent, nil
 }
@@ -421,16 +410,4 @@ func streamErrorMessage(requestID string) string {
 		return "Failed to generate a response. Please try again."
 	}
 	return "Failed to generate a response. Please try again. (request_id: " + requestID + ")"
-}
-
-// writeSSEError sends a terminal SSE error frame and flushes it.
-func writeSSEError(w http.ResponseWriter, flusher http.Flusher, message string) {
-	errorBytes, marshalErr := json.Marshal(map[string]string{"error": message})
-	if marshalErr != nil {
-		// The payload only contains strings, so this is not expected.
-		slog.Error("failed to marshal stream error payload", "err", marshalErr)
-		return
-	}
-	fmt.Fprintf(w, "event: error\ndata: %s\n\n", string(errorBytes))
-	flusher.Flush()
 }

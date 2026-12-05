@@ -406,6 +406,8 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 				turn.addToolLog(toolLogRepeat(tc.Function.Name))
 				content = repeatedCallResult(tc.Function.Name)
 			} else {
+				// The person sees what is being done while it runs (P101).
+				sayStatus(ctx, toolStatus(tc.Function.Name, args))
 				res, err := o.tools.ExecuteTool(ctx, tc.Function.Name, args)
 				switch {
 				case err != nil:
@@ -645,6 +647,11 @@ func (o *Orchestrator) runRounds(
 		// never be offered (found by the replay of 2026-11-21: the plan was never made).
 		forced = ""
 		asked = nil
+		// A round that must call one tool shows nothing while the model writes the call: the
+		// person is told what it is for (P101).
+		if req.ToolChoice == "required" {
+			sayStatus(ctx, forcedStatus(req.Tools))
+		}
 		result, err := o.streamWithRescue(ctx, req, onDelta)
 		assistantContent.WriteString(result.content)
 		if err != nil {
@@ -717,6 +724,10 @@ func (o *Orchestrator) runRounds(
 		active = o.nextTools(active, result.toolCalls, turnFrom(ctx))
 		if unlock {
 			asked = addedTools(before, active)
+		} else {
+			// The model reads the results before its next words: the longest silence of a turn
+			// (the prompt has grown by them).
+			sayStatus(ctx, statusThinkingOver)
 		}
 	}
 

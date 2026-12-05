@@ -386,6 +386,7 @@ func (o *Orchestrator) analysisNote(ctx context.Context, userID uuid.UUID, sessi
 		return "", analyzeNoFile
 	}
 	language, titles := languageOf(file.Name)
+	sayStatus(ctx, fmt.Sprintf(statusReadingTopic, statusDetail(file.Name)))
 	topic, err := o.readTopic(ctx, file.Content)
 	if err != nil {
 		// The analysis goes on without the books of its subject: the note says so.
@@ -398,6 +399,7 @@ func (o *Orchestrator) analysisNote(ctx context.Context, userID uuid.UUID, sessi
 	} else if t := titleWordsOf(topic.Language); t != nil {
 		titles = t
 	}
+	sayStatus(ctx, statusSearchingBooks)
 	books, err := o.booksFor(ctx, userID, topic, titles)
 	if err != nil {
 		slog.WarnContext(ctx, "the books for the analysis could not be searched", "err", err)
@@ -460,6 +462,8 @@ func splitParts(lines []string, first int) (parts []docPart, unseen int) {
 func (o *Orchestrator) readParts(ctx context.Context, name string, lines []string, parts []docPart) {
 	for i := 1; i < len(parts); i++ {
 		p := &parts[i]
+		// The first part goes to the answer in full; the person counts the parts as they are read.
+		sayStatus(ctx, fmt.Sprintf(statusReadingPart, i+1, len(parts), statusDetail(name)))
 		text := renumber(attachments.Inline(attachments.File{Content: strings.Join(lines[p.from-1:p.to], "\n")}), p.from)
 		callCtx, cancel := context.WithTimeout(ctx, analyzePartTimeout)
 		resp, err := o.llmClient.Chat(callCtx, openai.ChatCompletionRequest{

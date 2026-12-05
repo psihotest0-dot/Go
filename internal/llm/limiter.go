@@ -54,6 +54,25 @@ func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return ctx, func() {}
 }
 
+type slotWaitNoticeKey struct{}
+
+// slotWaitNoticeAfter is how long a request of a chat turn waits for a slot before the person is
+// told (P101): a slot is usually free at once, and a status for a wait of a few milliseconds would
+// only blink. A variable for the tests.
+var slotWaitNoticeAfter = time.Second
+
+// WithSlotWaitNotice has notice called, once, when a request made with ctx has waited for a slot
+// of the model for slotWaitNoticeAfter: the chat says "the model is busy" while the turn waits
+// behind other work. It is not called for background requests (WithBackground).
+func WithSlotWaitNotice(ctx context.Context, notice func()) context.Context {
+	return context.WithValue(ctx, slotWaitNoticeKey{}, notice)
+}
+
+func slotWaitNotice(ctx context.Context) func() {
+	notice, _ := ctx.Value(slotWaitNoticeKey{}).(func())
+	return notice
+}
+
 // IsBackground reports whether ctx was marked with WithBackground.
 func IsBackground(ctx context.Context) bool {
 	background, _ := ctx.Value(backgroundKey{}).(bool)
@@ -120,20 +139,36 @@ func (l *slotLimiter) acquire(ctx context.Context, background bool) (func(), err
 	l.dispatchLocked()
 	l.mu.Unlock()
 
-	select {
-	case <-w.ready:
-	case <-ctx.Done():
-		l.mu.Lock()
-		if w.granted {
-			// The slot was handed over in the same instant ctx ended: give it
-			// back, otherwise it would be lost for good.
-			l.releaseLocked(w.background)
-			l.dispatchLocked()
-		} else {
-			l.removeLocked(w)
+	// A long wait of a chat turn is told to the person (WithSlotWaitNotice).
+	var noticeAfter <-chan time.Time
+	notice := slotWaitNotice(ctx)
+	if notice != nil && !background {
+		timer := time.NewTimer(slotWaitNoticeAfter)
+		defer timer.Stop()
+		noticeAfter = timer.C
+	}
+
+wait:
+	for {
+		select {
+		case <-w.ready:
+			break wait
+		case <-noticeAfter:
+			noticeAfter = nil
+			notice()
+		case <-ctx.Done():
+			l.mu.Lock()
+			if w.granted {
+				// The slot was handed over in the same instant ctx ended: give it
+				// back, otherwise it would be lost for good.
+				l.releaseLocked(w.background)
+				l.dispatchLocked()
+			} else {
+				l.removeLocked(w)
+			}
+			l.mu.Unlock()
+			return nil, ctx.Err()
 		}
-		l.mu.Unlock()
-		return nil, ctx.Err()
 	}
 
 	waited := time.Since(start)
