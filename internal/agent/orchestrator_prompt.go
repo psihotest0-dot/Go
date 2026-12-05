@@ -30,6 +30,7 @@ func buildSystemPrompt(ctx chatContext) (openai.ChatCompletionMessage, error) {
 		"CurrentDate":      promptDate(promptClock()),
 		"Rules":            ctx.Rules,
 		"StyleNotes":       ctx.StyleNotes,
+		"Diary":            ctx.Diary,
 		"TopMemories":      ctx.TopMemories,
 		"RollingSummary":   ctx.RollingSum,
 		"RelevantMemories": ctx.Memories,

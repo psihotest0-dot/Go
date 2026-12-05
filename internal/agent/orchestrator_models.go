@@ -65,7 +65,10 @@ type chatContext struct {
 	// Lean leaves out of the system prompt the parts Orchestrator.WithLeanPrompt names.
 	Lean bool
 	// StyleNotes are the confirmed notes on how the user likes to be talked to.
-	StyleNotes  []string
+	StyleNotes []string
+	// Diary are the newest entries of Lili's diary (P112, diaryPromptItems): what she learned
+	// about herself from his praise and corrections.
+	Diary       []string
 	TopMemories []string
 	History     []openai.ChatCompletionMessage
 	// HistoryAt holds the creation time of each History message, index for

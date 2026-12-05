@@ -540,6 +540,10 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 		}
 	case "unpin":
 		content = "откачи книгата"
+	case "diary", "дневник":
+		// Lili's diary (P112): the code answers the words (agent/diary_answer.go). Telegram offers
+		// only Latin commands; "/дневник" typed by hand comes as one too.
+		content = agent.DiaryQuestion
 	}
 	if m, ok := modeCommands[command]; ok {
 		if args == "" {

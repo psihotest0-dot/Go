@@ -108,6 +108,9 @@ type Orchestrator struct {
 	distillation distillationReader
 	// helpAnswer is HELP_ANSWER_ENABLED: "какво можеш?" is answered by the code (help_answer.go).
 	helpAnswer bool
+	// diaryOn: the diary job writes new entries (DIARY_ENABLED, diary_answer.go); the entries
+	// there are read and used either way.
+	diaryOn bool
 	// reminders: the reminders of the chat (reminder_answer.go); nil means off.
 	reminders *reminderDesk
 	// bills: the answers of the code about the bills (bill_answer.go); nil means off.

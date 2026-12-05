@@ -48,6 +48,7 @@ const (
 	// that was retrieved. They stay in characters so they remain easy to reason
 	// about; the section budget itself is charged in estimated tokens.
 	maxRuleChars            = 400
+	maxDiaryChars           = 300
 	maxTopMemoryChars       = 400
 	maxRetrievedMemoryChars = 800
 	maxConceptChunkChars    = 1500
@@ -315,6 +316,13 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 	} else {
 		chatCtx.StyleNotes = notes
 	}
+	// The newest entries of her diary, the same way (P112).
+	entries, err := o.db.Queries.ListDiaryEntries(ctx, db.ListDiaryEntriesParams{UserID: userID, MaxRows: diaryPromptEntries})
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to get the entries of the diary", "err", err, "session_id", req.SessionID)
+	} else {
+		chatCtx.Diary = diaryPromptItems(entries)
+	}
 
 	chatCtx.EarlierAnswer = earlierAnswerOf(dbMsgs)
 
@@ -339,12 +347,13 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 	}
 
 	// Bound the dynamic part of the system prompt. The rules and the notes on how
-	// to talk come first because the user confirmed them explicitly, then the
-	// profile facts, then the retrieved memories and finally the concept chunks,
+	// to talk come first because the user confirmed them explicitly, then her diary
+	// (a few lines), the profile facts, the retrieved memories and finally the concept chunks,
 	// which are the most voluminous and therefore the most disposable.
 	budget := newPromptBudget(lim.promptContextTokens)
 	chatCtx.Rules = budget.take(chatCtx.Rules, maxRuleChars)
 	chatCtx.StyleNotes = budget.take(chatCtx.StyleNotes, maxRuleChars)
+	chatCtx.Diary = budget.take(chatCtx.Diary, maxDiaryChars)
 	chatCtx.TopMemories = budget.take(chatCtx.TopMemories, maxTopMemoryChars)
 	chatCtx.Memories = budget.take(chatCtx.Memories, maxRetrievedMemoryChars)
 	chatCtx.Chunks = budget.take(chatCtx.Chunks, maxConceptChunkChars)

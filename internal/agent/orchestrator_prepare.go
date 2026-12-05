@@ -133,6 +133,10 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		if turn.statusAnswerText() == "" {
 			turn.setStatusAnswer(o.helpAnswerFor(req.Content))
 		}
+		// "Какво си записала в дневника си?": the code lists the entries (diary_answer.go).
+		if turn.statusAnswerText() == "" {
+			turn.setStatusAnswer(o.diaryAnswerFor(ctx, userID, req.Content))
+		}
 		// The yes to a bill that was read, and "платих …": the code answers (bill_answer.go).
 		if turn.statusAnswerText() == "" {
 			turn.setStatusAnswer(o.billAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History))

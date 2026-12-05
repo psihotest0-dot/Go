@@ -301,6 +301,10 @@ func run() error {
 		orchestrator.WithHelpAnswer()
 		logger.Info("the answer to what the assistant can do comes from the code")
 	}
+	if cfg.DiaryEnabled {
+		orchestrator.WithDiary()
+		logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")
+	}
 	if cfg.TaskPlanEnabled {
 		plans := taskplan.NewStore(database)
 		toolRegistry.WithPlans(plans)
@@ -418,6 +422,7 @@ func run() error {
 	// global rules can be read and deleted.
 	proposalService.RegisterRoutes(protectedMux)
 	apiService.RegisterRuleRoutes(protectedMux)
+	apiService.RegisterDiaryRoutes(protectedMux)
 	apiService.RegisterSessionRoutes(protectedMux)
 	apiService.RegisterTaskPlanRoutes(protectedMux)
 	attachmentService.RegisterRoutes(protectedMux)

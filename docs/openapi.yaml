@@ -1168,6 +1168,52 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /diary:
+    get:
+      summary: Lili's diary
+      description: >-
+        What the assistant learned about herself from a praise or a correction
+        of the user, written by a background job (`DIARY_ENABLED`) after a
+        conversation has been quiet for about 20 minutes. Entries are never
+        created through the API; a wrong one is deleted with
+        `DELETE /diary/{id}`. At most 200, newest first.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: The entries, newest first (an empty diary is `[]`)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DiaryEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /diary/{id}:
+    delete:
+      summary: Delete an entry of the diary for good
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/UserId'
+      responses:
+        '204':
+          description: Entry deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /chat/sessions/{id}:
     delete:
       summary: Delete a conversation for good
@@ -2234,6 +2280,38 @@ components:
         enabled:
           type: boolean
         updated_at:
+          type: string
+          format: date-time
+    DiaryEntry:
+      type: object
+      required:
+      - id
+      - session_id
+      - kind
+      - his_words
+      - event
+      - lesson
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          description: The conversation of the message the entry is about
+        kind:
+          type: string
+          enum: [praise, correction]
+        his_words:
+          type: string
+          description: The message of the user, as he wrote it (at most 400 characters)
+        event:
+          type: string
+          description: What happened, in her words (at most 400 characters)
+        lesson:
+          type: string
+          description: What she concluded about herself (at most 300 characters)
+        created_at:
           type: string
           format: date-time
     SessionBook:

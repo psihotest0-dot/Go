@@ -67,3 +67,18 @@ func TestPinAndUnpinBecomeTheWordsOfTheChat(t *testing.T) {
 		assert.Empty(t, r.Mode, "the words, not a mode")
 	}
 }
+
+// /diary (and "/дневник" typed by hand) is the question the code answers from her diary.
+func TestTheDiaryCommandBecomesTheQuestionAboutHerDiary(t *testing.T) {
+	f := newFixture(1)
+	f.bot.handleMessage(context.Background(), privateMessage(1, "/diary"))
+	f.bot.handleMessage(context.Background(), privateMessage(1, "/дневник"))
+
+	f.processor.mu.Lock()
+	defer f.processor.mu.Unlock()
+	require.Len(t, f.processor.reqs, 2)
+	for _, r := range f.processor.reqs {
+		assert.Equal(t, agent.DiaryQuestion, r.Content)
+		assert.Empty(t, r.Mode)
+	}
+}
