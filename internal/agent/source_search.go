@@ -18,6 +18,7 @@ import (
 
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/taskrun"
+	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
 )
@@ -220,9 +221,9 @@ func surnames(ref reference) []string {
 // else its text.
 func referenceName(ref reference) string {
 	if ref.Title == "" {
-		return truncateRunes(ref.Text, 90)
+		return textutil.Fit(ref.Text, 90)
 	}
-	name := truncateRunes(ref.Title, 80)
+	name := textutil.Fit(ref.Title, 80)
 	var tail []string
 	if s := surnames(ref); len(s) > 0 {
 		tail = append(tail, s[0])
@@ -251,7 +252,7 @@ func referenceQuery(ref reference) string {
 		}
 	}
 	parts = append(parts, "pdf")
-	return truncateRunes(strings.Join(parts, " "), maxWebQueryRunes)
+	return textutil.Fit(strings.Join(parts, " "), maxWebQueryRunes)
 }
 
 // closedHosts give an abstract, a login or a refusal, not the full text of a paper.
@@ -385,7 +386,7 @@ func (f sourceFind) title() string {
 func (f sourceFind) name() string {
 	name := referenceName(f.Ref)
 	if f.Ref.Title == "" && f.Work != "" {
-		name += " — „" + truncateRunes(f.Work, 100) + "“"
+		name += " — „" + textutil.Fit(f.Work, 100) + "“"
 	}
 	return name
 }

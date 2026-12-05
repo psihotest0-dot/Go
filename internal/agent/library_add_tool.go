@@ -19,6 +19,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/api"
+	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
 )
@@ -220,7 +221,7 @@ func (r *DefaultToolRegistry) executeAddToLibrary(ctx context.Context, userID uu
 			continue
 		}
 		if _, err := validateFetchURL(link); err != nil {
-			rows[i].Status, rows[i].Code, rows[i].Reason = addRefused, "not_public", truncateRunes(err.Error(), maxReasonRunes)
+			rows[i].Status, rows[i].Code, rows[i].Reason = addRefused, "not_public", textutil.Fit(err.Error(), maxReasonRunes)
 			metrics.LibraryAdd.WithLabelValues("not_public").Inc()
 			continue
 		}
@@ -321,7 +322,7 @@ func (r *DefaultToolRegistry) refuse(ctx context.Context, link string, row *addR
 	switch {
 	case errors.As(err, &fetchErr):
 		result = string(fetchErr.Reason)
-		row.Reason = truncateRunes(fetchErr.Error(), maxReasonRunes)
+		row.Reason = textutil.Fit(fetchErr.Error(), maxReasonRunes)
 	case errors.Is(err, webfetch.ErrTooLarge), errors.Is(err, api.ErrAddTooLarge):
 		result = string(webfetch.ReasonTooLarge)
 		row.Reason = "too_large: the document is larger than the limit"
@@ -451,7 +452,7 @@ func libraryFileName(title, docName string) string {
 }
 
 // shortURL is a link as the table shows it: long ones are cut.
-func shortURL(link string) string { return truncateRunes(link, 160) }
+func shortURL(link string) string { return textutil.Fit(link, 160) }
 
 // hostOf is the host of a link, for the log: the path and the query are the person's.
 func hostOf(link string) string {

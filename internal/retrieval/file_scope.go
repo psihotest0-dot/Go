@@ -15,6 +15,7 @@ import (
 	pgvector "github.com/pgvector/pgvector-go"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -81,7 +82,7 @@ func matchNamedFiles(files []NamedFile, texts ...string) []NamedFile {
 	var hay []string
 	saysFile := false
 	for _, t := range texts {
-		t = truncateRunes(strings.TrimSpace(t), maxNamedFileTextRunes)
+		t = textutil.Cut(strings.TrimSpace(t), maxNamedFileTextRunes, "")
 		if t == "" {
 			continue
 		}
@@ -159,13 +160,6 @@ func namedIn(named []NamedFile, text string) []NamedFile {
 		}
 	}
 	return out
-}
-
-func truncateRunes(s string, max int) string {
-	if utf8.RuneCountInString(s) <= max {
-		return s
-	}
-	return string([]rune(s)[:max])
 }
 
 // FilesNamedIn returns the files of the user's library that the message and the query of a

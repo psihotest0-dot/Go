@@ -16,6 +16,7 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -197,7 +198,7 @@ func explainQueries(query, queryEN, subject string, bulgarian bool) []string {
 			continue
 		}
 		seen[key] = true
-		out = append(out, truncateRunes(q, maxQueryENRunes))
+		out = append(out, textutil.Fit(q, maxQueryENRunes))
 	}
 	return out
 }
@@ -253,7 +254,7 @@ func bookTitle(file string) string {
 	if t == "" {
 		return file
 	}
-	return truncateRunes(t, 90)
+	return textutil.Fit(t, 90)
 }
 
 // pickDossier is the dossier of the merged results of its searches (the best score first): at
@@ -343,11 +344,11 @@ func (r *DefaultToolRegistry) explainDossier(ctx context.Context, userID uuid.UU
 	results := make([]map[string]interface{}, 0, len(picked))
 	for i, res := range picked {
 		found = append(found, passageSource(res))
-		content := truncateString(res.Content, explainRunes)
+		content := textutil.Cut(res.Content, explainRunes, "...")
 		if i < explainWithNeighbours {
 			before, after := r.neighbours(ctx, userID, res.ID)
 			if before != "" || after != "" {
-				content = truncateString(strings.Join(nonEmpty(before, res.Content, after), " "), explainNeighbourRunes)
+				content = textutil.Cut(strings.Join(nonEmpty(before, res.Content, after), " "), explainNeighbourRunes, "...")
 			}
 		}
 		results = append(results, map[string]interface{}{

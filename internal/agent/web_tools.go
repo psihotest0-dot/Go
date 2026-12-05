@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -175,7 +176,7 @@ func (r *DefaultToolRegistry) callWebTool(ctx context.Context, tool, path string
 
 	if resp.StatusCode != http.StatusOK {
 		metrics.WebToolRequests.WithLabelValues(tool, "error").Inc()
-		excerpt := truncateRunes(strings.TrimSpace(string(raw)), maxWebErrorChars)
+		excerpt := textutil.Fit(strings.TrimSpace(string(raw)), maxWebErrorChars)
 		slog.Warn("web tool returned an error", "tool", tool, "status", resp.StatusCode, "body", excerpt)
 		return nil, fmt.Errorf("%s API returned status %d", tool, resp.StatusCode)
 	}

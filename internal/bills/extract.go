@@ -16,11 +16,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/llm"
+	"go-monolith/internal/textutil"
 )
 
 // The kinds of a bill, the way the sums group them.
@@ -121,9 +121,7 @@ func NewExtractor(client llm.LLMClient) *Extractor { return &Extractor{llm: clie
 
 // Extract reads the fields of the document's text.
 func (e *Extractor) Extract(ctx context.Context, text string) (Fields, error) {
-	if utf8.RuneCountInString(text) > maxTextRunes {
-		text = string([]rune(text)[:maxTextRunes])
-	}
+	text = textutil.Cut(text, maxTextRunes, "")
 	reqCtx, cancel := context.WithTimeout(ctx, extractTimout)
 	defer cancel()
 	resp, err := e.llm.ChatWithJSONSchema(reqCtx, openai.ChatCompletionRequest{
@@ -141,10 +139,9 @@ func (e *Extractor) Extract(ctx context.Context, text string) (Fields, error) {
 	if len(resp.Choices) == 0 {
 		return Fields{}, fmt.Errorf("the model gave no answer")
 	}
-	content := strings.TrimSpace(resp.Choices[0].Message.Content)
-	content = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(content, "```json"), "```"), "```")
+	content := textutil.StripCodeFence(resp.Choices[0].Message.Content)
 	var f Fields
-	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &f); err != nil {
+	if err := json.Unmarshal([]byte(content), &f); err != nil {
 		return Fields{}, fmt.Errorf("the answer is not the JSON asked for (finish reason %q, %d characters): %w",
 			resp.Choices[0].FinishReason, len(content), err)
 	}
@@ -247,11 +244,7 @@ func Verify(f Fields, text string) (b Bill, problem string) {
 }
 
 func clean(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if utf8.RuneCountInString(s) > n {
-		s = string([]rune(s)[:n])
-	}
-	return s
+	return textutil.Cut(strings.Join(strings.Fields(s), " "), n, "")
 }
 
 func contains(list []string, s string) bool {

@@ -37,6 +37,13 @@ var persistTimeout = 30 * time.Second
 // client ends it sooner; storing the answer has its own persistTimeout.
 const chatRequestTimeout = 5 * time.Minute
 
+// The answers to a chat request without a valid conversation id (db.ValidSessionID: 1 to 128
+// characters, not only spaces, no control character) or without content.
+const (
+	sessionAndContentRequired = "session_id (1 to 128 characters, no control characters) and content are required"
+	sessionIDRequired         = "session_id (1 to 128 characters, no control characters) is required"
+)
+
 // Orchestrator orchestrates the main agent pipeline.
 type Orchestrator struct {
 	db        *db.Database
@@ -199,9 +206,11 @@ func (o *Orchestrator) HandleStreamChat(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if req.SessionID == "" || req.Content == "" {
-		slog.WarnContext(ctx, "missing session_id or content", slog.String("path", r.URL.Path))
-		http.Error(w, "session_id and content are required", http.StatusBadRequest)
+	// The one rule of a conversation's id (db.ValidSessionID, P97): before, the chat took any
+	// id that was not empty, the other endpoints at most 128 characters without control ones.
+	if !db.ValidSessionID(req.SessionID) || req.Content == "" {
+		slog.WarnContext(ctx, "missing or invalid session_id, or no content", slog.String("path", r.URL.Path))
+		http.Error(w, sessionAndContentRequired, http.StatusBadRequest)
 		return
 	}
 
@@ -331,9 +340,9 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if regenReq.SessionID == "" {
-		slog.WarnContext(ctx, "missing session_id", slog.String("path", r.URL.Path))
-		http.Error(w, "session_id is required", http.StatusBadRequest)
+	if !db.ValidSessionID(regenReq.SessionID) {
+		slog.WarnContext(ctx, "missing or invalid session_id", slog.String("path", r.URL.Path))
+		http.Error(w, sessionIDRequired, http.StatusBadRequest)
 		return
 	}
 
@@ -510,8 +519,8 @@ func (o *Orchestrator) ProcessChatTurn(ctx context.Context, userID uuid.UUID, re
 	// nothing (the code review of 2026-11-27).
 	ctx = WithLLMChoice(ctx, req.UsePaid)
 
-	if req.SessionID == "" || req.Content == "" {
-		return ChatTurn{}, fmt.Errorf("session_id and content are required")
+	if !db.ValidSessionID(req.SessionID) || req.Content == "" {
+		return ChatTurn{}, errors.New(sessionAndContentRequired)
 	}
 
 	// See HandleStreamChat: one turn at a time in a conversation. The caller's time

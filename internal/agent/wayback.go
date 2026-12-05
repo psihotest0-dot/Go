@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
 )
@@ -98,7 +99,7 @@ func (r *DefaultToolRegistry) archivedFetchResult(ctx context.Context, pageURL, 
 		"notice":        webContentNotice,
 		"fetched":       "wayback",
 		"archived_copy": note,
-		"result":        map[string]interface{}{"title": title, "content": truncateRunes(text, webFetchMaxRunes), "url": final},
+		"result":        map[string]interface{}{"title": title, "content": textutil.Fit(text, webFetchMaxRunes), "url": final},
 	}
 }
 

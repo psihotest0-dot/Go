@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/llm"
+	"go-monolith/internal/textutil"
 )
 
 // MaxTextRunes bounds the text of a reminder (the column allows 300).
@@ -133,10 +133,9 @@ func (e *Extractor) Extract(ctx context.Context, message string, earlier []Turn,
 	if len(resp.Choices) == 0 {
 		return Fields{}, fmt.Errorf("the model gave no answer")
 	}
-	content := strings.TrimSpace(resp.Choices[0].Message.Content)
-	content = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(content, "```json"), "```"), "```")
+	content := textutil.StripCodeFence(resp.Choices[0].Message.Content)
 	var f Fields
-	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &f); err != nil {
+	if err := json.Unmarshal([]byte(content), &f); err != nil {
 		return Fields{}, fmt.Errorf("the answer is not the JSON asked for (finish reason %q, %d characters): %w",
 			resp.Choices[0].FinishReason, len(content), err)
 	}
@@ -181,9 +180,7 @@ func Build(f Fields, message string, now time.Time, loc *time.Location) (d Draft
 	}
 	text := strings.Join(strings.Fields(f.Text), " ")
 	text = strings.TrimRight(text, ".!")
-	if utf8.RuneCountInString(text) > MaxTextRunes {
-		text = string([]rune(text)[:MaxTextRunes]) + "…"
-	}
+	text = textutil.Cut(text, MaxTextRunes, "…")
 	if text == "" {
 		return Draft{}, NoText
 	}

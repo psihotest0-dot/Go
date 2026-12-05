@@ -6,13 +6,13 @@ import (
 	"log/slog"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/db"
 	"go-monolith/internal/prompts"
+	"go-monolith/internal/textutil"
 )
 
 // (The file is not called memory_windows.go: Go would build a file with that ending on Windows only.)
@@ -128,11 +128,7 @@ func personLines(w []db.Message) int {
 
 // windowLine is one message as the window shows it: on one line, cut to windowMaxRunes.
 func windowLine(content string) string {
-	s := strings.Join(strings.Fields(content), " ")
-	if utf8.RuneCountInString(s) > windowMaxRunes {
-		s = string([]rune(s)[:windowMaxRunes]) + "…"
-	}
-	return s
+	return textutil.Cut(strings.Join(strings.Fields(content), " "), windowMaxRunes, "…")
 }
 
 // windowText is the conversation as the model reads it, and the person's lines alone (what the

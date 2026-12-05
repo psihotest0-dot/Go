@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/textutil"
 )
 
 // PersonNotifier tells a person something the server did on its own, in their Telegram chat
@@ -62,9 +63,7 @@ const maxNoticeNameRunes = 120
 // distilledText is the notice of a file that has been distilled: how many of its parts have a
 // summary, and how many files still wait for theirs.
 func distilledText(name string, done, parts, waiting int) string {
-	if r := []rune(name); len(r) > maxNoticeNameRunes {
-		name = string(r[:maxNoticeNameRunes]) + "…"
-	}
+	name = textutil.Cut(name, maxNoticeNameRunes, "…")
 	var text string
 	if done >= parts {
 		text = fmt.Sprintf("📚 Дистилацията на „%s“ свърши: всичките %d части имат резюме.", name, parts)

@@ -10,13 +10,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
+	"go-monolith/internal/textutil"
 
 	"github.com/google/uuid"
 	pgvector "github.com/pgvector/pgvector-go"
@@ -24,15 +24,6 @@ import (
 
 // maxSnippetRunes caps the source snippet returned with a message.
 const maxSnippetRunes = 600
-
-// truncateRunes cuts s to at most max runes, appending "..." when it cut. Cutting
-// by bytes would split a multi-byte character, which is every Cyrillic letter.
-func truncateRunes(s string, max int) string {
-	if utf8.RuneCountInString(s) <= max {
-		return s
-	}
-	return string([]rune(s)[:max]) + "..."
-}
 
 type API struct {
 	db       *db.Database
@@ -278,7 +269,7 @@ func (a *API) GetMessagesHandler(w http.ResponseWriter, r *http.Request) {
 							sourceType = "ocr"
 							snippet = strings.ReplaceAll(snippet, OCRMarker, "")
 						}
-						snippet = truncateRunes(strings.TrimSpace(snippet), maxSnippetRunes)
+						snippet = textutil.Cut(strings.TrimSpace(snippet), maxSnippetRunes, "...")
 
 						score, scoreType := historicSourceScore(c, sourceType)
 

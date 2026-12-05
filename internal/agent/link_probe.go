@@ -22,6 +22,7 @@ import (
 
 	"go-monolith/internal/db"
 	"go-monolith/internal/ingest"
+	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
 )
 
@@ -302,7 +303,7 @@ func linkProbeText(probes []linkProbe, more bool, maxBytes int64) string {
 		if name == "" {
 			name = hostOf(p.Link)
 		}
-		fmt.Fprintf(&b, "\n%d. %s — %s\n   %s\n", i+1, truncateRunes(name, 90), probeLine(p, maxBytes), shortURL(p.Link))
+		fmt.Fprintf(&b, "\n%d. %s — %s\n   %s\n", i+1, textutil.Fit(name, 90), probeLine(p, maxBytes), shortURL(p.Link))
 		switch {
 		case p.Reason != "":
 		case p.InLibrary != "":

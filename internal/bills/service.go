@@ -22,6 +22,7 @@ import (
 	"go-monolith/internal/db"
 	"go-monolith/internal/ingest"
 	"go-monolith/internal/reminders"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -81,9 +82,7 @@ func (s *Service) attachText(ctx context.Context, userID uuid.UUID, session, nam
 	if s.attach == nil {
 		return ""
 	}
-	if r := []rune(text); len(r) > maxAttachedRunes {
-		text = string(r[:maxAttachedRunes]) + "\n[… текстът е отрязан]"
-	}
+	text = textutil.Cut(text, maxAttachedRunes, "\n[… текстът е отрязан]")
 	file := name + ".txt"
 	body := "Текст, прочетен от „" + name + "“ (PDF или OCR на снимка; може да има грешно разчетени букви):\n\n" + strings.TrimSpace(text) + "\n"
 	if err := s.attach(ctx, userID, session, file, body); err != nil {

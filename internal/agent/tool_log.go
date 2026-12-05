@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"go-monolith/internal/textutil"
 )
 
 // The record of what the tools did in a turn (messages.tool_log, migration 00035).
@@ -45,7 +47,7 @@ func toolLogArg(args map[string]interface{}, names ...string) string {
 		}
 		s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == '[' || r == ']' }), " ")
 		if s != "" {
-			return truncateRunes(s, maxToolLogArgRunes)
+			return textutil.Fit(s, maxToolLogArgRunes)
 		}
 	}
 	return ""
@@ -168,13 +170,13 @@ func toolLogLine(tool string, args map[string]interface{}, res interface{}, size
 // reason is the server's own text, cut short); otherwise the server failed.
 func toolLogFailure(tool, reason string, refused bool) string {
 	if _, known := knownTools[tool]; !known {
-		return fmt.Sprintf("%s: no such tool", truncateRunes(strings.Join(strings.Fields(tool), " "), 30))
+		return fmt.Sprintf("%s: no such tool", textutil.Fit(strings.Join(strings.Fields(tool), " "), 30))
 	}
 	if silentTools[tool] {
 		return ""
 	}
 	if refused {
-		return fmt.Sprintf("%s: refused (%s)", tool, truncateRunes(strings.Join(strings.Fields(reason), " "), maxToolLogReasonRunes))
+		return fmt.Sprintf("%s: refused (%s)", tool, textutil.Fit(strings.Join(strings.Fields(reason), " "), maxToolLogReasonRunes))
 	}
 	return tool + ": failed (server error), nothing done"
 }

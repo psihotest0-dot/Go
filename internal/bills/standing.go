@@ -18,6 +18,7 @@ import (
 
 	"go-monolith/internal/db"
 	"go-monolith/internal/reminders"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -374,10 +375,9 @@ func (e *Extractor) ExtractStanding(ctx context.Context, message string) (Standi
 	if len(resp.Choices) == 0 {
 		return StandingFields{}, fmt.Errorf("the model gave no answer")
 	}
-	content := strings.TrimSpace(resp.Choices[0].Message.Content)
-	content = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(content, "```json"), "```"), "```")
+	content := textutil.StripCodeFence(resp.Choices[0].Message.Content)
 	var f StandingFields
-	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &f); err != nil {
+	if err := json.Unmarshal([]byte(content), &f); err != nil {
 		return StandingFields{}, fmt.Errorf("the answer is not the JSON asked for: %w", err)
 	}
 	return f, nil

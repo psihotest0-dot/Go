@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/textutil"
 )
 
 // The kinds of task the server walks: what it makes of each document.
@@ -233,8 +234,5 @@ func cleanAnswer(s string) string {
 	if i := strings.Index(s, "</think>"); i >= 0 {
 		s = strings.TrimSpace(s[i+len("</think>"):])
 	}
-	s = strings.TrimPrefix(s, "```markdown")
-	s = strings.TrimPrefix(s, "```")
-	s = strings.TrimSuffix(s, "```")
-	return strings.TrimSpace(s)
+	return textutil.StripCodeFence(s)
 }

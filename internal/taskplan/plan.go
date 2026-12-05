@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"go-monolith/internal/textutil"
 )
 
 // The limits of a plan. A plan is read by the model in every turn, so it is kept small.
@@ -398,12 +400,8 @@ func Render(p *Plan) string {
 	return b.String()
 }
 
-// cut shortens s to at most max runes, marking the cut.
+// cut puts s on one line and shortens it to at most max runes, the "…" that marks the cut
+// included.
 func cut(s string, max int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if utf8.RuneCountInString(s) <= max {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:max-1]) + "…"
+	return textutil.Fit(strings.Join(strings.Fields(s), " "), max)
 }

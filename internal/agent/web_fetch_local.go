@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"go-monolith/internal/ingest"
+	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
 )
@@ -164,7 +165,7 @@ func (r *DefaultToolRegistry) fetchLocally(ctx context.Context, pageURL string) 
 		return nil, reason
 	}
 	metrics.WebToolRequests.WithLabelValues("web_fetch", "local").Inc()
-	result := map[string]interface{}{"title": title, "content": truncateRunes(text, webFetchMaxRunes)}
+	result := map[string]interface{}{"title": title, "content": textutil.Fit(text, webFetchMaxRunes)}
 	if final != "" && final != pageURL {
 		result["url"] = final
 	}

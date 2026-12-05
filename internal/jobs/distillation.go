@@ -19,6 +19,7 @@ import (
 	"go-monolith/internal/db"
 	"go-monolith/internal/ingest"
 	"go-monolith/internal/llm"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -56,7 +57,7 @@ func parseDistillationReply(resp openai.ChatCompletionResponse) (DistillationSch
 	if len(resp.Choices) == 0 {
 		return DistillationSchema{}, errors.New("the reply has no choices")
 	}
-	content := withoutCodeFence(resp.Choices[0].Message.Content)
+	content := textutil.StripCodeFence(resp.Choices[0].Message.Content)
 
 	var result DistillationSchema
 	if err := json.Unmarshal([]byte(content), &result); err != nil {
@@ -66,21 +67,6 @@ func parseDistillationReply(resp openai.ChatCompletionResponse) (DistillationSch
 		return DistillationSchema{}, errors.New("the summary is empty")
 	}
 	return result, nil
-}
-
-// withoutCodeFence is the reply without the markdown fence a model may put around the JSON:
-// "```json", "```JSON" or a bare "```" before it, with space or a new line before that, and "```"
-// after it, with space after that (P80; only "```json" at the very start was taken).
-func withoutCodeFence(content string) string {
-	s := strings.TrimSpace(content)
-	if !strings.HasPrefix(s, "```") {
-		return content
-	}
-	s = strings.TrimPrefix(s, "```")
-	if len(s) >= 4 && strings.EqualFold(s[:4], "json") {
-		s = s[4:]
-	}
-	return strings.TrimSpace(strings.TrimSuffix(s, "```"))
 }
 
 // replyLogFields describes a reply for the log: why it ended (finish_reason

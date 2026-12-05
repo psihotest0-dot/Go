@@ -14,6 +14,7 @@ import (
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/prompts"
+	"go-monolith/internal/textutil"
 
 	"github.com/google/uuid"
 	pgx "github.com/jackc/pgx/v5"
@@ -380,11 +381,7 @@ func (w *MemoryConsolidationWorker) analyzeMessage(ctx context.Context, userID u
 func parseFacts(resp openai.ChatCompletionResponse) ([]Fact, error) {
 	var facts []Fact
 	if len(resp.Choices) > 0 {
-		cleaned := strings.TrimSpace(resp.Choices[0].Message.Content)
-		cleaned = strings.TrimPrefix(cleaned, "```json")
-		cleaned = strings.TrimPrefix(cleaned, "```")
-		cleaned = strings.TrimSuffix(cleaned, "```")
-		cleaned = strings.TrimSpace(cleaned)
+		cleaned := textutil.StripCodeFence(resp.Choices[0].Message.Content)
 
 		if err := json.Unmarshal([]byte(cleaned), &facts); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal facts: %w", err)

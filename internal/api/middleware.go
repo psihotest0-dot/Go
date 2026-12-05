@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 
 	"github.com/google/uuid"
@@ -170,7 +171,7 @@ func Middleware(logger *slog.Logger, opts ...MiddlewareOption) func(http.Handler
 			// This runs before UserMiddleware has parsed the header, so what is
 			// logged on every line of the request is client text of any length:
 			// cut it like UserMiddleware does for its own warning.
-			userID := truncateRunes(r.Header.Get("X-User-ID"), maxLoggedHeaderRunes)
+			userID := textutil.Cut(r.Header.Get("X-User-ID"), maxLoggedHeaderRunes, "...")
 
 			route := &routeRecorder{}
 			ctx := context.WithValue(r.Context(), RequestIDKey, reqID)
@@ -321,7 +322,7 @@ func newUserMiddleware(users userUpserter) func(http.Handler) http.Handler {
 
 			userID, err := uuid.Parse(userIDStr)
 			if err != nil {
-				slog.WarnContext(r.Context(), "invalid X-User-ID header", slog.String("header", truncateRunes(userIDStr, maxLoggedHeaderRunes)), slog.String("path", r.URL.Path))
+				slog.WarnContext(r.Context(), "invalid X-User-ID header", slog.String("header", textutil.Cut(userIDStr, maxLoggedHeaderRunes, "...")), slog.String("path", r.URL.Path))
 				http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
 				return
 			}

@@ -18,6 +18,7 @@ import (
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -243,10 +244,9 @@ func (w *MemoryThemesWorker) askThemes(ctx context.Context, rows []db.GetMemorie
 	if len(resp.Choices) == 0 {
 		return nil, fmt.Errorf("the model gave no answer")
 	}
-	content := strings.TrimSpace(resp.Choices[0].Message.Content)
-	content = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(content, "```json"), "```"), "```")
+	content := textutil.StripCodeFence(resp.Choices[0].Message.Content)
 	var answer memoryThemesAnswer
-	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &answer); err != nil {
+	if err := json.Unmarshal([]byte(content), &answer); err != nil {
 		return nil, fmt.Errorf("the answer is not the JSON asked for (finish reason %q, %d characters): %w",
 			resp.Choices[0].FinishReason, len(content), err)
 	}

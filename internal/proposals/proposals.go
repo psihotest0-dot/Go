@@ -27,6 +27,7 @@ import (
 
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
+	"go-monolith/internal/textutil"
 	"go-monolith/internal/userfiles"
 	"go-monolith/metrics"
 )
@@ -332,10 +333,7 @@ func writeSummary(p WritePayload) string {
 		what = "Нов файл с цялата страница"
 		size = fmt.Sprintf(" (%d знака, %.0f KB, от %s)", utf8.RuneCountInString(p.Content), float64(len(p.Content))/1024, sourceHost(p.Source))
 	}
-	text := strings.Join(strings.Fields(p.Content), " ")
-	if utf8.RuneCountInString(text) > previewRunes {
-		text = string([]rune(text)[:previewRunes]) + "…"
-	}
+	text := textutil.Cut(strings.Join(strings.Fields(p.Content), " "), previewRunes, "…")
 	return fmt.Sprintf("%s „%s“%s: %s", what, p.Name, size, text)
 }
 

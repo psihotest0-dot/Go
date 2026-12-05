@@ -43,37 +43,6 @@ func TestWithoutProfileMemoriesDropsAllWhenTheProfileHoldsThemAll(t *testing.T) 
 	assert.Empty(t, withoutProfileMemories(retrieved, profile))
 }
 
-func TestTruncateRunes(t *testing.T) {
-	tests := []struct {
-		name string
-		in   string
-		max  int
-		want string
-	}{
-		{name: "shorter than max", in: "кратко", max: 10, want: "кратко"},
-		{name: "exactly max", in: "12345", max: 5, want: "12345"},
-		{name: "longer than max", in: "abcdefgh", max: 5, want: "abcd…"},
-		{name: "max one", in: "abcdef", max: 1, want: "…"},
-		{name: "max zero", in: "abcdef", max: 0, want: ""},
-		{name: "negative max", in: "abcdef", max: -3, want: ""},
-		{name: "empty input", in: "", max: 5, want: ""},
-		{name: "multibyte cut by runes", in: "абвгдежз", max: 4, want: "абв…"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := truncateRunes(tt.in, tt.max)
-			if got != tt.want {
-				t.Fatalf("truncateRunes(%q, %d) = %q, want %q", tt.in, tt.max, got, tt.want)
-			}
-			if tt.max > 0 && utf8.RuneCountInString(got) > tt.max {
-				t.Fatalf("truncateRunes(%q, %d) returned %d runes, want at most %d",
-					tt.in, tt.max, utf8.RuneCountInString(got), tt.max)
-			}
-		})
-	}
-}
-
 // TestSourceSnippetIsBounded covers the snippet shown to the client: it must be
 // trimmed and stay within the cap even for very long retrieved passages.
 func TestSourceSnippetIsBounded(t *testing.T) {

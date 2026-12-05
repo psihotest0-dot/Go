@@ -14,6 +14,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/api"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -190,7 +191,7 @@ func (o *Orchestrator) judgeBookPassages(ctx context.Context, message string, pa
 		if i == booksMissPassages {
 			break
 		}
-		fmt.Fprintf(&b, "[%d] %s\n%s\n\n", i+1, bookTitle(p.file), truncateRunes(strings.Join(strings.Fields(p.text), " "), booksMissPassageRunes))
+		fmt.Fprintf(&b, "[%d] %s\n%s\n\n", i+1, bookTitle(p.file), textutil.Fit(strings.Join(strings.Fields(p.text), " "), booksMissPassageRunes))
 	}
 	callCtx, cancel := context.WithTimeout(ctx, booksMissTimeout)
 	defer cancel()
@@ -206,10 +207,9 @@ func (o *Orchestrator) judgeBookPassages(ctx context.Context, message string, pa
 	if len(resp.Choices) == 0 {
 		return booksMissVerdict{}, errors.New("the model gave no answer")
 	}
-	content := strings.TrimSpace(resp.Choices[0].Message.Content)
-	content = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(content, "```json"), "```"), "```")
+	content := textutil.StripCodeFence(resp.Choices[0].Message.Content)
 	var v booksMissVerdict
-	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &v); err != nil {
+	if err := json.Unmarshal([]byte(content), &v); err != nil {
 		return booksMissVerdict{}, fmt.Errorf("the answer is not the JSON asked for (%d characters): %w", len(content), err)
 	}
 	return v, nil
@@ -218,7 +218,7 @@ func (o *Orchestrator) judgeBookPassages(ctx context.Context, message string, pa
 // booksMissText is the answer of the code: what the search found nothing on, the books of the nearest
 // passages, and the question.
 func booksMissText(subject string, passages []bookPassage) string {
-	subject = truncateRunes(strings.Trim(strings.Join(strings.Fields(subject), " "), " .,;:!?\"'„“”«»"), booksMissSubjectRunes)
+	subject = textutil.Fit(strings.Trim(strings.Join(strings.Fields(subject), " "), " .,;:!?\"'„“”«»"), booksMissSubjectRunes)
 	var b strings.Builder
 	if subject == "" {
 		b.WriteString("Търсенето в книгите ти не намери нищо по този въпрос")

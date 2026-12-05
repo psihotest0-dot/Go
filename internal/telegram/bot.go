@@ -22,6 +22,7 @@ import (
 	"go-monolith/internal/agent"
 	"go-monolith/internal/api"
 	"go-monolith/internal/proposals"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -906,7 +907,7 @@ func (b *Bot) Mirror(ctx context.Context, userID uuid.UUID, sessionID, question,
 	if regenerated {
 		b.sendReply(chatID, "🔄 Нов отговор на последния въпрос (от приложението):")
 	} else {
-		b.sendReply(chatID, "📱 Ти (в приложението):\n"+cutRunes(question, maxMirroredQuestionRunes))
+		b.sendReply(chatID, "📱 Ти (в приложението):\n"+textutil.Cut(strings.TrimSpace(question), maxMirroredQuestionRunes, "…"))
 	}
 	b.sendAnswer(chatID, answer)
 	metrics.TelegramMirror.WithLabelValues("sent").Inc()
@@ -933,15 +934,6 @@ func (b *Bot) Notify(ctx context.Context, userID uuid.UUID, sessionID, text stri
 	}
 	b.sendAnswer(chatID, text)
 	metrics.TelegramMirror.WithLabelValues("sent").Inc()
-}
-
-// cutRunes cuts s to at most n characters, with an ellipsis when it cut.
-func cutRunes(s string, n int) string {
-	runes := []rune(strings.TrimSpace(s))
-	if len(runes) <= n {
-		return string(runes)
-	}
-	return string(runes[:n]) + "…"
 }
 
 // sendAnswer sends an answer of the model: its Markdown as the HTML Telegram shows (bold, italics,

@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -71,4 +73,38 @@ func TestHandleRegenerateRejectsMalformedBody(t *testing.T) {
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.Equal(t, "invalid request body", strings.TrimSpace(rec.Body.String()))
+}
+
+// P97: the chat, the regeneration and a Telegram turn take a conversation's id by the one rule of
+// db.ValidSessionID, as the other endpoints do; before, any id that was not empty went through.
+func TestTheChatTakesTheConversationIDByTheOneRule(t *testing.T) {
+	bad := map[string]string{
+		"empty":           "",
+		"only spaces":     "   ",
+		"control":         "a\u0001b",
+		"129 characters":  strings.Repeat("я", 129),
+		"new line inside": "a\nb",
+	}
+	for name, id := range bad {
+		t.Run(name, func(t *testing.T) {
+			body, err := json.Marshal(ChatRequest{SessionID: id, Content: "здравей"})
+			require.NoError(t, err)
+			rec := httptest.NewRecorder()
+			(&Orchestrator{}).HandleStreamChat(rec, newChatRequest(string(body)))
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.Contains(t, rec.Body.String(), "session_id (1 to 128 characters")
+
+			body, err = json.Marshal(RegenerateRequest{SessionID: id})
+			require.NoError(t, err)
+			rec = httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/v1/chat/regenerate", bytes.NewReader(body))
+			req = req.WithContext(context.WithValue(req.Context(), api.ParsedUserIDKey, uuid.New()))
+			(&Orchestrator{}).HandleRegenerate(rec, req)
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.Contains(t, rec.Body.String(), "session_id (1 to 128 characters")
+
+			_, err = (&Orchestrator{}).ProcessChatTurn(context.Background(), uuid.New(), ChatRequest{SessionID: id, Content: "здравей"})
+			assert.ErrorContains(t, err, "session_id (1 to 128 characters")
+		})
+	}
 }

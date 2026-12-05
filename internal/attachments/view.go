@@ -3,7 +3,8 @@ package attachments
 import (
 	"fmt"
 	"strings"
-	"unicode/utf8"
+
+	"go-monolith/internal/textutil"
 )
 
 const (
@@ -21,10 +22,7 @@ const (
 // numbered is one line with its number, the way the model sees a file: "  12| text".
 // The number is not part of the file; the prompt says so.
 func numbered(n int, text string) string {
-	if utf8.RuneCountInString(text) > MaxLineChars {
-		text = string([]rune(text)[:MaxLineChars]) + lineCutMarker
-	}
-	return fmt.Sprintf("%4d| %s", n, text)
+	return fmt.Sprintf("%4d| %s", n, textutil.Cut(text, MaxLineChars, lineCutMarker))
 }
 
 // Inline renders a whole file for the prompt, every line with its number.
@@ -126,9 +124,7 @@ func FindText(f File, text string) Found {
 		}
 		out.TotalMatches++
 		if len(out.Matches) < MaxFindMatches {
-			if utf8.RuneCountInString(l) > MaxMatchChars {
-				l = string([]rune(l)[:MaxMatchChars]) + lineCutMarker
-			}
+			l = textutil.Cut(l, MaxMatchChars, lineCutMarker)
 			out.Matches = append(out.Matches, Match{Line: i + 1, Text: strings.TrimSpace(l)})
 		}
 	}

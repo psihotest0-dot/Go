@@ -3,6 +3,8 @@ package answerplan
 import (
 	"fmt"
 	"strings"
+
+	"go-monolith/internal/textutil"
 )
 
 // The note of a planned reply goes next to the person's message in the copy for the model,
@@ -28,7 +30,7 @@ func (p *Plan) Note() string {
 	var b strings.Builder
 	b.WriteString(notePrefix)
 	for i, m := range p.Memories {
-		fmt.Fprintf(&b, "[%d] %s\n", i+1, cut(strings.Join(strings.Fields(m.Content), " "), maxMemoryRunes))
+		fmt.Fprintf(&b, "[%d] %s\n", i+1, textutil.Fit(strings.Join(strings.Fields(m.Content), " "), maxMemoryRunes))
 	}
 	b.WriteString(noteRules)
 	if p.AskQuestion {
@@ -53,12 +55,4 @@ func WithoutNote(content string) string {
 		}
 	}
 	return content
-}
-
-func cut(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n-1]) + "…"
 }

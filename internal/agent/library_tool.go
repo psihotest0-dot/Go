@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/textutil"
 )
 
 // listDocumentsTool names the tool that tells the model which books and files the
@@ -128,7 +130,7 @@ func (r *DefaultToolRegistry) executeListDocuments(ctx context.Context, userID u
 		if f.Status != "completed" {
 			continue
 		}
-		listed = append(listed, entry{name: truncateRunes(f.FileName, maxListedNameRunes), category: f.Category})
+		listed = append(listed, entry{name: textutil.Fit(f.FileName, maxListedNameRunes), category: f.Category})
 	}
 	sort.Slice(listed, func(i, j int) bool {
 		a, b := strings.ToLower(listed[i].name), strings.ToLower(listed[j].name)

@@ -18,6 +18,7 @@ import (
 
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/taskrun"
+	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
 )
@@ -124,7 +125,7 @@ func researchSchema() json.RawMessage {
 func (o *Orchestrator) readResearch(ctx context.Context, message string, earlier []string) (researchFields, error) {
 	messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: researchReadPrompt}}
 	for _, e := range earlier {
-		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: truncateRunes(withoutClosingNote(e), maxKnowledgeQuestionRunes)})
+		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: textutil.Fit(withoutClosingNote(e), maxKnowledgeQuestionRunes)})
 	}
 	messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: withoutClosingNote(message)})
 	reqCtx, cancel := context.WithTimeout(ctx, researchReadTimeout)
@@ -141,10 +142,9 @@ func (o *Orchestrator) readResearch(ctx context.Context, message string, earlier
 	if len(resp.Choices) == 0 {
 		return researchFields{}, errors.New("the model gave no answer")
 	}
-	content := strings.TrimSpace(resp.Choices[0].Message.Content)
-	content = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(content, "```json"), "```"), "```")
+	content := textutil.StripCodeFence(resp.Choices[0].Message.Content)
 	var f researchFields
-	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &f); err != nil {
+	if err := json.Unmarshal([]byte(content), &f); err != nil {
 		return researchFields{}, fmt.Errorf("the answer is not the JSON asked for (%d characters): %w", len(content), err)
 	}
 	f.Topic = strings.Trim(strings.Join(strings.Fields(f.Topic), " "), " .,;:!?\"„“")
@@ -320,7 +320,7 @@ func (o *Orchestrator) researchAnswer(ctx context.Context, userID uuid.UUID, ses
 // hitName is how a page found by the search is named in a list: its title, else its host.
 func hitName(h webHit) string {
 	if h.Title != "" {
-		return truncateRunes(h.Title, 90)
+		return textutil.Fit(h.Title, 90)
 	}
 	return hostOf(h.Link)
 }

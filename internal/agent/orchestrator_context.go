@@ -14,6 +14,7 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
+	"go-monolith/internal/textutil"
 )
 
 var (
@@ -95,24 +96,7 @@ func truncateTokens(s string, maxTokens int) string {
 
 // sourceSnippet renders a retrieval hit for the client: trimmed and capped.
 func sourceSnippet(content string) string {
-	return truncateRunes(strings.TrimSpace(content), maxSourceSnippetChars)
-}
-
-// truncateRunes shortens s to at most max runes, marking the cut with an
-// ellipsis so the model does not read a sentence that simply stops.
-func truncateRunes(s string, max int) string {
-	if max <= 0 {
-		return ""
-	}
-
-	runes := []rune(s)
-	if len(runes) <= max {
-		return s
-	}
-	if max == 1 {
-		return "…"
-	}
-	return string(runes[:max-1]) + "…"
+	return textutil.Fit(strings.TrimSpace(content), maxSourceSnippetChars)
 }
 
 // promptBudget distributes a token budget over the dynamic sections of the
@@ -138,7 +122,7 @@ func (b *promptBudget) take(items []string, maxItemChars int) []string {
 
 	kept := make([]string, 0, len(items))
 	for _, item := range items {
-		item = truncateRunes(item, maxItemChars)
+		item = textutil.Fit(item, maxItemChars)
 		size := estimateTokens(item)
 		if size == 0 || size > b.remaining {
 			break

@@ -20,6 +20,7 @@ import (
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/config"
 	"go-monolith/internal/retrieval"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -188,10 +189,9 @@ func (o *Orchestrator) readTopic(ctx context.Context, content string) (docTopic,
 	if len(resp.Choices) == 0 {
 		return docTopic{}, fmt.Errorf("the model gave no answer")
 	}
-	c := strings.TrimSpace(resp.Choices[0].Message.Content)
-	c = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(c, "```json"), "```"), "```")
+	c := textutil.StripCodeFence(resp.Choices[0].Message.Content)
 	var t docTopic
-	if err := json.Unmarshal([]byte(strings.TrimSpace(c)), &t); err != nil {
+	if err := json.Unmarshal([]byte(c), &t); err != nil {
 		return docTopic{}, fmt.Errorf("the answer is not the JSON asked for: %w", err)
 	}
 	if !config.IsFileCategory(t.Category) {
@@ -251,7 +251,7 @@ func (o *Orchestrator) booksFor(ctx context.Context, userID uuid.UUID, topic doc
 		b := bookPassages{file: file, best: res[0].Score}
 		for _, r := range res {
 			if len(b.passages) < analyzePassagesPerBook {
-				b.passages = append(b.passages, truncateRunes(strings.Join(strings.Fields(r.Content), " "), analyzePassageRunes))
+				b.passages = append(b.passages, textutil.Fit(strings.Join(strings.Fields(r.Content), " "), analyzePassageRunes))
 			}
 		}
 		found = append(found, b)

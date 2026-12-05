@@ -22,6 +22,7 @@ import (
 	"go-monolith/internal/proposals"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/taskplan"
+	"go-monolith/internal/textutil"
 	"go-monolith/internal/userfiles"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
@@ -229,7 +230,7 @@ func searchQueryArg(ctx context.Context, tool string, args map[string]interface{
 	}
 
 	if query := strings.TrimSpace(currentQuery(ctx)); query != "" {
-		query = truncateRunes(query, maxFallbackQueryRunes)
+		query = textutil.Fit(query, maxFallbackQueryRunes)
 		slog.Warn("search tool called without a query, using the current user message",
 			"tool", tool, "query_chars", utf8.RuneCountInString(query))
 		return query, nil
@@ -506,14 +507,6 @@ func importanceArg(args map[string]interface{}) (int, error) {
 	return n, nil
 }
 
-func truncateString(s string, maxRunes int) string {
-	if utf8.RuneCountInString(s) <= maxRunes {
-		return s
-	}
-	runes := []rune(s)
-	return string(runes[:maxRunes]) + "..."
-}
-
 func (r *DefaultToolRegistry) executeSearchMemories(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	query, err := searchQueryArg(ctx, "search_memories", args)
 	if err != nil {
@@ -537,7 +530,7 @@ func (r *DefaultToolRegistry) executeSearchMemories(ctx context.Context, userID 
 
 	var formattedResults []map[string]interface{}
 	for _, res := range results {
-		content := truncateString(res.Content, 1500)
+		content := textutil.Cut(res.Content, 1500, "...")
 		formattedResults = append(formattedResults, map[string]interface{}{
 			"id":      res.ID,
 			"content": content,
@@ -705,7 +698,7 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	// English and a Bulgarian query often misses them (task 32, 2026-11-08). The
 	// first search stands on its own, so a failure of the second one costs nothing.
 	if queryEN != "" && !strings.EqualFold(queryEN, query) {
-		second, err := search(truncateRunes(queryEN, maxQueryENRunes))
+		second, err := search(textutil.Fit(queryEN, maxQueryENRunes))
 		if err != nil {
 			slog.WarnContext(ctx, "the English search of search_documents failed, using the first one", "error", err)
 		} else {
@@ -730,7 +723,7 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 
 	var formattedResults []map[string]interface{}
 	for _, res := range results {
-		content := truncateString(res.Content, 1500)
+		content := textutil.Cut(res.Content, 1500, "...")
 		formattedResults = append(formattedResults, map[string]interface{}{
 			"id":        res.ID,
 			"content":   content,
@@ -744,7 +737,7 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	for _, p := range earlier {
 		formattedResults = append(formattedResults, map[string]interface{}{
 			"id":                  p.ID,
-			"content":             truncateString(p.Content, 1500),
+			"content":             textutil.Cut(p.Content, 1500, "..."),
 			"file_name":           p.FileName,
 			"from_earlier_answer": true,
 		})

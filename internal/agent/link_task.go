@@ -14,6 +14,7 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/taskrun"
+	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
 )
@@ -114,7 +115,7 @@ func (o *Orchestrator) linkTaskAnswer(ctx context.Context, userID uuid.UUID, ses
 // probeName is how a checked link is named in a list: its title, else its host.
 func probeName(p linkProbe) string {
 	if p.Title != "" {
-		return truncateRunes(p.Title, 90)
+		return textutil.Fit(p.Title, 90)
 	}
 	return hostOf(p.Link)
 }
