@@ -207,6 +207,11 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			turn.setWholeFile(name)
 		}
+		// "За какво говорихме миналата седмица за …": the code searches the archived conversations and
+		// puts what it found next to the message (archive_recall.go, P107).
+		if note := o.archiveRecallNote(ctx, userID, req.Content); note != "" {
+			chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
+		}
 	} else if req.Mode != "" {
 		if _, required := o.modeTools(tools, req.Mode, turn); len(required) > 0 {
 			turn.setMode(req.Mode)

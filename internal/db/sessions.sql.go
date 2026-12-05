@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const createArchivedSession = `-- name: CreateArchivedSession :exec
@@ -262,4 +263,78 @@ func (q *Queries) RetireSessionMessages(ctx context.Context, arg RetireSessionMe
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const searchArchivedMessages = `-- name: SearchArchivedMessages :many
+WITH conv AS (
+    SELECT m.session_id, m.role, m.content, m.created_at,
+           COALESCE(lag(m.role) OVER w, '')::text AS before_role,
+           COALESCE(lag(m.content) OVER w, '')::text AS before_content,
+           COALESCE(lead(m.role) OVER w, '')::text AS after_role,
+           COALESCE(lead(m.content) OVER w, '')::text AS after_content
+    FROM messages m
+    WHERE m.user_id = $1 AND m.session_id LIKE 'archived:%'
+    WINDOW w AS (PARTITION BY m.session_id ORDER BY m.created_at, m.id)
+)
+SELECT c.session_id, c.role, c.content, c.created_at::timestamptz AS created_at,
+       c.before_role, c.before_content, c.after_role, c.after_content, a.name
+FROM conv c
+JOIN archived_sessions a ON a.user_id = $1 AND a.session_id = c.session_id
+WHERE c.content ILIKE ANY($2::text[])
+ORDER BY c.created_at DESC
+LIMIT $3
+`
+
+type SearchArchivedMessagesParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Patterns []string  `json:"patterns"`
+	RowLimit int32     `json:"row_limit"`
+}
+
+type SearchArchivedMessagesRow struct {
+	SessionID     string    `json:"session_id"`
+	Role          string    `json:"role"`
+	Content       string    `json:"content"`
+	CreatedAt     time.Time `json:"created_at"`
+	BeforeRole    string    `json:"before_role"`
+	BeforeContent string    `json:"before_content"`
+	AfterRole     string    `json:"after_role"`
+	AfterContent  string    `json:"after_content"`
+	Name          string    `json:"name"`
+}
+
+// The messages of the archived conversations of a user that hold one of the patterns (ILIKE), newest
+// first, each with the message before and after it in its conversation and the conversation's name:
+// what the chat reads when the person asks about an earlier conversation (P107 part B).
+func (q *Queries) SearchArchivedMessages(ctx context.Context, arg SearchArchivedMessagesParams) ([]SearchArchivedMessagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, searchArchivedMessages, arg.UserID, pq.Array(arg.Patterns), arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchArchivedMessagesRow{}
+	for rows.Next() {
+		var i SearchArchivedMessagesRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Role,
+			&i.Content,
+			&i.CreatedAt,
+			&i.BeforeRole,
+			&i.BeforeContent,
+			&i.AfterRole,
+			&i.AfterContent,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

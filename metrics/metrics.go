@@ -380,6 +380,14 @@ var (
 		Help: "Requests to forget a memory by event (asked_one, asked_many, not_found, forgot, kept, gone).",
 	}, []string{"event"})
 
+	// ArchiveRecall counts the messages about an earlier conversation (plan item P107 part B) by what
+	// the search of the archive gave the model: found, not_found, latest (no subject: the newest
+	// archived conversations), empty (no archive), error.
+	ArchiveRecall = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "archive_recall_total",
+		Help: "Messages about an earlier conversation by the result of the archive search (found, not_found, latest, empty, error).",
+	}, []string{"event"})
+
 	// Bills counts the bills read from documents by event: proposed, kept, reminder (a reminder of
 	// its due day was kept), declined, paid, same_file, unsupported, unread, no_text, not_a_bill,
 	// amount_missing, extract_failed, dropped_<date> (a date the model gave that the text does not hold).
