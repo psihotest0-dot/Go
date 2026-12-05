@@ -300,6 +300,7 @@ func (o *Orchestrator) retryUnbackedLookup(
 	slog.WarnContext(ctx, "the answer says it looked somewhere and no tool was called; the turn is asked again with the tools of that place",
 		"place", string(place))
 	metrics.UserFileOps.WithLabelValues("lookup_"+string(place), "retried").Inc()
+	turnFrom(ctx).markAskedAgain()
 	if onDelta != nil {
 		if err := onDelta(how.notice, ""); err != nil {
 			return content, executed, err
@@ -335,6 +336,7 @@ func (o *Orchestrator) retryLibraryOnly(
 	}
 	slog.WarnContext(ctx, "another place was asked for and only the library was searched; the turn is asked again with the tools of the internet")
 	metrics.UserFileOps.WithLabelValues("lookup_elsewhere", "retried").Inc()
+	turnFrom(ctx).markAskedAgain()
 	if onDelta != nil {
 		if err := onDelta(elsewhereNotice, ""); err != nil {
 			return content, executed, err

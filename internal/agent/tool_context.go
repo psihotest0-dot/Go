@@ -138,6 +138,29 @@ type turnState struct {
 	// book is the book the conversation is pinned to, when hasBook (session_book.go).
 	book    sessionBook
 	hasBook bool
+	// askedAgain: the turn was asked again after the person had seen its first answer (a write or
+	// a search no tool made); what is stored is not what was shown (event: replace, P101).
+	askedAgain bool
+}
+
+// markAskedAgain records that the turn was asked again after its first answer was shown.
+func (t *turnState) markAskedAgain() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.askedAgain = true
+}
+
+// wasAskedAgain reports whether markAskedAgain was called.
+func (t *turnState) wasAskedAgain() bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.askedAgain
 }
 
 // markPlanActive records that this turn works on a plan in progress.

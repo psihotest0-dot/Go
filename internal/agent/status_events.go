@@ -20,6 +20,9 @@ import (
 // gets "event: status" with {"status": "Търся в книгите…"}; the next text, or the next status,
 // takes its place. A client that does not know the frame does not ask for it, and a turn without
 // a client (Telegram) has no stream to say it in: sayStatus does nothing there.
+//
+// The same writer sends "event: replace" (replace_events): the answer that is stored, after a
+// turn that was asked again showed the person an answer it did not keep.
 
 // Words of the statuses. They are what the person reads, so they are in Bulgarian.
 const (
@@ -35,6 +38,12 @@ const (
 	statusDetailRunes = 60
 )
 
+// streamAsks are the frames of this file a client asked for: "status" (status_events) and
+// "replace" (replace_events).
+type streamAsks struct {
+	status, replace bool
+}
+
 // streamOut is the one writer of a chat turn's event stream. The statuses come from wherever the
 // work is - the link checks from several goroutines at once - so every frame is written under one
 // lock, and nothing is written once the stream has ended: the response writer is gone then.
@@ -42,17 +51,17 @@ type streamOut struct {
 	mu      sync.Mutex
 	w       http.ResponseWriter
 	flusher http.Flusher
-	// status: the client asked for "status" frames. Set when the turn starts, never changed.
-	status bool
-	begun  bool
-	ended  bool
+	// asks is what the client asked for. Set when the turn starts, never changed.
+	asks  streamAsks
+	begun bool
+	ended bool
 	// last is the status shown now; the same one is not sent twice in a row. Text clears it.
 	last string
 }
 
-func newStreamOut(w http.ResponseWriter, status bool) *streamOut {
+func newStreamOut(w http.ResponseWriter, asks streamAsks) *streamOut {
 	flusher, _ := w.(http.Flusher)
-	return &streamOut{w: w, flusher: flusher, status: status}
+	return &streamOut{w: w, flusher: flusher, asks: asks}
 }
 
 // beginLocked sets the headers of the event stream before its first frame.
@@ -106,7 +115,7 @@ func (s *streamOut) begin() {
 
 // say sends a status, when the client asked for them and it is not the one shown now.
 func (s *streamOut) say(text string) {
-	if s == nil || !s.status || text == "" {
+	if s == nil || !s.asks.status || text == "" {
 		return
 	}
 	b, err := json.Marshal(map[string]string{"status": text})
@@ -122,6 +131,21 @@ func (s *streamOut) say(text string) {
 	}
 	s.writeLocked("event: status\ndata: " + string(b) + "\n\n")
 	s.last = text
+}
+
+// replaceWith gives a client that asked the answer that is stored, to show in place of what it was
+// sent (see ChatRequest.ReplaceEvents): "event: replace" with {"content": "..."}.
+func (s *streamOut) replaceWith(content string) {
+	if !s.asks.replace {
+		return
+	}
+	b, err := json.Marshal(map[string]string{"content": content})
+	if err != nil {
+		// Only a string inside; not expected.
+		slog.Error("failed to marshal a replace frame", "err", err)
+		return
+	}
+	s.send("event: replace\ndata: " + string(b) + "\n\n")
 }
 
 // fail ends the stream with an "error" frame.
@@ -179,7 +203,7 @@ type streamOutKey struct{}
 // for a slot of the model is said too (llm.WithSlotWaitNotice).
 func withStreamOut(ctx context.Context, out *streamOut) context.Context {
 	ctx = context.WithValue(ctx, streamOutKey{}, out)
-	if out != nil && out.status {
+	if out != nil && out.asks.status {
 		ctx = llm.WithSlotWaitNotice(ctx, func() { out.say(statusWaitingForModel) })
 	}
 	return ctx

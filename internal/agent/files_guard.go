@@ -438,6 +438,7 @@ func (o *Orchestrator) retryUnbacked(
 	slog.WarnContext(ctx, "the answer claims or promises a file change that no tool made; the turn is asked again with the file tools",
 		"reason", why.op)
 	metrics.UserFileOps.WithLabelValues(why.op, "retried").Inc()
+	turnFrom(ctx).markAskedAgain()
 	if onDelta != nil {
 		if err := onDelta(why.notice, ""); err != nil {
 			return "", nil, err

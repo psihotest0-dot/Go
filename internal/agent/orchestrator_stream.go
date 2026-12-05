@@ -273,7 +273,7 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 	// statuses can come from other goroutines (status_events.go).
 	out := streamOutFrom(r.Context())
 	if out == nil {
-		out = newStreamOut(w, false)
+		out = newStreamOut(w, streamAsks{})
 	}
 
 	filter := &streamFilter{}
@@ -392,6 +392,13 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 
 	if beforeDone != nil {
 		beforeDone(assistantContent, toolCalls)
+	}
+
+	// A turn asked again showed the person its first answer, a line under it and the second; the
+	// history keeps the second. A client that asked is given that text, as the history will give
+	// it, to show in place of the three (P101).
+	if turn := turnFrom(r.Context()); turn.wasAskedAgain() {
+		out.replaceWith(sanitizeAssistantText(turn.withoutPlanMarksIfPlanned(assistantContent)))
 	}
 
 	// The memories the answer used (after beforeDone: it stores the plan with its marks).

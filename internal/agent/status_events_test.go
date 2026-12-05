@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/answerplan"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/webfetch"
 )
@@ -41,7 +42,7 @@ func statusesIn(t *testing.T, body string) []string {
 // statusStream is a turn's stream that asked (or not) for statuses, and what it wrote.
 func statusStream(asked bool) (context.Context, *streamOut, *httptest.ResponseRecorder) {
 	rec := httptest.NewRecorder()
-	out := newStreamOut(rec, asked)
+	out := newStreamOut(rec, streamAsks{status: asked})
 	return withStreamOut(context.Background(), out), out, rec
 }
 
@@ -214,7 +215,7 @@ func TestTheRoundsSayWhatTheyDoBetweenTheWords(t *testing.T) {
 		}}
 		o := newGenerateOrchestrator(mock, tools)
 		rec := httptest.NewRecorder()
-		out := newStreamOut(rec, asked)
+		out := newStreamOut(rec, streamAsks{status: asked})
 		ctx, _ := withTurn(context.Background(), "s", false)
 		ctx = withStreamOut(ctx, out)
 		onDelta := func(content, _ string) error {
@@ -379,8 +380,10 @@ func TestATurnThatWaitsForTheModelIsToldSo(t *testing.T) {
 
 	holder, err := client.ChatStream(context.Background(), ask)
 	require.NoError(t, err)
-	ctx, _, rec := statusStream(true)
-	quiet, _, quietRec := statusStream(false)
+	// The test reads the stream while the waiting turn writes it: a writer with its own lock.
+	rec, quietRec := newLiveWriter(), newLiveWriter()
+	ctx := withStreamOut(context.Background(), newStreamOut(rec, streamAsks{status: true}))
+	quiet := withStreamOut(context.Background(), newStreamOut(quietRec, streamAsks{}))
 	type result struct {
 		stream llm.Stream
 		err    error
@@ -393,8 +396,8 @@ func TestATurnThatWaitsForTheModelIsToldSo(t *testing.T) {
 		}()
 	}
 
-	require.Eventually(t, func() bool { return strings.Contains(rec.Body.String(), "event: status") }, 5*time.Second, 10*time.Millisecond)
-	assert.Equal(t, []string{statusWaitingForModel}, statusesIn(t, rec.Body.String()))
+	require.Eventually(t, func() bool { return strings.Contains(rec.body(), "event: status") }, 5*time.Second, 10*time.Millisecond)
+	assert.Equal(t, []string{statusWaitingForModel}, statusesIn(t, rec.body()))
 	holder.Close()
 	for range 2 {
 		select {
@@ -405,7 +408,7 @@ func TestATurnThatWaitsForTheModelIsToldSo(t *testing.T) {
 			t.Fatal("a waiting turn did not get the slot")
 		}
 	}
-	assert.Empty(t, quietRec.Body.String(), "a client that did not ask is not told")
+	assert.Empty(t, quietRec.body(), "a client that did not ask is not told")
 }
 
 // --- through the handlers ------------------------------------------------------------------
@@ -477,4 +480,137 @@ func TestARegenerationIsToldWhatItDoesToo(t *testing.T) {
 	assert.Contains(t, statusesIn(t, body), "Търся в интернет: „курс на еврото“…")
 	assert.Contains(t, body, "Нов отговор.")
 	assert.True(t, strings.HasSuffix(body, "data: [DONE]\n\n"), body)
+}
+
+// --- the answer that is stored (replace_events) --------------------------------------------
+
+func TestTheStoredAnswerIsGivenOnlyToAClientThatAsked(t *testing.T) {
+	for _, asks := range []streamAsks{{}, {status: true}} {
+		rec := httptest.NewRecorder()
+		newStreamOut(rec, asks).replaceWith("Чист отговор.")
+		assert.Empty(t, rec.Body.String(), "%+v", asks)
+	}
+
+	rec := httptest.NewRecorder()
+	out := newStreamOut(rec, streamAsks{replace: true})
+	out.replaceWith("Чист „отговор“.\nВтори ред.")
+	out.done()
+	out.replaceWith("късно")
+	assert.Equal(t, "event: replace\ndata: {\"content\":\"Чист „отговор“.\\nВтори ред.\"}\n\ndata: [DONE]\n\n", rec.Body.String())
+}
+
+// The frame carries the answer as the history keeps it: without the thinking of the model and
+// without the marks of a plan.
+func TestTheStoredAnswerIsSentAsTheHistoryKeepsIt(t *testing.T) {
+	mock := &llm.MockLLM{StreamChunks: []openai.ChatCompletionStreamResponse{textChunk("<think>да видим</think>Помня, че обичаш чай [1].")}}
+	o := newGenerateOrchestrator(mock, nil)
+	ctx, turn := withTurn(context.Background(), "s", false)
+	turn.setAnswerPlan(&answerplan.Plan{Memories: []answerplan.Memory{{ID: uuid.New(), Content: "Обича чай."}}})
+	turn.markAskedAgain()
+	rec := httptest.NewRecorder()
+	ctx = withStreamOut(ctx, newStreamOut(rec, streamAsks{replace: true}))
+	req := httptest.NewRequest(http.MethodPost, "/chat/stream", nil).WithContext(ctx)
+
+	_, err := o.streamResponse(rec, req, "s", nil, nil, nil, nil)
+
+	require.NoError(t, err)
+	assert.Contains(t, rec.Body.String(), "event: replace\ndata: {\"content\":\"Помня, че обичаш чай.\"}\n\ndata: [DONE]\n\n")
+}
+
+// Every way a turn is asked again after the person saw its first answer marks the turn; an answer
+// that is kept is not marked.
+func TestATurnAskedAgainIsMarked(t *testing.T) {
+	type script = [][]openai.ChatCompletionStreamResponse
+	asked := func(t *testing.T, s script, message string) bool {
+		t.Helper()
+		o := newGroupOrchestrator(&llm.MockLLM{StreamScript: s}, &fakeToolRegistry{result: map[string]any{"results": []any{}}})
+		ctx, turn := withTurn(t.Context(), "s", false)
+		_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}},
+			o.turnTools(), func(string, string) error { return nil })
+		require.NoError(t, err)
+		return turn.wasAskedAgain()
+	}
+	claim := realLookupClaims[0]
+
+	assert.True(t, asked(t, script{
+		{textChunk(claim.answer)},
+		{toolCallChunk(0, "c1", searchDocumentsTool, `{"query":"OCR"}`)},
+		{textChunk("В книгите ти няма нищо за OCR.")},
+	}, claim.message), "a search the answer claimed and no tool made")
+	assert.True(t, asked(t, script{
+		{toolCallChunk(0, "c1", searchDocumentsTool, `{"query":"Hacking Secret Ciphers With Python Al Sweigart"}`)},
+		{textChunk(elsewhereAnswer)},
+		{toolCallChunk(0, "c2", "web_search", `{"query":"Hacking Secret Ciphers with Python free pdf"}`)},
+		{textChunk("Авторът я дава свободно на сайта си.")},
+	}, elsewhereMessage), "only the library, when another place was asked for")
+	assert.True(t, asked(t, script{
+		{textChunk("Записах файла ideas.txt.")},
+		{textChunk("Ето.")},
+	}, "създай файл ideas.txt и добави първата идея"), "a write the answer claimed and no tool made")
+	assert.False(t, asked(t, script{{textChunk("Здравей! Как си?")}}, "здравей"), "an answer that is kept")
+
+	var none *turnState
+	none.markAskedAgain()
+	assert.False(t, none.wasAskedAgain(), "outside a turn there is nothing to mark")
+}
+
+// "Тема OCR" - "Търсих в библиотеката ти…" with no tool, through the handler: the person saw the
+// false answer, the line under it and the second answer; a client that asked is then given the
+// stored one, before [DONE], to show in their place.
+func TestAClientThatAskedGetsTheStoredAnswerAfterATurnAskedAgain(t *testing.T) {
+	claim := realLookupClaims[0]
+	for _, replace := range []bool{true, false} {
+		t.Run(fmt.Sprintf("replace=%v", replace), func(t *testing.T) {
+			f := newSanitizeFixture(t, "x")
+			f.local().StreamScript = [][]openai.ChatCompletionStreamResponse{
+				{textChunk(claim.answer)},
+				{toolCallChunk(0, "c1", searchDocumentsTool, `{"query":"OCR"}`)},
+				{textChunk("В книгите ти няма нищо за OCR.")},
+			}
+			rec, req := f.request(t, "/chat/stream", ChatRequest{SessionID: "s-replace", Content: claim.message, ReplaceEvents: replace})
+
+			f.orchestrator.HandleStreamChat(rec, req)
+
+			body := rec.Body.String()
+			assert.Contains(t, body, "не откривам специфични книги", "the first answer was shown as it streamed")
+			assert.Equal(t, []string{"user: " + claim.message, "assistant: В книгите ти няма нищо за OCR."}, f.stored(t, "s-replace"))
+			frame := "event: replace\ndata: {\"content\":\"В книгите ти няма нищо за OCR.\"}\n\n"
+			if !replace {
+				assert.NotContains(t, body, "event: replace")
+				return
+			}
+			assert.Equal(t, 1, strings.Count(body, "event: replace"))
+			assert.True(t, strings.HasSuffix(body, frame+"data: [DONE]\n\n"), "the stored answer, last before the end: %q", body)
+			assert.Contains(t, body[:strings.Index(body, frame)], "data: {\"content\":\"В книгите ти няма нищо за OCR.\"}", "after all the text")
+		})
+	}
+}
+
+// An answer that is kept as it was shown is not sent again.
+func TestAnAnswerKeptAsItWasShownIsNotSentAgain(t *testing.T) {
+	f := newSanitizeFixture(t, "Здравей! ", "Как си?")
+	rec, req := f.request(t, "/chat/stream", ChatRequest{SessionID: "s-no-replace", Content: "здравей", ReplaceEvents: true, StatusEvents: true})
+
+	f.orchestrator.HandleStreamChat(rec, req)
+
+	assert.NotContains(t, rec.Body.String(), "event: replace")
+	assert.True(t, strings.HasSuffix(rec.Body.String(), "data: [DONE]\n\n"))
+}
+
+// "Регенерирай" passes replace_events on too.
+func TestARegenerationAskedAgainGivesTheStoredAnswer(t *testing.T) {
+	claim := realLookupClaims[0]
+	f := newSanitizeFixture(t, "x")
+	f.seedTurn(t, "s-regen-replace", claim.message, "Стар отговор")
+	f.local().StreamScript = [][]openai.ChatCompletionStreamResponse{
+		{textChunk(claim.answer)},
+		{toolCallChunk(0, "c1", searchDocumentsTool, `{"query":"OCR"}`)},
+		{textChunk("Нов отговор за OCR.")},
+	}
+	rec, req := f.request(t, "/chat/regenerate", RegenerateRequest{SessionID: "s-regen-replace", ReplaceEvents: true})
+
+	f.orchestrator.HandleRegenerate(rec, req)
+
+	assert.Contains(t, rec.Body.String(), "event: replace\ndata: {\"content\":\"Нов отговор за OCR.\"}\n\ndata: [DONE]\n\n")
+	assert.Equal(t, []string{"user: " + claim.message, "assistant: Нов отговор за OCR."}, f.stored(t, "s-regen-replace"))
 }

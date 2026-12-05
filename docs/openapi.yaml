@@ -589,6 +589,15 @@ paths:
           for a line like "Лили си спомни: …" under the answer. The history
           keeps it as `remembered` on the message;
 
+        * `event: replace` with `{"content": "..."}` - once, before the end,
+          only when the request has `replace_events` true and the reply was
+          asked again after its first answer had streamed (the answer said it
+          wrote a file or looked somewhere, and no tool did it): the client
+          has shown the first answer, a line under it and the second one, and
+          the history keeps only the second. `content` is the answer as the
+          history keeps it; a client shows it in place of all the text of the
+          reply;
+
         * `data: [DONE]` - the end of a good answer; by then the answer is
           stored, so the history already has it;
 
@@ -647,6 +656,12 @@ paths:
                     shows no text (a search, a page or a file read, the parts of a long file,
                     a wait for the model). A client that does not know the frame must not ask
                     for it. Left out: false.
+                replace_events:
+                  type: boolean
+                  description: >-
+                    Ask for `event: replace` with the answer as it is stored, sent when the reply
+                    was asked again after its first answer had streamed. A client that does not
+                    know the frame must not ask for it. Left out: false.
                 mode:
                   type: string
                   enum: [books, web, library, files, memory, style, reminder, analyze]
@@ -744,6 +759,9 @@ paths:
                   type: boolean
                   description: As for `/chat/stream`.
                 status_events:
+                  type: boolean
+                  description: As for `/chat/stream`.
+                replace_events:
                   type: boolean
                   description: As for `/chat/stream`.
       responses:

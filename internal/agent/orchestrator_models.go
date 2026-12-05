@@ -43,6 +43,11 @@ type ChatRequest struct {
 	// what the turn does while there is no text to show - a search, a page read, the parts of a
 	// long file (P101). A client that does not know the frame must not ask for it.
 	StatusEvents bool `json:"status_events,omitempty"`
+	// ReplaceEvents asks for the frame "event: replace" (data: {"content": "..."}): when the turn
+	// was asked again (an answer that claimed a write or a search no tool made), the person saw the
+	// first answer, a line under it and the second; the frame gives the answer that is stored, to
+	// show in place of all three (P101). A client that does not know the frame must not ask for it.
+	ReplaceEvents bool `json:"replace_events,omitempty"`
 	// Mode is the button the person chose for this message (turn_mode.go): "books", "web",
 	// "library", "files", "memory" or "style" - the turn must call a tool of it. Left out: none.
 	Mode string `json:"mode,omitempty"`
