@@ -96,6 +96,18 @@ type IngestedFile struct {
 	SourceKey      sql.NullString `json:"source_key"`
 }
 
+type LiliDiary struct {
+	ID        uuid.UUID `json:"id"`
+	UserID    uuid.UUID `json:"user_id"`
+	SessionID string    `json:"session_id"`
+	MessageID uuid.UUID `json:"message_id"`
+	Kind      string    `json:"kind"`
+	HisWords  string    `json:"his_words"`
+	Event     string    `json:"event"`
+	Lesson    string    `json:"lesson"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Memory struct {
 	ID              uuid.UUID             `json:"id"`
 	UserID          uuid.UUID             `json:"user_id"`
@@ -125,6 +137,7 @@ type Message struct {
 	ToolLog          sql.NullString        `json:"tool_log"`
 	AnswerPlan       pqtype.NullRawMessage `json:"answer_plan"`
 	Mode             sql.NullString        `json:"mode"`
+	DiaryChecked     bool                  `json:"diary_checked"`
 }
 
 type PendingAction struct {

@@ -299,6 +299,16 @@ func TestLoadEmbedderTimeout(t *testing.T) {
 	}
 }
 
+// The diary job (P112) writes into the prompt of every turn: it runs only when it is asked for.
+func TestLoadDiaryEnabled(t *testing.T) {
+	for env, want := range map[string]bool{"": false, "true": true, "1": true, "false": false, "maybe": false} {
+		t.Setenv("DIARY_ENABLED", env)
+		if got := Load().DiaryEnabled; got != want {
+			t.Fatalf("DIARY_ENABLED=%q: DiaryEnabled = %v, want %v", env, got, want)
+		}
+	}
+}
+
 func TestLoadAutoMigrate(t *testing.T) {
 	tests := []struct {
 		name string

@@ -324,9 +324,15 @@ const maxNameRunes = 40
 // ("Ивайло живее в Бремен"); before, it copied the person's own words ("от 6-7 години живея в
 // Бремен"), and the memories read as if he had written them himself (2026-11-22).
 func (w *MemoryConsolidationWorker) knownName(ctx context.Context, userID uuid.UUID) string {
-	rows, err := w.dbClient.Queries.GetLiveMemoriesByFactKey(ctx, db.GetLiveMemoriesByFactKeyParams{UserID: userID, FactKey: "name"})
+	return personName(ctx, w.dbClient, userID)
+}
+
+// personName is the name of the person from the remembered fact "name", or "" (the reflector and
+// the diary job, diary.go).
+func personName(ctx context.Context, database *db.Database, userID uuid.UUID) string {
+	rows, err := database.Queries.GetLiveMemoriesByFactKey(ctx, db.GetLiveMemoriesByFactKeyParams{UserID: userID, FactKey: "name"})
 	if err != nil {
-		slog.Warn("could not read the name of the person for the reflector; the facts are written without it", "error", err)
+		slog.Warn("could not read the name of the person; the prompt goes without it", "error", err)
 		return ""
 	}
 	for _, row := range rows {

@@ -199,6 +199,11 @@ type Config struct {
 	// vector is made from "themes: memory", so that the search finds it for a mood or a moment.
 	// Off by default: without it no memory gets themes and nothing changes.
 	MemoryThemesEnabled bool
+	// DiaryEnabled (DIARY_ENABLED) turns on the job of Lili's diary (P112, jobs.DiaryWorker): in a
+	// quiet conversation the local model finds the person's praise and corrections of her work and
+	// writes what she learns about herself; the entries go into her prompt. Off by default: without
+	// it no entry is written (the ones there are still shown and used).
+	DiaryEnabled bool
 	// LeanPromptEnabled (LEAN_PROMPT_ENABLED) sends the lean chat prompt (agent.WithLeanPrompt):
 	// without the tone examples, the repeated description of the tools and of the web, and
 	// without read_attachment when no file is attached. Off by default.
@@ -463,6 +468,7 @@ func Load() *Config {
 		PhotoOCREnabled:            boolEnv("PHOTO_OCR_ENABLED", false),
 		AnswerPlanEnabled:          boolEnv("ANSWER_PLAN_ENABLED", false),
 		MemoryThemesEnabled:        boolEnv("MEMORY_THEMES_ENABLED", false),
+		DiaryEnabled:               boolEnv("DIARY_ENABLED", false),
 		LeanPromptEnabled:          boolEnv("LEAN_PROMPT_ENABLED", false),
 		ContextAfterHistoryEnabled: boolEnv("CONTEXT_AFTER_HISTORY_ENABLED", false),
 		ExplainDossierEnabled:      boolEnv("EXPLAIN_DOSSIER_ENABLED", false),

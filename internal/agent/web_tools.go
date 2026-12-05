@@ -149,14 +149,14 @@ func (r *DefaultToolRegistry) callWebTool(ctx context.Context, tool, path string
 	if base == "" {
 		base = defaultWebToolsURL
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(reqBody))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(reqBody)) //nolint:gosec // G704: the base is the constant defaultWebToolsURL (a test sets its own), the path a constant of the tool
 	if err != nil {
 		return nil, fmt.Errorf("failed to create the %s request: %w", tool, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 
-	resp, err := r.httpClient.Do(req)
+	resp, err := r.httpClient.Do(req) //nolint:gosec // G704: the request above, to the constant address of the web tools
 	if err != nil {
 		metrics.WebToolRequests.WithLabelValues(tool, "error").Inc()
 		return nil, fmt.Errorf("failed to perform the %s request: %w", tool, err)

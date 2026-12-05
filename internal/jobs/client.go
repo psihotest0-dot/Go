@@ -21,6 +21,8 @@ type Options struct {
 	MemoryThemes bool
 	// DistillationNotice tells the person when a file has been distilled; nil tells nobody.
 	DistillationNotice *DistillationNotice
+	// Diary (DIARY_ENABLED) runs the job of Lili's diary (diary.go, P112).
+	Diary bool
 }
 
 func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Database, llmClient llm.LLMClient, embedder llm.Embedder, catMgr *retrieval.CategoryManager, opts Options) (*river.Client[pgx.Tx], error) {
@@ -33,7 +35,38 @@ func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Databa
 	// The worker is always there, so that a job left in the queue when the flag was turned off
 	// still finishes; only the periodic insert follows the flag.
 	river.AddWorker(workers, NewMemoryThemesWorker(database, llmClient, embedder))
+	river.AddWorker(workers, NewDiaryWorker(database, llmClient))
 
+	driver := riverpgxv5.New(pool)
+	riverClient, err := river.NewClient(driver, &river.Config{
+		Queues: map[string]river.QueueConfig{
+			"default":      {MaxWorkers: 1},
+			"ingest":       {MaxWorkers: 1},
+			"distillation": {MaxWorkers: 1}, // background LLM work gets one model slot anyway
+			"memory":       {MaxWorkers: 1},
+			"maintenance":  {MaxWorkers: 1},
+		},
+		Workers:      workers,
+		PeriodicJobs: periodicJobs(opts),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	migrator, err := rivermigrate.New(driver, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
+		return nil, err
+	}
+
+	return riverClient, nil
+}
+
+// periodicJobs are the jobs River inserts by itself; the ones behind a flag only while it is on.
+func periodicJobs(opts Options) []*river.PeriodicJob {
 	periodic := []*river.PeriodicJob{
 		river.NewPeriodicJob(
 			river.PeriodicInterval(5*time.Minute),
@@ -57,31 +90,8 @@ func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Databa
 	if opts.MemoryThemes {
 		periodic = append(periodic, memoryThemesJob())
 	}
-
-	driver := riverpgxv5.New(pool)
-	riverClient, err := river.NewClient(driver, &river.Config{
-		Queues: map[string]river.QueueConfig{
-			"default":      {MaxWorkers: 1},
-			"ingest":       {MaxWorkers: 1},
-			"distillation": {MaxWorkers: 1}, // background LLM work gets one model slot anyway
-			"memory":       {MaxWorkers: 1},
-			"maintenance":  {MaxWorkers: 1},
-		},
-		Workers:      workers,
-		PeriodicJobs: periodic,
-	})
-	if err != nil {
-		return nil, err
+	if opts.Diary {
+		periodic = append(periodic, diaryJob())
 	}
-
-	migrator, err := rivermigrate.New(driver, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if _, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
-		return nil, err
-	}
-
-	return riverClient, nil
+	return periodic
 }
