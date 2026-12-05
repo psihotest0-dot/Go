@@ -797,6 +797,10 @@ func TestADocumentTakesThePlaceOfTheStandingPaymentOfItsMonth(t *testing.T) {
 	e.readsStanding(t, bills.StandingFields{Issuer: "Beispiel Telefon", Kind: "phone_internet", Summary: "Телефон"})
 	require.Contains(t, e.say(t, "запиши, че всеки месец на 5-то плащам 50 € на Beispiel Telefon, изтегля се автоматично"), "изтегля се автоматично")
 	require.Contains(t, e.say(t, "да"), "Записах постоянната сметка ✅")
+	// Its payments start on the day it was kept, which the database writes by its own clock: the
+	// test's day it is (from 2026-12-06 on the payment of 5 December was before it, and not written).
+	_, err := e.db.Pool.Exec(ctx, "UPDATE standing_bills SET created_at = $1 WHERE user_id = $2", reminderNow, e.userID)
+	require.NoError(t, err)
 	e.at(3, 10, 12)
 	require.NoError(t, e.svc.StandingPass(ctx))
 	require.Contains(t, e.say(t, "колко са сметките през декември 2026?"), "общо 50,00 € (1 сметка)")
@@ -805,7 +809,7 @@ func TestADocumentTakesThePlaceOfTheStandingPaymentOfItsMonth(t *testing.T) {
 	e.readsStanding(t, bills.StandingFields{Issuer: "Beispiel Strom", Kind: "electricity"})
 	require.Contains(t, e.say(t, "запиши, че всеки месец на 20-ти плащам 80 € за ток на Beispiel Strom"), "Постоянна сметка:")
 	e.reads(t, madeUpFields) // Beispiel Telefon, 47,18 €, due 05.12.2026
-	_, err := e.svc.Read(ctx, e.userID, e.session, "rechnung.pdf", []byte("%PDF-1.4 december"))
+	_, err = e.svc.Read(ctx, e.userID, e.session, "rechnung.pdf", []byte("%PDF-1.4 december"))
 	require.NoError(t, err)
 	out := e.say(t, "да")
 	assert.Contains(t, out, "Записах сметката ✅")
