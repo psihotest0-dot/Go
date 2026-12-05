@@ -94,7 +94,7 @@ func (f *localPageFetcher) FetchText(ctx context.Context, rawURL string) (string
 
 // textOf is the title and the text of a downloaded document.
 func (f *localPageFetcher) textOf(ctx context.Context, doc *webfetch.Document) (string, string, error) {
-	var extractor ingest.Extractor = f.html
+	extractor := f.html
 	if doc.Kind == webfetch.KindPDF {
 		extractor = f.pdf
 	}

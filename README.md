@@ -298,6 +298,12 @@ In PowerShell set the variable with `$env:TEST_DATABASE_URL = "postgres://postgr
 
 `-p 1` matters: `internal/db` runs the migrations down to zero and back up, so the packages that share the test database must not run at the same time. Without `TEST_DATABASE_URL` the database-backed tests skip; the pure unit tests still run. Some of them execute `goose.DownTo(..., 0)` and `DELETE FROM users`, which is exactly why they are fenced off from the live connection string. Some tests also need the embedder (`EMBEDDER_URL`). `go test -race` needs a C compiler and does not work on a stock Windows setup; the CI workflow (`.github/workflows/go.yml`) has a separate job that runs it on Linux. A second workflow, `.github/workflows/vulncheck.yml`, runs `govulncheck` (Linux and Windows) on every push to `main` and every Monday, so a new advisory against the Go version in `go.mod` or a dependency the code calls shows up as a red run without any commit.
 
+**Lint.** The `lint` job of the CI runs `golangci-lint` (version pinned there, v2.15.0) with `.golangci.yml`: the standard linters, the usual unchecked `Close`/`Remove`/`Fprint*` allowed, `MaxTokens` allowed (llama-server and DeepSeek read it). A red `lint` is a red run. Locally it runs in Docker, because the toolchain on Windows has no C compiler:
+
+```powershell
+docker run --rm -v "C:\GO:/src:ro" -v golangci_cache:/root/.cache/golangci-lint -w /src golangci/golangci-lint:v2.15.0 golangci-lint run ./...
+```
+
 ## Known limitations and considerations
 * **Vector Dimensions Validation:** When verifying embedder outputs, avoid hardcoding the dimensions logic like `len(vectors[0]) == 384` across the codebase. The dimension is `config.VectorDimension`; a model with another dimension also needs the `vector(...)` columns migrated and everything re-embedded.
 * **Embedder Fallback:** When the embedder fails or returns zero-dimension vectors, the fallback logic should not pad or insert zeroed-out arrays of a fixed size, as this pollutes the database with useless embeddings and degrades hybrid search quality.

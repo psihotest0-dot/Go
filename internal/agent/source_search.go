@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -479,10 +480,10 @@ func sectionOf(text, n string) (string, bool) {
 	return b.String(), true
 }
 
+// nextNumber is n + 1; n is the digits of sectionHeading, so it is always a number.
 func nextNumber(n string) string {
-	var k int
-	fmt.Sscanf(n, "%d", &k)
-	return fmt.Sprint(k + 1)
+	k, _ := strconv.Atoi(n)
+	return strconv.Itoa(k + 1)
 }
 
 // findSources checks the person's links of the references and searches for the rest.

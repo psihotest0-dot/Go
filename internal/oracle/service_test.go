@@ -62,7 +62,7 @@ func TestTheModelGetsOnlyThePromptAndTheFacts(t *testing.T) {
 	assert.Equal(t, openai.ChatMessageRoleUser, last.Messages[1].Role)
 	assert.Contains(t, last.Messages[1].Content, "symbol: AAPL")
 	assert.Empty(t, last.Tools, "the model has no tools")
-	assert.Empty(t, last.Functions)
+	assert.Empty(t, last.Functions) //nolint:staticcheck // the deprecated field must stay empty too
 	assert.Nil(t, last.ToolChoice)
 	assert.Equal(t, maxAnswerTokens, last.MaxTokens)
 	assert.InDelta(t, temperature, last.Temperature, 1e-6)

@@ -102,14 +102,15 @@ func TestMessagesAPI(t *testing.T) {
 	// The current code returns 200 OK for messages, let's just check success
 	assert.True(t, res.StatusCode == 200 || res.StatusCode == 201)
 
-	var createdMsg db.Message
-	json.NewDecoder(res.Body).Decode(&createdMsg)
+	var createdMsg api.MessageDTO
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&createdMsg))
 	res.Body.Close()
 
 	assert.Equal(t, userID, createdMsg.UserID)
 	assert.Equal(t, sessionID, createdMsg.SessionID)
 	assert.Equal(t, "user", createdMsg.Role)
 	assert.Equal(t, "Hello World", createdMsg.Content)
+	assert.NotNil(t, createdMsg.CreatedAt, "the time goes out as a plain timestamp")
 
 	// Get Messages
 	req = httptest.NewRequest(http.MethodGet, "/messages?session_id="+sessionID, nil)
@@ -122,8 +123,8 @@ func TestMessagesAPI(t *testing.T) {
 	res = w.Result()
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 
-	var msgs []db.Message
-	json.NewDecoder(res.Body).Decode(&msgs)
+	var msgs []api.MessageDTO
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&msgs))
 	res.Body.Close()
 
 	require.Len(t, msgs, 1)
@@ -148,13 +149,14 @@ func TestMemoriesAPI(t *testing.T) {
 	res := w.Result()
 	assert.Equal(t, http.StatusCreated, res.StatusCode)
 
-	var createdMem db.Memory
-	json.NewDecoder(res.Body).Decode(&createdMem)
+	var createdMem api.MemoryDTO
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&createdMem))
 	res.Body.Close()
 
 	assert.Equal(t, userID, createdMem.UserID)
 	assert.Equal(t, "Test Memory", createdMem.Content)
 	assert.Equal(t, "candidate", createdMem.Status) // Default status
+	assert.NotNil(t, createdMem.CreatedAt)
 
 	// 2. Duplicate Memory Check (Should return 409)
 	req = httptest.NewRequest(http.MethodPost, "/memories", bytes.NewBuffer(reqBody))
@@ -167,8 +169,8 @@ func TestMemoriesAPI(t *testing.T) {
 	res = w.Result()
 	assert.Equal(t, http.StatusConflict, res.StatusCode)
 
-	var dupMem db.Memory
-	json.NewDecoder(res.Body).Decode(&dupMem)
+	var dupMem api.MemoryDTO
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&dupMem))
 	res.Body.Close()
 	assert.Equal(t, createdMem.ID, dupMem.ID)
 
@@ -182,8 +184,8 @@ func TestMemoriesAPI(t *testing.T) {
 	res = w.Result()
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 
-	var mems []db.Memory
-	json.NewDecoder(res.Body).Decode(&mems)
+	var mems []api.MemoryDTO
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&mems))
 	res.Body.Close()
 
 	assert.Len(t, mems, 1)
@@ -204,8 +206,8 @@ func TestMemoriesAPI(t *testing.T) {
 	res = w.Result()
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 
-	var updatedMem db.Memory
-	json.NewDecoder(res.Body).Decode(&updatedMem)
+	var updatedMem api.MemoryDTO
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&updatedMem))
 	res.Body.Close()
 	assert.Equal(t, "active", updatedMem.Status)
 	assert.Equal(t, "Updated Memory", updatedMem.Content)

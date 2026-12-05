@@ -32,8 +32,8 @@ type step struct {
 	hook func()
 }
 
-// brokenChunk is what the client returns for a line of the stream that is not a chunk.
-var brokenChunk = fmt.Errorf("%w: unexpected end of JSON input", llm.ErrBrokenChunk)
+// errBrokenChunk is what the client returns for a line of the stream that is not a chunk.
+var errBrokenChunk = fmt.Errorf("%w: unexpected end of JSON input", llm.ErrBrokenChunk)
 
 type scriptedStream struct {
 	ctx   context.Context
@@ -244,7 +244,7 @@ func TestAThinkingStreamIsNotSilence(t *testing.T) {
 func TestABrokenStreamIsAskedAgainWhenNothingWasShown(t *testing.T) {
 	before := counterValue(t, metrics.LLMBrokenStreams.WithLabelValues("retried"))
 	model := &scriptedLLM{scripts: [][]step{
-		{{content: ""}, {err: brokenChunk}},
+		{{content: ""}, {err: errBrokenChunk}},
 		{{content: "Отговор"}},
 	}}
 	o := thinkingOff(model)
@@ -266,7 +266,7 @@ func TestABrokenStreamIsAskedAgainWhenNothingWasShown(t *testing.T) {
 func TestABrokenStreamAfterShownTextFails(t *testing.T) {
 	before := counterValue(t, metrics.LLMBrokenStreams.WithLabelValues("failed"))
 	model := &scriptedLLM{scripts: [][]step{
-		{{content: "Първата част."}, {err: brokenChunk}},
+		{{content: "Първата част."}, {err: errBrokenChunk}},
 		{{content: "не бива"}},
 	}}
 	o := thinkingOff(model)
@@ -285,7 +285,7 @@ func TestABrokenStreamAfterShownTextFails(t *testing.T) {
 // Shown reasoning is shown too: the request is not sent again over it.
 func TestABrokenStreamAfterShownReasoningFails(t *testing.T) {
 	model := &scriptedLLM{scripts: [][]step{
-		{{reasoning: "мисля"}, {err: brokenChunk}},
+		{{reasoning: "мисля"}, {err: errBrokenChunk}},
 		{{content: "не бива"}},
 	}}
 	o := thinkingOff(model)
@@ -302,8 +302,8 @@ func TestABrokenStreamAfterShownReasoningFails(t *testing.T) {
 func TestABrokenStreamIsAskedAgainOnlyOnce(t *testing.T) {
 	before := counterValue(t, metrics.LLMBrokenStreams.WithLabelValues("failed"))
 	model := &scriptedLLM{scripts: [][]step{
-		{{err: brokenChunk}},
-		{{err: brokenChunk}},
+		{{err: errBrokenChunk}},
+		{{err: errBrokenChunk}},
 		{{content: "не бива"}},
 	}}
 	o := thinkingOff(model)
@@ -334,7 +334,7 @@ func TestABrokenStreamOfACancelledRequestIsNotAskedAgain(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	model := &scriptedLLM{scripts: [][]step{
-		{{err: brokenChunk, hook: cancel}},
+		{{err: errBrokenChunk, hook: cancel}},
 		{{content: "не бива"}},
 	}}
 	o := thinkingOff(model)

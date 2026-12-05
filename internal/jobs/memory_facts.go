@@ -150,7 +150,7 @@ func (w *MemoryConsolidationWorker) processFact(ctx context.Context, msg db.Mess
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	q := w.dbClient.Queries.WithTx(tx)
 
 	var live []db.Memory

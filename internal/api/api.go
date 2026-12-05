@@ -61,11 +61,11 @@ func (a *API) uploadLimitBytes() int64 {
 func (a *API) HealthzHandler(w http.ResponseWriter, r *http.Request) {
 	if err := a.db.Pool.Ping(r.Context()); err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		w.Write([]byte("Service Unavailable"))
+		_, _ = w.Write([]byte("Service Unavailable"))
 		return
 	}
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("OK"))
+	_, _ = w.Write([]byte("OK"))
 }
 
 func (a *API) MetricsHandler(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +114,7 @@ func (a *API) CreateMessageHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(toMessageDTO(msg))
+	_ = json.NewEncoder(w).Encode(toMessageDTO(msg))
 }
 
 const (
@@ -299,7 +299,7 @@ func (a *API) GetMessagesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(dtos)
+	_ = json.NewEncoder(w).Encode(dtos)
 }
 
 func (a *API) CreateMemoryHandler(w http.ResponseWriter, r *http.Request) {
@@ -355,7 +355,7 @@ func (a *API) CreateMemoryHandler(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict) // 409 Conflict
-		json.NewEncoder(w).Encode(toMemoryDTO(existingMem))
+		_ = json.NewEncoder(w).Encode(toMemoryDTO(existingMem))
 		return
 	}
 
@@ -396,7 +396,7 @@ func (a *API) CreateMemoryHandler(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, db.ErrMemoryExists) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict) // 409 Conflict
-		json.NewEncoder(w).Encode(toMemoryDTO(mem))
+		_ = json.NewEncoder(w).Encode(toMemoryDTO(mem))
 		return
 	} else if err != nil {
 		writeInternalError(w, r, "failed to create memory", err)
@@ -405,7 +405,7 @@ func (a *API) CreateMemoryHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(toMemoryDTO(mem))
+	_ = json.NewEncoder(w).Encode(toMemoryDTO(mem))
 }
 
 func (a *API) GetMemoriesHandler(w http.ResponseWriter, r *http.Request) {
@@ -445,7 +445,7 @@ func (a *API) GetMemoriesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(dtos)
+	_ = json.NewEncoder(w).Encode(dtos)
 }
 
 // memoryIDSegment returns the {id} of /memories/{id}. Anything after it
@@ -562,7 +562,7 @@ func (a *API) MemoryByIDHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(toMemoryDTO(mem))
+		_ = json.NewEncoder(w).Encode(toMemoryDTO(mem))
 
 	case http.MethodDelete:
 		deleted, err := a.db.Queries.DeleteMemory(r.Context(), db.DeleteMemoryParams{

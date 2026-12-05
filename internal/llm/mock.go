@@ -34,7 +34,7 @@ func (m *MockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 	}
 
 	var chatReq openai.ChatCompletionRequest
-	json.Unmarshal(bodyBytes, &chatReq)
+	_ = json.Unmarshal(bodyBytes, &chatReq)
 
 	if chatReq.Stream {
 		// Simulate SSE stream

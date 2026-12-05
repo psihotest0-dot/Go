@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
@@ -33,7 +32,7 @@ func verdict(json string) openai.ChatCompletionResponse {
 }
 
 func booksMissCount(result string) float64 {
-	var c prometheus.Counter = metrics.BooksMiss.WithLabelValues(result)
+	c := metrics.BooksMiss.WithLabelValues(result)
 	var m dto.Metric
 	_ = c.Write(&m)
 	return m.GetCounter().GetValue()

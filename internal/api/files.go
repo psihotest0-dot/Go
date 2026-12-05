@@ -176,14 +176,14 @@ func (a *API) CreateFileHandler(riverClient *river.Client[pgx.Tx]) http.HandlerF
 		if existing {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusConflict) // 409
-			json.NewEncoder(w).Encode(toIngestedFileDTO(ingestedFile, a.fileChunkCount(r.Context(), ingestedFile.ID, userID)))
+			_ = json.NewEncoder(w).Encode(toIngestedFileDTO(ingestedFile, a.fileChunkCount(r.Context(), ingestedFile.ID, userID)))
 			return
 		}
 
 		committed = true
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(toIngestedFileDTO(ingestedFile, 0))
+		_ = json.NewEncoder(w).Encode(toIngestedFileDTO(ingestedFile, 0))
 	}
 }
 
@@ -329,7 +329,7 @@ func (a *API) GetFilesHandler(w http.ResponseWriter, r *http.Request) {
 		slog.Int("count", len(dtos)))
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(dtos)
+	_ = json.NewEncoder(w).Encode(dtos)
 }
 
 func (a *API) FileByIDHandler(w http.ResponseWriter, r *http.Request) {
@@ -376,7 +376,7 @@ func (a *API) FileByIDHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(toIngestedFileDTO(file, a.fileChunkCount(r.Context(), file.ID, userID)))
+		_ = json.NewEncoder(w).Encode(toIngestedFileDTO(file, a.fileChunkCount(r.Context(), file.ID, userID)))
 
 	case http.MethodDelete:
 		// The row stays as a record; the chunks and the original upload go (see
@@ -474,5 +474,5 @@ func (a *API) FileCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(toIngestedFileDTO(updatedFile, a.fileChunkCount(r.Context(), updatedFile.ID, userID)))
+	_ = json.NewEncoder(w).Encode(toIngestedFileDTO(updatedFile, a.fileChunkCount(r.Context(), updatedFile.ID, userID)))
 }

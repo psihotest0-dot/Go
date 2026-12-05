@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
@@ -45,7 +44,7 @@ func ask(t *testing.T, o *Orchestrator, ctx context.Context, question string) (s
 }
 
 func routeCount(route, reason string) float64 {
-	var c prometheus.Counter = metrics.ChatRoutes.WithLabelValues(route, reason)
+	c := metrics.ChatRoutes.WithLabelValues(route, reason)
 	var m dto.Metric
 	_ = c.Write(&m)
 	return m.GetCounter().GetValue()

@@ -1,0 +1,35 @@
+version: "2"
+
+# golangci-lint, the version pinned in .github/workflows/go.yml (P95). Locally, in Docker:
+# see "Lint" in the README.
+
+linters:
+  # errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+
+  settings:
+    staticcheck:
+      checks:
+        - all
+        # golangci-lint's own defaults: comments and names of the style guide.
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # Suggestions, not faults: "!(a && b)" often says the rule as it is meant, and
+        # naming the embedded field shows where a value comes from.
+        - -QF1001
+        - -QF1008
+
+  exclusions:
+    # Close, Flush, os.Remove and Fprint* whose error is left: reads closed by defer, an
+    # SSE write to a client that is gone, a temporary file. A write whose data matters
+    # checks its own Close or Sync (ingest/checkpoint.go, userfiles).
+    presets:
+      - std-error-handling
+    rules:
+      # MaxTokens is what llama-server and DeepSeek read; MaxCompletionTokens is OpenAI's.
+      - linters: [staticcheck]
+        text: "SA1019: .*MaxTokens is deprecated"

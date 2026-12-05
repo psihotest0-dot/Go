@@ -69,10 +69,10 @@ func euroTotal(bills []Bill) (cents int64, foreign int) {
 
 // foreignNote says that n bills of another currency are not in the sum, "" when n is 0.
 func foreignNote(n int) string {
-	switch {
-	case n == 0:
+	switch n {
+	case 0:
 		return ""
-	case n == 1:
+	case 1:
 		return " (+ 1 сметка в друга валута — не е в сбора)"
 	}
 	return fmt.Sprintf(" (+ %d сметки в друга валута — не са в сбора)", n)
