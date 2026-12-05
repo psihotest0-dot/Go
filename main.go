@@ -145,6 +145,15 @@ func run() error {
 	fmt.Println("Starting server...")
 
 	logger.Info("loaded config", slog.String("db_url", databaseURLForLog(cfg.DatabaseURL)))
+	// Settings that do not agree stop the start here, all of them in one message, before the
+	// database and the jobs (P98); the ones that only turn something off are warnings.
+	warnings, err := cfg.Validate()
+	for _, warning := range warnings {
+		logger.Warn("settings: " + warning)
+	}
+	if err != nil {
+		return fmt.Errorf("the settings in .env do not agree, fix them and start again:\n%w", err)
+	}
 
 	prompts.Init(cfg.PromptsDir)
 	if err := prompts.GlobalManager.Preload(prompts.TemplateNames()...); err != nil {
@@ -259,10 +268,9 @@ func run() error {
 	// The copy in the Wayback Machine when a link cannot be read (internal/agent/wayback.go).
 	if cfg.WaybackEnabled {
 		toolRegistry.WithWayback()
+		// Without WEB_FETCH_LOCAL_ENABLED or LIBRARY_ADD_ENABLED it does nothing: cfg.Validate warned.
 		if cfg.WebFetchLocalEnabled || cfg.LibraryAddEnabled {
 			logger.Info("a link that cannot be read is read from its copy in the Wayback Machine")
-		} else {
-			logger.Warn("WAYBACK_ENABLED does nothing without WEB_FETCH_LOCAL_ENABLED or LIBRARY_ADD_ENABLED")
 		}
 	}
 

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -256,6 +257,46 @@ type Config struct {
 	// end with a question: every 4th by default, 0 puts the dose off (the rule of the prompt,
 	// "end with a statement", then stands alone). See internal/agent/closing_note.go.
 	ChatQuestionEvery int
+}
+
+// Validate checks the settings that must agree with each other, right after Load and before
+// anything starts (plan item P98). err holds every problem that stops the start, all of them at
+// once: an unknown model name, where a typo must not choose a model, and the paid model without its
+// key. warnings are the combinations that quietly do nothing: a switch that needs another one which
+// is off. Load has already warned about a single value it could not read.
+func (c *Config) Validate() (warnings []string, err error) {
+	var problems []error
+	for _, setting := range []struct{ name, value string }{
+		{"ORACLE_LLM", c.OracleLLM}, {"LIBRARY_LLM", c.LibraryLLM}, {"EXPLAIN_LLM", c.ExplainLLM},
+	} {
+		switch setting.value {
+		case "", "local", "deepseek":
+		default:
+			problems = append(problems, fmt.Errorf("%s=%q is not known: use local or deepseek", setting.name, setting.value))
+		}
+	}
+	switch c.TelegramLLM {
+	case "", "auto", "local":
+	default:
+		problems = append(problems, fmt.Errorf("TELEGRAM_LLM=%q is not known: use auto or local", c.TelegramLLM))
+	}
+	if c.PaidLLMEnabled && c.DeepSeekAPIKey == "" {
+		problems = append(problems, errors.New("PAID_LLM_ENABLED=true needs DEEPSEEK_API_KEY"))
+	}
+
+	needs := func(on bool, name string, other bool, otherName string) {
+		if on && !other {
+			warnings = append(warnings, name+" does nothing without "+otherName)
+		}
+	}
+	needs(c.TaskRunEnabled, "TASK_RUN_ENABLED", c.FilesEnabled, "FILES_ENABLED")
+	needs(c.BillsReportEnabled, "BILLS_REPORT_ENABLED", c.BillsEnabled, "BILLS_ENABLED")
+	needs(c.PhotoOCREnabled, "PHOTO_OCR_ENABLED", c.BillsEnabled, "BILLS_ENABLED")
+	needs(c.WaybackEnabled, "WAYBACK_ENABLED", c.WebFetchLocalEnabled || c.LibraryAddEnabled, "WEB_FETCH_LOCAL_ENABLED or LIBRARY_ADD_ENABLED")
+	if c.LLMBackgroundSlots > c.LLMSlots {
+		warnings = append(warnings, fmt.Sprintf("LLM_BACKGROUND_SLOTS=%d is more than LLM_SLOTS=%d: the background work gets all %d", c.LLMBackgroundSlots, c.LLMSlots, c.LLMSlots))
+	}
+	return warnings, errors.Join(problems...)
 }
 
 // DefaultChatQuestionEvery is the dose of questions when CHAT_QUESTION_EVERY is not set: a
