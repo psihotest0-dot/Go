@@ -15,8 +15,8 @@ var (
 	// jsonReadTimeout bounds how long a JSON request body may take to arrive.
 	jsonReadTimeout = 30 * time.Second
 
-	// uploadReadTimeout bounds a whole file upload (150 MB at 1 Mbit/s is ~21 min).
-	uploadReadTimeout = 30 * time.Minute
+	// uploadReadTimeout bounds a whole file upload (500 MB at 1 Mbit/s is ~70 min).
+	uploadReadTimeout = 75 * time.Minute
 )
 
 // NewHTTPServer returns the server the application runs. It deliberately has no
