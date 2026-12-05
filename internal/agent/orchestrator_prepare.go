@@ -100,55 +100,19 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			statusPlan = running
 		}
 	}
-	// In a mode the person asked for the road: none of these answers of the code (turn_mode.go).
+	// The messages the code answers instead of the model, in their order (code_answers.go). In a
+	// mode the person asked for the road: none of them (turn_mode.go).
 	if req.Mode == "" {
-		// "Закачи книгата …", "откачи книгата", "коя книга е закачена?": the code answers (session_book.go).
-		turn.setStatusAnswer(o.bookPinAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History, chatCtx.EarlierAnswer))
-		// "Забрави, че …" and the answer to its question: the code answers (memory_forget.go). Before
-		// the task the server walks, which would take the yes as one for itself.
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.memoryForgetAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History))
-		}
-		// A yes after a reminder or a report the server wrote while a proposal waited: the code asks
-		// again which question it is for (waiting_proposals.go).
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.yesAfterServerNotice(ctx, userID, req.SessionID, req.Content, chatCtx.History))
-		}
-		// "До къде стигна дистилацията на файловете?": before "докъде стигна" of other work (distillation_answer.go).
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.distillationAnswer(ctx, userID, req.Content, chatCtx.History))
-		}
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.statusAnswerFor(ctx, userID, req.Content, chatCtx.History, chatCtx.HistoryAt, statusPlan))
-		}
-		// A task over many documents, its yes and its stop: the code answers (task_run.go).
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.taskRunAnswer(ctx, userID, req.SessionID, req.Content, historyStart(chatCtx.History, chatCtx.HistoryAt), chatCtx.History))
-		}
-		// "Какво са тези линкове и колко са големи?": the code opens them and answers (link_probe.go).
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.linkProbeAnswer(ctx, userID, req.Content, chatCtx.History))
-		}
-		// "Какво можеш?": the code answers with what is on now, by the same road (help_answer.go).
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.helpAnswerFor(req.Content))
-		}
-		// "Какво си записала в дневника си?": the code lists the entries (diary_answer.go).
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.diaryAnswerFor(ctx, userID, req.Content))
-		}
-		// The yes to a bill that was read, and "платих …": the code answers (bill_answer.go).
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.billAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History))
-		}
-		// A reminder, its yes, its correction, the list and "махни …": the code answers (reminder_answer.go).
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.reminderAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History, false))
-		}
-		// A name no book has, after "Коя книга да закача?" (session_book.go).
-		if turn.statusAnswerText() == "" {
-			turn.setStatusAnswer(o.pinNameNotFound(req.Content, chatCtx.History))
-		}
+		_, text := o.firstCodeAnswer(ctx, codeAnswerInput{
+			userID:    userID,
+			sessionID: req.SessionID,
+			message:   req.Content,
+			history:   chatCtx.History,
+			historyAt: chatCtx.HistoryAt,
+			earlier:   chatCtx.EarlierAnswer,
+			plan:      statusPlan,
+		})
+		turn.setStatusAnswer(text)
 	}
 	if plan.hasText() {
 		turn.markExternal(sourceAttachments)
