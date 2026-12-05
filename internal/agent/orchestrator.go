@@ -232,12 +232,6 @@ func (o *Orchestrator) HandleStreamChat(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Tool calls carry only the arguments the model chose to send. Remember the
-	// question so the search tools can fall back to it when the model omits
-	// "query" (small local models regularly send an empty argument object).
-	r = r.WithContext(WithCurrentQuery(r.Context(), req.Content))
-	r = r.WithContext(WithLLMChoice(r.Context(), req.UsePaid))
-
 	// One turn at a time in a conversation, from the question to the stored answer: the
 	// next one (the app and Telegram share a conversation) reads the history only after this
 	// answer is in it. The wait is part of the request's time.
@@ -256,57 +250,33 @@ func (o *Orchestrator) HandleStreamChat(w http.ResponseWriter, r *http.Request) 
 	// The work before the answer (a link checked, a file read in parts) says what it does (P101).
 	r = r.WithContext(withStreamOut(r.Context(), out))
 
-	// The user turn is stored before generation because the prompt history is
-	// read back from the database. A failed generation therefore leaves the
-	// question without an answer; /chat/regenerate is the recovery path, so the
-	// turn is deliberately kept instead of being rolled back on every transient
-	// LLM error.
-	if err := o.saveUserMessage(r.Context(), userID, req.SessionID, req.Content, req.Mode); err != nil {
-		slog.ErrorContext(ctx, "failed to save user message", "err", err)
+	// The answer is stored before the final [DONE] frame (see streamResponse). A conversation
+	// shared with Telegram has the question and the answer repeated in the chat.
+	_, err = o.runTurn(r.Context(), userID, turnRun{req: req, stream: o.streamTo(w, r), mirror: true})
+	o.reportTurnFailure(ctx, out, err, req.SessionID)
+}
+
+// streamTo is the stream of a turn that came over HTTP: the answer goes to w as Server-Sent Events.
+func (o *Orchestrator) streamTo(w http.ResponseWriter, r *http.Request) func(preparedTurn, func(string, []openai.ToolCall)) (string, error) {
+	return func(prep preparedTurn, keep func(string, []openai.ToolCall)) (string, error) {
+		return o.streamResponse(w, r.WithContext(prep.ctx), prep.turn.sessionID, prep.messages, prep.tools, prep.sources, keep)
+	}
+}
+
+// reportTurnFailure tells the client of a stream that its turn failed. Before the model was asked
+// the stream has not started (unless the client waited in a queue or was told what the turn does,
+// and was told so), so the client still gets a normal HTTP error instead of a "200 OK" with an
+// empty body that leaves it waiting for events that never come. A failed stream has sent the
+// reason as an error frame already: it is only logged.
+func (o *Orchestrator) reportTurnFailure(ctx context.Context, out *streamOut, err error, sessionID string) {
+	switch {
+	case err == nil:
+	case errors.Is(err, errTurnNotStarted):
+		slog.ErrorContext(ctx, "failed to prepare the chat turn", "err", err, "session_id", sessionID)
 		out.failure(http.StatusInternalServerError, "internal server error")
-		return
+	default:
+		slog.ErrorContext(ctx, "stream failed", "err", err, "session_id", sessionID)
 	}
-
-	prep, err := o.prepareTurn(r.Context(), userID, req, false)
-	if err != nil {
-		// Streaming has not started (unless the client waited in a queue or was told what the
-		// turn does, and was told so), so the client can still receive a normal HTTP error
-		// instead of a "200 OK" with an empty body that leaves the caller waiting for events
-		// that never arrive.
-		slog.ErrorContext(ctx, "failed to prepare the chat turn", "err", err, "session_id", req.SessionID)
-		out.failure(http.StatusInternalServerError, "internal server error")
-		return
-	}
-	r = r.WithContext(prep.ctx)
-
-	// The answer is stored before the final [DONE] frame (see streamResponse), on
-	// its own context: a client that leaves right after the last piece of text
-	// must not abort the write. The context starts when the answer is complete,
-	// not before the generation, which can take longer than its timeout.
-	store := func(content string, toolCalls []openai.ToolCall) {
-		storeCtx, cancelStore := context.WithTimeout(context.Background(), persistTimeout)
-		defer cancelStore()
-		content, answerPlan := prep.turn.planReply(content)
-		o.storeAnswer(storeCtx, userID, req.SessionID, content, toolCalls, answerSources(prep.turn, prep.sources), prep.turn.storedToolLog(), answerPlan)
-	}
-
-	assistantContent, err := o.streamResponse(w, r, req.SessionID, prep.messages, prep.tools, prep.sources, store)
-	if err != nil {
-		// The response is already committed and the reason has been sent to the
-		// client as an SSE error frame, so only log it here; a partial answer is
-		// never stored.
-		slog.ErrorContext(ctx, "stream failed", "err", err, "session_id", req.SessionID)
-		return
-	}
-
-	bgCtx, cancelBg := context.WithTimeout(context.Background(), persistTimeout)
-	defer cancelBg()
-	o.trace(bgCtx, userID, req.SessionID, "stream_end", map[string]interface{}{
-		"response_length": len(assistantContent),
-	})
-
-	// A conversation shared with Telegram: the question and the answer are repeated in the chat.
-	o.mirrorReply(ctx, userID, req.SessionID, req.Content, prep.turn.withoutPlanMarksIfPlanned(assistantContent), false)
 }
 
 type RegenerateRequest struct {
@@ -440,59 +410,10 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 		PlanEvents: regenReq.PlanEvents,
 	}
 
-	// See HandleStreamChat: tool calls fall back to the user turn when the
-	// model omits the "query" argument.
-	r = r.WithContext(WithCurrentQuery(r.Context(), req.Content))
-	r = r.WithContext(WithLLMChoice(r.Context(), req.UsePaid))
-
-	prep, err := o.prepareTurn(r.Context(), userID, req, true)
-	if err != nil {
-		// Streaming has not started (unless the client waited in a queue and was told so), so
-		// the client can still receive a normal HTTP error instead of a "200 OK" with an
-		// empty body.
-		slog.ErrorContext(ctx, "failed to prepare the chat turn", "err", err, "session_id", req.SessionID)
-		out.failure(http.StatusInternalServerError, "internal server error")
-		return
-	}
-	r = r.WithContext(prep.ctx)
-
-	// The answer is complete when replace runs (just before [DONE]), so the write
-	// phase gets its own context, started then, and is not aborted by a client
-	// that disconnects right after the last piece of text.
-	replace := func(content string, toolCalls []openai.ToolCall) {
-		storeCtx, cancelStore := context.WithTimeout(context.Background(), persistTimeout)
-		defer cancelStore()
-		// A model that only "thought" leaves nothing to show; keep the old answer
-		// rather than replacing it with an empty one.
-		if sanitizeAssistantText(content) == "" && len(toolCalls) == 0 {
-			slog.WarnContext(ctx, "regenerated answer is empty; keeping the previous one", "session_id", req.SessionID)
-			return
-		}
-		// The old answer goes only now that a complete new one exists, and in the
-		// same transaction as the new one is written.
-		content, answerPlan := prep.turn.planReply(content)
-		if err := o.replaceAnswer(storeCtx, userID, req.SessionID, replaced, content, toolCalls, answerSources(prep.turn, prep.sources), prep.turn.storedToolLog(), answerPlan); err != nil {
-			slog.ErrorContext(ctx, "failed to replace the previous answer; it is kept", "err", err, "session_id", req.SessionID)
-		}
-	}
-
-	assistantContent, err := o.streamResponse(w, r, req.SessionID, prep.messages, prep.tools, prep.sources, replace)
-	if err != nil {
-		// The previous answer is untouched, so a failed regeneration leaves the
-		// session as it was instead of losing the reply it replaced.
-		slog.ErrorContext(ctx, "stream failed", "err", err, "session_id", req.SessionID)
-		return
-	}
-
-	bgCtx, cancelBg := context.WithTimeout(context.Background(), persistTimeout)
-	defer cancelBg()
-	o.trace(bgCtx, userID, req.SessionID, "stream_end", map[string]interface{}{
-		"response_length": len(assistantContent),
-	})
-
-	// The new answer of a conversation shared with Telegram is repeated in the chat too, without
-	// the marks [n] of a planned answer, as on the ordinary path (P69: they went to Telegram).
-	o.mirrorReply(ctx, userID, req.SessionID, lastUserContent, prep.turn.withoutPlanMarksIfPlanned(assistantContent), true)
+	// The new answer takes the place of the old ones only when it is complete; a failed one
+	// leaves the conversation as it was. Repeated in Telegram, as on the ordinary path (P69).
+	_, err = o.runTurn(r.Context(), userID, turnRun{req: req, regenerate: true, replaced: replaced, stream: o.streamTo(w, r), mirror: true})
+	o.reportTurnFailure(ctx, out, err, req.SessionID)
 }
 
 // refuseBusy answers a request that waited for its conversation and ran out of time. A client
@@ -528,10 +449,6 @@ func (o *Orchestrator) ProcessChat(ctx context.Context, userID uuid.UUID, req Ch
 // a caller without an event stream (Telegram) can ask the user about them.
 func (o *Orchestrator) ProcessChatTurn(ctx context.Context, userID uuid.UUID, req ChatRequest) (ChatTurn, error) {
 	ctx = context.WithValue(ctx, api.ParsedUserIDKey, userID)
-	ctx = WithCurrentQuery(ctx, req.Content)
-	// The choice of the model, as HandleStreamChat records it: without it TELEGRAM_LLM=local did
-	// nothing (the code review of 2026-11-27).
-	ctx = WithLLMChoice(ctx, req.UsePaid)
 
 	if !db.WritableSessionID(req.SessionID) || req.Content == "" {
 		return ChatTurn{}, errors.New(sessionAndContentRequired)
@@ -546,34 +463,13 @@ func (o *Orchestrator) ProcessChatTurn(ctx context.Context, userID uuid.UUID, re
 	}
 	defer unlock()
 
-	// See HandleStreamChat: the user turn is persisted up front so that it is
-	// part of the history the prompt is built from.
-	if err := o.saveUserMessage(ctx, userID, req.SessionID, req.Content, req.Mode); err != nil {
-		slog.ErrorContext(ctx, "failed to save user message", "err", err)
-		return ChatTurn{}, fmt.Errorf("failed to save user message: %w", err)
-	}
-
-	prep, err := o.prepareTurn(ctx, userID, req, false)
+	// The answer is made whole and given back; it is not repeated in Telegram, where it goes anyway.
+	res, err := o.runTurn(ctx, userID, turnRun{req: req})
 	if err != nil {
+		if errors.Is(err, errTurnNotStarted) {
+			slog.ErrorContext(ctx, "failed to prepare the chat turn", "err", err, "session_id", req.SessionID)
+		}
 		return ChatTurn{}, err
 	}
-	ctx = prep.ctx
-
-	assistantContent, toolCalls, err := o.generateResponse(ctx, prep.messages, prep.tools, nil)
-	if err != nil {
-		return ChatTurn{}, err
-	}
-	answer, answerPlan := prep.turn.planReply(assistantContent)
-	answer = sanitizeAssistantText(answer)
-
-	// Use background context for persistence so it is not interrupted by immediate request context cancellation.
-	bgCtx, cancelBg := context.WithTimeout(context.Background(), persistTimeout)
-	defer cancelBg()
-	o.storeAnswer(bgCtx, userID, req.SessionID, answer, toolCalls, answerSources(prep.turn, prep.sources), prep.turn.storedToolLog(), answerPlan)
-
-	o.trace(bgCtx, userID, req.SessionID, "stream_end", map[string]interface{}{
-		"response_length": len(answer),
-	})
-
-	return ChatTurn{Answer: answer, Proposals: prep.turn.madeProposals(), Remembered: prep.turn.remembered()}, nil
+	return ChatTurn{Answer: res.reply, Proposals: res.turn.madeProposals(), Remembered: res.turn.remembered()}, nil
 }
