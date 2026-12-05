@@ -104,6 +104,11 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	if req.Mode == "" {
 		// "Закачи книгата …", "откачи книгата", "коя книга е закачена?": the code answers (session_book.go).
 		turn.setStatusAnswer(o.bookPinAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History, chatCtx.EarlierAnswer))
+		// "Забрави, че …" and the answer to its question: the code answers (memory_forget.go). Before
+		// the task the server walks, which would take the yes as one for itself.
+		if turn.statusAnswerText() == "" {
+			turn.setStatusAnswer(o.memoryForgetAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History))
+		}
 		// A yes after a reminder or a report the server wrote while a proposal waited: the code asks
 		// again which question it is for (waiting_proposals.go).
 		if turn.statusAnswerText() == "" {

@@ -1,0 +1,79 @@
+package jobs
+
+import (
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// "Забрави, че …" (plan item P103): the person asks that a memory be forgotten. The chat answers it
+// in code (agent/memory_forget.go): it shows the memories that match and deletes the one the person
+// confirms. This job must not read such a message as a fact: "забрави, че пия кафе" would teach it
+// the very thing it was asked to forget, so the message is marked as read without a fact.
+
+// forgetMaxRunes: a request to forget is a sentence, not a story.
+const forgetMaxRunes = 300
+
+var (
+	// forgetThat: "забрави, че …", "не помни, че …", "спри да помниш, че …", "forget that …", with
+	// "Лили," or "моля" before it. "Забрави за …" is left out: it also means "never mind".
+	forgetThat = regexp.MustCompile(`(?is)^(?:(?:лили|моля|please)[\s,!.]+){0,2}(?:забрави|забравете|не\s+помни|не\s+помнете|спри\s+да\s+помниш|forget)\s*,?\s+(?:че|that)\s+(.+)$`)
+	// forgetMemory: "изтрий спомена за …", "махни спомена, че …", "забрави спомена за …".
+	forgetMemory = regexp.MustCompile(`(?is)^(?:(?:лили|моля|please)[\s,!.]+){0,2}(?:забрави|забравете|изтрий|изтрийте|махни|махнете|премахни|forget|delete|remove)\s+(?:(?:този|тоя|твоя|моя|си|ми|the|my|your)\s+)?(?:спомен(?:а|ът|ите)?|memory|memories)\s*,?\s+(?:за|че|about|that)\s+(.+)$`)
+	// forgetStopWords are the words of a request that do not tell which memory it is.
+	forgetStopWords = map[string]bool{
+		"забрави": true, "забравиш": true, "спомен": true, "спомена": true, "спомените": true, "спомени": true,
+		"това": true, "онова": true, "моля": true, "повече": true, "вече": true, "искам": true, "просто": true,
+		"само": true, "още": true, "него": true, "нея": true, "тях": true, "който": true, "която": true,
+		"което": true, "които": true, "мен": true, "мой": true, "моя": true, "моят": true, "мое": true,
+		"мои": true, "твоя": true, "твоят": true, "the": true, "that": true, "about": true, "and": true,
+	}
+)
+
+// ForgetRequest reads a request to forget: what is to be forgotten, and whether the message is such
+// a request at all (it needs at least one word that can name a memory).
+func ForgetRequest(message string) (string, bool) {
+	message = strings.TrimSpace(message)
+	if message == "" || utf8.RuneCountInString(message) > forgetMaxRunes {
+		return "", false
+	}
+	m := forgetThat.FindStringSubmatch(message)
+	if m == nil {
+		m = forgetMemory.FindStringSubmatch(message)
+	}
+	if m == nil {
+		return "", false
+	}
+	what := strings.TrimRightFunc(strings.TrimSpace(m[1]), func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSpace(r) })
+	if len(ForgetWords(what)) == 0 {
+		return "", false
+	}
+	return what, true
+}
+
+// ForgetWords are the words of a text that can name a memory: lower case, three letters or more,
+// without the words of the request itself.
+func ForgetWords(text string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if utf8.RuneCountInString(w) >= 3 && !forgetStopWords[w] {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// SameWord tells whether two words are one word in another form: "обичам" and "обича", "кафе" and
+// "кафето", "пуша" and "пуши". Their first five letters are the same; of a shorter word, all but the
+// last, where the ending changes, and at least three. It errs towards a match ("кафе" and "кафяв"):
+// a memory it finds is only shown, and deleted after the person's yes.
+func SameWord(a, b string) bool {
+	ra, rb := []rune(a), []rune(b)
+	shorter := min(len(ra), len(rb))
+	k := min(5, shorter)
+	if k == shorter && k > 3 {
+		k--
+	}
+	return k >= 3 && string(ra[:k]) == string(rb[:k])
+}

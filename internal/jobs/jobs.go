@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -209,6 +210,14 @@ func (w *MemoryConsolidationWorker) Work(ctx context.Context, job *river.Job[Mem
 		return fmt.Errorf("failed to get unanalyzed messages: %w", err)
 	}
 
+	// "Забрави, че …" is no fact to learn (P103, forget.go): it is read without one.
+	messages = slices.DeleteFunc(messages, func(msg db.Message) bool {
+		if _, forget := ForgetRequest(msg.Content); forget && msg.Role == "user" {
+			w.markAnalyzed(ctx, msg.ID, msg.UserID)
+			return true
+		}
+		return false
+	})
 	if len(messages) == 0 {
 		return nil
 	}

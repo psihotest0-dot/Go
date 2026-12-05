@@ -372,6 +372,14 @@ var (
 		Help: "Reminders by event (proposed, corrected_*, kept, declined, superseded, problem_*, extract_failed, listed, cancelled, sent_on_time, sent_late).",
 	}, []string{"event"})
 
+	// MemoryForget counts the answers to "забрави, че …" (plan item P103) by event: asked_one and
+	// asked_many (the memories that match were shown), not_found, forgot (a memory was deleted after
+	// the person's answer), kept (the person said no), gone (the memory was not there any more).
+	MemoryForget = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "memory_forget_total",
+		Help: "Requests to forget a memory by event (asked_one, asked_many, not_found, forgot, kept, gone).",
+	}, []string{"event"})
+
 	// Bills counts the bills read from documents by event: proposed, kept, reminder (a reminder of
 	// its due day was kept), declined, paid, same_file, unsupported, unread, no_text, not_a_bill,
 	// amount_missing, extract_failed, dropped_<date> (a date the model gave that the text does not hold).

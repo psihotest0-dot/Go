@@ -120,6 +120,7 @@ func (o *Orchestrator) helpText() string {
 
 	b.WriteString("\n🧠 Паметта\n")
 	b.WriteString("• „Запомни, че …“, „Какво помниш за мен?“\n")
+	b.WriteString("• „Забрави, че …“ — показвам спомена, който пасва, и го изтривам след „да“ (при няколко — по номерата им)\n")
 
 	if o.reminders != nil {
 		b.WriteString("\n⏰ Напомняния (идват в Telegram и тук)\n")
