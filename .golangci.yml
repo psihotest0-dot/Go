@@ -6,8 +6,24 @@ version: "2"
 linters:
   # errcheck, govet, ineffassign, staticcheck, unused
   default: standard
+  # gosec (P114, 2026-12-05): measured with every rule first - 95 findings, none real
+  # (go-monolith-backups\measurements\p114_2026-12-05). It stays on as a guard for new code
+  # (SQL built with Sprintf, a server without timeouts, weak TLS or crypto, a password in the
+  # code of a public repository, a decompression bomb); the rules that only made noise here are
+  # excluded below, each with its reason, and the test files are left out.
+  enable:
+    - gosec
 
   settings:
+    gosec:
+      excludes:
+        - G104 # unhandled errors: errcheck does this, with the exclusions of std-error-handling
+        - G115 # int -> int32 and the like: 26 places, every value bounded before (limits, days 1-60, minutes)
+        - G204 # a subprocess with a variable: exec without a shell, the paths are made by the server
+        - G301 # permissions of a new folder: one user on Windows
+        - G302 # permissions of a file: the same
+        - G306 # permissions of WriteFile: the same
+        - G304 # a file opened by a variable path: every path is built by the server under its folders
     staticcheck:
       checks:
         - all
@@ -30,6 +46,9 @@ linters:
     presets:
       - std-error-handling
     rules:
+      # gosec reads test code as server code: math/rand, test servers that echo what they get.
+      - path: _test\.go
+        linters: [gosec]
       # MaxTokens is what llama-server and DeepSeek read; MaxCompletionTokens is OpenAI's.
       - linters: [staticcheck]
         text: "SA1019: .*MaxTokens is deprecated"

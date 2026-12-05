@@ -129,7 +129,7 @@ func (o *Orchestrator) rollingSummary(ctx context.Context, userID uuid.UUID, ses
 	}
 
 	o.summaryWG.Add(1)
-	go o.generateSummary(key, userID, sessionID, summary, pending)
+	go o.generateSummary(key, userID, sessionID, summary, pending) //nolint:gosec // G118: the summary outlives the request on purpose; summaryWG waits for it at shutdown
 
 	return summary
 }

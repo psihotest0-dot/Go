@@ -132,7 +132,7 @@ func parseMessagesLimit(raw string) (int32, error) {
 	if limit > maxMessagesLimit {
 		limit = maxMessagesLimit
 	}
-	return int32(limit), nil
+	return int32(limit), nil //nolint:gosec // G109: 1..maxMessagesLimit, checked above
 }
 
 func (a *API) GetMessagesHandler(w http.ResponseWriter, r *http.Request) {

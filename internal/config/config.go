@@ -398,7 +398,7 @@ func floatEnv(name string, def, lo, hi float64) float32 {
 func Load() *Config {
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
-		dbURL = "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"
+		dbURL = "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" //nolint:gosec // G101: the development database of docker-compose, not a secret
 	}
 
 	// As every other switch (the code review of 2026-11-27: "False" or "FALSE" left them on).
