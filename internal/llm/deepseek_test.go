@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -108,6 +109,7 @@ func TestDeepSeekStreamIsRewrittenAndCounted(t *testing.T) {
 				"data: [DONE]\n\n")
 		})
 	hit := counter(t, metrics.PaidLLMTokens.WithLabelValues("deepseek", "cache_hit"))
+	in0, out0 := estimated(t)
 
 	req := userRequest("hi")
 	req.ChatTemplateKwargs = map[string]any{"enable_thinking": false}
@@ -123,6 +125,9 @@ func TestDeepSeekStreamIsRewrittenAndCounted(t *testing.T) {
 	assert.NotContains(t, gotBody, "chat_template_kwargs")
 	assert.Equal(t, map[string]any{"type": "disabled"}, gotBody["thinking"])
 	assert.EqualValues(t, 6, counter(t, metrics.PaidLLMTokens.WithLabelValues("deepseek", "cache_hit"))-hit)
+	in, out := estimated(t)
+	assert.Zero(t, in-in0, "a stream with its usage is not estimated")
+	assert.Zero(t, out-out0)
 }
 
 func TestDeepSeekErrorIsCountedByItsClass(t *testing.T) {
@@ -131,11 +136,14 @@ func TestDeepSeekErrorIsCountedByItsClass(t *testing.T) {
 			writeJSON(w, http.StatusUnauthorized, `{"error":{"message":"Authentication Fails"}}`)
 		})
 	before := counter(t, metrics.PaidLLMRequests.WithLabelValues("deepseek", "4xx"))
+	in0, _ := estimated(t)
 
 	_, err := c.Chat(context.Background(), userRequest("hi"))
 
 	require.Error(t, err)
 	assert.EqualValues(t, 1, counter(t, metrics.PaidLLMRequests.WithLabelValues("deepseek", "4xx"))-before)
+	in, _ := estimated(t)
+	assert.Zero(t, in-in0, "an error answer has no usage and costs nothing")
 	assert.NotContains(t, err.Error(), "k\"", "the key is not in the error")
 }
 
@@ -160,6 +168,94 @@ func TestLocalClientIsUnchangedByTheDialect(t *testing.T) {
 	assert.Contains(t, gotBody, "chat_template_kwargs")
 	assert.NotContains(t, gotBody, "thinking")
 	assert.Zero(t, counter(t, metrics.PaidLLMTokens.WithLabelValues("deepseek", "cache_hit"))-hit, "a local reply is not paid")
+}
+
+// estimated reads the counters of the tokens that were estimated, not reported (P86).
+func estimated(t *testing.T) (in, out float64) {
+	t.Helper()
+	return counter(t, metrics.PaidLLMTokens.WithLabelValues("deepseek", "cache_miss_estimated")),
+		counter(t, metrics.PaidLLMTokens.WithLabelValues("deepseek", "output_estimated"))
+}
+
+// A stream the caller stops before its last chunk has no usage, yet the provider bills
+// it: the request counts as input that missed the cache, the events read as the answer.
+func TestAStreamStoppedBeforeItsUsageIsEstimated(t *testing.T) {
+	sent := make(chan int, 1)
+	c := newTestClient(t, Options{Dialect: DialectDeepSeek, APIKey: "k", Model: "deepseek-flash", ForceModel: true, Spend: NewSpendGuard(1)},
+		func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			sent <- len(raw)
+			w.Header().Set("Content-Type", "text/event-stream")
+			for i := 0; i < 5; i++ {
+				_, _ = io.WriteString(w, "data: {\"id\":\"1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"дума\"}}],\"usage\":null}\n\n")
+			}
+			w.(http.Flusher).Flush()
+			<-r.Context().Done() // the rest, and the usage, never come
+		})
+	guard := c.Spend()
+	in0, out0 := estimated(t)
+	reported := counter(t, metrics.PaidLLMTokens.WithLabelValues("deepseek", "cache_miss"))
+
+	stream, err := c.ChatStream(context.Background(), userRequest(strings.Repeat("въпрос ", 200)))
+	require.NoError(t, err)
+	for i := 0; i < 3; i++ {
+		_, err := stream.Recv()
+		require.NoError(t, err)
+	}
+	require.NoError(t, stream.Close())
+
+	in, out := estimated(t)
+	wantIn := float64(ceilDiv(<-sent, estimatedBytesPerToken))
+	assert.Equal(t, wantIn, in-in0, "the whole request, at the price of the input that was not in the cache")
+	assert.GreaterOrEqual(t, out-out0, 3.0, "at least a token for each event the caller read")
+	assert.LessOrEqual(t, out-out0, 5.0*estimatedTokensPerEvent, "no more than the events that came")
+	assert.InDelta(t, EstimateCost("deepseek-flash", 0, in-in0, out-out0), guard.Spent(), 1e-12)
+	assert.Positive(t, guard.Spent(), "the limit of the day sees it")
+	assert.Zero(t, counter(t, metrics.PaidLLMTokens.WithLabelValues("deepseek", "cache_miss"))-reported, "an estimate is not counted as reported")
+}
+
+// A plain reply that came whole but without its usage is estimated from its bytes.
+func TestAPlainReplyWithoutUsageIsEstimatedFromItsBytes(t *testing.T) {
+	const reply = `{"id":"1","object":"chat.completion","model":"deepseek-flash","choices":[{"index":0,"message":{"role":"assistant","content":"HOLD"},"finish_reason":"stop"}]}`
+	c := newTestClient(t, Options{Dialect: DialectDeepSeek, APIKey: "k", Model: "deepseek-flash", ForceModel: true, Spend: NewSpendGuard(1)},
+		func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, reply) })
+	_, out0 := estimated(t)
+
+	_, err := c.Chat(context.Background(), userRequest("hi"))
+
+	require.NoError(t, err)
+	_, out := estimated(t)
+	assert.Equal(t, float64(ceilDiv(len(reply), estimatedBytesPerToken)), out-out0)
+	assert.Positive(t, c.Spend().Spent())
+}
+
+// A request the caller gave up before any answer may be at the provider already: its
+// input is counted. One that never got out (no server) is not.
+func TestARequestGivenUpWhileWaitingCountsItsInput(t *testing.T) {
+	c := newTestClient(t, Options{Dialect: DialectDeepSeek, APIKey: "k", Model: "deepseek-flash", ForceModel: true, Spend: NewSpendGuard(1)},
+		func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.ReadAll(r.Body)
+			<-r.Context().Done()
+		})
+	in0, out0 := estimated(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	_, err := c.Chat(ctx, userRequest("hi"))
+
+	require.Error(t, err)
+	in, out := estimated(t)
+	assert.Positive(t, in-in0)
+	assert.Zero(t, out-out0, "no answer came")
+	assert.Positive(t, c.Spend().Spent())
+
+	// No server at all: the network error is not a bill.
+	dead := NewLemonadeClientWithOptions(Options{Dialect: DialectDeepSeek, APIKey: "k", Model: "deepseek-flash", ForceModel: true,
+		Spend: NewSpendGuard(1), BaseURL: "http://127.0.0.1:1/v1"})
+	dead.retryBaseDelay = time.Millisecond
+	_, err = dead.Chat(context.Background(), userRequest("hi"))
+	require.Error(t, err)
+	assert.Zero(t, dead.Spend().Spent())
 }
 
 func TestNewDeepSeekClientDefaultsToTheCheapModel(t *testing.T) {

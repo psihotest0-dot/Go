@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,13 +125,26 @@ func (t *deepSeekTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		req.ContentLength = int64(len(body))
 	}
 
+	sent := 0
+	if req.Body != nil {
+		sent = int(req.ContentLength)
+	}
 	resp, err := t.base.RoundTrip(req)
 	if err != nil {
 		metrics.PaidLLMRequests.WithLabelValues(deepSeekProvider, "network_error").Inc()
+		// A request given up by its caller (a stop, a timeout) may already be at the
+		// provider, which goes on and bills it; one that never left (no network) costs nothing.
+		if sent > 0 && req.Context().Err() != nil {
+			t.spend.addEstimated(model, sent, 0, false)
+		}
 		return resp, err
 	}
 	metrics.PaidLLMRequests.WithLabelValues(deepSeekProvider, statusClass(resp.StatusCode)).Inc()
-	resp.Body = &usageBody{rc: resp.Body, model: model, spend: t.spend}
+	resp.Body = &usageBody{
+		rc: resp.Body, model: model, spend: t.spend,
+		sent: sent, ok: resp.StatusCode/100 == 2,
+		stream: strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream"),
+	}
 	return resp, nil
 }
 
@@ -146,18 +161,27 @@ func statusClass(code int) string {
 	return strconv.Itoa(code/100) + "xx"
 }
 
-// usageBody passes the reply on and, when it is closed, counts the tokens it reports.
+// usageBody passes the reply on and, when it is closed, counts the tokens it reports. A
+// reply that ends without its usage (a stream stopped by the caller or cut by the network)
+// was still billed, so its cost is estimated from the bytes that went out and came in.
 type usageBody struct {
-	rc    io.ReadCloser
-	model string
-	spend *SpendGuard
-	tail  []byte
-	once  sync.Once
+	rc     io.ReadCloser
+	model  string
+	spend  *SpendGuard
+	sent   int  // bytes of the request body
+	ok     bool // a 2xx answer: an error answer costs nothing
+	stream bool // text/event-stream: one event per piece of the answer
+	tail   []byte
+	read   int // bytes of the reply read so far
+	lines  int // line ends of the reply read so far
+	once   sync.Once
 }
 
 func (b *usageBody) Read(p []byte) (int, error) {
 	n, err := b.rc.Read(p)
 	if n > 0 {
+		b.read += n
+		b.lines += bytes.Count(p[:n], []byte{'\n'})
 		b.tail = append(b.tail, p[:n]...)
 		if len(b.tail) > usageTail {
 			b.tail = b.tail[len(b.tail)-usageTail:]
@@ -168,12 +192,54 @@ func (b *usageBody) Read(p []byte) (int, error) {
 
 func (b *usageBody) Close() error {
 	b.once.Do(func() {
+		if b.ok && b.sent > 0 && !usageOutput.Match(b.tail) {
+			b.spend.addEstimated(b.model, b.sent, b.answerTokens(), true)
+			return
+		}
 		hit, miss, out := countPaidTokens(deepSeekProvider, b.tail)
 		if b.spend != nil {
 			b.spend.Add(EstimateCost(b.model, hit, miss, out))
 		}
 	})
 	return b.rc.Close()
+}
+
+// answerTokens is an upper bound of the tokens of an answer read without its usage: in a
+// stream every event (a "data:" line and an empty one) carries a piece of about one token,
+// otherwise the JSON is mostly the text itself.
+func (b *usageBody) answerTokens() int {
+	if b.stream {
+		return (b.lines / 2) * estimatedTokensPerEvent
+	}
+	return ceilDiv(b.read, estimatedBytesPerToken)
+}
+
+const (
+	// estimatedBytesPerToken is fewer bytes than a token takes (about 4 in English, 5-6
+	// in Bulgarian, where a letter is 2 bytes), so a count from it is too high, not too low.
+	estimatedBytesPerToken = 3
+	// estimatedTokensPerEvent is more than the one token a streamed event usually holds.
+	estimatedTokensPerEvent = 2
+)
+
+func ceilDiv(a, b int) int { return (a + b - 1) / b }
+
+// addEstimated counts a reply whose usage is not known: the whole request as input that
+// was not in the cache (the dearer price) and the answer as far as it came. The tokens go
+// to their own kinds of paid_llm_tokens_total, apart from the ones the provider reported.
+func (g *SpendGuard) addEstimated(model string, sentBytes, answerTokens int, replied bool) {
+	in := float64(ceilDiv(sentBytes, estimatedBytesPerToken))
+	out := float64(answerTokens)
+	metrics.PaidLLMTokens.WithLabelValues(deepSeekProvider, "cache_miss_estimated").Add(in)
+	if out > 0 {
+		metrics.PaidLLMTokens.WithLabelValues(deepSeekProvider, "output_estimated").Add(out)
+	}
+	usd := EstimateCost(model, 0, in, out)
+	slog.Info("a paid reply came without its usage; its cost is estimated",
+		slog.Bool("replied", replied), slog.Float64("input_tokens", in), slog.Float64("output_tokens", out), slog.Float64("usd", usd))
+	if g != nil {
+		g.Add(usd)
+	}
 }
 
 var (
