@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -37,6 +38,17 @@ import (
 //
 // Besides, a message that asks to look on the internet ("опитай да намериш в интернет…") has its
 // first round call web_search (forcedFirstTool): the model was asked to look, not to choose.
+//
+// The library, when another place was asked for (P61; the owner's Flet conversation of
+// 2026-11-29, 16:07 UTC). "провери дали можеш да намериш друго място от където да изтеглиш вторият
+// файл" - the book in the library was only its archive.org page: the first answer said "Проверих
+// библиотеката…" with no tool, the retry above searched the library, as the answer had said, and
+// the second answer was "нямам достъп до друг източник или линк" - with web_search and web_fetch on
+// offer. The library is the one place such a message does not ask about. So for a message that
+// asks for another place to get something, or to look on the internet (asksForElsewhere): a claim
+// of a look in the library is asked again with the tools of the internet, and a turn that searched
+// only the library and answers that it has no other source, no access or found nothing is asked
+// again once with a call of web_search or web_fetch required (retryLibraryOnly).
 
 // lookupPlace is where an answer says it looked: one of the lookup* constants, "" for nowhere.
 type lookupPlace string
@@ -126,7 +138,67 @@ var (
 		`search|find|look\s+up|google` +
 		`)(?:[^\p{L}]|$)`)
 	webAskPlace = regexp.MustCompile(`(?i)(?:(?:в|из|от)\s+(?:интернет|мрежата|нета|google|гугъл|уеба)|онлайн|the\s+(?:internet|web)|online|on\s+google)`)
+
+	// elsewhereWords: another place to get a thing from - "друго място", "друг източник". Only
+	// with a verb of a look (webAskVerb): "работното място е на друго място" (2026-11-24) is not one.
+	elsewhereWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:друго\s+място|другаде|друг\s+(?:източник|линк|сайт|адрес)|друго\s+(?:копие|издание)|` +
+		`elsewhere|another\s+(?:source|place|site|link|copy))(?:[^\p{L}]|$)`)
+	// downloadWhere: "откъде да изтегля", "от където да изтеглиш" - the question of a place to
+	// download from is a look by itself.
+	downloadWhere = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:от\s*къде|от\s+където|къде)\s+(?:(?:да|мога\s+да|можеш\s+да)\s+)?(?:изтегл|свал)|` +
+		`where\s+(?:to|can\s+i|could\s+i)\s+download)`)
+	// noOtherSource: the answer says it has no other place, no access, or found nothing.
+	noOtherSource = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:нямам\s+(?:достъп|възможност|начин)|` +
+		`не\s+мога\s+да\s+(?:намеря|открия|изтегля|сваля|достъпя|отворя)|няма\s+(?:друг|друго|друга|други)|` +
+		`не\s+(?:откривам|намирам|открих|намерих)|i\s+(?:don['’]?t|do\s+not)\s+have\s+access|` +
+		`i\s+(?:can['’]?t|cannot|could\s+not|couldn['’]?t)\s+(?:find|access|download)|no\s+other\s+(?:source|copy|link))(?:[^\p{L}]|$)`)
 )
+
+const (
+	// elsewhereNote is the note of the retry of a turn that searched only the library.
+	elsewhereNote = "[Note for the assistant, not written by the user: the user asked you to find another place to get this, " +
+		"and your first answer searched only the user's own library. Search the internet now (web_search; web_fetch to open a page), " +
+		"then answer from what it returned: name the places you found, with their links; if nothing fits, say so plainly. Do not repeat the first answer.]"
+	// elsewhereNotice is the line the client sees before the second answer.
+	elsewhereNotice = "\n\n⚠️ Търсих само в библиотеката ти — търся сега в интернет.\n\n"
+)
+
+// asksForElsewhere tells whether a message asks for another place to get something from, or to
+// look on the internet: "провери дали можеш да намериш друго място от където да изтеглиш вторият
+// файл".
+func asksForElsewhere(message string) bool {
+	message = strings.TrimSpace(message)
+	if len([]rune(message)) > maxKnowledgeQuestionRunes {
+		return false
+	}
+	return asksToSearchWeb(message) || downloadWhere.MatchString(message) ||
+		elsewhereWords.MatchString(message) && webAskVerb.MatchString(message)
+}
+
+// saysNoOtherSource tells whether the opening of an answer says it has no other place, no access
+// or found nothing.
+func saysNoOtherSource(answer string) bool {
+	if r := []rune(answer); len(r) > maxLookupClaimRunes {
+		answer = string(r[:maxLookupClaimRunes])
+	}
+	return noOtherSource.MatchString(answer)
+}
+
+// onlyLibraryCalls tells whether the calls of a turn were all searches of the library, and there
+// was one.
+func onlyLibraryCalls(calls []openai.ToolCall) bool {
+	if len(calls) == 0 {
+		return false
+	}
+	for _, c := range calls {
+		switch c.Function.Name {
+		case searchDocumentsTool, "search_knowledge_base", listDocumentsTool:
+		default:
+			return false
+		}
+	}
+	return true
+}
 
 // lookupClaim returns where an answer to message says it looked, or will look now, or "" when
 // it says neither. Meant for an answer after which no tool was called. A plain filter: a false
@@ -207,11 +279,18 @@ func (o *Orchestrator) retryUnbackedLookup(
 	onDelta deltaFunc,
 ) (string, []openai.ToolCall, error) {
 	if len(executed) > 0 {
-		return content, executed, nil
+		return o.retryLibraryOnly(ctx, messages, tools, content, executed, onDelta)
 	}
-	place := lookupClaim(content, lastUserContent(messages))
+	message := lastUserContent(messages)
+	place := lookupClaim(content, message)
 	if place == "" {
 		return content, executed, nil
+	}
+	if place == lookupLibrary && asksForElsewhere(message) {
+		// Another place was asked for: the library is not it (P61).
+		if _, web := o.modeTools(tools, ModeWeb, turnFrom(ctx)); len(web) > 0 {
+			place = lookupWeb
+		}
 	}
 	how := lookupPlaces[place]
 	open, required := o.modeTools(tools, how.mode, turnFrom(ctx))
@@ -231,4 +310,36 @@ func (o *Orchestrator) retryUnbackedLookup(
 		note = addNote
 	}
 	return o.runRounds(ctx, withNoteOnLastUser(messages, note), open, onDelta, required)
+}
+
+// retryLibraryOnly asks the turn once more, with a call of the tools of the internet required,
+// when the message asked for another place to get something (asksForElsewhere), the turn searched
+// only the library and the answer says there is no other place (see the top of this file). The
+// first answer stays on the screen with a line under it; what is returned, and stored, is the
+// second, with the calls of both runs. Otherwise, or where the tools of the internet are not on
+// offer, the answer is returned as it is.
+func (o *Orchestrator) retryLibraryOnly(
+	ctx context.Context,
+	messages []openai.ChatCompletionMessage,
+	tools []openai.Tool,
+	content string,
+	executed []openai.ToolCall,
+	onDelta deltaFunc,
+) (string, []openai.ToolCall, error) {
+	if !onlyLibraryCalls(executed) || !asksForElsewhere(lastUserContent(messages)) || !saysNoOtherSource(content) {
+		return content, executed, nil
+	}
+	open, required := o.modeTools(tools, ModeWeb, turnFrom(ctx))
+	if len(required) == 0 {
+		return content, executed, nil
+	}
+	slog.WarnContext(ctx, "another place was asked for and only the library was searched; the turn is asked again with the tools of the internet")
+	metrics.UserFileOps.WithLabelValues("lookup_elsewhere", "retried").Inc()
+	if onDelta != nil {
+		if err := onDelta(elsewhereNotice, ""); err != nil {
+			return content, executed, err
+		}
+	}
+	again, calls, err := o.runRounds(ctx, withNoteOnLastUser(messages, elsewhereNote), open, onDelta, required)
+	return again, append(slices.Clone(executed), calls...), err
 }

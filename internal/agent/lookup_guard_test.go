@@ -228,3 +228,143 @@ func TestAForcedLookOnTheInternetStaysLocal(t *testing.T) {
 	assert.Equal(t, answeredBy{Provider: "local"}, by)
 	assert.Empty(t, paid.Requests)
 }
+
+// P61: the owner's Flet conversation of 2026-11-29, 16:07 UTC - the message, and the answer that
+// was stored (after a retry that searched the library).
+const (
+	elsewhereMessage = "провери дали можеш да намериш друго място от където да изтеглиш вторият файл"
+	elsewhereAnswer  = "Проверих библиотеката си, но в момента нямам достъп до друг източник или линк, откъдето да изтегля цялата книга „Hacking Secret Ciphers With Python“. " +
+		"Тъй като линкът от Archive.org е към HTML страница, системата може да извлече само описанието и метаданните, а не целия текст."
+)
+
+func TestAsksForElsewhere(t *testing.T) {
+	for m, want := range map[string]bool{
+		elsewhereMessage: true,
+		"Опитай да намериш в интернет свободна статия или примери за изграждане на ocr": true, // asksToSearchWeb
+		"откъде да изтегля тази книга":      true,
+		"къде мога да сваля пълния текст?":  true,
+		"потърси друг източник за статията": true,
+		"намери друг линк за PDF-а":         true,
+		"можеш ли да го намериш другаде":    true,
+		"find another source for this book": true,
+		"where can I download it":           true,
+		"тука ми е дома ,а работното място е на друго място.работя като шофьор": false, // real, 2026-11-24: no look
+		"има ли друг източник на витамин D освен слънцето":                      false, // no verb of a look
+		"намери ми откъс за дисциплината":                                       false,
+		"Тема OCR": false,
+		strings.Repeat("дълга история ", 30) + "намери друг източник": false,
+	} {
+		assert.Equal(t, want, asksForElsewhere(m), m)
+	}
+}
+
+func TestSaysNoOtherSource(t *testing.T) {
+	for answer, want := range map[string]bool{
+		elsewhereAnswer: true,
+		"Не мога да намеря друго копие на книгата.":                    true,
+		"Няма друг източник в библиотеката ти.":                        true,
+		"Не открих нищо друго.":                                        true,
+		"I don't have access to other sources.":                        true,
+		"I couldn't find another copy.":                                true,
+		"Намерих го в библиотеката: „Hacking Secret Ciphers“.":         false,
+		"Ето два откъса от книгата.":                                   false,
+		strings.Repeat("Дълъг отговор с думи. ", 50) + "Нямам достъп.": false,
+	} {
+		assert.Equal(t, want, saysNoOtherSource(answer), answer)
+	}
+	library := []openai.ToolCall{{Function: openai.FunctionCall{Name: searchDocumentsTool}}, {Function: openai.FunctionCall{Name: listDocumentsTool}}}
+	assert.True(t, onlyLibraryCalls(library))
+	assert.True(t, onlyLibraryCalls([]openai.ToolCall{{Function: openai.FunctionCall{Name: "search_knowledge_base"}}}))
+	assert.False(t, onlyLibraryCalls(nil))
+	assert.False(t, onlyLibraryCalls(append(library, openai.ToolCall{Function: openai.FunctionCall{Name: "web_search"}})))
+}
+
+// 16:07, the first run: "Проверих библиотеката…" with no tool, after a message that asked for
+// another place. The retry goes to the internet, not to the library the answer named.
+func TestAClaimedLookInTheLibraryAfterARequestForAnotherPlaceSearchesTheInternet(t *testing.T) {
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{textChunk(elsewhereAnswer)},
+		{toolCallChunk(0, "call_1", "web_search", `{"query":"Hacking Secret Ciphers with Python pdf"}`)},
+		{textChunk("Намерих го на сайта на автора.")},
+	}}
+	reg := &fakeToolRegistry{result: map[string]any{"results": []any{}}}
+
+	content, executed, streamed := lookupTurn(t, mock, reg, allTurnTools, elsewhereMessage)
+
+	assert.Equal(t, "Намерих го на сайта на автора.", content)
+	assert.Equal(t, []string{"web_search"}, toolCallNames(executed))
+	assert.Equal(t, elsewhereAnswer+lookupPlaces[lookupWeb].notice+"Намерих го на сайта на автора.", streamed)
+	require.Len(t, mock.Requests, 3)
+	assert.Equal(t, "required", mock.Requests[1].ToolChoice)
+	assert.ElementsMatch(t, []string{"web_search", "web_fetch"}, toolNames(mock.Requests[1].Tools))
+	assert.Contains(t, mock.Requests[1].Messages[len(mock.Requests[1].Messages)-1].Content, "the internet (web_search)")
+}
+
+// Without the tools of the internet the claim is asked again with the library, as before.
+func TestAClaimedLookInTheLibraryWithoutTheInternetStaysInTheLibrary(t *testing.T) {
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{textChunk(elsewhereAnswer)},
+		{toolCallChunk(0, "call_1", searchDocumentsTool, `{"query":"Hacking Secret Ciphers"}`)},
+		{textChunk("В библиотеката е само страницата на книгата.")},
+	}}
+	noWeb := func(o *Orchestrator) []openai.Tool { return withoutTools(o.turnTools(), "web_search", "web_fetch") }
+
+	content, executed, _ := lookupTurn(t, mock, &fakeToolRegistry{result: "[]"}, noWeb, elsewhereMessage)
+
+	assert.Equal(t, "В библиотеката е само страницата на книгата.", content)
+	assert.Equal(t, []string{searchDocumentsTool}, toolCallNames(executed))
+	require.Len(t, mock.Requests, 3, "one retry, not two")
+	assert.ElementsMatch(t, []string{searchDocumentsTool, listDocumentsTool}, toolNames(mock.Requests[1].Tools))
+}
+
+// 16:07, the second run: only the library searched, and "нямам достъп до друг източник". Asked
+// again once with the tools of the internet; the calls of both runs are kept.
+func TestALibraryOnlyTurnAfterARequestForAnotherPlaceIsAskedAgainOnTheInternet(t *testing.T) {
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{toolCallChunk(0, "call_1", searchDocumentsTool, `{"query":"Hacking Secret Ciphers With Python Al Sweigart"}`)},
+		{textChunk(elsewhereAnswer)},
+		{toolCallChunk(0, "call_2", "web_search", `{"query":"Hacking Secret Ciphers with Python free pdf"}`)},
+		{textChunk("Авторът я дава свободно на сайта си: <линк>.")},
+	}}
+	reg := &fakeToolRegistry{result: map[string]any{"results": []any{}}}
+
+	content, executed, streamed := lookupTurn(t, mock, reg, allTurnTools, elsewhereMessage)
+
+	assert.Equal(t, "Авторът я дава свободно на сайта си: <линк>.", content, "the answer without a look is not stored")
+	assert.Equal(t, []string{searchDocumentsTool, "web_search"}, toolCallNames(executed))
+	assert.Equal(t, []string{searchDocumentsTool, "web_search"}, reg.executed)
+	assert.Equal(t, elsewhereAnswer+elsewhereNotice+"Авторът я дава свободно на сайта си: <линк>.", streamed)
+	require.Len(t, mock.Requests, 4)
+	retry := mock.Requests[2]
+	assert.Equal(t, "required", retry.ToolChoice)
+	assert.ElementsMatch(t, []string{"web_search", "web_fetch"}, toolNames(retry.Tools))
+	last := retry.Messages[len(retry.Messages)-1].Content
+	assert.True(t, strings.HasPrefix(last, elsewhereMessage), "the note is under the person's words")
+	assert.Contains(t, last, "searched only the user's own library")
+}
+
+// A turn is left alone when it searched more than the library, the message did not ask for
+// another place, the answer found something, or the tools of the internet are not on offer.
+func TestALibraryOnlyTurnIsLeftAloneOtherwise(t *testing.T) {
+	for name, c := range map[string]struct {
+		call, message, answer string
+		tools                 func(*Orchestrator) []openai.Tool
+	}{
+		"the internet searched": {"web_search", elsewhereMessage, "Не открих друго място в интернет.", allTurnTools},
+		"no other place asked":  {searchDocumentsTool, "какво пише в книгата за RSA", elsewhereAnswer, allTurnTools},
+		"found":                 {searchDocumentsTool, elsewhereMessage, "Намерих го в библиотеката: пълният текст е там.", allTurnTools},
+		"no internet": {searchDocumentsTool, elsewhereMessage, elsewhereAnswer,
+			func(o *Orchestrator) []openai.Tool { return withoutTools(o.turnTools(), "web_search", "web_fetch") }},
+	} {
+		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+			{toolCallChunk(0, "call_1", c.call, `{"query":"RSA"}`)},
+			{textChunk(c.answer)},
+		}}
+
+		content, executed, _ := lookupTurn(t, mock, &fakeToolRegistry{result: "[]"}, c.tools, c.message)
+
+		assert.Equal(t, c.answer, content, name)
+		assert.Equal(t, []string{c.call}, toolCallNames(executed), name)
+		assert.Len(t, mock.Requests, 2, name)
+	}
+}
