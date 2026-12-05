@@ -111,3 +111,19 @@ func TestTheChatTakesTheConversationIDByTheOneRule(t *testing.T) {
 		})
 	}
 }
+
+// A button no client knows is refused by the chat stream and by Telegram alike (P96: Telegram did
+// not check it), before anything is stored.
+func TestAnUnknownButtonIsRefusedOnEveryWayIn(t *testing.T) {
+	body, err := json.Marshal(ChatRequest{SessionID: "s1", Content: "здравей", Mode: "nonsense"})
+	require.NoError(t, err)
+	rec := httptest.NewRecorder()
+	(&Orchestrator{}).HandleStreamChat(rec, newChatRequest(string(body)))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "mode must be one of")
+
+	_, err = (&Orchestrator{}).ProcessChatTurn(context.Background(), uuid.New(), ChatRequest{SessionID: "tg-1", Content: "здравей", Mode: "nonsense"})
+	assert.ErrorContains(t, err, "mode must be one of")
+
+	assert.Empty(t, turnRequestProblem(ChatRequest{SessionID: "tg-1", Content: "здравей", Mode: ModeWeb}), "a known button is let through")
+}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -210,17 +209,10 @@ func (o *Orchestrator) HandleStreamChat(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// The one rule of a conversation's id (db.ValidSessionID, P97): before, the chat took any
-	// id that was not empty, the other endpoints at most 128 characters without control ones.
-	// Nothing is written into an archived conversation (P107) or one kept for the memory analysis.
-	if !db.WritableSessionID(req.SessionID) || req.Content == "" {
-		slog.WarnContext(ctx, "missing or invalid session_id, or no content", slog.String("path", r.URL.Path))
-		http.Error(w, sessionAndContentRequired, http.StatusBadRequest)
-		return
-	}
-
-	if !validMode(req.Mode) {
-		http.Error(w, "mode must be one of "+strings.Join(knownModes(), ", "), http.StatusBadRequest)
+	// The rules of a new turn's request (turnRequestProblem), the same as Telegram's.
+	if problem := turnRequestProblem(req); problem != "" {
+		slog.WarnContext(ctx, "the request of the turn is not valid", slog.String("problem", problem), slog.String("path", r.URL.Path))
+		http.Error(w, problem, http.StatusBadRequest)
 		return
 	}
 
@@ -450,8 +442,9 @@ func (o *Orchestrator) ProcessChat(ctx context.Context, userID uuid.UUID, req Ch
 func (o *Orchestrator) ProcessChatTurn(ctx context.Context, userID uuid.UUID, req ChatRequest) (ChatTurn, error) {
 	ctx = context.WithValue(ctx, api.ParsedUserIDKey, userID)
 
-	if !db.WritableSessionID(req.SessionID) || req.Content == "" {
-		return ChatTurn{}, errors.New(sessionAndContentRequired)
+	// The rules of the chat stream (P96: Telegram did not check the button).
+	if problem := turnRequestProblem(req); problem != "" {
+		return ChatTurn{}, errors.New(problem)
 	}
 
 	// See HandleStreamChat: one turn at a time in a conversation. The caller's time

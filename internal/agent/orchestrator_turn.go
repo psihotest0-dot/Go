@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/db"
 )
 
 // errTurnNotStarted marks a failure before the model was asked: nothing of the answer was shown,
@@ -37,6 +40,21 @@ type turnResult struct {
 	// reasoning or the tool markup.
 	reply string
 	turn  *turnState
+}
+
+// turnRequestProblem is what is wrong with the request of a new turn, "" for nothing: the same
+// rules for the chat stream and Telegram (regenerate asks again a question that was stored). The
+// length of the message is checked by each of them: Telegram lets the text of a bill be longer.
+func turnRequestProblem(req ChatRequest) string {
+	// The one rule of a conversation's id (db.ValidSessionID, P97). Nothing is written into an
+	// archived conversation (P107) or one kept for the memory analysis.
+	if !db.WritableSessionID(req.SessionID) || req.Content == "" {
+		return sessionAndContentRequired
+	}
+	if !validMode(req.Mode) {
+		return "mode must be one of " + strings.Join(knownModes(), ", ")
+	}
+	return ""
 }
 
 // runTurn runs one turn after the conversation has been locked for it: the question is stored
