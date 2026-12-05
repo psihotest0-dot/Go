@@ -15,3 +15,10 @@ func TestTheLimitsCountCharacters(t *testing.T) {
 	assert.NoError(t, validateSessionID(strings.Repeat("я", maxSessionIDChars)))
 	assert.Error(t, validateSessionID(strings.Repeat("я", maxSessionIDChars+1)))
 }
+
+// P107: POST /messages writes nothing into an archived conversation or one kept for the memories.
+func TestAMessageIsNotWrittenIntoTheArchive(t *testing.T) {
+	assert.NoError(t, validateSessionID("chat-1"))
+	assert.ErrorContains(t, validateSessionID("archived:1234"), "archived conversation")
+	assert.ErrorContains(t, validateSessionID("deleted:chat-1"), "archived conversation")
+}

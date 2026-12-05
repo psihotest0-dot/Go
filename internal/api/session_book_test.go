@@ -90,6 +90,8 @@ func TestOnlyALiveCompletedFileOfTheUserIsPinned(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, bookRequest(t, a, userID, http.MethodPut, "chat-1", `{"file_id": "x"}`).Code)
 	assert.Equal(t, http.StatusBadRequest, bookRequest(t, a, userID, http.MethodPut, "chat-1", `{`).Code)
 	assert.Equal(t, http.StatusBadRequest, bookRequest(t, a, userID, http.MethodGet, db.RetiredSessionPrefix+"x", "").Code)
+	assert.Equal(t, http.StatusBadRequest, bookRequest(t, a, userID, http.MethodPut, db.ArchivedSessionPrefix+"x", `{"file_id": "x"}`).Code,
+		"no book is pinned to an archived conversation (P107)")
 	assert.Nil(t, pinnedBookOf(t, bookRequest(t, a, userID, http.MethodGet, "chat-1", "")))
 
 	mux := http.NewServeMux()

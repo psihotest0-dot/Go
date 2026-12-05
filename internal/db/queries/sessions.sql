@@ -28,3 +28,34 @@ WHERE user_id = sqlc.arg('user_id') AND session_id = sqlc.arg('session_id');
 -- Run by the periodic memory job. The prefix is the one RetiredSessionPrefix names in Go.
 -- name: PurgeRetiredMessages :execrows
 DELETE FROM messages WHERE is_analyzed AND session_id LIKE 'deleted:%';
+
+-- The archive of the conversations (migration 47, db.ArchiveSession, P107). The statements of an
+-- archiving run in one transaction with the deletes above (except the messages).
+
+-- name: MoveSessionMessages :execrows
+UPDATE messages SET session_id = sqlc.arg('archive_id')
+WHERE user_id = sqlc.arg('user_id') AND session_id = sqlc.arg('session_id');
+
+-- name: MoveSessionSummary :execrows
+UPDATE session_summaries SET session_id = sqlc.arg('archive_id')
+WHERE user_id = sqlc.arg('user_id') AND session_id = sqlc.arg('session_id');
+
+-- name: CreateArchivedSession :exec
+INSERT INTO archived_sessions (user_id, session_id, original_session_id, name)
+VALUES ($1, $2, $3, $4);
+
+-- name: DeleteArchivedSession :execrows
+DELETE FROM archived_sessions WHERE user_id = $1 AND session_id = $2;
+
+-- The archive of a user, newest first: what the list of the app shows of each conversation.
+-- name: ListArchivedSessions :many
+SELECT a.session_id, a.original_session_id, a.name, a.archived_at,
+       (SELECT count(*) FROM messages m WHERE m.user_id = a.user_id AND m.session_id = a.session_id)::bigint AS messages,
+       COALESCE((SELECT left(m.content, sqlc.arg('preview_chars')::int) FROM messages m
+                 WHERE m.user_id = a.user_id AND m.session_id = a.session_id AND m.role = 'user'
+                 ORDER BY m.created_at, m.id LIMIT 1), '')::text AS first_message,
+       COALESCE((SELECT max(m.created_at) FROM messages m WHERE m.user_id = a.user_id AND m.session_id = a.session_id), a.archived_at)::timestamptz AS last_message_at
+FROM archived_sessions a
+WHERE a.user_id = sqlc.arg('user_id')
+ORDER BY a.archived_at DESC, a.session_id
+LIMIT sqlc.arg('row_limit');

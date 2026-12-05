@@ -16,10 +16,14 @@ import (
 // carry the user:
 //
 //	DELETE /chat/sessions/{id}  delete the conversation (204; also when there is none)
+//	POST   /chat/sessions/{id}/archive  put the conversation in the archive (archive.go)
+//	GET    /chat/archive        the archived conversations (archive.go)
 //	GET    /telegram/sessions   the Telegram conversations of the user
 //	GET, PUT, DELETE /chat/sessions/{id}/book  the book the conversation is pinned to (session_book.go)
 func (a *API) RegisterSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /chat/sessions/{id}", a.DeleteSessionHandler)
+	mux.HandleFunc("POST /chat/sessions/{id}/archive", a.ArchiveSessionHandler)
+	mux.HandleFunc("GET /chat/archive", a.ListArchiveHandler)
 	mux.HandleFunc("GET /telegram/sessions", a.ListTelegramSessionsHandler)
 	a.registerSessionBookRoutes(mux)
 }

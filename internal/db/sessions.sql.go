@@ -7,9 +7,49 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const createArchivedSession = `-- name: CreateArchivedSession :exec
+INSERT INTO archived_sessions (user_id, session_id, original_session_id, name)
+VALUES ($1, $2, $3, $4)
+`
+
+type CreateArchivedSessionParams struct {
+	UserID            uuid.UUID `json:"user_id"`
+	SessionID         string    `json:"session_id"`
+	OriginalSessionID string    `json:"original_session_id"`
+	Name              string    `json:"name"`
+}
+
+func (q *Queries) CreateArchivedSession(ctx context.Context, arg CreateArchivedSessionParams) error {
+	_, err := q.db.ExecContext(ctx, createArchivedSession,
+		arg.UserID,
+		arg.SessionID,
+		arg.OriginalSessionID,
+		arg.Name,
+	)
+	return err
+}
+
+const deleteArchivedSession = `-- name: DeleteArchivedSession :execrows
+DELETE FROM archived_sessions WHERE user_id = $1 AND session_id = $2
+`
+
+type DeleteArchivedSessionParams struct {
+	UserID    uuid.UUID `json:"user_id"`
+	SessionID string    `json:"session_id"`
+}
+
+func (q *Queries) DeleteArchivedSession(ctx context.Context, arg DeleteArchivedSessionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteArchivedSession, arg.UserID, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
 
 const deleteSessionAttachments = `-- name: DeleteSessionAttachments :execrows
 
@@ -84,6 +124,108 @@ type DeleteSessionTracesParams struct {
 
 func (q *Queries) DeleteSessionTraces(ctx context.Context, arg DeleteSessionTracesParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteSessionTraces, arg.UserID, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const listArchivedSessions = `-- name: ListArchivedSessions :many
+SELECT a.session_id, a.original_session_id, a.name, a.archived_at,
+       (SELECT count(*) FROM messages m WHERE m.user_id = a.user_id AND m.session_id = a.session_id)::bigint AS messages,
+       COALESCE((SELECT left(m.content, $1::int) FROM messages m
+                 WHERE m.user_id = a.user_id AND m.session_id = a.session_id AND m.role = 'user'
+                 ORDER BY m.created_at, m.id LIMIT 1), '')::text AS first_message,
+       COALESCE((SELECT max(m.created_at) FROM messages m WHERE m.user_id = a.user_id AND m.session_id = a.session_id), a.archived_at)::timestamptz AS last_message_at
+FROM archived_sessions a
+WHERE a.user_id = $2
+ORDER BY a.archived_at DESC, a.session_id
+LIMIT $3
+`
+
+type ListArchivedSessionsParams struct {
+	PreviewChars int32     `json:"preview_chars"`
+	UserID       uuid.UUID `json:"user_id"`
+	RowLimit     int32     `json:"row_limit"`
+}
+
+type ListArchivedSessionsRow struct {
+	SessionID         string    `json:"session_id"`
+	OriginalSessionID string    `json:"original_session_id"`
+	Name              string    `json:"name"`
+	ArchivedAt        time.Time `json:"archived_at"`
+	Messages          int64     `json:"messages"`
+	FirstMessage      string    `json:"first_message"`
+	LastMessageAt     time.Time `json:"last_message_at"`
+}
+
+// The archive of a user, newest first: what the list of the app shows of each conversation.
+func (q *Queries) ListArchivedSessions(ctx context.Context, arg ListArchivedSessionsParams) ([]ListArchivedSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listArchivedSessions, arg.PreviewChars, arg.UserID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListArchivedSessionsRow{}
+	for rows.Next() {
+		var i ListArchivedSessionsRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.OriginalSessionID,
+			&i.Name,
+			&i.ArchivedAt,
+			&i.Messages,
+			&i.FirstMessage,
+			&i.LastMessageAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const moveSessionMessages = `-- name: MoveSessionMessages :execrows
+
+UPDATE messages SET session_id = $1
+WHERE user_id = $2 AND session_id = $3
+`
+
+type MoveSessionMessagesParams struct {
+	ArchiveID string    `json:"archive_id"`
+	UserID    uuid.UUID `json:"user_id"`
+	SessionID string    `json:"session_id"`
+}
+
+// The archive of the conversations (migration 47, db.ArchiveSession, P107). The statements of an
+// archiving run in one transaction with the deletes above (except the messages).
+func (q *Queries) MoveSessionMessages(ctx context.Context, arg MoveSessionMessagesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, moveSessionMessages, arg.ArchiveID, arg.UserID, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const moveSessionSummary = `-- name: MoveSessionSummary :execrows
+UPDATE session_summaries SET session_id = $1
+WHERE user_id = $2 AND session_id = $3
+`
+
+type MoveSessionSummaryParams struct {
+	ArchiveID string    `json:"archive_id"`
+	UserID    uuid.UUID `json:"user_id"`
+	SessionID string    `json:"session_id"`
+}
+
+func (q *Queries) MoveSessionSummary(ctx context.Context, arg MoveSessionSummaryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, moveSessionSummary, arg.ArchiveID, arg.UserID, arg.SessionID)
 	if err != nil {
 		return 0, err
 	}

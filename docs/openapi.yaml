@@ -1141,12 +1141,14 @@ paths:
         before the chat was deleted still becomes a memory. A session that does not exist is
         not an error (204). A chat turn still being generated in the session may write its
         answer after the deletion, so clients should not delete while one runs.
+        The archived id of a conversation (`archive_id` of `GET /chat/archive`) is deleted the
+        same way, with its row of the archive ("Изтрий завинаги" of the archive).
       parameters:
       - name: id
         in: path
         required: true
-        description: The session id, 1 to 128 characters without control characters. Ids that
-          start with `deleted:` are refused.
+        description: The session id, 1 to 128 characters without control characters, or an
+          archived id (`archived:...`). Ids that start with `deleted:` are refused.
         schema:
           type: string
           minLength: 1
@@ -1228,6 +1230,80 @@ paths:
       responses:
         '204':
           description: Unpinned (or none was pinned)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /chat/sessions/{id}/archive:
+    post:
+      summary: Put a conversation in the archive
+      description: |
+        "Изтрий" of the app (P107): the messages and the rolling summary of the conversation move
+        to an id of their own, `archived:<uuid>`, which `GET /chat/archive` lists with the name
+        sent here; their messages are read with `GET /messages?session_id=<archive_id>`. The
+        conversation starts empty under its old id (the one shared with Telegram keeps working).
+        The attached files, the agent traces, the task plans and the pinned book are removed, as
+        by `DELETE /chat/sessions/{id}`. The memories are not touched. Nothing is written into an
+        archived conversation (`/chat/stream`, `/chat/regenerate` and `POST /messages` refuse its
+        id). A conversation without messages is not archived (`archived: false`). Clients should
+        not archive while a chat turn runs in the conversation.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: The session id, 1 to 128 characters without control characters. Ids that
+          start with `deleted:` or `archived:` are refused.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArchiveSessionRequest'
+      responses:
+        '200':
+          description: The conversation is archived, or had no messages to archive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArchiveSessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          description: The body is larger than the limit of a JSON body
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /chat/archive:
+    get:
+      summary: The archived conversations of the user
+      description: |
+        Newest first. Each one has the name it was archived with, the session it came from, how
+        many messages it has, when the last was written, and the start of the first message of
+        the person. "Изтрий завинаги" of one is `DELETE /chat/sessions/{archive_id}`.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      - name: limit
+        in: query
+        required: false
+        description: At most this many (default 100; more than 500 is cut to 500).
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: The archive, possibly empty
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArchiveList'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2146,6 +2222,69 @@ components:
           nullable: true
           oneOf:
           - $ref: '#/components/schemas/SessionBook'
+    ArchiveSessionRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          description: The name the app showed for the conversation; kept on one line, at most 80
+            characters (longer is cut). May be empty.
+    ArchiveSessionResponse:
+      type: object
+      required:
+      - archived
+      - messages
+      properties:
+        archived:
+          type: boolean
+          description: false when the conversation had no messages (nothing was archived)
+        archive_id:
+          type: string
+          description: The id of the archived conversation, `archived:<uuid>`; absent when nothing
+            was archived.
+        messages:
+          type: integer
+          format: int64
+          description: How many messages were archived.
+    ArchivedConversation:
+      type: object
+      required:
+      - archive_id
+      - name
+      - original_session_id
+      - archived_at
+      - last_message_at
+      - messages
+      - first_message
+      properties:
+        archive_id:
+          type: string
+        name:
+          type: string
+        original_session_id:
+          type: string
+          description: The session it was archived from (`tg-...` for the one shared with Telegram).
+        archived_at:
+          type: string
+          format: date-time
+        last_message_at:
+          type: string
+          format: date-time
+        messages:
+          type: integer
+          format: int64
+        first_message:
+          type: string
+          description: The first 160 characters of the first message of the person; empty when none.
+    ArchiveList:
+      type: object
+      required:
+      - conversations
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArchivedConversation'
     PinSessionBookRequest:
       type: object
       required:

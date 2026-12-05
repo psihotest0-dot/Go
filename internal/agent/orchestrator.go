@@ -37,11 +37,12 @@ var persistTimeout = 30 * time.Second
 // client ends it sooner; storing the answer has its own persistTimeout.
 const chatRequestTimeout = 5 * time.Minute
 
-// The answers to a chat request without a valid conversation id (db.ValidSessionID: 1 to 128
-// characters, not only spaces, no control character) or without content.
+// The answers to a chat request without a valid conversation id (db.WritableSessionID: 1 to 128
+// characters, not only spaces, no control character, not archived or kept for the memory
+// analysis) or without content.
 const (
-	sessionAndContentRequired = "session_id (1 to 128 characters, no control characters) and content are required"
-	sessionIDRequired         = "session_id (1 to 128 characters, no control characters) is required"
+	sessionAndContentRequired = "session_id (1 to 128 characters, no control characters, not archived) and content are required"
+	sessionIDRequired         = "session_id (1 to 128 characters, no control characters, not archived) is required"
 )
 
 // Orchestrator orchestrates the main agent pipeline.
@@ -208,7 +209,8 @@ func (o *Orchestrator) HandleStreamChat(w http.ResponseWriter, r *http.Request) 
 
 	// The one rule of a conversation's id (db.ValidSessionID, P97): before, the chat took any
 	// id that was not empty, the other endpoints at most 128 characters without control ones.
-	if !db.ValidSessionID(req.SessionID) || req.Content == "" {
+	// Nothing is written into an archived conversation (P107) or one kept for the memory analysis.
+	if !db.WritableSessionID(req.SessionID) || req.Content == "" {
 		slog.WarnContext(ctx, "missing or invalid session_id, or no content", slog.String("path", r.URL.Path))
 		http.Error(w, sessionAndContentRequired, http.StatusBadRequest)
 		return
@@ -340,7 +342,7 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if !db.ValidSessionID(regenReq.SessionID) {
+	if !db.WritableSessionID(regenReq.SessionID) {
 		slog.WarnContext(ctx, "missing or invalid session_id", slog.String("path", r.URL.Path))
 		http.Error(w, sessionIDRequired, http.StatusBadRequest)
 		return
@@ -519,7 +521,7 @@ func (o *Orchestrator) ProcessChatTurn(ctx context.Context, userID uuid.UUID, re
 	// nothing (the code review of 2026-11-27).
 	ctx = WithLLMChoice(ctx, req.UsePaid)
 
-	if !db.ValidSessionID(req.SessionID) || req.Content == "" {
+	if !db.WritableSessionID(req.SessionID) || req.Content == "" {
 		return ChatTurn{}, errors.New(sessionAndContentRequired)
 	}
 

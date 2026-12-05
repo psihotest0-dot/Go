@@ -104,13 +104,17 @@ func validateContent(content string) error {
 	return nil
 }
 
-// validateSessionID rejects session keys that db.ValidSessionID does not take.
+// validateSessionID rejects session keys that db.ValidSessionID does not take, and those of a
+// conversation that gets no new messages (archived or kept for the memory analysis, P107).
 func validateSessionID(sessionID string) error {
 	if strings.TrimSpace(sessionID) == "" {
 		return errors.New("session_id is required")
 	}
 	if !db.ValidSessionID(sessionID) {
 		return fmt.Errorf("session_id must be at most %d characters, without control characters", maxSessionIDChars)
+	}
+	if !db.WritableSessionID(sessionID) {
+		return errors.New("session_id names an archived conversation, which gets no new messages")
 	}
 	return nil
 }

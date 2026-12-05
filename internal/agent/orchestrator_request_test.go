@@ -77,6 +77,7 @@ func TestHandleRegenerateRejectsMalformedBody(t *testing.T) {
 
 // P97: the chat, the regeneration and a Telegram turn take a conversation's id by the one rule of
 // db.ValidSessionID, as the other endpoints do; before, any id that was not empty went through.
+// P107: nothing is written into an archived conversation or one kept for the memory analysis.
 func TestTheChatTakesTheConversationIDByTheOneRule(t *testing.T) {
 	bad := map[string]string{
 		"empty":           "",
@@ -84,6 +85,8 @@ func TestTheChatTakesTheConversationIDByTheOneRule(t *testing.T) {
 		"control":         "a\u0001b",
 		"129 characters":  strings.Repeat("я", 129),
 		"new line inside": "a\nb",
+		"archived":        "archived:3f2c",
+		"retired":         "deleted:chat",
 	}
 	for name, id := range bad {
 		t.Run(name, func(t *testing.T) {
