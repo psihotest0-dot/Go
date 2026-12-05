@@ -67,8 +67,11 @@ UPDATE ingested_files SET category = $2, manual_override = true, updated_at = NO
 -- name: UpdateIngestedFileCategoryAuto :exec
 UPDATE ingested_files SET category = $2, updated_at = NOW() WHERE id = $1 AND manual_override = false;
 
+-- Without the vectors: no caller needs them, and they are most of the bytes (P89; the
+-- biggest book, 7917 chunks: 190 ms with them, 24 ms without).
 -- name: GetDocumentChunksByFile :many
-SELECT c.* FROM document_chunks c
+SELECT c.id, c.file_id, c.user_id, c.chunk_index, c.text, c.created_at, c.chunk_type, c.metadata, c.embedding_model
+FROM document_chunks c
 JOIN ingested_files f ON c.file_id = f.id
 WHERE c.file_id = $1 AND c.user_id = $2 AND f.deleted_at IS NULL
 ORDER BY c.chunk_index ASC;

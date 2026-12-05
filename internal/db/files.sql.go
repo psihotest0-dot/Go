@@ -250,7 +250,8 @@ func (q *Queries) GetChunksForReembedding(ctx context.Context, arg GetChunksForR
 }
 
 const getDocumentChunksByFile = `-- name: GetDocumentChunksByFile :many
-SELECT c.id, c.file_id, c.user_id, c.chunk_index, c.text, c.embedding, c.created_at, c.chunk_type, c.metadata, c.embedding_model FROM document_chunks c
+SELECT c.id, c.file_id, c.user_id, c.chunk_index, c.text, c.created_at, c.chunk_type, c.metadata, c.embedding_model
+FROM document_chunks c
 JOIN ingested_files f ON c.file_id = f.id
 WHERE c.file_id = $1 AND c.user_id = $2 AND f.deleted_at IS NULL
 ORDER BY c.chunk_index ASC
@@ -261,22 +262,35 @@ type GetDocumentChunksByFileParams struct {
 	UserID uuid.UUID `json:"user_id"`
 }
 
-func (q *Queries) GetDocumentChunksByFile(ctx context.Context, arg GetDocumentChunksByFileParams) ([]DocumentChunk, error) {
+type GetDocumentChunksByFileRow struct {
+	ID             uuid.UUID       `json:"id"`
+	FileID         uuid.UUID       `json:"file_id"`
+	UserID         uuid.UUID       `json:"user_id"`
+	ChunkIndex     int32           `json:"chunk_index"`
+	Text           string          `json:"text"`
+	CreatedAt      sql.NullTime    `json:"created_at"`
+	ChunkType      string          `json:"chunk_type"`
+	Metadata       json.RawMessage `json:"metadata"`
+	EmbeddingModel sql.NullString  `json:"embedding_model"`
+}
+
+// Without the vectors: no caller needs them, and they are most of the bytes (P89; the
+// biggest book, 7917 chunks: 190 ms with them, 24 ms without).
+func (q *Queries) GetDocumentChunksByFile(ctx context.Context, arg GetDocumentChunksByFileParams) ([]GetDocumentChunksByFileRow, error) {
 	rows, err := q.db.QueryContext(ctx, getDocumentChunksByFile, arg.FileID, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []DocumentChunk{}
+	items := []GetDocumentChunksByFileRow{}
 	for rows.Next() {
-		var i DocumentChunk
+		var i GetDocumentChunksByFileRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.FileID,
 			&i.UserID,
 			&i.ChunkIndex,
 			&i.Text,
-			&i.Embedding,
 			&i.CreatedAt,
 			&i.ChunkType,
 			&i.Metadata,
