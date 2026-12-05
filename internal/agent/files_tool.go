@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"strings"
 	"unicode/utf8"
 
@@ -12,6 +13,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/proposals"
+	"go-monolith/internal/retrieval"
 	"go-monolith/internal/userfiles"
 	"go-monolith/metrics"
 )
@@ -159,7 +161,53 @@ func (r *DefaultToolRegistry) executeFilesUnlock() (interface{}, error) {
 	}, nil
 }
 
-func (r *DefaultToolRegistry) executeListFiles(userID uuid.UUID) (interface{}, error) {
+// The library is another place (P110). "Прочети двата ми файла с бележки…" (the live check of
+// 2026-12-05; the two notes were documents of the library): the model called list_documents and
+// saw them, then the file tools of its own folder - read_file twice, "no file with this name",
+// list_files, "no files yet" - and answered that it saw nothing and the person should attach the
+// files. So a read_file that finds nothing, and a list_files of an empty folder, say what the
+// library holds that fits: the document of that name, or how many there are and how to read them.
+// Only the result of the tool changes: the model decides.
+
+// maxLibraryHintNames bounds the documents a hint names.
+const maxLibraryHintNames = 3
+
+// libraryElsewhere is the sentence that points from the folder to the library: the documents
+// whose name holds every word of name (without its extension), or how many documents there are;
+// "" when the library has none (or cannot be read: the hint is only a help).
+func (r *DefaultToolRegistry) libraryElsewhere(ctx context.Context, userID uuid.UUID, name string) string {
+	if r.db == nil {
+		return ""
+	}
+	rows, err := r.db.Queries.GetIngestedFiles(ctx, userID)
+	if err != nil {
+		slog.WarnContext(ctx, "the library could not be listed for a hint of the file tools", "error", err)
+		return ""
+	}
+	var docs []retrieval.NamedFile
+	for _, row := range rows {
+		if row.Status == "completed" {
+			docs = append(docs, retrieval.NamedFile{ID: row.ID, Name: row.FileName})
+		}
+	}
+	if len(docs) == 0 {
+		return ""
+	}
+	if title := strings.TrimSuffix(name, path.Ext(name)); strings.TrimSpace(title) != "" {
+		if named := retrieval.MatchFilesLike(docs, title); len(named) > 0 && len(named) <= maxLibraryHintNames {
+			quoted := make([]string, 0, len(named))
+			for _, d := range named {
+				quoted = append(quoted, "„"+d.Name+"“")
+			}
+			return " But the user's library has " + strings.Join(quoted, ", ") + ": a document of the library, not a file of your folder. " +
+				"Read it with " + searchDocumentsTool + "."
+		}
+	}
+	return fmt.Sprintf(" The user's library of books and documents is another place: it has %d document(s); "+
+		"if the user means one of them, %s names them and %s reads them.", len(docs), listDocumentsTool, searchDocumentsTool)
+}
+
+func (r *DefaultToolRegistry) executeListFiles(ctx context.Context, userID uuid.UUID) (interface{}, error) {
 	list, err := r.files.List(userID)
 	if err != nil {
 		fileOp("list", "failed")
@@ -172,7 +220,7 @@ func (r *DefaultToolRegistry) executeListFiles(userID uuid.UUID) (interface{}, e
 	}
 	result := map[string]interface{}{"status": "success", "count": len(files), "files": files}
 	if len(files) == 0 {
-		result["message"] = "There are no files yet."
+		result["message"] = "There are no files yet." + r.libraryElsewhere(ctx, userID, "")
 	} else {
 		// 2 of 8 turns of "open list.txt and tell me what is in it" ended here, with the answer
 		// made up from the names: the listing says nothing about the text.
@@ -200,7 +248,7 @@ func (r *DefaultToolRegistry) executeReadFile(ctx context.Context, userID uuid.U
 		fileOp("read", "not_found")
 		return map[string]interface{}{
 			"status":  statusNotFound,
-			"message": "No file with this name. Files: " + r.fileNames(userID),
+			"message": "No file with this name. Files: " + r.fileNames(userID) + r.libraryElsewhere(ctx, userID, name),
 		}, nil
 	default:
 		fileOp("read", "failed")

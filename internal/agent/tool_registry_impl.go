@@ -124,7 +124,7 @@ func (r *DefaultToolRegistry) ExecuteTool(ctx context.Context, name string, args
 		case filesStubTool:
 			return r.executeFilesUnlock()
 		case listFilesTool:
-			return r.executeListFiles(userID)
+			return r.executeListFiles(ctx, userID)
 		case readFileTool:
 			return r.executeReadFile(ctx, userID, args)
 		case writeFileTool:
