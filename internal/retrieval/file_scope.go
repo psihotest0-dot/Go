@@ -65,13 +65,19 @@ func distinctiveTitle(title string) bool {
 	return strings.IndexFunc(title, unicode.IsDigit) >= 0
 }
 
-// matchNamedFile returns the file that texts (the user's message, the search query)
-// name: the whole file name with its extension ("CLBSV2.pdf"), or its title as
-// separate words when the text says "file"/"book" (or the title holds a digit). Of several
-// matches the one with the longest name wins; two different files with equally long
-// names make the question ambiguous and nothing is returned. files come newest first,
-// so of two copies with the same name the newer one is taken.
-func matchNamedFile(files []NamedFile, texts ...string) (NamedFile, bool) {
+// maxNamedFiles: a message that names more files than this is a list of them, not a question
+// about them; the whole library is searched.
+const maxNamedFiles = 4
+
+// matchNamedFiles returns the files that texts (the user's message, the search query) name:
+// the whole file name with its extension ("CLBSV2.pdf"), or its title as separate words when the
+// text says "file"/"book" (or the title holds a digit). A title that is part of another file's
+// name is not one ("Docker Cookbook" in "Docker Cookbook Second Edition"); files come newest first,
+// so of two copies with the same name the newer one is taken. Two different files are both
+// returned: "„Стоицизъм - бележки“ и „Епикурейство - бележки“" (P111, 2026-12-05) means both,
+// and the longer of the two names had won alone, so every search of the turn stayed in the
+// notes on Epicureanism and the answers said the notes on Stoicism held nothing.
+func matchNamedFiles(files []NamedFile, texts ...string) []NamedFile {
 	var hay []string
 	saysFile := false
 	for _, t := range texts {
@@ -83,7 +89,7 @@ func matchNamedFile(files []NamedFile, texts ...string) (NamedFile, bool) {
 		saysFile = saysFile || fileWord.MatchString(t)
 	}
 	if len(hay) == 0 {
-		return NamedFile{}, false
+		return nil
 	}
 
 	fulls := make([]string, len(files))
@@ -102,8 +108,11 @@ func matchNamedFile(files []NamedFile, texts ...string) (NamedFile, bool) {
 		return false
 	}
 
-	var best NamedFile
-	bestTitle, bestRunes, ambiguous := "", 0, false
+	type match struct {
+		file  NamedFile
+		title string
+	}
+	var matches []match
 	for i, f := range files {
 		full, title := foldName(f.Name), foldName(fileTitle(f.Name))
 		if utf8.RuneCountInString(title) < minNamedFileRunes {
@@ -121,21 +130,35 @@ func matchNamedFile(files []NamedFile, texts ...string) (NamedFile, bool) {
 				break
 			}
 		}
-		if matched == "" {
-			continue
-		}
-		n := utf8.RuneCountInString(matched)
-		switch {
-		case n > bestRunes:
-			best, bestTitle, bestRunes, ambiguous = f, title, n, false
-		case n == bestRunes && title != bestTitle:
-			ambiguous = true
+		if matched != "" {
+			matches = append(matches, match{f, title})
 		}
 	}
-	if bestRunes == 0 || ambiguous {
-		return NamedFile{}, false
+
+	// A title inside another name was never a match (partOfAnotherName); of two copies of one
+	// name the newer is kept.
+	var out []NamedFile
+	seen := map[string]bool{}
+	for _, m := range matches {
+		if !seen[m.title] {
+			seen[m.title] = true
+			out = append(out, m.file)
+		}
 	}
-	return best, true
+	return out
+}
+
+// namedIn returns the files of named whose title text holds by itself, as words: the query of
+// the model that picks one of the files the message named (its whole name holds the title too).
+func namedIn(named []NamedFile, text string) []NamedFile {
+	hay := " " + foldName(text) + " "
+	var out []NamedFile
+	for _, f := range named {
+		if strings.Contains(hay, " "+foldName(fileTitle(f.Name))+" ") {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func truncateRunes(s string, max int) string {
@@ -145,14 +168,15 @@ func truncateRunes(s string, max int) string {
 	return string([]rune(s)[:max])
 }
 
-// FileNamedIn returns the file of the user's library that texts name, if exactly one
-// is named (see matchNamedFile). A failure to read the list is not an error of the
+// FilesNamedIn returns the files of the user's library that the message and the query of a
+// search name (see matchNamedFiles): when the query names one of them by itself, that one; none
+// when more than maxNamedFiles are named. A failure to read the list is not an error of the
 // search: the caller searches the whole library as before.
-func (s *RetrievalService) FileNamedIn(ctx context.Context, userID uuid.UUID, texts ...string) (NamedFile, bool) {
+func (s *RetrievalService) FilesNamedIn(ctx context.Context, userID uuid.UUID, message, query string) []NamedFile {
 	rows, err := s.db.Queries.GetIngestedFiles(ctx, userID)
 	if err != nil {
 		slog.WarnContext(ctx, "could not list the files to see whether the question names one", "error", err)
-		return NamedFile{}, false
+		return nil
 	}
 	files := make([]NamedFile, 0, len(rows))
 	for _, r := range rows {
@@ -160,7 +184,22 @@ func (s *RetrievalService) FileNamedIn(ctx context.Context, userID uuid.UUID, te
 			files = append(files, NamedFile{ID: r.ID, Name: r.FileName})
 		}
 	}
-	return matchNamedFile(files, texts...)
+	return pickNamedFiles(matchNamedFiles(files, message, query), query)
+}
+
+// pickNamedFiles narrows the files named to the one the query names by itself, if it names
+// exactly one ("Стоицизъм - бележки страсти" after a message that named two files), and gives
+// none for more than maxNamedFiles.
+func pickNamedFiles(named []NamedFile, query string) []NamedFile {
+	if len(named) > 1 {
+		if one := namedIn(named, query); len(one) == 1 {
+			return one
+		}
+	}
+	if len(named) > maxNamedFiles {
+		return nil
+	}
+	return named
 }
 
 // minWordPrefixRunes: a word of a name looked for this long or longer also matches a longer word

@@ -585,6 +585,25 @@ func mergePassages(limit int, lists ...[]retrieval.SearchResult) []retrieval.Sea
 	return merged
 }
 
+// inTurns takes the best passage of each list in turn, then the second of each, and so on, up to
+// limit: the passages of several files a message named, each file in the answer (P111).
+func inTurns(limit int, lists ...[]retrieval.SearchResult) []retrieval.SearchResult {
+	var out []retrieval.SearchResult
+	for i := 0; len(out) < limit; i++ {
+		took := false
+		for _, list := range lists {
+			if i < len(list) && len(out) < limit {
+				out = append(out, list[i])
+				took = true
+			}
+		}
+		if !took {
+			break
+		}
+	}
+	return out
+}
+
 // attachedCodeSubject is the subject of the attached file of code a query only names (codeSubject),
 // or "".
 func (r *DefaultToolRegistry) attachedCodeSubject(ctx context.Context, userID uuid.UUID, query string) string {
@@ -624,13 +643,16 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	// keeps at most two passages of a file and fills the answer with the nearest ones of
 	// other books, which then also showed up as sources (2026-11-15: 2 passages of the
 	// file, 6 of Freud, a cookbook and a book about vitamin B12).
-	scope, scoped := r.retrieval.FileNamedIn(ctx, userID, currentQuery(ctx), query)
+	// A message that names two files ("„Стоицизъм - бележки“ и „Епикурейство - бележки“")
+	// searches both, a few passages of each (P111), unless the query names one of them.
+	scope := r.retrieval.FilesNamedIn(ctx, userID, currentQuery(ctx), query)
+	scoped := len(scope) > 0
 	// A conversation pinned to a book searches the book (session_book.go); a message that names
 	// another file searches that one, as asked. "А какво още има в нея?" still goes to the book of
 	// the earlier answer (named), which here is the pinned one or the one named before.
 	named := scoped
 	if book, pinned := turnFrom(ctx).pinnedBook(); pinned && !scoped {
-		scope, scoped = book, true
+		scope, scoped = []retrieval.NamedFile{book}, true
 	}
 
 	// The first search of an explanation from the library is the dossier of the code (explain.go);
@@ -658,14 +680,24 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 
 	limit := searchLimitArg(args, maxDocumentSearchResults)
 
-	search := func(q string) ([]retrieval.SearchResult, error) {
-		if scoped {
-			return r.retrieval.SearchFileChunks(ctx, userID, scope.ID, q, limit)
+	// search gives the passages of each file searched, or of the library: one list.
+	search := func(q string) ([][]retrieval.SearchResult, error) {
+		if !scoped {
+			list, err := r.retrieval.SearchRawChunks(ctx, userID, q, limit)
+			return [][]retrieval.SearchResult{list}, err
 		}
-		return r.retrieval.SearchRawChunks(ctx, userID, q, limit)
+		lists := make([][]retrieval.SearchResult, 0, len(scope))
+		for _, file := range scope {
+			list, err := r.retrieval.SearchFileChunks(ctx, userID, file.ID, q, limit)
+			if err != nil {
+				return nil, err
+			}
+			lists = append(lists, list)
+		}
+		return lists, nil
 	}
 
-	results, err := search(query)
+	lists, err := search(query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search documents: %w", err)
 	}
@@ -677,9 +709,13 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 		if err != nil {
 			slog.WarnContext(ctx, "the English search of search_documents failed, using the first one", "error", err)
 		} else {
-			results = mergePassages(limit, results, second)
+			for i := range lists {
+				lists[i] = mergePassages(limit, lists[i], second[i])
+			}
 		}
 	}
+	// Several files named: the best passage of each in turn (P111).
+	results := inTurns(limit, lists...)
 	results, earlier := r.withEarlierAnswer(ctx, userID, query, named, limit, results)
 	if len(results) > 0 || len(earlier) > 0 {
 		turnFrom(ctx).markExternal(sourceSearchDocuments)
@@ -720,10 +756,17 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	if len(earlier) > 0 {
 		out["note"] = earlierPassagesNote
 	}
-	if scoped {
+	switch {
+	case len(scope) == 1:
 		// The model should know that these are the passages of that file only, not the
 		// best ones of the library.
-		out["searched_only_in_file"] = scope.Name
+		out["searched_only_in_file"] = scope[0].Name
+	case scoped:
+		names := make([]string, 0, len(scope))
+		for _, file := range scope {
+			names = append(names, file.Name)
+		}
+		out["searched_only_in_files"] = names
 	}
 	if subjectOf != "" {
 		// The model asked for the name of a file: it should know what was searched instead.

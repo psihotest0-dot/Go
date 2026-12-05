@@ -8,6 +8,24 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// matchNamedFile is matchNamedFiles when it names exactly one file.
+func matchNamedFile(files []NamedFile, texts ...string) (NamedFile, bool) {
+	named := matchNamedFiles(files, texts...)
+	if len(named) != 1 {
+		return NamedFile{}, false
+	}
+	return named[0], true
+}
+
+// names are the names of files.
+func names(files []NamedFile) []string {
+	out := []string{}
+	for _, f := range files {
+		out = append(out, f.Name)
+	}
+	return out
+}
+
 // library returns the files newest first, as GetIngestedFiles does.
 func library(names ...string) []NamedFile {
 	files := make([]NamedFile, len(names))
@@ -81,7 +99,7 @@ func TestMatchNamedFileLooksInEveryTextAndSaysFileFromAny(t *testing.T) {
 	assert.False(t, ok, "no files")
 }
 
-func TestMatchNamedFileTakesTheLongestNameAndRefusesWhenTwoFilesAreMeant(t *testing.T) {
+func TestMatchNamedFilesKeepsEveryFileButANameInsideALongerOne(t *testing.T) {
 	t.Run("the longer name wins over a name inside it", func(t *testing.T) {
 		lib := library("Docker Cookbook Second Edition.pdf", "Docker Cookbook.pdf")
 		got, ok := matchNamedFile(lib, "във файла Docker Cookbook Second Edition")
@@ -96,10 +114,33 @@ func TestMatchNamedFileTakesTheLongestNameAndRefusesWhenTwoFilesAreMeant(t *test
 		assert.Equal(t, "Docker Cookbook.pdf", got.Name)
 	})
 
-	t.Run("two different files named with equal weight", func(t *testing.T) {
+	t.Run("two different files named: both", func(t *testing.T) {
 		lib := library("Alpha1.pdf", "Bravo1.pdf")
-		_, ok := matchNamedFile(lib, "сравни Alpha1 и Bravo1")
-		assert.False(t, ok, "which one? the whole library is searched, as before")
+		assert.Equal(t, []string{"Alpha1.pdf", "Bravo1.pdf"}, names(matchNamedFiles(lib, "сравни Alpha1 и Bravo1")))
+	})
+
+	// P111: the longer of two different names had won alone.
+	t.Run("two files of different length: both", func(t *testing.T) {
+		lib := library("Епикурейство - бележки.txt", "Стоицизъм - бележки.txt")
+		message := "В библиотеката ми са файловете „Стоицизъм - бележки“ и „Епикурейство - бележки“. Намери в тях основателите."
+		assert.Equal(t, []string{"Епикурейство - бележки.txt", "Стоицизъм - бележки.txt"}, names(matchNamedFiles(lib, message, "основател дата място")))
+
+		assert.Equal(t, []string{"Стоицизъм - бележки.txt"}, names(pickNamedFiles(matchNamedFiles(lib, message, "Стоицизъм - бележки основател"), "Стоицизъм - бележки основател")),
+			"the query names one of them by itself: that one")
+		assert.Equal(t, []string{"Стоицизъм - бележки.txt"}, names(pickNamedFiles(matchNamedFiles(lib, message, "стоицизъм_бележки.txt"), "стоицизъм_бележки.txt")),
+			"or its whole name")
+		assert.Len(t, pickNamedFiles(matchNamedFiles(lib, message, "основател дата място"), "основател дата място"), 2, "a query that names neither: both")
+		assert.Len(t, pickNamedFiles(matchNamedFiles(lib, message, "стоицизъм бележки епикурейство бележки"), "стоицизъм бележки епикурейство бележки"), 2,
+			"a query that names both: both")
+	})
+
+	t.Run("more files than a question names are a list", func(t *testing.T) {
+		lib := library("Alpha1.pdf", "Bravo1.pdf", "Charlie1.pdf", "Delta1.pdf", "Echo1.pdf")
+		four := matchNamedFiles(lib, "Alpha1, Bravo1, Charlie1 и Delta1")
+		assert.Len(t, pickNamedFiles(four, ""), maxNamedFiles)
+		five := matchNamedFiles(lib, "Alpha1, Bravo1, Charlie1, Delta1 и Echo1")
+		assert.Len(t, five, 5)
+		assert.Empty(t, pickNamedFiles(five, ""), "the whole library")
 	})
 
 	t.Run("two copies of one name: the newer one", func(t *testing.T) {

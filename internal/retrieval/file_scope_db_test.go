@@ -162,24 +162,22 @@ func TestSearchFileChunksOfAFileThatIsNotFinishedOrWasDeletedFindsNothing(t *tes
 	}
 }
 
-// FileNamedIn reads the list of the user's own files: a finished one is named, a file that is
+// FilesNamedIn reads the list of the user's own files: a finished one is named, a file that is
 // still being processed, deleted or somebody else's is not.
-func TestFileNamedInKnowsOnlyTheUsersFinishedFiles(t *testing.T) {
+func TestFilesNamedInKnowsOnlyTheUsersFinishedFiles(t *testing.T) {
 	e := newScopeEnv(t)
 	ctx := context.Background()
 	e.addFile(t, "pending-notes.pdf", "processing")
 	gone := e.addFile(t, "gone-notes.pdf", "completed")
 	require.NoError(t, e.d.Queries.SoftDeleteIngestedFile(ctx, db.SoftDeleteIngestedFileParams{ID: gone, UserID: e.user}))
 
-	got, ok := e.svc.FileNamedIn(ctx, e.user, "какво пише във файла named.pdf")
-	require.True(t, ok)
-	assert.Equal(t, "named.pdf", got.Name)
-	assert.Equal(t, e.named, got.ID)
+	got := e.svc.FilesNamedIn(ctx, e.user, "какво пише във файла named.pdf", "")
+	require.Len(t, got, 1)
+	assert.Equal(t, "named.pdf", got[0].Name)
+	assert.Equal(t, e.named, got[0].ID)
 
 	for _, text := range []string{"какво пише във файла pending-notes.pdf", "какво пише във файла gone-notes.pdf"} {
-		_, ok := e.svc.FileNamedIn(ctx, e.user, text)
-		assert.False(t, ok, text)
+		assert.Empty(t, e.svc.FilesNamedIn(ctx, e.user, text, ""), text)
 	}
-	_, ok = e.svc.FileNamedIn(ctx, uuid.New(), "какво пише във файла named.pdf")
-	assert.False(t, ok, "another user has no such file")
+	assert.Empty(t, e.svc.FilesNamedIn(ctx, uuid.New(), "какво пише във файла named.pdf", ""), "another user has no such file")
 }

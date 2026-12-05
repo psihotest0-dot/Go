@@ -80,6 +80,58 @@ func TestSearchDocumentsStaysInsideTheFileTheQuestionNames(t *testing.T) {
 	assert.Len(t, turn.foundSources(), 5)
 }
 
+// P111: a message that names two files searches both, the best passage of each in turn; the
+// longer name had won alone, and every search of the turn stayed in one of them. With the English
+// query too, both files stay. A query that names one of them by itself searches that one.
+func TestSearchDocumentsSearchesEveryFileTheMessageNames(t *testing.T) {
+	e := newToolEnv(t)
+	const question = "сравни файловете CLBSV2.pdf и freud.txt"
+	scopeLibrary(t, e, question)
+	ctx, turn := e.turn("s", false)
+	ctx = WithCurrentQuery(ctx, question)
+
+	for _, args := range []map[string]interface{}{
+		{"query": "фазите"},
+		{"query": "фазите", "query_en": "the phases"},
+	} {
+		res, err := e.reg.ExecuteTool(ctx, "search_documents", args)
+		require.NoError(t, err)
+
+		files := scopeFiles(t, res)
+		require.Len(t, files, maxDocumentSearchResults)
+		for i := 1; i < 8; i++ {
+			assert.NotEqual(t, files[i-1], files[i], "in turns: %v", files)
+		}
+		assert.ElementsMatch(t, []string{"freud.txt", "CLBSV2.pdf"}, resultMap(t, res)["searched_only_in_files"])
+		assert.NotContains(t, resultMap(t, res), "searched_only_in_file")
+	}
+	assert.NotEmpty(t, turn.foundSources())
+
+	res, err := e.reg.ExecuteTool(ctx, "search_documents", map[string]interface{}{"query": "CLBSV2 фазите"})
+	require.NoError(t, err)
+	assert.Equal(t, "CLBSV2.pdf", resultMap(t, res)["searched_only_in_file"], "the query picks one of the two")
+	for _, f := range scopeFiles(t, res) {
+		assert.Equal(t, "CLBSV2.pdf", f)
+	}
+}
+
+func TestInTurns(t *testing.T) {
+	a := []retrieval.SearchResult{{Content: "a1"}, {Content: "a2"}, {Content: "a3"}}
+	b := []retrieval.SearchResult{{Content: "b1"}}
+	contents := func(rs []retrieval.SearchResult) []string {
+		var out []string
+		for _, r := range rs {
+			out = append(out, r.Content)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"a1", "b1", "a2", "a3"}, contents(inTurns(8, a, b)))
+	assert.Equal(t, []string{"a1", "b1", "a2"}, contents(inTurns(3, a, b)))
+	assert.Equal(t, []string{"a1"}, contents(inTurns(1, a, b)))
+	assert.Equal(t, []string{"a1", "a2"}, contents(inTurns(2, a)))
+	assert.Empty(t, inTurns(8))
+}
+
 func TestSearchDocumentsSearchesTheWholeLibraryWhenNoFileIsNamed(t *testing.T) {
 	e := newToolEnv(t)
 	const question = "какво пише в книгите за фазите на пазара"
