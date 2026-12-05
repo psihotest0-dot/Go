@@ -10,6 +10,18 @@ import (
 	"go-monolith/internal/reminders"
 )
 
+// P99: the day the list of repeated bills shows for the last bill: the due day first, then the
+// bill's own day, then the day it was paid.
+func TestTheDayOfABillInTheListOfRepeatedBills(t *testing.T) {
+	due := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	issued := time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)
+	paid := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	assert.Equal(t, "срок четвъртък, 10.12.2026", oneLineDate(Bill{DueDate: &due, InvoiceDate: &issued, PaidDate: &paid}))
+	assert.Equal(t, "от вторник, 24.11.2026", oneLineDate(Bill{InvoiceDate: &issued, PaidDate: &paid}))
+	assert.Equal(t, "платена на понеделник, 30.11.2026", oneLineDate(Bill{PaidDate: &paid}))
+	assert.Equal(t, "без дата", oneLineDate(Bill{}))
+}
+
 func TestTheQuestionsAboutTheBills(t *testing.T) {
 	today := reminders.Day{Year: 2026, Month: 11, Day: 24}
 	cases := []struct {

@@ -290,6 +290,91 @@ func TestTheAccountantAnswersFromTheKeptBills(t *testing.T) {
 	assert.Contains(t, e.say(t, "кои сметки не съм платил?"), "Нямаш неплатени сметки")
 }
 
+// runLoop starts a background loop of the bills and returns its stop, which ends the loop's
+// context and fails the test when the loop does not return within five seconds.
+func runLoop(t *testing.T, loop func(context.Context)) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		loop(ctx)
+	}()
+	stopped := false
+	stop = func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("the loop did not stop when its context ended")
+		}
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+// P99: the loop of the monthly report (RunReports) makes its first pass at once, sends the report
+// once and ends with its context; only ReportPass was tested.
+func TestTheLoopOfTheMonthlyReport(t *testing.T) {
+	e := newBillEnv(t)
+	phone := bills.Fields{IsBill: true, Issuer: "Beispiel Mobil", Kind: "phone_internet", Amount: "47,18", InvoiceDate: "12.11.2026", DueDate: "19.11.2026", Payment: bills.DirectDebit, Repeat: "monthly"}
+	e.keepBill(t, phone, "a.pdf")
+	bills.SetClock(e.svc, func() time.Time { return time.Date(2026, 12, 1, 9, 5, 0, 0, reminders.Location()) })
+
+	reports := func() int { // no require: Eventually calls it on a goroutine of its own
+		msgs, err := e.db.Queries.GetMessagesBySession(context.Background(), db.GetMessagesBySessionParams{UserID: e.userID, SessionID: e.session, Limit: 50})
+		if err != nil {
+			return -1
+		}
+		n := 0
+		for _, m := range msgs {
+			if strings.HasPrefix(m.Content, "📊 Сметките за ноември 2026") {
+				n++
+			}
+		}
+		return n
+	}
+	stop := runLoop(t, func(ctx context.Context) {
+		e.svc.RunReports(ctx, func(context.Context, uuid.UUID, string, string) {})
+	})
+	require.Eventually(t, func() bool { return reports() == 1 }, 5*time.Second, 20*time.Millisecond)
+	stop()
+	assert.Equal(t, 1, reports())
+}
+
+// P99: the loop of the standing bills (RunStanding) writes the payments that are due and forgets the
+// proposals nobody answered for a week, at once, and ends with its context.
+func TestTheLoopOfTheStandingBills(t *testing.T) {
+	e := newBillEnv(t)
+	ctx := context.Background()
+	e.keptStandingWithPayment(t)
+	other := e.session + "-2"
+	e.readsStanding(t, bills.StandingFields{Kind: "rent", Summary: "Наем"})
+	require.Contains(t, (&taskRunEnv{attachmentEnv: e.attachmentEnv, o: e.o}).say(t, other, "запиши че всеки месец на 5-ти плащам наем 550 евро"), "Постоянна сметка:")
+	// Said back more than a week before the clock of the service (25.11.2026, e.at).
+	_, err := e.db.SqlDB.Exec(`UPDATE standing_bills SET created_at = $2 WHERE user_id = $1 AND status = 'proposed'`,
+		e.userID, time.Date(2026, 11, 17, 12, 0, 0, 0, reminders.Location()))
+	require.NoError(t, err)
+
+	stop := runLoop(t, e.svc.RunStanding)
+	// No require inside: Eventually runs the condition on a goroutine of its own.
+	require.Eventually(t, func() bool {
+		var payments int
+		if err := e.db.SqlDB.QueryRow(`SELECT count(*) FROM bills WHERE user_id = $1 AND file_hash LIKE 'standing:%'`, e.userID).Scan(&payments); err != nil {
+			return false
+		}
+		waiting, err := e.svc.ProposedStanding(ctx, e.userID, other)
+		return err == nil && payments == 1 && waiting == nil
+	}, 5*time.Second, 20*time.Millisecond, "the payment of the 28th is written and the old proposal is gone")
+	stop()
+	payments, _ := e.standingPayments(t)
+	assert.Equal(t, 1, payments)
+}
+
 func TestTheAccountantWithoutBills(t *testing.T) {
 	e := newBillEnv(t)
 	assert.Contains(t, e.say(t, "колко са ми сметките този месец?"), "Още нямаш записани сметки")
@@ -425,6 +510,32 @@ func TestAStandingBillHasALastDay(t *testing.T) {
 	assert.Contains(t, e.say(t, "колко са месечните и годишните плащания?"), "240,00 €")
 	bills.SetClock(e.svc, func() time.Time { return time.Date(2028, 7, 1, 12, 0, 0, 0, reminders.Location()) })
 	assert.Contains(t, e.say(t, "колко са месечните и годишните плащания?"), "Нямам записани месечни или годишни плащания")
+}
+
+// P99: a standing bill said back and answered "не", or with something else, is forgotten: a later
+// "да" keeps nothing. Only the "да" was tested.
+func TestAStandingBillAnsweredNoIsForgotten(t *testing.T) {
+	for _, answer := range []string{"не", "разкажи ми нещо за пчелите"} {
+		t.Run(answer, func(t *testing.T) {
+			e := newBillEnv(t)
+			ctx := context.Background()
+			e.readsStanding(t, bills.StandingFields{Issuer: "Beispiel Spiele Club", Kind: "subscription", Summary: "Абонамент за игри"})
+			require.Contains(t, e.say(t, "запиши че на всяка 28 дата имам сметка от 14 евро към beispeil spiele club"), "Постоянна сметка:")
+
+			out := e.say(t, answer)
+			if answer == "не" {
+				assert.Contains(t, out, "Добре, не записвам постоянната сметка.")
+			}
+			waiting, err := e.svc.ProposedStanding(ctx, e.userID, e.session)
+			require.NoError(t, err)
+			assert.Nil(t, waiting, "nothing waits for a yes any more")
+
+			assert.NotContains(t, e.say(t, "да"), "Записах постоянната сметка")
+			kept, err := e.svc.KeptStanding(ctx, e.userID)
+			require.NoError(t, err)
+			assert.Empty(t, kept)
+		})
+	}
 }
 
 // readsStanding makes the model name the issuer and the kind of a standing bill.

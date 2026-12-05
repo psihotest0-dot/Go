@@ -95,6 +95,61 @@ func TestTheSenderWritesTheReminderOnceAndSendsItToTelegram(t *testing.T) {
 	assert.Equal(t, at(2026, 11, 26, 8, 0), active[0].Next.In(berlin), "the daily one moves to tomorrow, the missed ones are not repeated")
 }
 
+func (r *recorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.sent)
+}
+
+// P99: the loop of the sender (Run): what is due goes at once, a Wake makes it look again long
+// before its 20 seconds, a proposal nobody answered for a week is removed, and the loop ends with
+// its context. Only Pass was tested.
+func TestTheLoopOfTheSender(t *testing.T) {
+	database, store, userID := newRunnerEnv(t)
+	ctx := context.Background()
+	// Telegram gets a reminder only from a person with a linked chat.
+	_, err := database.SqlDB.Exec(`INSERT INTO telegram_users (telegram_chat_id, user_id) VALUES ($1, $2)`, 4243000+time.Now().UnixNano()%1000, userID)
+	require.NoError(t, err)
+	made := at(2026, 11, 24, 20, 41)
+	keep(t, store, userID, "app-chat", Draft{Text: "първото", Rule: Rule{First: Day{2026, 11, 25}, Minute: 9 * 60}}, made)
+	stale, err := store.Propose(ctx, userID, "old-chat", Draft{Text: "никой не каза да", Rule: Rule{First: Day{2026, 11, 20}, Minute: 9 * 60}, Next: at(2026, 11, 20, 9, 0)})
+	require.NoError(t, err)
+	_, err = database.SqlDB.Exec(`UPDATE reminders SET created_at = $2 WHERE id = $1`, stale.ID, at(2026, 11, 10, 9, 0))
+	require.NoError(t, err)
+
+	rec := &recorder{}
+	r := NewRunner(database, store, rec.notify)
+	r.now = func() time.Time { return at(2026, 11, 25, 9, 5) }
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Run(runCtx)
+	}()
+	stop := func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("the sender did not stop when its context ended")
+		}
+	}
+	defer stop()
+
+	require.Eventually(t, func() bool { return rec.count() == 1 }, 5*time.Second, 20*time.Millisecond, "the due reminder goes at once")
+	// No require inside: Eventually runs the condition on a goroutine of its own.
+	require.Eventually(t, func() bool {
+		p, err := store.Proposed(ctx, userID, "old-chat")
+		return err == nil && p == nil
+	}, 5*time.Second, 20*time.Millisecond, "the proposal of a week ago is removed")
+
+	keep(t, store, userID, "app-chat", Draft{Text: "второто", Rule: Rule{First: Day{2026, 11, 25}, Minute: 9 * 60}}, made)
+	r.Wake()
+	require.Eventually(t, func() bool { return rec.count() == 2 }, 5*time.Second, 20*time.Millisecond, "a wake sends it before the next look in 20 s")
+	stop()
+	assert.Equal(t, 2, rec.count(), "each reminder once")
+}
+
 func TestAProposalIsNotSent(t *testing.T) {
 	database, store, userID := newRunnerEnv(t)
 	_, err := store.Propose(context.Background(), userID, "app-chat", Draft{Text: "x", Rule: Rule{First: Day{2026, 11, 25}, Minute: 9 * 60}, Next: at(2026, 11, 25, 9, 0)})
