@@ -28,8 +28,14 @@ Guards (the transaction rolls back and nothing is deleted):
   its stored original on disk would be left behind. Delete the file first
   (DELETE /v1/files/{id}), then run the script again.
 
-The folder of the assistant's own files (FILES_DIR\<user-id>) is not touched; a
-check that used the file tools removes its files through the API.
+The folders of the assistant's own files of the range (FILES_DIR\<user-id>, or
+Lili-files in the home folder when FILES_DIR is not set, as the backend decides)
+are listed too, also those of users no longer in the database, and with -Apply
+deleted after the users (2026-12-05: five empty ones were left by earlier checks).
+Only a folder whose name is exactly an id of the range is touched, and only when
+it holds files and at most the ".previous" folder of files the file tools keep;
+a folder with anything else in it, or a link anywhere, is left alone and reported.
+The folder of a user left alone for its Telegram link stays too.
 
 No backup is taken: the users of this range are disposable by definition. Take one
 (scripts\backup.ps1) before using -Apply on anything else.
@@ -60,6 +66,63 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 # The reserved range. A literal, not a parameter: a mistyped value must not be able
 # to widen the delete to real users.
 $likePattern = "7e570000-0000-4000-8000-%"
+# The same range as the name of a folder of the assistant's files: the whole name.
+$folderPattern = '^7e570000-0000-4000-8000-[0-9a-f]{12}$'
+
+# The folder of the assistant's own files: FILES_DIR (the environment, then .env), or
+# Lili-files in the home folder, as internal/config.filesDir decides.
+function Get-FilesDir {
+    param([string]$RepoRoot)
+
+    if ($env:FILES_DIR -and $env:FILES_DIR.Trim()) { return $env:FILES_DIR.Trim() }
+    $envFile = Join-Path $RepoRoot ".env"
+    if (Test-Path $envFile) {
+        foreach ($line in Get-Content $envFile) {
+            if ($line -match '^\s*FILES_DIR\s*=\s*(.*)$') {
+                $dir = $matches[1].Trim().Trim('"').Trim("'")
+                if ($dir) { return $dir }
+            }
+        }
+    }
+    return (Join-Path $HOME "Lili-files")
+}
+
+function Test-Link {
+    param($Item)
+    return ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+}
+
+# Test-FilesFolder: the folder holds only files and at most a ".previous" folder of files
+# (internal/userfiles), and nothing in it is a link. Anything else: it is not deleted.
+function Test-FilesFolder {
+    param([IO.DirectoryInfo]$Dir)
+
+    if (Test-Link $Dir) { return $false }
+    foreach ($item in @(Get-ChildItem -LiteralPath $Dir.FullName -Force)) {
+        if (Test-Link $item) { return $false }
+        if ($item.PSIsContainer) {
+            if ($item.Name -cne '.previous') { return $false }
+            foreach ($inner in @(Get-ChildItem -LiteralPath $item.FullName -Force)) {
+                if ($inner.PSIsContainer -or (Test-Link $inner)) { return $false }
+            }
+        }
+    }
+    return $true
+}
+
+# Remove-FilesFolder deletes the files of a folder that passed Test-FilesFolder, then the
+# folders themselves, one by one: nothing is removed recursively.
+function Remove-FilesFolder {
+    param([IO.DirectoryInfo]$Dir)
+
+    $previous = Join-Path $Dir.FullName '.previous'
+    if (Test-Path -LiteralPath $previous -PathType Container) {
+        Get-ChildItem -LiteralPath $previous -Force -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -Confirm:$false }
+        Remove-Item -LiteralPath $previous -Force -Confirm:$false
+    }
+    Get-ChildItem -LiteralPath $Dir.FullName -Force -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -Confirm:$false }
+    Remove-Item -LiteralPath $Dir.FullName -Force -Confirm:$false
+}
 
 $url = Get-DatabaseUrl -RepoRoot $repoRoot
 $target = Get-DatabaseTarget -Url $url
@@ -86,24 +149,53 @@ SELECT u.id::text,
 '@
     $rows = @(Invoke-DbSql -Service $Service -User $target.User -Database $target.Name -Sql $listSql)
 
+    $liveFiles = 0
+    $linkedIds = @{}
     if ($rows.Count -eq 0) {
         Write-Host "No test users (ids 7e570000-0000-4000-8000-...) in '$($target.Name)'."
-        return
+    } else {
+        Write-Host ("{0,-36}  {1,-16}  {2,6}  {3,10}  {4,8}" -f "id", "created (UTC)", "rows", "live files", "telegram")
+        foreach ($row in $rows) {
+            $id, $created, $owned, $files, $tg = $row -split '\|'
+            Write-Host ("{0,-36}  {1,-16}  {2,6}  {3,10}  {4,8}" -f $id, $created, $owned, $files, $tg)
+            $liveFiles += [int]$files
+            if ([int]$tg -gt 0) { $linkedIds[$id] = $true }
+        }
     }
+    $linked = $linkedIds.Count
+    Write-Host ""
 
-    Write-Host ("{0,-36}  {1,-16}  {2,6}  {3,10}  {4,8}" -f "id", "created (UTC)", "rows", "live files", "telegram")
-    $liveFiles = 0
-    $linked = 0
-    foreach ($row in $rows) {
-        $id, $created, $owned, $files, $tg = $row -split '\|'
-        Write-Host ("{0,-36}  {1,-16}  {2,6}  {3,10}  {4,8}" -f $id, $created, $owned, $files, $tg)
-        $liveFiles += [int]$files
-        if ([int]$tg -gt 0) { $linked++ }
+    # The folders of the assistant's files of the range, also of users already gone.
+    $filesDir = Get-FilesDir -RepoRoot $repoRoot
+    $folders = @()
+    if (Test-Path -LiteralPath $filesDir -PathType Container) {
+        $folders = @(Get-ChildItem -LiteralPath $filesDir -Directory -Force | Where-Object { $_.Name -cmatch $folderPattern })
+    }
+    $deletable = @()
+    foreach ($folder in $folders) {
+        $items = @(Get-ChildItem -LiteralPath $folder.FullName -Force -Recurse -File -ErrorAction SilentlyContinue).Count
+        if ($linkedIds.ContainsKey($folder.Name)) {
+            Write-Host "folder $($folder.Name): $items file(s), its user has a Telegram link: left alone"
+        } elseif (-not (Test-FilesFolder $folder)) {
+            Write-Warning "folder $($folder.FullName) holds more than the files of the assistant (another folder or a link): left alone"
+        } else {
+            Write-Host "folder $($folder.Name): $items file(s)"
+            $deletable += $folder
+        }
+    }
+    if ($folders.Count -eq 0) {
+        Write-Host "No folders of test users in the folder of the assistant's files."
     }
     Write-Host ""
 
     if (-not $Apply) {
-        Write-Host "$($rows.Count) test user(s). Nothing was changed; run again with -Apply to delete them."
+        Write-Host "$($rows.Count) test user(s), $($deletable.Count) folder(s). Nothing was changed; run again with -Apply to delete them."
+        return
+    }
+
+    if ($rows.Count -eq 0) {
+        foreach ($folder in $deletable) { Remove-FilesFolder $folder }
+        Write-Host "Deleted $($deletable.Count) folder(s) of test users."
         return
     }
 
@@ -139,6 +231,9 @@ SELECT 'left|' || count(*) FROM users;
     $deleted = ($out | Where-Object { $_ -like 'deleted|*' } | Select-Object -First 1) -replace '^deleted\|', ''
     $left = ($out | Where-Object { $_ -like 'left|*' } | Select-Object -First 1) -replace '^left\|', ''
     Write-Host "Deleted $deleted test user(s) and what cascaded from them; $left user(s) are left in '$($target.Name)'."
+    # The folders only after the users: a failed delete above leaves both as they were.
+    foreach ($folder in $deletable) { Remove-FilesFolder $folder }
+    Write-Host "Deleted $($deletable.Count) folder(s) of test users."
 } finally {
     Pop-Location
 }
