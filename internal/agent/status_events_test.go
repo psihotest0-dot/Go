@@ -195,7 +195,11 @@ func TestARoundThatMustCallOneToolSaysWhatFor(t *testing.T) {
 	}
 	assert.Equal(t, "Търся в интернет…", forcedStatus([]openai.Tool{def("web_search")}))
 	assert.Equal(t, "Търся в книгите…", forcedStatus([]openai.Tool{def(searchDocumentsTool)}))
+	assert.Equal(t, "Търся в книгите…", forcedStatus([]openai.Tool{def(searchDocumentsTool), def(listDocumentsTool)}), "the button „Книги“ (P116)")
+	assert.Equal(t, "Търся в интернет…", forcedStatus([]openai.Tool{def("web_search"), def("web_fetch")}), "the button „Интернет“ (P116)")
 	assert.Empty(t, forcedStatus([]openai.Tool{def("web_search"), def(readFileTool)}), "a choice of tools says nothing yet")
+	assert.Empty(t, forcedStatus([]openai.Tool{def(searchDocumentsTool), def("web_search")}), "two places: nothing yet")
+	assert.Empty(t, forcedStatus([]openai.Tool{def("web_search"), {Type: openai.ToolTypeFunction}}))
 	assert.Empty(t, forcedStatus([]openai.Tool{{Type: openai.ToolTypeFunction}}))
 	assert.Empty(t, forcedStatus(nil))
 }
@@ -242,6 +246,12 @@ func TestTheRoundsSayWhatTheyDoBetweenTheWords(t *testing.T) {
 		body, _ := turn(t, true, []openai.Tool{webSearch})
 		assert.Equal(t, []string{"Търся в интернет…", "Търся в интернет: „курс на еврото“…", "Обмислям намереното…"}, statusesIn(t, body),
 			"the model writes the call, which shows nothing: the person is told what it is for")
+	})
+	t.Run("the button Интернет: one of two tools", func(t *testing.T) {
+		webFetch := openai.Tool{Type: openai.ToolTypeFunction, Function: &openai.FunctionDefinition{Name: "web_fetch"}}
+		body, _ := turn(t, true, []openai.Tool{webSearch, webFetch})
+		assert.Equal(t, []string{"Търся в интернет…", "Търся в интернет: „курс на еврото“…", "Обмислям намереното…"}, statusesIn(t, body),
+			"the button requires two tools: the status comes before the model writes the call (P116)")
 	})
 	t.Run("a client that did not ask", func(t *testing.T) {
 		body, tools := turn(t, false, []openai.Tool{webSearch})

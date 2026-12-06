@@ -274,12 +274,35 @@ func toolStatus(name string, args map[string]interface{}) string {
 }
 
 // forcedStatus is the status of a round that must call one tool: the model writes the call, which
-// shows nothing, and the tool runs after it (its own status follows, with the query).
+// shows nothing, and the tool runs after it (its own status follows, with the query). A round that
+// must call one of the tools of one place says the place: the buttons "Книги" (search_documents or
+// list_documents) and "Интернет" (web_search or web_fetch) require two (P116; before it they said
+// nothing for 0.7-2 s). Tools of different places say nothing yet.
 func forcedStatus(tools []openai.Tool) string {
-	if len(tools) != 1 || tools[0].Function == nil {
-		return ""
+	if len(tools) == 1 && tools[0].Function != nil {
+		return toolStatus(tools[0].Function.Name, nil)
 	}
-	return toolStatus(tools[0].Function.Name, nil)
+	status := ""
+	for _, tool := range tools {
+		if tool.Function == nil {
+			return ""
+		}
+		place := forcedPlace[tool.Function.Name]
+		if place == "" || (status != "" && place != status) {
+			return ""
+		}
+		status = place
+	}
+	return status
+}
+
+// forcedPlace is the place a required tool looks in, for a round that must call one of several.
+var forcedPlace = map[string]string{
+	searchDocumentsTool:     "Търся в книгите…",
+	"search_knowledge_base": "Търся в книгите…",
+	listDocumentsTool:       "Търся в книгите…",
+	"web_search":            "Търся в интернет…",
+	"web_fetch":             "Търся в интернет…",
 }
 
 // siteOf is the site of a link for a status ("bg.wikipedia.org"); "" when it is not a link.
