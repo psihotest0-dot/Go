@@ -223,6 +223,9 @@ func (r *Runner) advance(ctx context.Context, p taskplan.RunPlan) bool {
 		if p.Kind == KindFull {
 			return r.advanceFull(ctx, p, step, file)
 		}
+		if p.Kind == KindBook {
+			return r.advanceBook(ctx, p, step, file)
+		}
 		stepCtx, cancel := context.WithTimeout(ctx, stepTimeout)
 		started := r.now()
 		evidence, err := r.work(stepCtx, p, rec, file)
@@ -533,6 +536,9 @@ func (r *Runner) report(ctx context.Context, p taskplan.RunPlan) {
 func ReportText(p *taskplan.Plan) string {
 	if p.Kind == KindResearch {
 		return researchReport(p)
+	}
+	if p.Kind == KindBook {
+		return bookReport(p)
 	}
 	var done, failed []taskplan.Step
 	for _, s := range p.Steps {

@@ -233,7 +233,10 @@ func run() error {
 	proposalService := proposals.NewService(database, retrievalService)
 	// Files the user attaches to a conversation (code, a long paste): kept per session,
 	// shown in the prompt within a small budget and read in parts by the model.
-	attachmentService := attachments.NewService(database)
+	// The paperclip also takes documents (PDF, DOCX, EPUB, a picture of text): their text is read
+	// as the library reads it and attached (P117).
+	attachmentService := attachments.NewService(database).WithDocuments(
+		ingest.NewManager(ingest.WithLimits(ingest.Limits{MaxInputBytes: attachments.MaxDocumentBytes})))
 	toolRegistry := agent.NewDefaultToolRegistry(retrievalService, database, proposalService).WithAttachments(attachmentService)
 	orchestrator := agent.NewOrchestrator(database, retrievalService, llmClient, toolRegistry).WithAttachments(attachmentService)
 	distillationNotice.Set(orchestrator.NotifyPerson)

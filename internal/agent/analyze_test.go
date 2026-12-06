@@ -258,8 +258,28 @@ func TestABigFileIsAnalysedFromItsFirstPart(t *testing.T) {
 	assert.Contains(t, note, "Notes on lines ")
 	assert.Contains(t, note, "Part 1: handlers that return nil")
 	assert.Contains(t, note, "Part 7: handlers that return nil")
-	assert.Contains(t, note, "were not read (the file is too long for one analysis)")
+	// 1 500 lines fit in the bigger parts of a big file (P117): all of it is read.
+	assert.Contains(t, note, "Notes on lines 1419-1500")
+	assert.NotContains(t, note, "were not read")
 	assert.Less(t, estimateTokens(note), analyzeDocTokens+2500, "the part and the notes are bounded")
+}
+
+// A file the biggest parts do not cover says which lines were not read.
+func TestAFileTooBigForTheBiggestPartsNamesWhatWasNotRead(t *testing.T) {
+	e := newAttachmentEnv(t)
+	var b strings.Builder
+	for i := 1; i <= 6000; i++ {
+		fmt.Fprintf(&b, "func handler%d(payload map[string]any) error { return nil } // %d\n", i, i)
+	}
+	e.attach(t, e.userID, "a4b", "huger.go", b.String())
+	model := analysisModel(t, docTopic{Category: "programming", Language: "go"})
+
+	analyse(t, analysisOrchestrator(t, e, model), e, "a4b", "анализирай")
+
+	note := lastUserOf(t, model)
+	require.Len(t, model.parts, analyzeMaxParts-1)
+	assert.Contains(t, note, "were not read (the file is too long for one analysis)")
+	assert.Less(t, estimateTokens(note), analyzeDocTokens+2500, "bigger parts make no longer notes")
 }
 
 // A part whose notes fail is named as not analysed; the rest goes on.
@@ -296,6 +316,18 @@ func TestSplitParts(t *testing.T) {
 	parts, unseen = splitParts(long, 1000)
 	assert.Len(t, parts, analyzeMaxParts)
 	assert.Equal(t, parts[len(parts)-1].to+1, unseen)
+
+	// A file the parts of analyzePartTokens do not cover gets bigger parts, up to analyzeBigPartTokens.
+	mid := make([]string, 1200) // ~40 800 tokens: 7 parts of 3 000 would leave half of it unread
+	for i := range mid {
+		mid[i] = strings.Repeat("w", 92)
+	}
+	parts, unseen = splitParts(mid, 1000)
+	assert.Zero(t, unseen, "the whole file is read")
+	assert.LessOrEqual(t, len(parts), analyzeMaxParts)
+	assert.Equal(t, 1200, parts[len(parts)-1].to)
+	assert.Greater(t, parts[1].to-parts[1].from+1, 3000/34, "a part is bigger than analyzePartTokens")
+	assert.LessOrEqual(t, (parts[1].to-parts[1].from+1)*34, analyzeBigPartTokens)
 
 	// A line longer than a part still makes a part of its own.
 	parts, _ = splitParts([]string{strings.Repeat("z", 20000), "end"}, 1000)

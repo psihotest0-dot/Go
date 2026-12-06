@@ -162,7 +162,7 @@ func (o *Orchestrator) taskRunAnswer(ctx context.Context, userID uuid.UUID, sess
 	}
 	if proposed != nil {
 		switch {
-		case isWholeReply(message) && proposed.Kind != taskrun.KindFull && proposed.Kind != taskrun.KindResearch:
+		case isWholeReply(message) && proposed.Kind != taskrun.KindFull && proposed.Kind != taskrun.KindResearch && proposed.Kind != taskrun.KindBook:
 			// (A research reads pages of the internet into one file: there is no "whole" of it.)
 			// "Цялата": the same documents, read whole (the proposal of key facts says so).
 			whole, err := o.runPlans.Propose(ctx, userID, session, taskrun.KindFull, wholeGoal(proposed), proposed.Steps)
@@ -265,6 +265,13 @@ func (o *Orchestrator) startProposed(ctx context.Context, userID uuid.UUID, prop
 	case taskrun.KindResearch:
 		what = "страница по страница, всичко в един файл, който расте след всяка"
 		took = estimateSeconds(len(started.Steps) * taskrun.SecondsPerPage)
+	case taskrun.KindBook:
+		what = "книгата част по част, после обобщението"
+		parts := 0
+		for _, s := range started.Steps {
+			parts += s.Parts
+		}
+		took = estimateSeconds(taskrun.BookSeconds(parts))
 	}
 	return fmt.Sprintf("Започнах. Работя на заден план, %s (≈ %s). Когато свърша, ще пиша тук какво е записано и какво не е станало. "+
 		"Междувременно можеш да ме питаш „докъде стигна?“ или да кажеш „спри“.", what, took)

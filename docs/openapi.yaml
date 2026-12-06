@@ -897,8 +897,10 @@ paths:
         conversation: sending the same name again is a new version of it
         (`replaced`), the same content again changes nothing (`unchanged`).
         The text is stored with LF line breaks and without a byte order mark.
-        Limits: 256 KB a file, 20 files and 1 MB a conversation; a file that was
-        not attached again for 30 days is removed. The text the model reads from
+        Limits: 1024 KB a file, 20 files and 4 MB a conversation (256 KB and 1 MB
+        until 2026-12-06); a file that was not attached again for 30 days is removed. A
+        document (PDF, DOCX, EPUB, a picture of text) goes to
+        `POST /chat/attachments/document`, which attaches its text. The text the model reads from
         a file is untrusted: a memory it writes after that carries
         `external_sources: [attachments]`, and a global rule waits for the user.
       parameters:
@@ -940,7 +942,7 @@ paths:
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '422':
-          description: The conversation already has 20 files or its files would be over 1 MB
+          description: The conversation already has 20 files or its files would be over 4 MB
           content:
             text/plain:
               schema:
@@ -971,6 +973,85 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /chat/attachments/document:
+    post:
+      summary: Attach the text of a document to a conversation
+      description: >-
+        The paperclip for a document the chat cannot take as text - a PDF, a DOCX, an
+        EPUB, an HTML page, a spreadsheet or a picture of text (P117, 2026-12-06). The
+        backend reads its text the way the library does (a scan by OCR, which may take
+        a few minutes) and attaches that text under the document's own name, as
+        `POST /chat/attachments` does; the document itself is not kept. A document is
+        at most 50 MB and its text at most 1 MB: a longer one belongs in the library
+        (`POST /v1/files`), where the button "Анализ" summarises a whole book.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              - session_id
+              properties:
+                file:
+                  type: string
+                  format: binary
+                session_id:
+                  type: string
+      responses:
+        '201':
+          description: A new file in this conversation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatAttachment'
+        '200':
+          description: The name was attached before - a new version, or the same text again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatAttachment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          description: The document is over 50 MB (`the document is over 50 MB`) or its text over 1 MB
+          content:
+            text/plain:
+              schema:
+                type: string
+        '415':
+          description: A kind of document that cannot be read
+          content:
+            text/plain:
+              schema:
+                type: string
+        '422':
+          description: >-
+            No text in the document (`no text was found`), a password (`password`), a
+            document that could not be read, or the conversation is full (20 files, 4 MB)
+          content:
+            text/plain:
+              schema:
+                type: string
+        '501':
+          description: This server attaches no documents
+          content:
+            text/plain:
+              schema:
+                type: string
+        '504':
+          description: Reading the text took more than three minutes
+          content:
+            text/plain:
+              schema:
+                type: string
         '500':
           $ref: '#/components/responses/InternalError'
   /chat/attachments/{id}:
@@ -2685,13 +2766,16 @@ components:
           description: '`done`: no step is left to do. `cancelled`: another plan took its place, or the person stopped it.'
         kind:
           type: string
-          enum: [key_facts, summary, full, research]
+          enum: [key_facts, summary, full, research, book]
           description: >-
             Missing for a plan of the assistant. Set for a plan the server walks itself: what it
             makes of each document (a file with its key facts, with a summary, or - `full` - with
             detailed notes of the whole text, read part by part and added to the file after each).
             `research`: pages found by a search on the internet, one step a page (`link`), whose
             notes on one subject (`about`) are sections of ONE file (`file`), which grows after each.
+            `book`: the summary of one book of the library (the button "Анализ"), written from the
+            summaries of its distillation - notes of each part added to a file (`file`), then the
+            summary of the whole book in a file of its own and, short, in the report (`brief`).
         steps:
           type: array
           items:
@@ -2742,7 +2826,10 @@ components:
             10 000 characters. Missing for every other step.
         parts_done:
           type: integer
-          description: 'A plan of the kind `full` - how many parts are read and written.'
+          description: 'A plan of the kind `full` or `book` - how many parts are read and written.'
+        brief:
+          type: string
+          description: 'A plan of the kind `book` - the short summary of the book, once it is written.'
         file:
           type: string
           description: 'A plan of the kind `full` - the file the notes of the next part go to; of the kind `research` - the file the section of the page went to.'

@@ -199,10 +199,14 @@ func (r *Runner) ensureFull(userID uuid.UUID, docName string, step *taskplan.Ste
 	return nil
 }
 
-// partNotes are the checked notes of one part; why is noneWord for a part with nothing to note, or
-// the reason it did not work.
+// partNotes are the checked notes of one part, by the instructions of the plan's kind (a whole
+// document, or the distillation of a book: book.go); why is noneWord for a part with nothing to
+// note, or the reason it did not work.
 func (r *Runner) partNotes(ctx context.Context, p taskplan.RunPlan, docName, part string, n, total int) (string, string) {
 	rec := recipes[KindFull]
+	if p.Kind == KindBook {
+		rec = recipes[KindBook]
+	}
 	known := numbersIn(part, docName, fmt.Sprint(n), fmt.Sprint(total))
 	messages := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: rec.instructions},
@@ -253,6 +257,12 @@ func (r *Runner) createFull(userID uuid.UUID, docName string, parts int) (string
 // appendFull adds a section to the file of the step; when the file is full (a file of the folder
 // holds 64 KB), the notes go on in a new file, which becomes the step's.
 func (r *Runner) appendFull(userID uuid.UUID, docName string, step *taskplan.Step, section string) error {
+	return r.appendPart(userID, docName, step, section, recipes[KindFull].title, recipes[KindFull].fileSuffix)
+}
+
+// appendPart is appendFull for the file of any kind: title heads a new file and suffix ends its
+// name; the files that filled up are kept in the step's Evidence, "; " between them.
+func (r *Runner) appendPart(userID uuid.UUID, docName string, step *taskplan.Step, section, title, suffix string) error {
 	_, err := r.files.Append(userID, step.File, section)
 	if err == nil {
 		return nil
@@ -263,8 +273,8 @@ func (r *Runner) appendFull(userID uuid.UUID, docName string, step *taskplan.Ste
 		return fmt.Errorf("бележките не се добавиха във файла %s: %s", step.File, fileError(err))
 	}
 	// Full, or the person deleted the file meanwhile: the notes go on in a new one.
-	head := fmt.Sprintf("# %s: %s (продължение)\n\nИзточник: %s (от библиотеката).\n", recipes[KindFull].title, docStem(docName), docName)
-	name, err := r.newFile(userID, docName, recipes[KindFull].fileSuffix+" - продължение", head)
+	head := fmt.Sprintf("# %s: %s (продължение)\n\nИзточник: %s (от библиотеката).\n", title, docStem(docName), docName)
+	name, err := r.newFile(userID, docName, suffix+" - продължение", head)
 	if err != nil {
 		return err
 	}

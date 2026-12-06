@@ -19,10 +19,12 @@ const maxBodyBytes = 3*MaxFileBytes + 8<<10
 // the user (api.UserMiddleware):
 //
 //	POST   /chat/attachments        {"session_id", "name", "content"} attach a file
+//	POST   /chat/attachments/document   multipart session_id + file: attach the text of a document
 //	GET    /chat/attachments?session_id=...   the files of a conversation (no content)
 //	DELETE /chat/attachments/{id}   remove a file
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /chat/attachments", s.addHandler)
+	mux.HandleFunc("POST /chat/attachments/document", s.documentHandler)
 	mux.HandleFunc("GET /chat/attachments", s.listHandler)
 	mux.HandleFunc("DELETE /chat/attachments/{id}", s.deleteHandler)
 }

@@ -275,7 +275,7 @@ func TestAConversationHasLimits(t *testing.T) {
 
 func TestTheFilesOfAConversationHaveATotalSize(t *testing.T) {
 	e := newEnv(t)
-	big := strings.Repeat("a", 200_000)
+	big := strings.Repeat("a", 800_000) // five fit in MaxSessionBytes, six do not
 	for i := 0; i < 5; i++ {
 		_, err := e.svc.Add(e.ctx, e.userID, "s", fmt.Sprintf("big%d.txt", i), big)
 		require.NoError(t, err)

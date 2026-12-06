@@ -1,0 +1,364 @@
+package taskrun
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/db"
+	"go-monolith/internal/taskplan"
+	"go-monolith/metrics"
+)
+
+// The summary of a book of the library (P117; the owner, 2026-12-06). On 2026-12-01 he uploaded a
+// book of 53 MB, pressed "Анализ" and wrote "обобщи книгата": the button took only a file of the
+// paperclip (text, at most 256 KB) and said so. A book is far more than a prompt holds, but its
+// distillation (jobs/distillation.go) has already cut it into short summaries of its concepts, in
+// the order of the book: 784 of about 950 characters for that one.
+//
+// So the server reads those summaries, in parts of about BookPartRunes characters, and the local
+// model writes 4-8 lines of what each part covers, from that part only (one unit of work of the
+// runner a part; the notes go to the end of a file, as for a whole document, full.go). When every
+// part is read the notes are read back from the file and put together: groups of bookGroupParts
+// parts into a few lines each, then the summary of the whole book from those (the window of the
+// local model, 16K, does not hold the notes of 65 parts at once). The summary is a file of its own
+// and, short, the report in the conversation and in Telegram. Every number must be in the text it
+// was written from, as for the other kinds.
+//
+// Measured on 2026-12-06 (go-monolith-backups\measurements\book_summary_2026-12-06): a part of
+// 12 000 characters took 5-7 s on the local model; that book is 65 parts (about 7 min), the largest
+// book of the library about 97.
+
+// KindBook is the summary of one book, from the summaries of its distillation.
+const KindBook = "book"
+
+const (
+	// BookPartRunes is the size of a part: about 2 100 tokens of the English summaries.
+	BookPartRunes = 12000
+	// BookMaxParts bounds a book: about 1.4 million characters of summaries.
+	BookMaxParts = 140
+	// SecondsPerBookPart is the time of one part, for the estimate (5-7 s measured, the model may
+	// wait for a slot).
+	SecondsPerBookPart = 8
+	// bookGroupParts is how many parts the notes of one group of the summary put together.
+	bookGroupParts = 10
+	// bookFinishSeconds is the time of putting the notes together, for the estimate.
+	bookFinishSeconds = 90
+	bookGroupTokens   = 900
+	bookFinalTokens   = 1400
+	// minBookLines: the summary of the whole book with fewer lines did not work.
+	minBookLines = 3
+	// bookNotesSuffix ends the name of the file of the notes by parts; the recipe's fileSuffix
+	// ends that of the summary.
+	bookNotesSuffix = "бележки по части"
+	// briefRunes bounds the summary the report carries.
+	briefRunes = 2500
+)
+
+const bookGroupPrompt = `Имаш бележките за няколко поредни части от една книга от библиотеката на потребителя, по реда на книгата.
+Правила:
+- Напиши от 4 до 8 реда на български, всеки започва с "- ": какво покриват тези части заедно — темите, главните идеи и понятията, по реда на книгата.
+- Само от бележките. Не добавяй нищо от своите знания.
+- Без увод, без заглавие и без заключение: само редовете.`
+
+const bookFinalPrompt = `Имаш бележките за цяла книга от библиотеката на потребителя, по реда на книгата. Напиши обобщение на цялата книга на български точно в този вид:
+Накратко: 2-3 изречения — каква е книгата и за кого е.
+Главните теми:
+- от 5 до 10 реда, по реда на книгата
+Какво ще научиш:
+- от 3 до 5 реда
+Правила:
+- Само от бележките. Не добавяй нищо от своите знания.
+- Всяко число препиши точно както е в бележките.
+- Без увод преди „Накратко“ и без заключение след последния ред.`
+
+func init() {
+	recipes[KindBook] = recipe{
+		fileSuffix: "обобщение",
+		title:      "Обобщение на книгата",
+		noun:       "обобщение на цялата книга",
+		instructions: `Четеш ЕДНА ЧАСТ от кратките бележки за книга от библиотеката на потребителя (бележките са направени по реда на книгата). Напиши какво покрива тази част на книгата.
+Правила:
+- От 4 до 8 реда на български, всеки започва с "- ": темите, главните идеи, понятията, примерите.
+- Само от текста на частта. Не добавяй нищо от своите знания и нищо от другите части.
+- Всяко число препиши точно както е в текста. Ако не си сигурен в някое число, не го пиши.
+- Без увод, без заглавие и без заключение: само редовете.
+- Ако частта е само лиценз, съдържание, индекс или списък с литература, отговори само с думата НЯМА.`,
+	}
+	Kinds = append(Kinds, KindBook)
+}
+
+// BookParts cuts the summaries of a book into parts of at most BookPartRunes characters, a summary
+// never cut (a longer one is a part of its own).
+func BookParts(summaries []string) []string {
+	var parts []string
+	var cur strings.Builder
+	size := 0
+	for _, s := range summaries {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		n := utf8.RuneCountInString(s)
+		if size > 0 && size+n > BookPartRunes {
+			parts = append(parts, strings.TrimSpace(cur.String()))
+			cur.Reset()
+			size = 0
+		}
+		cur.WriteString(s)
+		cur.WriteString("\n\n")
+		size += n + 2
+	}
+	if size > 0 {
+		parts = append(parts, strings.TrimSpace(cur.String()))
+	}
+	return parts
+}
+
+// BookSeconds is the estimate of a book of parts parts.
+func BookSeconds(parts int) int { return parts*SecondsPerBookPart + bookFinishSeconds }
+
+// advanceBook does one unit of work of the summary of a book - a part, or at the end putting the
+// notes together - and saves the plan.
+func (r *Runner) advanceBook(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step, file db.IngestedFile) bool {
+	workCtx, cancel := context.WithTimeout(ctx, stepTimeout)
+	started := r.now()
+	var err error
+	finishing := step.Parts > 0 && step.PartsDone >= step.Parts
+	if finishing {
+		err = r.bookFinish(workCtx, p, step, file)
+	} else {
+		err = r.bookPart(workCtx, p, step, file)
+	}
+	cancel()
+	if ctx.Err() != nil {
+		return false // the backend stops; the unit is done again after the restart
+	}
+	switch {
+	case err != nil:
+		why := err.Error()
+		if step.File != "" {
+			why += fmt.Sprintf(" (прочетени %d от %d части; бележките са във %s)", step.PartsDone, step.Parts, step.File)
+		}
+		step.Status, step.Note = taskplan.StepFailed, why
+		metrics.TaskRunSteps.WithLabelValues(p.Kind, resultFailed).Inc()
+		slog.Warn("a step of a task failed", "plan_id", p.ID, "step", step.ID, "reason", why)
+	case finishing:
+		step.Status = taskplan.StepDone
+		metrics.TaskRunSteps.WithLabelValues(p.Kind, resultDone).Inc()
+		slog.Info("the summary of a book is written", "plan_id", p.ID, "step", step.ID, "parts", step.Parts,
+			"seconds", int(r.now().Sub(started).Seconds()))
+	default:
+		slog.Info("a part of a book is read", "plan_id", p.ID, "step", step.ID,
+			"part", step.PartsDone, "parts", step.Parts, "seconds", int(r.now().Sub(started).Seconds()))
+	}
+	return r.save(ctx, p)
+}
+
+// bookPart reads the next part of the summaries of the book and adds its notes to the file of the
+// notes by parts.
+func (r *Runner) bookPart(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step, file db.IngestedFile) error {
+	summaries, err := r.db.Queries.GetConceptSummariesByFile(ctx, db.GetConceptSummariesByFileParams{FileID: file.ID, UserID: p.UserID})
+	if err != nil {
+		return fmt.Errorf("бележките на дистилацията не се прочетоха")
+	}
+	parts := BookParts(summaries)
+	if len(parts) == 0 {
+		return fmt.Errorf("книгата още няма бележки от дистилацията")
+	}
+	if step.Parts == 0 {
+		step.Parts = len(parts)
+	}
+	if step.Parts > BookMaxParts {
+		return fmt.Errorf("книгата е твърде голяма за обобщение (%d части по ~%d знака)", step.Parts, BookPartRunes)
+	}
+	k := step.PartsDone // the part to read now, from 0
+	if k >= len(parts) {
+		// Fewer parts than at the start (the book was distilled again): the rest is already read.
+		step.PartsDone = step.Parts
+		return nil
+	}
+	notes, why := r.partNotes(ctx, p, file.FileName, parts[k], k+1, step.Parts)
+	switch {
+	case why == noneWord:
+		metrics.TaskRunSteps.WithLabelValues(p.Kind, "part_empty").Inc()
+	case why != "":
+		step.Note = appendNote(step.Note, fmt.Sprintf("част %d: %s", k+1, why))
+		metrics.TaskRunSteps.WithLabelValues(p.Kind, "part_failed").Inc()
+	default:
+		if step.File == "" {
+			name, err := r.createBookNotes(p, file.FileName, step.Parts)
+			if err != nil {
+				return err
+			}
+			step.File = name
+		}
+		section := fmt.Sprintf("\n## Част %d от %d\n\n%s\n", k+1, step.Parts, notes)
+		if err := r.appendPart(p.UserID, file.FileName, step, section, "Бележки по части", bookNotesSuffix); err != nil {
+			return err
+		}
+		metrics.TaskRunSteps.WithLabelValues(p.Kind, "part_done").Inc()
+	}
+	step.PartsDone = k + 1
+	return nil
+}
+
+// createBookNotes makes the file of the notes by parts.
+func (r *Runner) createBookNotes(p taskplan.RunPlan, docName string, parts int) (string, error) {
+	head := fmt.Sprintf("# Бележки по части: %s\n\nИзточник: %s (от библиотеката) — кратките бележки на дистилацията, прочетени всичките, на %d части.\n"+
+		"Започнато на %s. Бележките на всяка част са писани само от нейния текст; от тях се пише обобщението на книгата.\n",
+		docStem(docName), docName, parts, r.now().Local().Format("02.01.2006 15:04"))
+	return r.newFile(p.UserID, docName, bookNotesSuffix, head)
+}
+
+// partHeading begins the section of a part in the file of the notes.
+var partHeading = regexp.MustCompile(`(?m)^## Част \d+ от \d+\s*$`)
+
+// partSections are the notes of the parts in the files of the notes, in their order.
+func partSections(texts ...string) []string {
+	var out []string
+	for _, text := range texts {
+		idx := partHeading.FindAllStringIndex(text, -1)
+		for i, at := range idx {
+			end := len(text)
+			if i+1 < len(idx) {
+				end = idx[i+1][0]
+			}
+			if s := strings.TrimSpace(text[at[1]:end]); s != "" {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// bookFinish puts the notes of the parts together into the summary of the book, writes its file
+// and keeps the short summary for the report.
+func (r *Runner) bookFinish(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step, file db.IngestedFile) error {
+	var names []string
+	if step.Evidence != "" {
+		names = strings.Split(step.Evidence, "; ")
+	}
+	if step.File != "" {
+		names = append(names, step.File)
+	}
+	var texts []string
+	for _, name := range names {
+		text, _, err := r.files.Text(p.UserID, name)
+		if err != nil {
+			return fmt.Errorf("файлът с бележките %s не се прочете: %s", name, fileError(err))
+		}
+		texts = append(texts, text)
+	}
+	sections := partSections(texts...)
+	if len(sections) == 0 {
+		return fmt.Errorf("нито една част не даде бележки")
+	}
+	known := numbersIn(append(sections, file.FileName)...)
+
+	// The groups: a few lines of each bookGroupParts parts; a book of one group needs none.
+	var groups []string
+	var groupLines []string
+	if len(sections) > bookGroupParts {
+		for from := 0; from < len(sections); from += bookGroupParts {
+			to := min(from+bookGroupParts, len(sections))
+			answer, err := r.askWith(ctx, []openai.ChatCompletionMessage{
+				{Role: openai.ChatMessageRoleSystem, Content: bookGroupPrompt},
+				{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf("Книга: %s\nБележките на части %d-%d от %d:\n\n%s",
+					file.FileName, from+1, to, len(sections), strings.Join(sections[from:to], "\n\n"))},
+			}, bookGroupTokens)
+			if err != nil {
+				return err
+			}
+			c := checkAnswer(answer, known)
+			if c.facts == 0 {
+				continue
+			}
+			groups = append(groups, fmt.Sprintf("### Части %d-%d\n\n%s", from+1, to, c.text))
+			groupLines = append(groupLines, c.text)
+		}
+		if len(groupLines) == 0 {
+			return fmt.Errorf("бележките не се събраха в обобщение")
+		}
+	} else {
+		groupLines = sections
+	}
+
+	answer, err := r.askWith(ctx, []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleSystem, Content: bookFinalPrompt},
+		{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf("Книга: %s\n\n%s", file.FileName, strings.Join(groupLines, "\n\n"))},
+	}, bookFinalTokens)
+	if err != nil {
+		return err
+	}
+	c := checkAnswer(fromBrief(answer), known)
+	if c.dropped > 0 {
+		metrics.TaskRunDroppedLines.WithLabelValues(p.Kind).Add(float64(c.dropped))
+	}
+	if c.facts < minBookLines {
+		return fmt.Errorf("обобщението на книгата не излезе")
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s: %s\n\nИзточник: %s (от библиотеката). Написано на %s от кратките бележки на дистилацията: %d части, бележките по тях — във %s.\n\n",
+		recipes[KindBook].title, docStem(file.FileName), file.FileName, r.now().Local().Format("02.01.2006 15:04"), step.Parts, strings.Join(names, ", "))
+	b.WriteString(c.text)
+	if len(groups) > 0 {
+		b.WriteString("\n\n## По части\n\n")
+		b.WriteString(strings.Join(groups, "\n\n"))
+	}
+	b.WriteString("\n")
+	name, err := r.newFile(p.UserID, file.FileName, recipes[KindBook].fileSuffix, b.String())
+	if err != nil {
+		return err
+	}
+	step.Brief = cutRunes(c.text, briefRunes)
+	step.Evidence = fmt.Sprintf("%s (обобщение от %d части; бележките по части — във %s)", name, step.Parts, strings.Join(names, ", "))
+	if step.Note != "" {
+		step.Evidence += "; не станаха: " + step.Note
+	}
+	return nil
+}
+
+// fromBrief drops what the model wrote before "Накратко" ("Ето обобщението…").
+func fromBrief(answer string) string {
+	if i := strings.Index(answer, "Накратко"); i > 0 {
+		start := strings.LastIndex(answer[:i], "\n") + 1
+		return strings.TrimSpace(answer[start:])
+	}
+	return answer
+}
+
+// cutRunes is s cut to at most n characters, at the end of a line when there is one in its second
+// half.
+func cutRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	cut := string([]rune(s)[:n])
+	if i := strings.LastIndex(cut, "\n"); i > len(cut)/2 {
+		return cut[:i] + "\n…"
+	}
+	return cut + "…"
+}
+
+// bookReport is the report of the summary of a book: the summary itself, then the files.
+func bookReport(p *taskplan.Plan) string {
+	var b strings.Builder
+	for _, s := range p.Steps {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		if s.Status != taskplan.StepDone {
+			fmt.Fprintf(&b, "Обобщението на „%s“ не стана: %s", s.Text, s.Note)
+			continue
+		}
+		fmt.Fprintf(&b, "Готово: обобщение на „%s“.\n\n%s\n\nЦялото обобщение, с темите по части, е във файла %s", s.Text, s.Brief, s.Evidence)
+	}
+	return b.String()
+}

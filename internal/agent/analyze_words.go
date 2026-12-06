@@ -63,6 +63,13 @@ func asksToAnalyseByTheBooks(message string, names []string) bool {
 // without the button.
 func (o *Orchestrator) analyse(ctx context.Context, userID uuid.UUID, session, message string, files []promptFile, byWords bool,
 	turn *turnState, history []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
+	if !byWords {
+		// The button on a book of the library: its summary, a task of the server (book_summary.go).
+		if text, ok := o.bookAnalysis(ctx, userID, session, message, files, turn); ok {
+			turn.setStatusAnswer(text)
+			return history
+		}
+	}
 	shown := map[string]bool{}
 	for _, f := range files {
 		shown[f.Name] = f.Inline != ""

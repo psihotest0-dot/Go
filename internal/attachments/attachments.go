@@ -30,12 +30,14 @@ import (
 )
 
 const (
-	// MaxFileBytes is the largest file: about 6 000 lines of code. A bigger one is not a
-	// thing to hand to a model with a window of 16 000 tokens.
-	MaxFileBytes = 256 << 10
+	// MaxFileBytes is the largest file: about 25 000 lines of code, or the text of a PDF of a few
+	// hundred pages. The model never gets it at once: a file over the budget of the prompt is
+	// read in pieces (read_attachment), and "Анализ" reads its parts (agent/analyze.go). It was
+	// 256 KB until 2026-12-06, when the paperclip began to take PDF, DOCX and EPUB (the owner, P117).
+	MaxFileBytes = 1 << 20
 	// MaxSessionFiles and MaxSessionBytes bound one conversation.
 	MaxSessionFiles = 20
-	MaxSessionBytes = 1 << 20
+	MaxSessionBytes = 4 << 20
 	// MaxNameRunes bounds a file name.
 	MaxNameRunes = 120
 	// MaxSessionIDRunes matches the check in the database.
@@ -62,9 +64,9 @@ var (
 	ErrBadName     = errors.New("name must be a file name of 1 to 120 characters")
 	ErrEmpty       = errors.New("the file is empty")
 	ErrBinary      = errors.New("the file is not text (it contains a NUL byte)")
-	ErrTooLarge    = errors.New("the file is too large (the limit is 256 KB)")
-	ErrTooMany     = errors.New("this conversation already has 20 attached files")
-	ErrSessionFull = errors.New("the attached files of this conversation would be over 1 MB")
+	ErrTooLarge    = fmt.Errorf("the file is too large (the limit is %d KB)", MaxFileBytes>>10)
+	ErrTooMany     = fmt.Errorf("this conversation already has %d attached files", MaxSessionFiles)
+	ErrSessionFull = fmt.Errorf("the attached files of this conversation would be over %d MB", MaxSessionBytes>>20)
 	ErrNotFound    = errors.New("attachment not found")
 	ErrAmbiguous   = errors.New("two attached files have that name in other letter case")
 )
@@ -102,6 +104,8 @@ type Added struct {
 type Service struct {
 	db  *db.Database
 	now func() time.Time
+	// documents reads the text of a document the paperclip sends (document.go); nil: none.
+	documents DocumentReader
 }
 
 // NewService creates the service.

@@ -76,6 +76,23 @@ JOIN ingested_files f ON c.file_id = f.id
 WHERE c.file_id = $1 AND c.user_id = $2 AND f.deleted_at IS NULL
 ORDER BY c.chunk_index ASC;
 
+-- The summaries of the concepts of a file (its distillation), in the order of the document: the
+-- summary of a book is written from them (taskrun, the kind "book").
+-- name: GetConceptSummariesByFile :many
+SELECT c.text
+FROM document_chunks c
+JOIN ingested_files f ON c.file_id = f.id
+WHERE c.file_id = $1 AND c.user_id = $2 AND f.deleted_at IS NULL AND c.chunk_type = 'concept_summary'
+ORDER BY c.chunk_index ASC;
+
+-- How far the distillation of a file is: its summaries of concepts and its passages of raw text.
+-- name: CountFileChunksByType :one
+SELECT count(*) FILTER (WHERE c.chunk_type = 'concept_summary')::bigint AS summaries,
+       count(*) FILTER (WHERE c.chunk_type = 'raw_text')::bigint AS raw
+FROM document_chunks c
+JOIN ingested_files f ON c.file_id = f.id
+WHERE c.file_id = $1 AND c.user_id = $2 AND f.deleted_at IS NULL;
+
 -- Chunks of a file that is deleted are not written: an ingest still running when
 -- the file was deleted would otherwise leave them behind. FOR SHARE waits for a
 -- delete in progress (Database.DeleteFile) and then sees the file as deleted, so

@@ -15,6 +15,32 @@ import (
 	pgvector "github.com/pgvector/pgvector-go"
 )
 
+const countFileChunksByType = `-- name: CountFileChunksByType :one
+SELECT count(*) FILTER (WHERE c.chunk_type = 'concept_summary')::bigint AS summaries,
+       count(*) FILTER (WHERE c.chunk_type = 'raw_text')::bigint AS raw
+FROM document_chunks c
+JOIN ingested_files f ON c.file_id = f.id
+WHERE c.file_id = $1 AND c.user_id = $2 AND f.deleted_at IS NULL
+`
+
+type CountFileChunksByTypeParams struct {
+	FileID uuid.UUID `json:"file_id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+type CountFileChunksByTypeRow struct {
+	Summaries int64 `json:"summaries"`
+	Raw       int64 `json:"raw"`
+}
+
+// How far the distillation of a file is: its summaries of concepts and its passages of raw text.
+func (q *Queries) CountFileChunksByType(ctx context.Context, arg CountFileChunksByTypeParams) (CountFileChunksByTypeRow, error) {
+	row := q.db.QueryRowContext(ctx, countFileChunksByType, arg.FileID, arg.UserID)
+	var i CountFileChunksByTypeRow
+	err := row.Scan(&i.Summaries, &i.Raw)
+	return i, err
+}
+
 const createDocumentChunksBatch = `-- name: CreateDocumentChunksBatch :exec
 INSERT INTO document_chunks (file_id, user_id, chunk_index, text, embedding, chunk_type, metadata, embedding_model)
 SELECT u.file_id, u.user_id, u.chunk_index, u.text, u.embedding, u.chunk_type,
@@ -239,6 +265,44 @@ func (q *Queries) GetChunksForReembedding(ctx context.Context, arg GetChunksForR
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getConceptSummariesByFile = `-- name: GetConceptSummariesByFile :many
+SELECT c.text
+FROM document_chunks c
+JOIN ingested_files f ON c.file_id = f.id
+WHERE c.file_id = $1 AND c.user_id = $2 AND f.deleted_at IS NULL AND c.chunk_type = 'concept_summary'
+ORDER BY c.chunk_index ASC
+`
+
+type GetConceptSummariesByFileParams struct {
+	FileID uuid.UUID `json:"file_id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+// The summaries of the concepts of a file (its distillation), in the order of the document: the
+// summary of a book is written from them (taskrun, the kind "book").
+func (q *Queries) GetConceptSummariesByFile(ctx context.Context, arg GetConceptSummariesByFileParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, getConceptSummariesByFile, arg.FileID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		items = append(items, text)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

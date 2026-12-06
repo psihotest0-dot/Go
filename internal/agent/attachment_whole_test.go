@@ -85,7 +85,7 @@ func TestAQuestionAboutAWholeBigFileReadsItInParts(t *testing.T) {
 	assert.Contains(t, note, "   1| func handler1(")
 	assert.Contains(t, note, "Notes on lines ")
 	assert.Contains(t, note, "Part 7: handlers that return nil")
-	assert.Contains(t, note, "were not read (the file is too long for one analysis)")
+	assert.NotContains(t, note, "were not read", "1 500 lines fit in the bigger parts of a big file (P117)")
 	assert.NotContains(t, note, "Analyse the whole file", "no recipe of the button")
 	assert.NotContains(t, note, "Passages of the person's books", "no books: that is the button")
 	require.Len(t, model.parts, analyzeMaxParts-1, "the local model wrote notes on the other parts")
