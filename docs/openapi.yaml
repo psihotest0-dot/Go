@@ -353,6 +353,99 @@ paths:
           description: No file or no session_id
         '413':
           description: The file is over 20 MB
+    get:
+      summary: The kept bills and the standing bills
+      description: >-
+        For the tab of the bills (P102). The kept bills of the user, the newest first
+        (by due day, else invoice day, else paid day), at most 200 (`truncated` when there
+        are more; the sums of the chat count all of them), and the standing bills (paid
+        every month or year without a document). A proposed bill is not listed. Reading
+        changes nothing: a bill is kept, marked paid or removed in the chat. Served only
+        when BILLS_ENABLED.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: The bills (empty lists, never null)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bills'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/reminders:
+    get:
+      summary: The kept reminders
+      description: >-
+        For the tab of the reminders (P102): the reminders the user said yes to in the
+        chat, the next first. A reminder is made only in the chat. Served only when
+        REMINDERS_ENABLED.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: The reminders (`[]` when there are none)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Reminder'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/reminders/{id}:
+    delete:
+      summary: Cancel a reminder
+      description: >-
+        The same as "махни напомнянето" in the chat: the reminder is not sent any more.
+        One that is cancelled already, was sent for the last time or is of someone else
+        is a 404.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - $ref: '#/components/parameters/UserId'
+      responses:
+        '204':
+          description: Reminder cancelled
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /system/status:
+    get:
+      summary: The state of the system
+      description: >-
+        For the tab of the state (P102): the checks run at once, each for 4 s at most
+        (one that does not answer is a problem of its own line). In order: the database,
+        the local model (Lemonade's `/health`, else `/models`), the embedder, the background
+        jobs (River: running, waiting, waiting for another try, given up in 24 h), Telegram,
+        the paid model (spent today against the daily limit) and the newest automatic backup
+        (`BACKUP_DIR/auto`, older than the interval and an hour is a problem). No address,
+        key or path is said.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: The checks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/files:
     description: >-
       Files are served under `/v1/files` and, because the chat clients call the
@@ -2314,6 +2407,149 @@ components:
         created_at:
           type: string
           format: date-time
+    Bills:
+      type: object
+      required: [bills, truncated, standing]
+      properties:
+        bills:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bill'
+        truncated:
+          type: boolean
+          description: There are more than the 200 listed
+        standing:
+          type: array
+          items:
+            $ref: '#/components/schemas/StandingBill'
+    Bill:
+      type: object
+      required: [id, issuer, kind, kind_name, amount_cents, currency, amount, payment, payment_name, repeat, repeat_name, summary, file_name, unpaid]
+      properties:
+        id:
+          type: integer
+          format: int64
+        issuer:
+          type: string
+        kind:
+          type: string
+          description: electricity, rent, subscription … (the kinds of the bills)
+        kind_name:
+          type: string
+          description: The kind in Bulgarian ("ток")
+        amount_cents:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        amount:
+          type: string
+          description: The amount as the chat says it ("47,18 €")
+        invoice_date:
+          type: string
+          format: date
+        due_date:
+          type: string
+          format: date
+        paid_date:
+          type: string
+          format: date
+        payment:
+          type: string
+          enum: [direct_debit, transfer, paid, unknown]
+        payment_name:
+          type: string
+        repeat:
+          type: string
+          enum: [monthly, quarterly, yearly, once, unknown]
+        repeat_name:
+          type: string
+          description: '"всеки месец" …; empty for an unknown repeat'
+        summary:
+          type: string
+        file_name:
+          type: string
+        unpaid:
+          type: boolean
+          description: Still to pay (no paid day, neither paid already nor taken from the account)
+    StandingBill:
+      type: object
+      required: [id, issuer, kind, kind_name, amount_cents, currency, amount, when, payment, payment_name, summary]
+      properties:
+        id:
+          type: integer
+          format: int64
+        issuer:
+          type: string
+        kind:
+          type: string
+        kind_name:
+          type: string
+        amount_cents:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        amount:
+          type: string
+        when:
+          type: string
+          description: '"всеки месец на 28-о число", with "до …" when it has a last day'
+        payment:
+          type: string
+          enum: [direct_debit, transfer, unknown]
+        payment_name:
+          type: string
+        summary:
+          type: string
+    Reminder:
+      type: object
+      required: [id, session_id, text, next_at, next, repeat, early]
+      properties:
+        id:
+          type: integer
+          format: int64
+        session_id:
+          type: string
+          description: The conversation the reminder is written into when it is sent
+        text:
+          type: string
+        next_at:
+          type: string
+          format: date-time
+        next:
+          type: string
+          description: When it is sent next, as the chat says it ("утре, сряда, 25.11.2026, в 09:00")
+        repeat:
+          type: string
+          description: '"всеки ден" …; empty for a reminder sent once'
+        early:
+          type: boolean
+          description: The next sending is the one the day before its day
+    SystemStatus:
+      type: object
+      required: [started_at, checked_at, checks]
+      properties:
+        started_at:
+          type: string
+          format: date-time
+          description: When the server started
+        checked_at:
+          type: string
+          format: date-time
+        checks:
+          type: array
+          items:
+            type: object
+            required: [name, state, detail]
+            properties:
+              name:
+                type: string
+              state:
+                type: string
+                enum: [ok, problem, "off"]
+              detail:
+                type: string
     SessionBook:
       type: object
       required:

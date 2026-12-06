@@ -405,13 +405,19 @@ func (s *Service) Unpaid(ctx context.Context, userID uuid.UUID) ([]Bill, []db.Bi
 	var raw []db.Bill
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := rows[i]
-		if r.PaidDate.Valid || r.Payment == Paid || r.Payment == DirectDebit {
+		if !unpaid(r) {
 			continue
 		}
 		out = append(out, fromRow(r))
 		raw = append(raw, r)
 	}
 	return out, raw, nil
+}
+
+// unpaid tells whether the person still has to pay a kept bill: no day it was paid, and neither
+// paid already nor taken from the account by the issuer.
+func unpaid(r db.Bill) bool {
+	return !r.PaidDate.Valid && r.Payment != Paid && r.Payment != DirectDebit
 }
 
 // MarkPaid answers "платих сметката за зъболекаря" / "платих 2": the bill is marked paid today and

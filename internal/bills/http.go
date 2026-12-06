@@ -17,9 +17,11 @@ import (
 // RegisterRoutes adds POST /v1/bills: a multipart form with "file" (the PDF or the picture of a
 // bill) and "session_id" (the conversation the answer goes into). The answer is
 // {"message": "..."}: what was read and the question whether to keep it; the upload and the
-// message are in the conversation too, so a reload shows them.
+// message are in the conversation too, so a reload shows them. GET /v1/bills lists the kept and
+// the standing bills (list.go, P102).
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/bills", s.uploadHandler)
+	mux.HandleFunc("GET /v1/bills", s.listHandler)
 }
 
 func (s *Service) uploadHandler(w http.ResponseWriter, r *http.Request) {

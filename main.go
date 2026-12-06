@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -108,6 +109,8 @@ func newLogFile(name string, maxMB int) *lumberjack.Logger {
 }
 
 func run() error {
+	// When the server started, for the page of the state of the system (P102).
+	started := time.Now()
 	// One signal-aware context for the whole process: Ctrl+C / SIGTERM cancels
 	// it, which stops River and the Telegram bot and starts the HTTP shutdown.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -487,6 +490,25 @@ func run() error {
 		logger.Info("Oracle route is off (ORACLE_TOKEN is not set)")
 	}
 
+	// The tabs of Flet (P102): the reminders and the page of the state of the system (the bills
+	// are with their service above).
+	if reminderStore != nil {
+		reminders.NewRoutes(reminderStore, reminders.Location()).Register(protectedMux)
+	}
+	var paidSpent func() float64
+	if paid != nil {
+		paidSpent = paid.Guard().Spent
+	}
+	api.NewStatus(started,
+		api.DatabaseCheck(database),
+		api.ModelCheck(cfg.LLMBaseURL, &http.Client{Timeout: 5 * time.Second}),
+		api.EmbedderCheck(embedder.CheckModel),
+		api.JobsCheck(database),
+		api.TelegramCheck(cfg.TelegramBotToken != ""),
+		api.PaidCheck(paidSpent, cfg.PaidLLMDailyUSD),
+		api.BackupCheck(backupDir(), backupInterval(), reminders.Location(), time.Now),
+	).Register(protectedMux)
+
 	// File endpoints are served under both /v1/files and /files; see
 	// api.RegisterFileRoutes for why both prefixes exist.
 	apiService.RegisterFileRoutes(protectedMux, riverClient)
@@ -669,6 +691,25 @@ func prepareSchema(logger *slog.Logger, cfg *config.Config) error {
 	return ensureSchema(logger, cfg.AutoMigrate, status, func() error {
 		return db.RunMigrations(cfg.DatabaseURL)
 	})
+}
+
+// backupDir is the folder of the backups as docker-compose.override.yml gives it to the backup
+// container: BACKUP_DIR, or ./backups next to the compose file - the root of the repository, where
+// the backend is started from (prepareSchema).
+func backupDir() string {
+	if dir := os.Getenv("BACKUP_DIR"); dir != "" {
+		return dir
+	}
+	return "backups"
+}
+
+// backupInterval is how often the backup container writes a dump (DB_BACKUP_INTERVAL_SECONDS, 6 h
+// by default, as in docker-compose.override.yml).
+func backupInterval() time.Duration {
+	if n, err := strconv.Atoi(os.Getenv("DB_BACKUP_INTERVAL_SECONDS")); err == nil && n > 0 {
+		return time.Duration(n) * time.Second
+	}
+	return 6 * time.Hour
 }
 
 func main() {
