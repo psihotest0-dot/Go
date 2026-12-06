@@ -37,7 +37,57 @@ var (
 	// eveningWords and morningWords say which half of the day an hour of 1 to 12 is in.
 	eveningWords = regexp.MustCompile(`(?i)` + word + `(?:вечерта|довечера|вечер|следобед|след\s+обед|следобяд|pm)` + wordEnd)
 	morningWords = regexp.MustCompile(`(?i)` + word + `(?:сутринта|сутрин|заранта|am)` + wordEnd)
+	// fromClock: "от 9:30 часът", "от 10 часа" (P118: the owner's way of naming the hour of an
+	// appointment). Only with a colon or "часа", so that "от 18.01.2027" and "от 3 дни" are no hours.
+	fromClock = regexp.MustCompile(`(?i)` + word + `от\s+(\d{1,2})(?::(\d{2})(?:\s*(?:ч\.?|часа|часът))?|(?:\.(\d{2}))?\s*(?:ч\.|ч|часа|часът))` + wordEnd)
+
+	// earlyWords: "една седмица предварително", "3 дни по-рано", "ден преди", "две седмици преди
+	// това" (P118: "напомни ми една седмица предварително" was kept with no early sending).
+	earlyWords = regexp.MustCompile(`(?i)` + word + `(?:(\d{1,2}|един|една|два|две|три|четири|пет|шест|седем|десет)\s+)?(ден|дни|дена|седмица|седмици)\s+(?:предварително|по-рано|по\s+рано|преди)` + wordEnd)
+	// dayBeforeWords: "предния ден", "предишния ден".
+	dayBeforeWords = regexp.MustCompile(`(?i)` + word + `(?:предния|предишния)\s+ден` + wordEnd)
+	// eventDayBefore: "рожденият ден преди", "имен ден преди" - the day is the event, not a count.
+	eventDayBefore = regexp.MustCompile(`(?i)(?:рожден|имен)\p{L}*\s*$`)
+
+	// yearlyWords: the words of a date of every year; a date with its year and none of them is a
+	// date of one year (P118: "на 18.01.2027 … час за ветеринар" was read as every year).
+	yearlyWords = regexp.MustCompile(`(?i)(?:всяка\s+година|ежегодно|годишно|рожден\p{L}*\s+ден|имен\p{L}*\s+ден|годишнин\p{L}*|every\s+year|yearly|annual\p{L}*|birthday|anniversary)`)
 )
+
+var numberWords = map[string]int{"един": 1, "една": 1, "два": 2, "две": 2, "три": 3, "четири": 4, "пет": 5, "шест": 6, "седем": 7, "десет": 10}
+
+// readEarly is how many days before its day the person wants to be reminded too, 0 when they did
+// not say.
+func readEarly(lower string) int {
+	for _, idx := range earlyWords.FindAllStringSubmatchIndex(lower, -1) {
+		count, unit := "", lower[idx[4]:idx[5]]
+		if idx[2] >= 0 {
+			count = lower[idx[2]:idx[3]]
+		} else if unit == "ден" && eventDayBefore.MatchString(lower[:idx[4]]) {
+			continue
+		}
+		n := 1
+		if count != "" {
+			if v, ok := numberWords[count]; ok {
+				n = v
+			} else {
+				n, _ = strconv.Atoi(count)
+			}
+		} else if unit == "дни" || unit == "дена" {
+			continue // "дни предварително": how many is not said
+		}
+		if strings.HasPrefix(unit, "седмиц") {
+			n *= 7
+		}
+		if n >= 1 && n <= MaxEarlyDays {
+			return n
+		}
+	}
+	if dayBeforeWords.MatchString(lower) {
+		return 1
+	}
+	return 0
+}
 
 var weekdayOfName = map[string]time.Weekday{
 	"понеделник": time.Monday, "вторник": time.Tuesday, "сряда": time.Wednesday, "четвъртък": time.Thursday,
@@ -60,6 +110,12 @@ type Reading struct {
 	// HalfSaid: the words name the half of the day of the hour ("в 8 сутринта", "в 9 вечерта"), so
 	// Minute is not to be shifted by twelve hours.
 	HalfSaid bool
+	// YearSaid: the date is written with its year ("18.01.2027", "3 март 2027").
+	YearSaid bool
+	// EarlyDays: "една седмица предварително" is 7, 0 when not said.
+	EarlyDays int
+	// Yearly: the words name a date of every year ("всяка година", "рожден ден").
+	Yearly bool
 }
 
 // Read is what the code reads in message, at now on the wall clock of loc.
@@ -67,6 +123,8 @@ func Read(message string, now time.Time, loc *time.Location) Reading {
 	var r Reading
 	today := DayOf(now, loc)
 	lower := strings.ToLower(message)
+	r.EarlyDays = readEarly(lower)
+	r.Yearly = yearlyWords.MatchString(lower)
 
 	if m := inWords.FindStringSubmatch(lower); m != nil {
 		n := 1
@@ -107,8 +165,9 @@ func Read(message string, now time.Time, loc *time.Location) Reading {
 		r.Day = &d
 	}
 	if r.Day == nil {
-		if d, ok := readDate(lower, today); ok {
+		if d, withYear, ok := readDate(lower, today); ok {
 			r.Day = &d
+			r.YearSaid = withYear
 		}
 	}
 	if r.Day == nil {
@@ -125,7 +184,18 @@ func Read(message string, now time.Time, loc *time.Location) Reading {
 	}
 	r.DateSaid = r.Day != nil
 
-	if m := clockWords.FindStringSubmatch(lower); m != nil {
+	m := clockWords.FindStringSubmatch(lower)
+	if m == nil {
+		// "от 9:30 часът": the hour and its minutes in the place of clockWords' groups.
+		if f := fromClock.FindStringSubmatch(lower); f != nil {
+			minutes := f[2]
+			if minutes == "" {
+				minutes = f[3]
+			}
+			m = []string{f[0], f[1], minutes, ""}
+		}
+	}
+	if m != nil {
 		h, _ := strconv.Atoi(m[1])
 		mm := 0
 		if m[2] != "" {
@@ -150,9 +220,9 @@ func Read(message string, now time.Time, loc *time.Location) Reading {
 	return r
 }
 
-// readDate is a date written out: "25.11", "25.11.2026", "12 март", "12 март 2027". A date without
-// a year that has passed this year is the one of next year.
-func readDate(lower string, today Day) (Day, bool) {
+// readDate is a date written out: "25.11", "25.11.2026", "12 март", "12 март 2027"; withYear tells
+// that the year is written. A date without a year that has passed this year is the one of next year.
+func readDate(lower string, today Day) (d Day, withYear bool, ok bool) {
 	var day, month, year int
 	if m := monthDate.FindStringSubmatch(lower); m != nil {
 		day, _ = strconv.Atoi(m[1])
@@ -170,23 +240,23 @@ func readDate(lower string, today Day) (Day, bool) {
 			}
 		}
 	} else {
-		return Day{}, false
+		return Day{}, false, false
 	}
 	if month < 1 || month > 12 || day < 1 {
-		return Day{}, false
+		return Day{}, false, false
 	}
 	explicitYear := year != 0
 	if !explicitYear {
 		year = today.Year
 	}
 	if day > daysIn(year, time.Month(month)) && !(month == 2 && day == 29) {
-		return Day{}, false
+		return Day{}, false, false
 	}
-	d := Day{year, time.Month(month), min(day, daysIn(year, time.Month(month)))}
+	d = Day{year, time.Month(month), min(day, daysIn(year, time.Month(month)))}
 	if !explicitYear && d.Before(today) {
 		d = Day{year + 1, time.Month(month), min(day, daysIn(year+1, time.Month(month)))}
 	}
-	return d, true
+	return d, explicitYear, true
 }
 
 // clockBefore: what comes before an hour ("в 9.05" is five past nine, "на 9.05" the 9th of May).

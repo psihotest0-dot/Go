@@ -44,6 +44,25 @@ func TestTheWordsOfEveryRepeat(t *testing.T) {
 		WhenText(yearly, at(2027, 3, 12, 9, 0), now, berlin))
 	assert.Equal(t, "всяка година на 12 март", RepeatText(yearly))
 
+	// P118: the early sendings.
+	assert.Equal(t, "всеки месец на 15-ти в 09:00 и 3 дни по-рано (първия път — събота, 12.12.2026)",
+		WhenText(Rule{First: Day{2026, 12, 15}, Minute: 9 * 60, Repeat: Monthly, EarlyDays: 3}, at(2026, 12, 12, 9, 0), now, berlin))
+	assert.Equal(t, "всяка година за 12 март: седмица преди това и в самия ден, в 09:00 (първия път — петък, 05.03.2027)",
+		WhenText(Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, EarlyDays: 7}, at(2027, 3, 5, 9, 0), now, berlin))
+	// A reminder of one day whose early sending has passed says only the day itself.
+	assert.Equal(t, "сряда, 10.03.2027, в 09:30",
+		WhenText(Rule{First: Day{2027, 3, 10}, Minute: 9*60 + 30, EarlyDays: 7}, at(2027, 3, 10, 9, 30), at(2027, 3, 5, 12, 0), berlin))
+	assert.Equal(t, "сряда, 10.03.2027, в 09:30; и седмица по-рано — сряда, 03.03.2027, в 09:30",
+		WhenText(Rule{First: Day{2027, 3, 10}, Minute: 9*60 + 30, EarlyDays: 7}, at(2027, 3, 3, 9, 30), now, berlin))
+	appointment := Reminder{Text: "час за фризьор", Rule: Rule{First: Day{2027, 3, 10}, Minute: 9*60 + 30, EarlyDays: 7}, Next: at(2027, 3, 3, 9, 30), Early: true}
+	assert.Equal(t, "сряда, 03.03.2027, в 09:30 (седмица преди сряда, 10.03.2027)", NextText(appointment, now, berlin))
+	appointment.Next, appointment.Early = at(2027, 3, 10, 9, 30), false
+	assert.Equal(t, "сряда, 10.03.2027, в 09:30", NextText(appointment, now, berlin))
+	assert.Equal(t, "ден", EarlyWords(1))
+	assert.Equal(t, "две седмици", EarlyWords(14))
+	assert.Equal(t, "10 дни", EarlyWords(10))
+	assert.Equal(t, "the early sending is out of its bounds", Rule{First: Day{2026, 11, 25}, Minute: 60, EarlyDays: 61}.Valid())
+
 	// A repeat the code does not know is said as a single sending, and the list names no repeat.
 	odd := Rule{First: Day{2026, 11, 25}, Minute: 9 * 60, Repeat: "hourly"}
 	assert.Equal(t, "утре, сряда, 25.11.2026, в 09:00", WhenText(odd, at(2026, 11, 25, 9, 0), now, berlin))

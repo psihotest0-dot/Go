@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,7 +17,7 @@ const activateReminder = `-- name: ActivateReminder :one
 UPDATE reminders
 SET status = 'active', next_at = $3, next_early = $4, updated_at = now()
 WHERE id = $1 AND user_id = $2 AND status = 'proposed'
-RETURNING id, user_id, session_id, text, repeat, first_date, at_minute, day_before, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at
+RETURNING id, user_id, session_id, text, repeat, first_date, at_minute, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at, early_days, replaces_id
 `
 
 type ActivateReminderParams struct {
@@ -43,7 +44,6 @@ func (q *Queries) ActivateReminder(ctx context.Context, arg ActivateReminderPara
 		&i.Repeat,
 		&i.FirstDate,
 		&i.AtMinute,
-		&i.DayBefore,
 		&i.Status,
 		&i.NextAt,
 		&i.NextEarly,
@@ -51,6 +51,8 @@ func (q *Queries) ActivateReminder(ctx context.Context, arg ActivateReminderPara
 		&i.LastSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EarlyDays,
+		&i.ReplacesID,
 	)
 	return i, err
 }
@@ -74,9 +76,9 @@ func (q *Queries) CancelReminder(ctx context.Context, arg CancelReminderParams) 
 }
 
 const createActiveReminder = `-- name: CreateActiveReminder :one
-INSERT INTO reminders (user_id, session_id, text, repeat, first_date, at_minute, day_before, status, next_at, next_early)
-VALUES ($1, $2, $3, '', $4, $5, false, 'active', $6, false)
-RETURNING id, user_id, session_id, text, repeat, first_date, at_minute, day_before, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at
+INSERT INTO reminders (user_id, session_id, text, repeat, first_date, at_minute, early_days, status, next_at, next_early)
+VALUES ($1, $2, $3, '', $4, $5, 0, 'active', $6, false)
+RETURNING id, user_id, session_id, text, repeat, first_date, at_minute, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at, early_days, replaces_id
 `
 
 type CreateActiveReminderParams struct {
@@ -107,7 +109,6 @@ func (q *Queries) CreateActiveReminder(ctx context.Context, arg CreateActiveRemi
 		&i.Repeat,
 		&i.FirstDate,
 		&i.AtMinute,
-		&i.DayBefore,
 		&i.Status,
 		&i.NextAt,
 		&i.NextEarly,
@@ -115,6 +116,8 @@ func (q *Queries) CreateActiveReminder(ctx context.Context, arg CreateActiveRemi
 		&i.LastSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EarlyDays,
+		&i.ReplacesID,
 	)
 	return i, err
 }
@@ -156,7 +159,7 @@ func (q *Queries) DropProposedReminder(ctx context.Context, arg DropProposedRemi
 }
 
 const dueReminders = `-- name: DueReminders :many
-SELECT id, user_id, session_id, text, repeat, first_date, at_minute, day_before, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at FROM reminders
+SELECT id, user_id, session_id, text, repeat, first_date, at_minute, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at, early_days, replaces_id FROM reminders
 WHERE status = 'active' AND next_at <= $1
 ORDER BY next_at, id
 LIMIT $2
@@ -187,7 +190,6 @@ func (q *Queries) DueReminders(ctx context.Context, arg DueRemindersParams) ([]R
 			&i.Repeat,
 			&i.FirstDate,
 			&i.AtMinute,
-			&i.DayBefore,
 			&i.Status,
 			&i.NextAt,
 			&i.NextEarly,
@@ -195,6 +197,8 @@ func (q *Queries) DueReminders(ctx context.Context, arg DueRemindersParams) ([]R
 			&i.LastSentAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.EarlyDays,
+			&i.ReplacesID,
 		); err != nil {
 			return nil, err
 		}
@@ -210,7 +214,7 @@ func (q *Queries) DueReminders(ctx context.Context, arg DueRemindersParams) ([]R
 }
 
 const getProposedReminder = `-- name: GetProposedReminder :one
-SELECT id, user_id, session_id, text, repeat, first_date, at_minute, day_before, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at FROM reminders WHERE user_id = $1 AND session_id = $2 AND status = 'proposed'
+SELECT id, user_id, session_id, text, repeat, first_date, at_minute, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at, early_days, replaces_id FROM reminders WHERE user_id = $1 AND session_id = $2 AND status = 'proposed'
 `
 
 type GetProposedReminderParams struct {
@@ -229,7 +233,6 @@ func (q *Queries) GetProposedReminder(ctx context.Context, arg GetProposedRemind
 		&i.Repeat,
 		&i.FirstDate,
 		&i.AtMinute,
-		&i.DayBefore,
 		&i.Status,
 		&i.NextAt,
 		&i.NextEarly,
@@ -237,12 +240,14 @@ func (q *Queries) GetProposedReminder(ctx context.Context, arg GetProposedRemind
 		&i.LastSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EarlyDays,
+		&i.ReplacesID,
 	)
 	return i, err
 }
 
 const listActiveReminders = `-- name: ListActiveReminders :many
-SELECT id, user_id, session_id, text, repeat, first_date, at_minute, day_before, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at FROM reminders WHERE user_id = $1 AND status = 'active' ORDER BY next_at, id
+SELECT id, user_id, session_id, text, repeat, first_date, at_minute, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at, early_days, replaces_id FROM reminders WHERE user_id = $1 AND status = 'active' ORDER BY next_at, id
 `
 
 func (q *Queries) ListActiveReminders(ctx context.Context, userID uuid.UUID) ([]Reminder, error) {
@@ -262,7 +267,6 @@ func (q *Queries) ListActiveReminders(ctx context.Context, userID uuid.UUID) ([]
 			&i.Repeat,
 			&i.FirstDate,
 			&i.AtMinute,
-			&i.DayBefore,
 			&i.Status,
 			&i.NextAt,
 			&i.NextEarly,
@@ -270,6 +274,8 @@ func (q *Queries) ListActiveReminders(ctx context.Context, userID uuid.UUID) ([]
 			&i.LastSentAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.EarlyDays,
+			&i.ReplacesID,
 		); err != nil {
 			return nil, err
 		}
@@ -309,21 +315,22 @@ func (q *Queries) MarkReminderSent(ctx context.Context, arg MarkReminderSentPara
 }
 
 const proposeReminder = `-- name: ProposeReminder :one
-INSERT INTO reminders (user_id, session_id, text, repeat, first_date, at_minute, day_before, status, next_at, next_early)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 'proposed', $8, $9)
-RETURNING id, user_id, session_id, text, repeat, first_date, at_minute, day_before, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at
+INSERT INTO reminders (user_id, session_id, text, repeat, first_date, at_minute, early_days, status, next_at, next_early, replaces_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 'proposed', $8, $9, $10)
+RETURNING id, user_id, session_id, text, repeat, first_date, at_minute, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at, early_days, replaces_id
 `
 
 type ProposeReminderParams struct {
-	UserID    uuid.UUID `json:"user_id"`
-	SessionID string    `json:"session_id"`
-	Text      string    `json:"text"`
-	Repeat    string    `json:"repeat"`
-	FirstDate time.Time `json:"first_date"`
-	AtMinute  int32     `json:"at_minute"`
-	DayBefore bool      `json:"day_before"`
-	NextAt    time.Time `json:"next_at"`
-	NextEarly bool      `json:"next_early"`
+	UserID     uuid.UUID     `json:"user_id"`
+	SessionID  string        `json:"session_id"`
+	Text       string        `json:"text"`
+	Repeat     string        `json:"repeat"`
+	FirstDate  time.Time     `json:"first_date"`
+	AtMinute   int32         `json:"at_minute"`
+	EarlyDays  int32         `json:"early_days"`
+	NextAt     time.Time     `json:"next_at"`
+	NextEarly  bool          `json:"next_early"`
+	ReplacesID sql.NullInt64 `json:"replaces_id"`
 }
 
 // The proposal of a conversation; an earlier one of the same conversation is dropped first
@@ -336,9 +343,10 @@ func (q *Queries) ProposeReminder(ctx context.Context, arg ProposeReminderParams
 		arg.Repeat,
 		arg.FirstDate,
 		arg.AtMinute,
-		arg.DayBefore,
+		arg.EarlyDays,
 		arg.NextAt,
 		arg.NextEarly,
+		arg.ReplacesID,
 	)
 	var i Reminder
 	err := row.Scan(
@@ -349,7 +357,6 @@ func (q *Queries) ProposeReminder(ctx context.Context, arg ProposeReminderParams
 		&i.Repeat,
 		&i.FirstDate,
 		&i.AtMinute,
-		&i.DayBefore,
 		&i.Status,
 		&i.NextAt,
 		&i.NextEarly,
@@ -357,6 +364,8 @@ func (q *Queries) ProposeReminder(ctx context.Context, arg ProposeReminderParams
 		&i.LastSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EarlyDays,
+		&i.ReplacesID,
 	)
 	return i, err
 }

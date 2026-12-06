@@ -22,6 +22,43 @@ func TestTheDayOfABillInTheListOfRepeatedBills(t *testing.T) {
 	assert.Equal(t, "без дата", oneLineDate(Bill{}))
 }
 
+// P118, 2026-12-01 18:39: "сметни какви са месечните" right after the list of the bills went to the
+// model (no word of a bill in it), which summed it 50 € too high. It is the question of the
+// payments by how often they come, which the code sums.
+func TestTheMonthlyOnesAskedWithoutAWordOfABill(t *testing.T) {
+	today := reminders.Day{Year: 2026, Month: 12, Day: 1}
+	for _, m := range []string{"сметни какви са месечните", "колко са месечните?", "а годишните колко са общо", "пресметни месечните вноски"} {
+		q, ok := ReadQuestion(m, today)
+		assert.True(t, ok, m)
+		assert.Equal(t, AskRepeat, q.Ask, m)
+	}
+	for _, m := range []string{"сметни колко е 17 по 23", "какви са месечните ми цели", "месечните срещи бяха хубави"} {
+		_, ok := ReadQuestion(m, today)
+		assert.False(t, ok, m)
+	}
+}
+
+// P118: the list of the standing bills ends with their sums, by the code.
+func TestTheStandingBillsAreSummed(t *testing.T) {
+	today := reminders.Day{Year: 2026, Month: 12, Day: 1}
+	over := reminders.Day{Year: 2026, Month: 11, Day: 1}
+	all := []Standing{
+		{Issuer: "Примерен наем", Kind: "rent", Cents: 52000, Currency: "EUR", Day: 1},
+		{Issuer: "Beispiel Spiele Club", Kind: "subscription", Cents: 1400, Currency: "EUR", Day: 28},
+		{Issuer: "Omega Kranken", Kind: "insurance", Cents: 3825, Currency: "EUR", Day: 1},
+		{Kind: "loan", Cents: 21118, Currency: "EUR", Day: 1},
+		{Issuer: "Alfa Bank", Kind: "tax", Cents: 1250, Currency: "", Day: 1},
+		{Issuer: "Alfa Auto", Kind: "insurance", Cents: 4210, Currency: "EUR", Day: 1, Month: 1},
+		{Issuer: "Стар лизинг", Kind: "loan", Cents: 10000, Currency: "EUR", Day: 1, Until: &over},
+		{Issuer: "US Club", Kind: "subscription", Cents: 999, Currency: "USD", Day: 5},
+	}
+	text := standingTotals(all, today)
+	assert.Contains(t, text, "Общо на месец: 795,93 € (5 сметки).")
+	assert.Contains(t, text, "Общо веднъж в годината: 42,10 € (1 сметка).")
+	assert.Contains(t, text, "Не са в сбора (друга валута): US Club (абонаменти).")
+	assert.Equal(t, "", standingTotals(nil, today))
+}
+
 func TestTheQuestionsAboutTheBills(t *testing.T) {
 	today := reminders.Day{Year: 2026, Month: 11, Day: 24}
 	cases := []struct {

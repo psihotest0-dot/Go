@@ -53,7 +53,7 @@ func TestTheCodeCorrectsTheDayTheModelGotWrong(t *testing.T) {
 	now := at(2026, 11, 24, 20, 41)
 	// The model took "в петък" for Thursday.
 	f := Fields{IsReminder: true, Text: "да взема колата от сервиза", Date: "2026-11-26", Time: "10:00", TimeGiven: true, Repeat: "none"}
-	d, problem := Build(f, "напомни ми в петък в 10 да взема колата от сервиза", now, berlin)
+	d, problem := Build(f, "напомни ми в петък в 10 да взема колата от сервиза", now, berlin, 0)
 	require.Empty(t, problem)
 	assert.Equal(t, at(2026, 11, 27, 10, 0), d.Next)
 	assert.Equal(t, []string{"date"}, d.Corrected)
@@ -62,7 +62,7 @@ func TestTheCodeCorrectsTheDayTheModelGotWrong(t *testing.T) {
 func TestTheCodeAddsTheMinutesItself(t *testing.T) {
 	now := at(2026, 11, 24, 20, 41).Add(17 * time.Second)
 	f := Fields{IsReminder: true, Text: "да спра фурната", Date: "2026-11-24", Time: "21:00", MinutesFromNow: 20, Repeat: "none"}
-	d, problem := Build(f, "напомни ми след 20 минути да спра фурната", now, berlin)
+	d, problem := Build(f, "напомни ми след 20 минути да спра фурната", now, berlin, 0)
 	require.Empty(t, problem)
 	assert.Equal(t, at(2026, 11, 24, 21, 2), d.Next)
 }
@@ -71,7 +71,7 @@ func TestAnEveningHourTheModelTookFromTheWordsIsKept(t *testing.T) {
 	now := at(2026, 11, 24, 10, 0)
 	// "в 8" with "да гледам мача" at ten in the morning: the model said 20:00, the code read 8.
 	f := Fields{IsReminder: true, Text: "да гледам мача", Date: "2026-11-24", Time: "20:00", TimeGiven: true, Repeat: "none"}
-	d, problem := Build(f, "напомни ми в 8 да гледам мача", now, berlin)
+	d, problem := Build(f, "напомни ми в 8 да гледам мача", now, berlin, 0)
 	require.Empty(t, problem)
 	assert.Equal(t, at(2026, 11, 24, 20, 0), d.Next)
 	assert.Empty(t, d.Corrected)
@@ -82,14 +82,14 @@ func TestAnEveningHourTheModelTookFromTheWordsIsKept(t *testing.T) {
 func TestTheHalfOfTheDayThePersonNamedWinsOverTheModel(t *testing.T) {
 	now := at(2026, 11, 24, 20, 41)
 	f := Fields{IsReminder: true, Text: "да взема лекарството", Date: "2026-11-25", Time: "20:00", TimeGiven: true, Repeat: "none"}
-	d, problem := Build(f, "напомни ми утре в 8 сутринта да взема лекарството", now, berlin)
+	d, problem := Build(f, "напомни ми утре в 8 сутринта да взема лекарството", now, berlin, 0)
 	require.Empty(t, problem)
 	assert.Equal(t, at(2026, 11, 25, 8, 0), d.Next)
 	assert.Contains(t, d.Corrected, "time")
 
 	// The evening named, and a model that says the morning: the evening.
 	f.Time = "08:00"
-	d, problem = Build(f, "напомни ми утре в 8 вечерта да взема лекарството", now, berlin)
+	d, problem = Build(f, "напомни ми утре в 8 вечерта да взема лекарството", now, berlin, 0)
 	require.Empty(t, problem)
 	assert.Equal(t, at(2026, 11, 25, 20, 0), d.Next)
 }
@@ -97,7 +97,7 @@ func TestTheHalfOfTheDayThePersonNamedWinsOverTheModel(t *testing.T) {
 func TestAnHourThatPassedTodayWithNoDaySaidIsTomorrows(t *testing.T) {
 	now := at(2026, 11, 24, 20, 41)
 	f := Fields{IsReminder: true, Text: "да платя тока", Date: "2026-11-24", Time: "09:00", TimeGiven: true, Repeat: "none"}
-	d, problem := Build(f, "напомни ми в 9 сутринта да платя тока", now, berlin)
+	d, problem := Build(f, "напомни ми в 9 сутринта да платя тока", now, berlin, 0)
 	require.Empty(t, problem)
 	assert.Equal(t, at(2026, 11, 25, 9, 0), d.Next)
 	assert.Contains(t, d.Corrected, "next_day")
@@ -106,7 +106,7 @@ func TestAnHourThatPassedTodayWithNoDaySaidIsTomorrows(t *testing.T) {
 func TestADatePassedIsAProblem(t *testing.T) {
 	now := at(2026, 11, 24, 20, 41)
 	f := Fields{IsReminder: true, Text: "да платя тока", Date: "2026-11-24", Time: "09:00", TimeGiven: true, Repeat: "none"}
-	_, problem := Build(f, "напомни ми днес в 9 да платя тока", now, berlin)
+	_, problem := Build(f, "напомни ми днес в 9 да платя тока", now, berlin, 0)
 	assert.Equal(t, Past, problem)
 }
 
@@ -114,25 +114,122 @@ func TestABirthdayIsYearlyWithTheDayBefore(t *testing.T) {
 	now := at(2026, 11, 24, 20, 41)
 	// The model gave this year's date, which has passed.
 	f := Fields{IsReminder: true, Text: "рожденият ден на мама", Date: "2026-03-12", Time: "09:00", Repeat: Yearly, DayBefore: true}
-	d, problem := Build(f, "рожденият ден на мама е на 12 март, напомняй ми", now, berlin)
+	d, problem := Build(f, "рожденият ден на мама е на 12 март, напомняй ми", now, berlin, 0)
 	require.Empty(t, problem)
-	assert.Equal(t, Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, DayBefore: true}, d.Rule)
+	assert.Equal(t, Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, EarlyDays: 1}, d.Rule)
 	assert.Equal(t, at(2027, 3, 11, 9, 0), d.Next)
 	assert.True(t, d.Early)
 }
 
+// P118: how early the person wants to be reminded, read in the words by the code.
+func TestTheCodeReadsHowEarly(t *testing.T) {
+	for message, want := range map[string]int{
+		"напомни ми една седмица предварително че имам час за фризьор":        7,
+		"Една седмица предварително":                                          7,
+		"напомни ми 3 дни по-рано":                                            3,
+		"три дни преди това":                                                  3,
+		"напомни ми и ден преди":                                              1,
+		"две седмици преди срока":                                             14,
+		"и предния ден":                                                       1,
+		"рожденият ден на мама е на 12 март":                                  0,
+		"рожденият ден преди всичко":                                          0,
+		"напомни ми дни предварително":                                        0,
+		"напомни ми след 3 дни да платя тока":                                 0,
+		"напомни ми утре в 9 да платя тока":                                   0,
+		"напомни ми 90 дни по-рано":                                           0,
+		"напомни ми 5 дена предварително за прегледа":                         5,
+		"Запиши и ми напомни една седмица предварително … на 10.03.2027 от 9": 7,
+	} {
+		assert.Equal(t, want, Read(message, at(2026, 12, 5, 16, 40), berlin).EarlyDays, message)
+	}
+}
+
+// P118: "от 9:30 часът" is an hour; "от 18.01.2027" and "от 3 дни" are not.
+func TestTheCodeReadsAnHourAfterOt(t *testing.T) {
+	now := at(2026, 12, 5, 16, 40)
+	for message, want := range map[string]int{
+		"час за фризьор на 10.03.2027 от 9:30 часът":  9*60 + 30,
+		"на 18.01.2027 от 9:00 имам час за ветеринар": 9 * 60,
+		"от 10 часа":    10 * 60,
+		"от 10:30 ч.":   10*60 + 30,
+		"от 8.45 часа":  8*60 + 45,
+		"от 6 вечерта":  -1,
+		"от 18.01.2027": -1,
+		"от 3 дни":      -1,
+	} {
+		r := Read(message, now, berlin)
+		if want < 0 {
+			assert.Nil(t, r.Minute, message)
+			continue
+		}
+		require.NotNil(t, r.Minute, message)
+		assert.Equal(t, want, *r.Minute, message)
+	}
+	r := Read("от 9:30 часът, в 8 сутринта", now, berlin)
+	require.NotNil(t, r.Minute)
+	assert.Equal(t, 8*60, *r.Minute, "the hour after „в“ wins")
+}
+
+// P118, 2026-12-05 16:40: "една седмица предварително … на 10.03.2027 от 9:30" was kept with no
+// early sending; now it comes a week before and on the day.
+func TestAnAppointmentWithAWeekBefore(t *testing.T) {
+	now := at(2026, 12, 5, 16, 40)
+	f := Fields{IsReminder: true, Text: "запазен час за фризьор", Date: "2027-03-10", Time: "09:30", TimeGiven: true, Repeat: "none"}
+	d, problem := Build(f, "Запиши и ми напомни една седмица предварително че имам запазен час за фризьор на 10.03.2027 от 9:30 часът", now, berlin, 0)
+	require.Empty(t, problem)
+	assert.Equal(t, Rule{First: Day{2027, 3, 10}, Minute: 9*60 + 30, Repeat: Once, EarlyDays: 7}, d.Rule)
+	assert.Equal(t, at(2027, 3, 3, 9, 30), d.Next)
+	assert.True(t, d.Early)
+	assert.Contains(t, ProposalText(d, now, berlin, false), "сряда, 10.03.2027, в 09:30; и седмица по-рано — сряда, 03.03.2027, в 09:30")
+
+	// A correction that does not speak of it keeps it; one that does changes it.
+	f.Time = "10:00"
+	d, problem = Build(f, "не, в 10", now, berlin, 7)
+	require.Empty(t, problem)
+	assert.Equal(t, 7, d.Rule.EarlyDays)
+	d, _ = Build(f, "не, 3 дни по-рано", now, berlin, 7)
+	assert.Equal(t, 3, d.Rule.EarlyDays)
+
+	// No early sending for what comes every day, nor for "след 20 минути".
+	d, _ = Build(Fields{IsReminder: true, Text: "хапчето", Date: "2026-12-06", Time: "08:00", TimeGiven: true, Repeat: Daily}, "всеки ден в 8 и ден преди", now, berlin, 0)
+	assert.Equal(t, 0, d.Rule.EarlyDays)
+	d, _ = Build(Fields{IsReminder: true, Text: "фурната", MinutesFromNow: 20, Repeat: "none"}, "след 20 минути", now, berlin, 2)
+	assert.Equal(t, 0, d.Rule.EarlyDays)
+}
+
+// P118, 2026-12-05 16:43: "на 18.01.2027 от 9:00 имам час за ветеринар" was proposed as every year,
+// the day before and on the day. A date with its year and no word of every year is one day.
+func TestADateWithItsYearIsNotYearly(t *testing.T) {
+	now := at(2026, 12, 5, 16, 43)
+	f := Fields{IsReminder: true, Text: "час за ветеринар", Date: "2027-01-18", Time: "09:00", TimeGiven: true, Repeat: Yearly, DayBefore: true}
+	d, problem := Build(f, "Напомни ми че на 18.01.2027 от 9:00 имам час за ветеринар", now, berlin, 0)
+	require.Empty(t, problem)
+	assert.Equal(t, Rule{First: Day{2027, 1, 18}, Minute: 9 * 60, Repeat: Once}, d.Rule)
+	assert.Contains(t, d.Corrected, "once")
+
+	// With a word of every year, or with no year, the yearly stays.
+	f = Fields{IsReminder: true, Text: "рожденият ден на мама", Date: "2027-03-12", Time: "09:00", Repeat: Yearly, DayBefore: true}
+	d, _ = Build(f, "рожденият ден на мама е на 12.03.2027", now, berlin, 0)
+	assert.Equal(t, Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, EarlyDays: 1}, d.Rule)
+	f = Fields{IsReminder: true, Text: "вноската", Date: "2027-01-18", Time: "09:00", Repeat: Yearly}
+	d, _ = Build(f, "напомняй ми всяка година на 18.01.2027 за вноската", now, berlin, 0)
+	assert.Equal(t, Yearly, d.Rule.Repeat)
+	d, _ = Build(f, "напомни ми на 11.01 за вноската", now, berlin, 0)
+	assert.Equal(t, Yearly, d.Rule.Repeat, "no year written: the model's reading stays")
+}
+
 func TestNotAReminderAndNoText(t *testing.T) {
 	now := at(2026, 11, 24, 20, 41)
-	_, problem := Build(Fields{IsReminder: false}, "напомни ми какво говорихме вчера", now, berlin)
+	_, problem := Build(Fields{IsReminder: false}, "напомни ми какво говорихме вчера", now, berlin, 0)
 	assert.Equal(t, NotReminder, problem)
-	_, problem = Build(Fields{IsReminder: true, Text: "  "}, "напомни ми утре", now, berlin)
+	_, problem = Build(Fields{IsReminder: true, Text: "  "}, "напомни ми утре", now, berlin, 0)
 	assert.Equal(t, NoText, problem)
 }
 
 func TestTheProposalSaysTheYear(t *testing.T) {
 	now := at(2026, 11, 24, 20, 41)
 	f := Fields{IsReminder: true, Text: "да платя тока", Date: "2026-11-25", Time: "09:00", TimeGiven: true, Repeat: "none"}
-	d, _ := Build(f, "напомни ми утре в 9 да платя тока", now, berlin)
+	d, _ := Build(f, "напомни ми утре в 9 да платя тока", now, berlin, 0)
 	text := ProposalText(d, now, berlin, true)
 	assert.Contains(t, text, "Ще ти напомня: „да платя тока“")
 	assert.Contains(t, text, "утре, сряда, 25.11.2026, в 09:00")

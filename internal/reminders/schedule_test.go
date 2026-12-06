@@ -30,7 +30,7 @@ func TestNextOfEachRepeat(t *testing.T) {
 		{"weekdays skip the weekend", Rule{First: Day{2026, 11, 27}, Minute: 7 * 60, Repeat: Weekdays}, at(2026, 11, 27, 7, 0), false},
 		{"weekly on Monday", Rule{First: Day{2026, 11, 30}, Minute: 8 * 60, Repeat: Weekly}, at(2026, 11, 30, 8, 0), false},
 		{"monthly on the 31st is the 30th of November", Rule{First: Day{2026, 10, 31}, Minute: 10 * 60, Repeat: Monthly}, at(2026, 11, 30, 10, 0), false},
-		{"yearly birthday: the day before first", Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, DayBefore: true}, at(2027, 3, 11, 9, 0), true},
+		{"yearly birthday: the day before first", Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, EarlyDays: 1}, at(2027, 3, 11, 9, 0), true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -43,7 +43,7 @@ func TestNextOfEachRepeat(t *testing.T) {
 }
 
 func TestABirthdayIsSentTheDayBeforeAndOnTheDayEveryYear(t *testing.T) {
-	r := Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, DayBefore: true}
+	r := Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, EarlyDays: 1}
 	t1, e1, _ := r.Next(at(2027, 3, 11, 9, 0).Add(-time.Second), berlin)
 	t2, e2, _ := r.Next(t1, berlin)
 	t3, e3, _ := r.Next(t2, berlin)
@@ -53,7 +53,40 @@ func TestABirthdayIsSentTheDayBeforeAndOnTheDayEveryYear(t *testing.T) {
 	assert.False(t, e2)
 	assert.Equal(t, at(2028, 3, 11, 9, 0), t3)
 	assert.True(t, e3)
-	assert.Equal(t, Day{2028, 3, 12}, Occurrence(t3, e3, berlin))
+	assert.Equal(t, Day{2028, 3, 12}, r.Occurrence(t3, e3, berlin))
+}
+
+// P118: a reminder of one day with a week before: the week before, the day itself, then over.
+func TestAnAppointmentIsSentAWeekBeforeAndOnTheDay(t *testing.T) {
+	r := Rule{First: Day{2027, 3, 10}, Minute: 9*60 + 30, EarlyDays: 7}
+	t1, e1, ok := r.Next(at(2026, 12, 5, 16, 40), berlin)
+	require.True(t, ok)
+	assert.Equal(t, at(2027, 3, 3, 9, 30), t1)
+	assert.True(t, e1)
+	assert.Equal(t, Day{2027, 3, 10}, r.Occurrence(t1, e1, berlin))
+	assert.Equal(t, "⏰ След седмица (сряда, 10.03.2027): час за фризьор", SentText("час за фризьор", r, t1, true, t1, berlin))
+	t2, e2, ok := r.Next(t1, berlin)
+	require.True(t, ok)
+	assert.Equal(t, at(2027, 3, 10, 9, 30), t2)
+	assert.False(t, e2)
+	assert.Equal(t, "⏰ Днес: час за фризьор", SentText("час за фризьор", r, t2, false, t2, berlin))
+	_, _, ok = r.Next(t2, berlin)
+	assert.False(t, ok)
+
+	// Asked after the early time has passed: only the day itself is left.
+	t3, e3, ok := r.Next(at(2027, 3, 4, 0, 0), berlin)
+	require.True(t, ok)
+	assert.Equal(t, at(2027, 3, 10, 9, 30), t3)
+	assert.False(t, e3)
+
+	// A monthly one three days early.
+	m := Rule{First: Day{2026, 12, 15}, Minute: 9 * 60, Repeat: Monthly, EarlyDays: 3}
+	t4, e4, _ := m.Next(at(2026, 12, 5, 16, 40), berlin)
+	assert.Equal(t, at(2026, 12, 12, 9, 0), t4)
+	assert.True(t, e4)
+	assert.Equal(t, "⏰ След 3 дни (вторник, 15.12.2026): вноската", SentText("вноската", m, t4, true, t4, berlin))
+	t5, _, _ := m.Next(at(2026, 12, 15, 9, 0), berlin)
+	assert.Equal(t, at(2027, 1, 12, 9, 0), t5)
 }
 
 func TestAOnceReminderIsOverAfterItsTime(t *testing.T) {
@@ -85,7 +118,7 @@ func TestTheWordsOfTheDates(t *testing.T) {
 		WhenText(Rule{First: Day{2026, 11, 30}, Minute: 8 * 60, Repeat: Weekly}, at(2026, 11, 30, 8, 0), now, berlin))
 	assert.Equal(t, "всяка сряда в 08:00 (първия път — утре, сряда, 25.11.2026)",
 		WhenText(Rule{First: Day{2026, 11, 25}, Minute: 8 * 60, Repeat: Weekly}, at(2026, 11, 25, 8, 0), now, berlin))
-	assert.Contains(t, WhenText(Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, DayBefore: true}, at(2027, 3, 11, 9, 0), now, berlin),
+	assert.Contains(t, WhenText(Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, EarlyDays: 1}, at(2027, 3, 11, 9, 0), now, berlin),
 		"всяка година за 12 март: ден преди това и в самия ден, в 09:00 (първия път — четвъртък, 11.03.2027)")
 	assert.Equal(t, "5-ти", dayNumber(5))
 	assert.Equal(t, "21-ви", dayNumber(21))
@@ -101,7 +134,7 @@ func TestTheSentTextSaysWhenItIsLate(t *testing.T) {
 	assert.Equal(t, "⏰ Напомняне: да платя тока", SentText("да платя тока", r, due, false, due.Add(30*time.Second), berlin))
 	late := SentText("да платя тока", r, due, false, due.Add(3*time.Hour), berlin)
 	assert.Contains(t, late, "закъсняло — трябваше да дойде в сряда, 25.11.2026, в 09:00")
-	b := Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, DayBefore: true}
+	b := Rule{First: Day{2027, 3, 12}, Minute: 9 * 60, Repeat: Yearly, EarlyDays: 1}
 	assert.Equal(t, "⏰ Утре (петък, 12.03.2027): рожденият ден на мама",
 		SentText("рожденият ден на мама", b, at(2027, 3, 11, 9, 0), true, at(2027, 3, 11, 9, 0), berlin))
 	assert.Equal(t, "⏰ Днес: рожденият ден на мама",

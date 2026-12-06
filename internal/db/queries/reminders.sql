@@ -1,8 +1,8 @@
 -- name: ProposeReminder :one
 -- The proposal of a conversation; an earlier one of the same conversation is dropped first
 -- (DropProposedReminder), in the same transaction.
-INSERT INTO reminders (user_id, session_id, text, repeat, first_date, at_minute, day_before, status, next_at, next_early)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 'proposed', $8, $9)
+INSERT INTO reminders (user_id, session_id, text, repeat, first_date, at_minute, early_days, status, next_at, next_early, replaces_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 'proposed', $8, $9, $10)
 RETURNING *;
 
 -- name: DropProposedReminder :execrows
@@ -51,6 +51,6 @@ SELECT telegram_chat_id FROM telegram_users WHERE user_id = $1 ORDER BY telegram
 
 -- name: CreateActiveReminder :one
 -- A reminder the person already said yes to (the due day of a bill they kept).
-INSERT INTO reminders (user_id, session_id, text, repeat, first_date, at_minute, day_before, status, next_at, next_early)
-VALUES ($1, $2, $3, '', $4, $5, false, 'active', $6, false)
+INSERT INTO reminders (user_id, session_id, text, repeat, first_date, at_minute, early_days, status, next_at, next_early)
+VALUES ($1, $2, $3, '', $4, $5, 0, 'active', $6, false)
 RETURNING *;

@@ -34,16 +34,20 @@ type Reminder struct {
 	Rule    Rule
 	Next    time.Time
 	Early   bool
+	// Replaces is the kept reminder a proposal changes, 0 for a new one.
+	Replaces int64
 }
 
 func fromRow(r db.Reminder) Reminder {
 	return Reminder{
 		ID: r.ID, Session: r.SessionID, Text: r.Text, Next: r.NextAt, Early: r.NextEarly,
-		Rule: Rule{First: DayFromUTC(r.FirstDate), Minute: int(r.AtMinute), Repeat: r.Repeat, DayBefore: r.DayBefore},
+		Rule:     Rule{First: DayFromUTC(r.FirstDate), Minute: int(r.AtMinute), Repeat: r.Repeat, EarlyDays: int(r.EarlyDays)},
+		Replaces: r.ReplacesID.Int64,
 	}
 }
 
 // Propose keeps the draft as the proposal of the conversation, in the place of an earlier one.
+// d.Replaces, when not 0, is the kept reminder the proposal changes.
 func (s *Store) Propose(ctx context.Context, userID uuid.UUID, session string, d Draft) (Reminder, error) {
 	tx, err := s.d.SqlDB.BeginTx(ctx, nil)
 	if err != nil {
@@ -56,7 +60,8 @@ func (s *Store) Propose(ctx context.Context, userID uuid.UUID, session string, d
 	}
 	row, err := q.ProposeReminder(ctx, db.ProposeReminderParams{
 		UserID: userID, SessionID: session, Text: d.Text, Repeat: d.Rule.Repeat, FirstDate: d.Rule.First.UTC(),
-		AtMinute: int32(d.Rule.Minute), DayBefore: d.Rule.DayBefore, NextAt: d.Next, NextEarly: d.Early,
+		AtMinute: int32(d.Rule.Minute), EarlyDays: int32(d.Rule.EarlyDays), NextAt: d.Next, NextEarly: d.Early,
+		ReplacesID: sql.NullInt64{Int64: d.Replaces, Valid: d.Replaces != 0},
 	})
 	if err != nil {
 		return Reminder{}, fmt.Errorf("store the proposal: %w", err)
@@ -99,12 +104,28 @@ func (s *Store) Activate(ctx context.Context, userID uuid.UUID, p Reminder, now 
 		}
 		return p, false, nil
 	}
-	row, err := s.q.ActivateReminder(ctx, db.ActivateReminderParams{ID: p.ID, UserID: userID, NextAt: next, NextEarly: early})
+	tx, err := s.d.SqlDB.BeginTx(ctx, nil)
+	if err != nil {
+		return p, false, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
+	row, err := q.ActivateReminder(ctx, db.ActivateReminderParams{ID: p.ID, UserID: userID, NextAt: next, NextEarly: early})
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, false, ErrGone
 	}
 	if err != nil {
 		return p, false, fmt.Errorf("keep the reminder: %w", err)
+	}
+	// A change: the reminder it changes goes with the same yes. One that is gone meanwhile (sent for
+	// the last time, removed in the app) leaves nothing to cancel, and the new one is kept anyway.
+	if p.Replaces != 0 {
+		if _, err := q.CancelReminder(ctx, db.CancelReminderParams{ID: p.Replaces, UserID: userID}); err != nil {
+			return p, false, fmt.Errorf("cancel the reminder that is changed: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return p, false, fmt.Errorf("commit: %w", err)
 	}
 	return fromRow(row), true, nil
 }

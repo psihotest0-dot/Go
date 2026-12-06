@@ -67,7 +67,7 @@ func (h *Routes) list(w http.ResponseWriter, r *http.Request) {
 	for _, rem := range active {
 		out = append(out, ReminderDTO{
 			ID: rem.ID, SessionID: rem.Session, Text: rem.Text, NextAt: rem.Next,
-			Next: AtText(rem.Next, now, h.loc), Repeat: RepeatText(rem.Rule), Early: rem.Early,
+			Next: NextText(rem, now, h.loc), Repeat: RepeatText(rem.Rule), Early: rem.Early,
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -1028,7 +1028,53 @@ func (s *Service) StandingLines(ctx context.Context, userID uuid.UUID) string {
 	for i, st := range all {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, standingLine(st))
 	}
+	b.WriteString(standingTotals(all, reminders.DayOf(s.now(), s.loc)))
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// standingTotals is the sum of the monthly and of the yearly standing bills that are not over, by
+// the code: asked "сметни какви са месечните" after the list, the model said a sum 50 € too
+// high (2026-12-01, 18:39). A bill of another currency is named and left out.
+func standingTotals(all []Standing, today reminders.Day) string {
+	var monthly, yearly int64
+	var nMonthly, nYearly int
+	var foreign []string
+	for _, st := range all {
+		if st.Until != nil && st.Until.Before(today) {
+			continue // over
+		}
+		c, ok := euroCents(st.Cents, st.Currency)
+		if !ok {
+			foreign = append(foreign, title(Bill{Issuer: st.Issuer, Kind: st.Kind}))
+			continue
+		}
+		if st.Month == 0 {
+			monthly += c
+			nMonthly++
+		} else {
+			yearly += c
+			nYearly++
+		}
+	}
+	var b strings.Builder
+	if nMonthly > 0 {
+		fmt.Fprintf(&b, "Общо на месец: %s (%s).\n", Money(monthly, "EUR"), countBills(nMonthly))
+	}
+	if nYearly > 0 {
+		fmt.Fprintf(&b, "Общо веднъж в годината: %s (%s).\n", Money(yearly, "EUR"), countBills(nYearly))
+	}
+	if len(foreign) > 0 {
+		fmt.Fprintf(&b, "Не са в сбора (друга валута): %s.\n", strings.Join(foreign, ", "))
+	}
+	return b.String()
+}
+
+// countBills is "1 сметка", "5 сметки".
+func countBills(n int) string {
+	if n == 1 {
+		return "1 сметка"
+	}
+	return fmt.Sprintf("%d сметки", n)
 }
 
 // remindWhen is "напомням в 09:00 ден преди всяко" / "… 7 дни преди всяко" / "… в самия ден" / "без

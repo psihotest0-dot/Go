@@ -112,19 +112,26 @@ func daysIn(year int, month time.Month) int {
 	return time.Date(year, month+1, 0, 12, 0, 0, 0, time.UTC).Day()
 }
 
-// Rule is when a reminder is sent: from First on, at Minute of the day, by Repeat; DayBefore sends
-// it also on the day before each occurrence (a birthday: the day before and on the day).
+// MaxEarlyDays bounds how early a reminder may come before its day (the column allows 60).
+const MaxEarlyDays = 60
+
+// Rule is when a reminder is sent: from First on, at Minute of the day, by Repeat; EarlyDays sends
+// it also that many days before each occurrence (a birthday: 1, the day before and on the day;
+// "една седмица предварително": 7).
 type Rule struct {
 	First     Day
 	Minute    int
 	Repeat    string
-	DayBefore bool
+	EarlyDays int
 }
 
 // Valid tells what is wrong with the rule, "" when nothing is.
 func (r Rule) Valid() string {
 	if r.Minute < 0 || r.Minute >= 24*60 {
 		return "the time of the day is not a time"
+	}
+	if r.EarlyDays < 0 || r.EarlyDays > MaxEarlyDays {
+		return "the early sending is out of its bounds"
 	}
 	if r.First.Month < time.January || r.First.Month > time.December || r.First.Day < 1 || r.First.Day > daysIn(r.First.Year, r.First.Month) {
 		return "the date is not a date"
@@ -166,13 +173,13 @@ func (r Rule) occursOn(d Day) bool {
 // of the day before; ok is false when there is none (a reminder that is over).
 func (r Rule) Next(after time.Time, loc *time.Location) (at time.Time, early bool, ok bool) {
 	start := DayOf(after, loc)
-	if first := r.First.AddDays(-1); start.Before(first) {
+	if first := r.First.AddDays(-r.EarlyDays); start.Before(first) {
 		start = first
 	}
 	for i := 0; i <= lookAhead; i++ {
 		d := start.AddDays(i)
-		// The sending of the day before the occurrence of tomorrow comes first in the day d.
-		if r.DayBefore && r.occursOn(d.AddDays(1)) {
+		// The early sending for an occurrence EarlyDays later comes first in the day d.
+		if r.EarlyDays > 0 && r.occursOn(d.AddDays(r.EarlyDays)) {
 			if t := d.Time(r.Minute, loc); t.After(after) {
 				return t, true, true
 			}
@@ -189,12 +196,12 @@ func (r Rule) Next(after time.Time, loc *time.Location) (at time.Time, early boo
 	return time.Time{}, false, false
 }
 
-// Occurrence is the day of the occurrence a sending at the time given is for: the day itself, or
-// the day after for the sending of the day before.
-func Occurrence(at time.Time, early bool, loc *time.Location) Day {
+// Occurrence is the day of the occurrence a sending of the rule at the time given is for: the day
+// itself, or EarlyDays later for the early sending.
+func (r Rule) Occurrence(at time.Time, early bool, loc *time.Location) Day {
 	d := DayOf(at, loc)
 	if early {
-		return d.AddDays(1)
+		return d.AddDays(r.EarlyDays)
 	}
 	return d
 }

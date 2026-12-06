@@ -71,7 +71,11 @@ var (
 	// repeatWords: the payments by how often they come; repeatAsk: asked to be summed or split.
 	repeatWords = regexp.MustCompile(`(?i)(?:годишн|месечн|на\s+месец|на\s+година|yearly|monthly|per\s+(?:month|year))`)
 	repeatAsk   = regexp.MustCompile(`(?i)(?:колко|сума|сбор|изчисл|пресметн|сметни|раздел|общо|how\s+much|total|split)`)
-	whereAsk    = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:къде|ли|where|do\s+you|are\s+they)(?:[^\p{L}]|$)|\?`)
+	// repeatNoun: "месечните", "годишните" said of the payments, with no word of a bill: "сметни какви
+	// са месечните" right after the list of the bills went to the model, which summed it wrong
+	// (2026-12-01, 18:39).
+	repeatNoun = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:месечните|годишните|месечни\s+вноски|годишни\s+вноски)(?:[^\p{L}]|$)`)
+	whereAsk   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:къде|ли|where|do\s+you|are\s+they)(?:[^\p{L}]|$)|\?`)
 
 	thisMonth = regexp.MustCompile(`(?i)(?:този|тоя|текущия|this)\s+(?:месец|month)`)
 	lastMonth = regexp.MustCompile(`(?i)(?:миналия|предишния|last|previous)\s+(?:месец|month)`)
@@ -180,7 +184,13 @@ func daysInMonth(year int, m time.Month) int {
 // answers it). today is the person's day.
 func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 	m := strings.TrimSpace(message)
-	if m == "" || utf8.RuneCountInString(m) > questionMaxRunes || !billContext.MatchString(m) {
+	if m == "" || utf8.RuneCountInString(m) > questionMaxRunes {
+		return Question{}, false
+	}
+	if !billContext.MatchString(m) {
+		if repeatNoun.MatchString(m) && repeatAsk.MatchString(m) {
+			return Question{Ask: AskRepeat}, true
+		}
 		return Question{}, false
 	}
 	q := Question{}

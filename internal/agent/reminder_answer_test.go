@@ -39,6 +39,11 @@ func TestWhichMessagesAskForAReminder(t *testing.T) {
 	assert.True(t, asksForReminderList("Покажи ми напомнянията"))
 	assert.True(t, asksToRemoveReminder("махни напомнянето за тока"))
 	assert.True(t, asksToRemoveReminder("изтрий напомнянето за срещата"))
+	assert.True(t, asksToChangeReminder("Промени напомнянето за ветеринаря че е от 10:30 часът"))
+	assert.True(t, asksToChangeReminder("премести напомнянето за тока в петък"))
+	assert.False(t, asksToChangeReminder("промени файла бележки.md"), "no reminder named")
+	assert.False(t, asksToChangeReminder("махни напомнянето за тока"))
+	assert.False(t, asksForReminder("Промени напомнянето за ветеринаря че е от 10:30 часът"))
 }
 
 type reminderEnv struct {
@@ -187,6 +192,141 @@ func TestTheListAndTheRemoval(t *testing.T) {
 	assert.Equal(t, "рожденият ден на мама", active[0].Text)
 	out = e.say(t, "махни напомнянето за зъболекаря")
 	assert.Contains(t, out, "Не намерих такова напомняне")
+}
+
+// 2026-12-01, 18:31: "махни напомнянето за <една застраховка>" removed the reminder of another one,
+// by the one word they share. A match of a part of the words is asked; "махни N" after it removes.
+func TestAReminderThatMatchesInPartIsAskedNotRemoved(t *testing.T) {
+	e := newReminderEnv(t)
+	for _, f := range []reminders.Fields{
+		{IsReminder: true, Text: "да платя тока", Date: "2026-11-25", Time: "09:00", TimeGiven: true, Repeat: "none"},
+		{IsReminder: true, Text: "Alfa Auto Versicherung ще изтегли 42,10 € — да има пари", Date: "2026-12-31", Time: "09:00", TimeGiven: true, Repeat: "none"},
+	} {
+		e.reads(t, f)
+		e.say(t, "напомни ми "+f.Text)
+		e.say(t, "да")
+	}
+	out := e.say(t, "махни напомнянето за Omega Kranken Versicherung")
+	assert.Contains(t, out, "Не намерих точно такова напомняне.")
+	assert.Contains(t, out, "2. „Alfa Auto Versicherung")
+	assert.Contains(t, out, "кажи „махни 2“")
+	assert.NotContains(t, out, "Махнах")
+	active, err := e.store.Active(context.Background(), e.userID)
+	require.NoError(t, err)
+	assert.Len(t, active, 2, "nothing is removed on a guess")
+
+	out = e.say(t, "махни 2")
+	assert.Contains(t, out, "Махнах напомнянето „Alfa Auto Versicherung")
+	active, err = e.store.Active(context.Background(), e.userID)
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+	assert.Equal(t, "да платя тока", active[0].Text)
+
+	// Letters out of the Bulgarian and English alphabets are letters of a word: "Nürnberg" is one.
+	got, whole := matchingReminders([]reminders.Reminder{{ID: 1, Text: "Nürnberger Versicherung"}}, "махни напомнянето за Nürnberger Versicherung")
+	assert.Len(t, got, 1)
+	assert.True(t, whole)
+}
+
+// A choice between two reminders that both match is answered with "махни N": before, the short
+// "махни 2" after it did not reach the code (only the list was its head).
+func TestTheChoiceBetweenRemindersIsAnsweredWithItsNumber(t *testing.T) {
+	e := newReminderEnv(t)
+	for _, f := range []reminders.Fields{
+		{IsReminder: true, Text: "да звънна на Иван", Date: "2026-11-25", Time: "09:00", TimeGiven: true, Repeat: "none"},
+		{IsReminder: true, Text: "среща с Иван", Date: "2026-11-26", Time: "09:00", TimeGiven: true, Repeat: "none"},
+	} {
+		e.reads(t, f)
+		e.say(t, "напомни ми "+f.Text)
+		e.say(t, "да")
+	}
+	out := e.say(t, "махни напомнянето за Иван")
+	assert.Contains(t, out, "Кое от тези да махна?")
+	out = e.say(t, "махни 2")
+	assert.Contains(t, out, "Махнах напомнянето „среща с Иван“")
+}
+
+// keep makes a reminder through the chat: the request, the yes.
+func (e *reminderEnv) keep(t *testing.T, f reminders.Fields, message string) {
+	t.Helper()
+	e.reads(t, f)
+	require.Contains(t, e.say(t, message), "Ще ти напомня")
+	require.Contains(t, e.say(t, "да"), "Записах ✅")
+}
+
+// P118, 2026-12-05 16:47: "Промени напомнянето за ветеринаря че е от 10:30 часът" had no way in the
+// code; the model said "Записах ✅ Промених напомнянето" and the reminder stayed at 09:00.
+func TestAReminderIsChangedAfterTheYes(t *testing.T) {
+	e := newReminderEnv(t)
+	e.keep(t, reminders.Fields{IsReminder: true, Text: "час за ветеринар", Date: "2027-01-18", Time: "09:00", TimeGiven: true, Repeat: "none"},
+		"напомни ми на 18.01.2027 в 9 за час за ветеринар")
+	e.keep(t, reminders.Fields{IsReminder: true, Text: "да платя тока", Date: "2026-11-25", Time: "09:00", TimeGiven: true, Repeat: "none"},
+		"напомни ми утре в 9 да платя тока")
+
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "час за ветеринар", Date: "2027-01-18", Time: "10:30", TimeGiven: true, Repeat: "none"})
+	out := e.say(t, "Промени напомнянето за ветеринаря че е от 10:30 часът")
+	assert.Contains(t, out, "Ще променя напомнянето: „час за ветеринар“")
+	assert.Contains(t, out, "сега: понеделник, 18.01.2027, в 09:00")
+	assert.Contains(t, out, "🗓 ново: понеделник, 18.01.2027, в 10:30")
+	assert.Empty(t, e.chat.Requests, "the chat model was not asked")
+	msgs := e.reader.LastRequest.Messages
+	assert.Contains(t, msgs[len(msgs)-2].Content, "„час за ветеринар“", "the reader sees the reminder it changes")
+
+	active, err := e.store.Active(context.Background(), e.userID)
+	require.NoError(t, err)
+	require.Len(t, active, 2, "nothing changes before the yes")
+
+	// A correction of the change is still a change.
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "час за ветеринар", Date: "2027-01-18", Time: "11:00", TimeGiven: true, Repeat: "none"})
+	out = e.say(t, "не, в 11")
+	assert.Contains(t, out, "🗓 ново: понеделник, 18.01.2027, в 11:00")
+
+	out = e.say(t, "да")
+	assert.Contains(t, out, "Промених напомнянето ✅ „час за ветеринар“ — понеделник, 18.01.2027, в 11:00")
+	active, err = e.store.Active(context.Background(), e.userID)
+	require.NoError(t, err)
+	require.Len(t, active, 2, "the old one is gone, the new one is kept")
+	var dentist []reminders.Reminder
+	for _, r := range active {
+		if r.Text == "час за ветеринар" {
+			dentist = append(dentist, r)
+		}
+	}
+	require.Len(t, dentist, 1)
+	assert.Equal(t, time.Date(2027, 1, 18, 11, 0, 0, 0, reminders.Location()), dentist[0].Next.In(reminders.Location()))
+
+	// The same time again changes nothing; a reminder that is not there is said so.
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "час за ветеринар", Date: "2027-01-18", Time: "11:00", TimeGiven: true, Repeat: "none"})
+	assert.Contains(t, e.say(t, "промени напомнянето за ветеринаря в 11"), "вече е така")
+	assert.Contains(t, e.say(t, "промени напомнянето за фризьора в 12"), "Не намерих такова напомняне")
+	// The model reads no reminder in it: the code says what it needs, the chat model is not asked.
+	e.reads(t, reminders.Fields{IsReminder: false})
+	assert.Contains(t, e.say(t, "промени напомнянето за тока"), "Не разбрах какво да променя в напомнянето „да платя тока“")
+	assert.Empty(t, e.chat.Requests)
+
+	// Two that match the same: the code asks which, and changes neither.
+	e.keep(t, reminders.Fields{IsReminder: true, Text: "да платя тока на мама", Date: "2026-11-26", Time: "09:00", TimeGiven: true, Repeat: "none"},
+		"напомни ми в четвъртък в 9 да платя тока на мама")
+	out = e.say(t, "промени напомнянето за тока в 12")
+	assert.Contains(t, out, "Кое от тези да променя?")
+	assert.NotContains(t, out, "Ще променя")
+}
+
+// P118, 2026-12-05 16:44: "Една седмица предварително" after the proposal dropped it, and the model
+// made up a proposal of its own. It is a correction: the code proposes the week before.
+func TestAWeekBeforeCorrectsTheProposal(t *testing.T) {
+	e := newReminderEnv(t)
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "час за ветеринар", Date: "2027-01-18", Time: "09:00", TimeGiven: true, Repeat: "none"})
+	e.say(t, "Напомни ми че на 18.01.2027 от 9:00 имам час за ветеринар")
+
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "час за ветеринар", Date: "2027-01-18", Time: "09:00", TimeGiven: true, Repeat: "none"})
+	out := e.say(t, "Една седмица предварително")
+	assert.Contains(t, out, "понеделник, 18.01.2027, в 09:00; и седмица по-рано — понеделник, 11.01.2027, в 09:00")
+	assert.Empty(t, e.chat.Requests)
+
+	e.say(t, "да")
+	out = e.say(t, "какви напомняния имам?")
+	assert.Contains(t, out, "„час за ветеринар“ — понеделник, 11.01.2027, в 09:00 (седмица преди понеделник, 18.01.2027)")
 }
 
 func TestTheButtonOfTheRemindersReadsAnyMessage(t *testing.T) {

@@ -588,6 +588,10 @@ func TestAStandingBillIsKeptAndItsPaymentsAreWrittenBeforeTheirDays(t *testing.T
 	out = e.say(t, "какви сметки имаш записани")
 	assert.Contains(t, out, "Постоянни сметки:")
 	assert.Contains(t, out, "1. Beispiel Spiele Club (абонаменти), 14,00 € всеки месец на 28-о число")
+	assert.Contains(t, out, "Общо на месец: 14,00 € (1 сметка).", "the sum is the code's (P118)")
+	// P118: asked with no word of a bill, the code sums them too.
+	out = e.say(t, "сметни какви са месечните")
+	assert.Contains(t, out, "Месечни плащания (на месец): 14,00 €")
 
 	out = e.say(t, "сметките имат ли копие във базата данни или само в bils.txt?")
 	assert.Contains(t, out, "ги пази кодът в базата данни")
@@ -937,6 +941,19 @@ func TestAClaimedReminderIsCorrected(t *testing.T) {
 		// 2026-11-25, 17:37-17:40, no tool called in any of them.
 		"Добавих наема от 640 евро, който се изтегля автоматично на всяко първо число.":  true,
 		"Готово, промених статуса му и оттук нататък наемът ще се появява в списъка ти.": true,
+		// 2026-12-01, 18:32-18:34 and 12-05, 16:48 (the names made up): a reminder removed, brought
+		// back or changed by words alone; the first three went by with no line.
+		"Върнах напомнянето за Alfa Auto Versicherung, така че ще получаваш известие за изтеглянето на 12,00 € преди срока.": true,
+		"Махнах напомнянето за Omega Kranken, така че ще изтегля средствата автоматично без известие.":                       true,
+		"Записах ✅ Промених напомнянето „час за фризьор“ — понеделник, 18.01.2027, в 10:30.":                                 true,
+		"Ще променя напомнянето: „час за фризьор“.":                                                                          true,
+		"Сега ще получиш известие за изтеглянето.":                                                                           true,
+		"Отсега нататък ще получаваш известие за всяко изтегляне.":                                                           true,
+		"Върнах обратно старото напомняне за застраховката.":                                                                 true,
+		"Напомнянето за фризьора вече е преместено в 10:30.":                                                                 true,
+		"Не мога да променя напомнянето сама — кажи „махни …“ и после „напомни ми …“.":                                       false,
+		"Ако искаш, ще променя напомнянето.":                                                                                 false,
+		"Напомнянето е полезно нещо.":                                                                                        false,
 	} {
 		assert.Equal(t, want, claimsABillOrReminder(answer, false), answer)
 	}

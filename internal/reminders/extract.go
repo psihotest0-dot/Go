@@ -149,8 +149,12 @@ type Draft struct {
 	Next  time.Time
 	Early bool
 	// Corrected names what the code changed of the model's fields: "date", "time", "from_now",
-	// "next_day" (an hour that has passed today, with no day said, is tomorrow's).
+	// "next_day" (an hour that has passed today, with no day said, is tomorrow's), "once" (a date
+	// with its year that the model made yearly).
 	Corrected []string
+	// Replaces is the kept reminder the draft changes (0 for a new one); Was says when that one comes.
+	Replaces int64
+	Was      string
 }
 
 // Problems a request may have; each has its answer (ProblemText).
@@ -173,8 +177,10 @@ func ProblemText(problem string, d Draft, loc *time.Location) string {
 }
 
 // Build makes the draft of the reminder from the model's fields and what the code reads in the
-// message itself; problem is "" when the draft is good.
-func Build(f Fields, message string, now time.Time, loc *time.Location) (d Draft, problem string) {
+// message itself; problem is "" when the draft is good. keepEarly is the early sending of the
+// reminder a correction or a change is of (0 for a new one): it stays unless the message says
+// another.
+func Build(f Fields, message string, now time.Time, loc *time.Location, keepEarly int) (d Draft, problem string) {
 	if !f.IsReminder {
 		return Draft{}, NotReminder
 	}
@@ -189,9 +195,26 @@ func Build(f Fields, message string, now time.Time, loc *time.Location) (d Draft
 	if repeat == "none" {
 		repeat = Once
 	}
-	d.Rule = Rule{Repeat: repeat, DayBefore: f.DayBefore && repeat == Yearly}
 	reading := Read(message, now, loc)
 	today := DayOf(now, loc)
+	// "на 18.01.2027 … час за ветеринар": a date with its year and no word of every year is one day.
+	if repeat == Yearly && reading.YearSaid && !reading.Yearly {
+		repeat = Once
+		d.Corrected = append(d.Corrected, "once")
+	}
+	earlyDays := reading.EarlyDays
+	switch {
+	case earlyDays == 0 && keepEarly > 0:
+		earlyDays = keepEarly
+	case earlyDays == 0 && f.DayBefore && repeat == Yearly:
+		earlyDays = 1
+	}
+	// An early sending of a reminder that comes every day, or of a weekly one a week or more ahead,
+	// would only mix with its own sendings.
+	if repeat == Daily || repeat == Weekdays || (repeat == Weekly && earlyDays >= 7) {
+		earlyDays = 0
+	}
+	d.Rule = Rule{Repeat: repeat, EarlyDays: earlyDays}
 
 	switch {
 	case reading.FromNow > 0 || (f.MinutesFromNow > 0 && reading.Day == nil && reading.Minute == nil):
@@ -205,6 +228,7 @@ func Build(f Fields, message string, now time.Time, loc *time.Location) (d Draft
 		if at.Before(now.Add(from)) {
 			at = at.Add(time.Minute)
 		}
+		d.Rule.EarlyDays = 0 // "след 20 минути" has no "earlier"
 		d.Rule.First = DayOf(at, loc)
 		d.Rule.Minute = at.Hour()*60 + at.Minute()
 	default:
@@ -288,10 +312,22 @@ func absDuration(d time.Duration) time.Duration {
 // ProposalText is the question the code asks before it keeps the reminder.
 func ProposalText(d Draft, now time.Time, loc *time.Location, telegram bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Ще ти напомня: „%s“\n🗓 %s\n", d.Text, WhenText(d.Rule, d.Next, now, loc))
+	if d.Replaces != 0 {
+		fmt.Fprintf(&b, "Ще променя напомнянето: „%s“\n", d.Text)
+		if d.Was != "" {
+			fmt.Fprintf(&b, "сега: %s\n", d.Was)
+		}
+		fmt.Fprintf(&b, "🗓 ново: %s\n", WhenText(d.Rule, d.Next, now, loc))
+	} else {
+		fmt.Fprintf(&b, "Ще ти напомня: „%s“\n🗓 %s\n", d.Text, WhenText(d.Rule, d.Next, now, loc))
+	}
 	where := "тук, в разговора"
 	if telegram {
 		where = "в Telegram и тук, в разговора"
+	}
+	if d.Replaces != 0 {
+		fmt.Fprintf(&b, "\nТака ли? Кажи „да“ и ще го променя (старото време се маха; напомнянето идва %s). Ако нещо не е както трябва, кажи ми какво да поправя.", where)
+		return b.String()
 	}
 	fmt.Fprintf(&b, "\nТака ли? Кажи „да“ и ще го запиша (напомнянето идва %s). Ако нещо не е както трябва, кажи ми какво да поправя.", where)
 	return b.String()
