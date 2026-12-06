@@ -254,6 +254,28 @@ func TestARestartAfterTheLastPartPutsTheNotesTogether(t *testing.T) {
 	assert.Equal(t, taskplan.StepDone, e.plan(t, "book").Steps[0].Status)
 }
 
+// TestTheBriefKeepsWhatYouWillLearnWhenTheThemesAreMany is the live check of 2026-12-06: the model
+// wrote 16 themes and the cut by characters lost "Какво ще научиш".
+func TestTheBriefKeepsWhatYouWillLearnWhenTheThemesAreMany(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("Накратко: Книга за монолит на Go.\n\nГлавните теми:\n")
+	for i := 1; i <= 16; i++ {
+		fmt.Fprintf(&b, "- Тема номер %d с доста дълго описание, което заема място в отчета.\n", i)
+	}
+	b.WriteString("\nКакво ще научиш:\n- Как се търси във векторите.\n- Как се пази паметта.")
+
+	brief := briefOf(b.String())
+
+	assert.Contains(t, brief, "- Тема номер 8 ")
+	assert.NotContains(t, brief, "- Тема номер 9 ")
+	assert.Contains(t, brief, "- … и още 8 — във файла\n\nКакво ще научиш:")
+	assert.True(t, strings.HasSuffix(brief, "- Как се пази паметта."), brief)
+	assert.Equal(t, brief, cutRunes(brief, briefRunes), "the brief fits the report whole")
+
+	few := "Накратко: x.\nГлавните теми:\n- а\n- б\nКакво ще научиш:\n- в"
+	assert.Equal(t, few, briefOf(few), "a short summary is left as it is")
+}
+
 func TestCutRunesEndsAtALine(t *testing.T) {
 	assert.Equal(t, "short", cutRunes("short", 10))
 	assert.Equal(t, "line one\nline two\n…", cutRunes("line one\nline two\nline three", 22))

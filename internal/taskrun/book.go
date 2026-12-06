@@ -58,6 +58,8 @@ const (
 	bookNotesSuffix = "бележки по части"
 	// briefRunes bounds the summary the report carries.
 	briefRunes = 2500
+	// briefThemes is how many lines of "Главните теми" the report carries; the file keeps them all.
+	briefThemes = 8
 )
 
 const bookGroupPrompt = `Имаш бележките за няколко поредни части от една книга от библиотеката на потребителя, по реда на книгата.
@@ -317,7 +319,7 @@ func (r *Runner) bookFinish(ctx context.Context, p taskplan.RunPlan, step *taskp
 	if err != nil {
 		return err
 	}
-	step.Brief = cutRunes(c.text, briefRunes)
+	step.Brief = cutRunes(briefOf(c.text), briefRunes)
 	step.Evidence = fmt.Sprintf("%s (обобщение от %d части; бележките по части — във %s)", name, step.Parts, strings.Join(names, ", "))
 	if step.Note != "" {
 		step.Evidence += "; не станаха: " + step.Note
@@ -332,6 +334,39 @@ func fromBrief(answer string) string {
 		return strings.TrimSpace(answer[start:])
 	}
 	return answer
+}
+
+// briefOf is the summary for the conversation: the first briefThemes lines of "Главните теми" and a
+// line that says how many more the file holds. The model writes more themes than asked (16 for
+// "от 5 до 10" in the live check of 2026-12-06), and a cut by characters lost "Какво ще научиш".
+func briefOf(text string) string {
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines))
+	inThemes, themes, more, at := false, 0, 0, -1
+	for _, line := range lines {
+		t := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(t, "Главните теми"):
+			inThemes = true
+		case strings.HasPrefix(t, "Какво ще научиш"):
+			inThemes = false
+		case inThemes && (strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ")):
+			themes++
+			if themes > briefThemes {
+				if more == 0 {
+					at = len(out) // the line of "more" goes right after the last theme kept
+					out = append(out, "")
+				}
+				more++
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	if more > 0 {
+		out[at] = fmt.Sprintf("- … и още %d — във файла", more)
+	}
+	return strings.Join(out, "\n")
 }
 
 // cutRunes is s cut to at most n characters, at the end of a line when there is one in its second
