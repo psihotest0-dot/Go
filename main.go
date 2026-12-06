@@ -501,7 +501,7 @@ func run() error {
 	}
 	api.NewStatus(started,
 		api.DatabaseCheck(database),
-		api.ModelCheck(cfg.LLMBaseURL, &http.Client{Timeout: 5 * time.Second}),
+		api.ModelCheck(llm.BaseURL(cfg.LLMBaseURL), &http.Client{Timeout: 5 * time.Second}),
 		api.EmbedderCheck(embedder.CheckModel),
 		api.JobsCheck(database),
 		api.TelegramCheck(cfg.TelegramBotToken != ""),

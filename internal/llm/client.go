@@ -105,12 +105,18 @@ func NewLemonadeClient() *LemonadeClient {
 	})
 }
 
+// BaseURL is the address of the local model's server the client uses for LLM_BASE_URL: the value,
+// or Lemonade's default when it is not set (the page of the state asks the same server, P102).
+func BaseURL(configured string) string {
+	if baseURL := strings.TrimRight(configured, "/"); baseURL != "" {
+		return baseURL
+	}
+	return defaultBaseURL
+}
+
 // NewLemonadeClientWithOptions creates a client connected to the Lemonade server.
 func NewLemonadeClientWithOptions(opts Options) *LemonadeClient {
-	baseURL := strings.TrimRight(opts.BaseURL, "/")
-	if baseURL == "" {
-		baseURL = defaultBaseURL
-	}
+	baseURL := BaseURL(opts.BaseURL)
 	if opts.Slots < 1 {
 		opts.Slots = config.DefaultLLMSlots
 	}
