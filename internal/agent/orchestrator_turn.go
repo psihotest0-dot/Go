@@ -132,10 +132,22 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 // back, so the question is kept rather than rolled back on every passing failure.
 func (o *Orchestrator) startTurn(ctx context.Context, userID uuid.UUID, run turnRun) (preparedTurn, error) {
 	req := run.req
+	var msgID uuid.UUID
 	if !run.regenerate {
-		if err := o.saveUserMessage(ctx, userID, req.SessionID, req.Content, req.Mode); err != nil {
+		id, err := o.saveUserMessage(ctx, userID, req.SessionID, req.Content, req.Mode)
+		if err != nil {
 			return preparedTurn{}, fmt.Errorf("failed to save user message: %w", err)
 		}
+		msgID = id
 	}
-	return o.prepareTurn(ctx, userID, req, run.regenerate)
+	prep, err := o.prepareTurn(ctx, userID, req, run.regenerate)
+	if err != nil {
+		return prep, err
+	}
+	// A reminder or a bill the code answered is kept in its own table: no memory is made of the
+	// message (a regenerated turn's message was handled when it was first answered).
+	if by := prep.turn.codeAnswerName(); msgID != uuid.Nil && notForMemory[by] {
+		o.skipForMemory(ctx, userID, msgID, by)
+	}
+	return prep, nil
 }

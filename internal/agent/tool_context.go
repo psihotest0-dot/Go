@@ -131,6 +131,9 @@ type turnState struct {
 	// statusText is the answer of the code to a question about the work, "" for most turns
 	// (status_answer.go): the model is not asked.
 	statusText string
+	// codeAnswer names the answer of the code that gave statusText ("reminder", "bill" …; see
+	// code_answers.go), "" when the model answers: a reminder or a bill is no fact to remember.
+	codeAnswer string
 	// taskRunning: the server walks a task of this conversation in the background (task_run.go).
 	taskRunning bool
 	// mode is the button of the message (turn_mode.go), "" for none.

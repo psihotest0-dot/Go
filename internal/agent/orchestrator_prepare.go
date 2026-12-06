@@ -103,7 +103,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// The messages the code answers instead of the model, in their order (code_answers.go). In a
 	// mode the person asked for the road: none of them (turn_mode.go).
 	if req.Mode == "" {
-		_, text := o.firstCodeAnswer(ctx, codeAnswerInput{
+		name, text := o.firstCodeAnswer(ctx, codeAnswerInput{
 			userID:    userID,
 			sessionID: req.SessionID,
 			message:   req.Content,
@@ -113,6 +113,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			plan:      statusPlan,
 		})
 		turn.setStatusAnswer(text)
+		turn.setCodeAnswer(name)
 	}
 	if plan.hasText() {
 		turn.markExternal(sourceAttachments)
@@ -157,6 +158,8 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		text := o.reminderAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History, true)
 		if text == "" {
 			text = modeOffText(req.Mode)
+		} else {
+			turn.setCodeAnswer("reminder")
 		}
 		turn.setStatusAnswer(text)
 	} else if req.Mode == ModeAnalyze {

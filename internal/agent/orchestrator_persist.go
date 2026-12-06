@@ -18,9 +18,9 @@ import (
 )
 
 // saveUserMessage writes the person's message with the button of the turn (mode, "" for none),
-// which "Регенерирай" asks again with (HandleRegenerate).
-func (o *Orchestrator) saveUserMessage(ctx context.Context, userID uuid.UUID, sessionID, content, mode string) error {
-	_, err := o.db.Queries.CreateMessage(ctx, db.CreateMessageParams{
+// which "Регенерирай" asks again with (HandleRegenerate). It returns the id of the message.
+func (o *Orchestrator) saveUserMessage(ctx context.Context, userID uuid.UUID, sessionID, content, mode string) (uuid.UUID, error) {
+	msg, err := o.db.Queries.CreateMessage(ctx, db.CreateMessageParams{
 		UserID:    userID,
 		SessionID: sessionID,
 		Role:      "user",
@@ -31,7 +31,18 @@ func (o *Orchestrator) saveUserMessage(ctx context.Context, userID uuid.UUID, se
 		},
 		Mode: sql.NullString{String: mode, Valid: mode != ""},
 	})
-	return err
+	return msg.ID, err
+}
+
+// skipForMemory marks the person's message read for the memory job (jobs.go): no memory is made of
+// it, alone or in a window of the conversation. A failed write is logged; the message is then read
+// as any other.
+func (o *Orchestrator) skipForMemory(ctx context.Context, userID, msgID uuid.UUID, by string) {
+	if err := o.db.Queries.MarkMessageAnalyzed(ctx, db.MarkMessageAnalyzedParams{ID: msgID, UserID: userID}); err != nil {
+		slog.WarnContext(ctx, "could not keep the message out of the memories", "err", err, "by", by)
+		return
+	}
+	slog.InfoContext(ctx, "the message is no fact to remember", "by", by, "msg_id", msgID.String())
 }
 
 // persistAssistantMessage writes the answer through q, which is the orchestrator's
