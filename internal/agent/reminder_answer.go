@@ -17,6 +17,7 @@ import (
 
 	"go-monolith/internal/api"
 	"go-monolith/internal/reminders"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -184,11 +185,20 @@ func (o *Orchestrator) reminderAnswer(ctx context.Context, userID uuid.UUID, ses
 			forced, button = true, true
 		}
 	}
+	// "Искам да го запишеш като напомняне" right after a photo the code read: the model reads the
+	// reminder from the text of the photo too (P118: it answered that there was no date in it).
+	toRead := message
+	if earlier == nil {
+		if text, ok := o.attachedTextToRemind(ctx, userID, session, message, history, now); ok {
+			toRead = message + "\n\n" + text
+			forced, button = true, true
+		}
+	}
 	if !forced && !asksForReminder(message) {
 		return ""
 	}
 
-	fields, err := desk.extractor.Extract(ctx, message, earlier, now, desk.loc)
+	fields, err := desk.extractor.Extract(ctx, toRead, earlier, now, desk.loc)
 	if err != nil {
 		metrics.Reminders.WithLabelValues("extract_failed").Inc()
 		slog.WarnContext(ctx, "the request for a reminder could not be read", "err", err)
@@ -392,6 +402,46 @@ func (d *reminderDesk) remove(ctx context.Context, userID uuid.UUID, message str
 		fmt.Fprintf(&b, "%d. „%s“ — %s\n", listIndex(active, r), r.Text, reminders.AtText(r.Next, now, d.loc))
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+var (
+	// remindOfItWords: "запиши го като напомняне", "направи от това напомняне", "напомни ми за това".
+	remindOfItWords = regexp.MustCompile(`(?i)(?:(?:^|[^\p{L}])(?:запиш|запаз|направ|сложи|добав|създа)\p{L}*\s+(?:\p{L}+\s+){0,3}?напомнян|` +
+		`напомн\p{L}*\s+(?:ми\s+)?(?:за\s+)?(?:това|него|нея|тях)(?:[^\p{L}]|$))`)
+	// attachedTextName: the name the code gave the text it read from an upload, in its answer
+	// ("Прочетения текст прикачих към разговора като „снимка.jpg.txt“", bills/service.go).
+	attachedTextName = regexp.MustCompile(`прикачих към разговора като „([^“]+)“`)
+)
+
+// attachedTextMaxRunes bounds the text of a photo given to the reader of a reminder.
+const attachedTextMaxRunes = 2000
+
+// attachedTextToRemind is the text read from an upload, when the message asks to make a reminder of
+// "it" and the last answer is the code's, which attached that text; ok is false otherwise.
+func (o *Orchestrator) attachedTextToRemind(ctx context.Context, userID uuid.UUID, session, message string, history []openai.ChatCompletionMessage, now time.Time) (string, bool) {
+	if o.attachments == nil || utf8.RuneCountInString(message) > correctionMaxRunes || !remindOfItWords.MatchString(message) || fileMention.MatchString(message) {
+		return "", false
+	}
+	if r := reminders.Read(message, now, reminders.Location()); r.Day != nil || r.FromNow > 0 {
+		return "", false // the message has its own day
+	}
+	var last string
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role == openai.ChatMessageRoleAssistant {
+			last = history[i].Content
+			break
+		}
+	}
+	m := attachedTextName.FindStringSubmatch(last)
+	if m == nil {
+		return "", false
+	}
+	f, err := o.attachments.Find(ctx, userID, session, m[1])
+	if err != nil {
+		slog.WarnContext(ctx, "the text of the upload to make a reminder of could not be read", "err", err)
+		return "", false
+	}
+	return textutil.Cut(f.Content, attachedTextMaxRunes, "…"), true
 }
 
 // changeNumber: "промени 2 …", "премести напомнянето 2 в 10" name a reminder of the list by its number.

@@ -261,6 +261,18 @@ func TestTheTurnAnswersHowFarTheDistillationIs(t *testing.T) {
 
 	assert.Contains(t, ask("а сега?", "", [2]string{"user", "докъде стигна дистилацията"}, [2]string{"assistant", all}), "▶ Сега")
 	assert.Equal(t, "", ask("какво е дистилация?", ""))
+
+	// P118, 2026-12-05 16:34: "Уведоми ме когато приключат" after the answer is told what the code
+	// does on its own; with no Telegram, where to ask instead.
+	notify := ask("Уведоми ме когато приключат", "", [2]string{"user", "докъде стигна дистилацията"}, [2]string{"assistant", all})
+	assert.Contains(t, notify, "Известието за края на дистилацията идва само в Telegram, а към теб няма свързан Telegram.")
+	_, err := e.db.SqlDB.Exec(`INSERT INTO telegram_users (telegram_chat_id, user_id) VALUES ($1, $2)`, 7118000000+time.Now().UnixNano()%100000, e.userID)
+	require.NoError(t, err)
+	notify = ask("пиши ми щом свърши дистилацията", "")
+	assert.Contains(t, notify, "ти идва известие в Telegram")
+	assert.Equal(t, "", ask("уведоми ме когато приключиш с превода", "", [2]string{"user", "докъде стигна"}, [2]string{"assistant", "Готово."}),
+		"not after another answer")
+	assert.Equal(t, "", ask("кажи ми когато дистилацията на ракия е готова", ""), "the distillation of something else")
 	assert.Equal(t, "", ask("до къде стигна дистилацията на файловете", ModeBooks), "in a mode the person asked for the road")
 
 	fail = errors.New("the database is away")

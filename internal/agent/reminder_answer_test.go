@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/reminders"
 )
@@ -327,6 +328,40 @@ func TestAWeekBeforeCorrectsTheProposal(t *testing.T) {
 	e.say(t, "да")
 	out = e.say(t, "какви напомняния имам?")
 	assert.Contains(t, out, "„час за ветеринар“ — понеделник, 11.01.2027, в 09:00 (седмица преди понеделник, 18.01.2027)")
+}
+
+// P118, 2026-12-05 16:39: a photo of an appointment was "не е сметка", its text was attached, and
+// "Искам да го запишеш като напомняне" got "няма ясни данни": the reader never saw the text.
+func TestAReminderIsReadFromTheTextOfAPhoto(t *testing.T) {
+	e := newReminderEnv(t)
+	e.attach(t, e.userID, e.session, "снимка.jpg.txt", "Текст, прочетен от „снимка.jpg“ (PDF или OCR на снимка):\n\nGedruckt am 05.12.2026, 8:15\nPraxis Beispiel\nIhr Termin: 10.03.2027 um 9:30 Uhr\n")
+	_, err := e.db.Queries.CreateMessage(context.Background(), db.CreateMessageParams{UserID: e.userID, SessionID: e.session, Role: "assistant",
+		Content: "Това не прилича на сметка или фактура, затова не я записвам. Прочетения текст прикачих към разговора като „снимка.jpg.txt“ — питай ме „какво пише?“."})
+	require.NoError(t, err)
+
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "час при фризьора", Date: "2027-03-10", Time: "09:30", TimeGiven: true, Repeat: "none"})
+	out := e.say(t, "Искам да го запишеш като напомняне")
+	assert.Contains(t, out, "Ще ти напомня: „час при фризьора“")
+	assert.Contains(t, out, "сряда, 10.03.2027, в 09:30", "the model's date: the code reads no date of the request, and not the print date of the photo")
+	assert.Empty(t, e.chat.Requests)
+	last := e.reader.LastRequest.Messages[len(e.reader.LastRequest.Messages)-1].Content
+	assert.Contains(t, last, "Ihr Termin: 10.03.2027 um 9:30 Uhr", "the reader sees the text of the photo")
+	assert.Contains(t, last, "Искам да го запишеш като напомняне")
+
+	// A request with its own day is read as it is, without the text of the photo.
+	e.say(t, "не")
+	_, err = e.db.Queries.CreateMessage(context.Background(), db.CreateMessageParams{UserID: e.userID, SessionID: e.session, Role: "assistant",
+		Content: "Прочетения текст прикачих към разговора като „снимка.jpg.txt“."})
+	require.NoError(t, err)
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "фризьора", Date: "2026-11-25", Time: "09:00", TimeGiven: true, Repeat: "none"})
+	e.say(t, "запиши го като напомняне за утре в 9")
+	last = e.reader.LastRequest.Messages[len(e.reader.LastRequest.Messages)-1].Content
+	assert.Equal(t, "запиши го като напомняне за утре в 9", last)
+
+	// Not after another answer, nor with a request about a file.
+	assert.False(t, remindOfItWords.MatchString("какво е напомняне"))
+	assert.True(t, remindOfItWords.MatchString("направи от това напомняне"))
+	assert.True(t, remindOfItWords.MatchString("напомни ми за това"))
 }
 
 func TestTheButtonOfTheRemindersReadsAnyMessage(t *testing.T) {

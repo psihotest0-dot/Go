@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -122,6 +123,14 @@ var answerChecks = []answerCheck{
 				return billClaimCorrection
 			}
 			return ""
+		},
+	},
+	{
+		// "Днес е неделя" on a Saturday (weekday_claim.go).
+		name: "weekday", op: "weekday", result: "corrected",
+		logMsg: "the answer names another day of the week as today; a correction is added",
+		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
+			return wrongWeekday(f.content, time.Now())
 		},
 	},
 	{

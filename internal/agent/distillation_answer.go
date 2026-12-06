@@ -3,6 +3,8 @@ package agent
 import (
 	"cmp"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -102,10 +104,59 @@ func asksForDistillation(message string, history []openai.ChatCompletionMessage)
 	return ok && strings.HasPrefix(answer, distillationIntro)
 }
 
+var (
+	// notifyAsk and notifyWhen: "уведоми ме когато приключат", "пиши ми щом свърши".
+	notifyAsk  = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:уведоми|уведомете|извести|известете|кажи|кажете|пиши|пишете|съобщи|съобщете|notify|tell|let\s+me\s+know)(?:[^\p{L}]|$)`)
+	notifyWhen = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:когато|щом|като|след\s+като|when|once)(?:[^\p{L}]|$)`)
+)
+
+// notifyMaxRunes bounds "уведоми ме, когато приключи дистилацията".
+const notifyMaxRunes = 120
+
+// asksToBeToldOfDistillation tells whether the message asks to be told when the distillation is
+// over: with the word, or right after the code's answer about it (P118, 2026-12-05 16:34: "Уведоми
+// ме когато приключат" got a promise, then the line "не работя на заден план" - and the code does
+// send a notice to Telegram when a file is done, 4fa9b95).
+func asksToBeToldOfDistillation(message string, history []openai.ChatCompletionMessage) bool {
+	message = strings.TrimSpace(message)
+	if utf8.RuneCountInString(message) > notifyMaxRunes || !notifyAsk.MatchString(message) || !notifyWhen.MatchString(message) || distillNot.MatchString(message) {
+		return false
+	}
+	if distillWord.MatchString(message) {
+		return true
+	}
+	answer, ok := answerBeforeLast(history)
+	return ok && strings.HasPrefix(answer, distillationIntro)
+}
+
+// distillationNotifyText is the answer of the code to "уведоми ме, когато приключи".
+func (o *Orchestrator) distillationNotifyText(ctx context.Context, userID uuid.UUID) string {
+	_, err := o.db.Queries.TelegramChatOfUser(ctx, userID)
+	switch {
+	case err == nil:
+		return "Не е нужно да ме молиш — това го прави кодът сам: когато файл завърши дистилацията си, ти идва известие в Telegram " +
+			"(колко части имат резюме и колко файла още чакат), за всеки файл поотделно, и за последния. " +
+			"Аз между съобщенията не работя; „докъде е дистилацията?“ показва докъде е по всяко време."
+	case errors.Is(err, sql.ErrNoRows):
+		return "Известието за края на дистилацията идва само в Telegram, а към теб няма свързан Telegram. " +
+			"Аз между съобщенията не работя — тук питай „докъде е дистилацията?“ и ще ти отговоря по всяко време."
+	}
+	slog.ErrorContext(ctx, "the Telegram chat of a person could not be read", "error", err)
+	return "Когато файл завърши дистилацията си, кодът праща известие в Telegram, ако е свързан. " +
+		"„Докъде е дистилацията?“ показва докъде е по всяко време."
+}
+
 // distillationAnswer is the answer of the code to how far the distillation is, "" for any other
 // message. A question that names a file of the library is answered about that file.
 func (o *Orchestrator) distillationAnswer(ctx context.Context, userID uuid.UUID, message string, history []openai.ChatCompletionMessage) string {
-	if o.distillation == nil || !asksForDistillation(message, history) {
+	if o.distillation == nil {
+		return ""
+	}
+	if asksToBeToldOfDistillation(message, history) {
+		metrics.UserFileOps.WithLabelValues("status", "distillation_notify").Inc()
+		return o.distillationNotifyText(ctx, userID)
+	}
+	if !asksForDistillation(message, history) {
 		return ""
 	}
 	now := time.Now()

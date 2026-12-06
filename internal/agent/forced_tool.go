@@ -140,6 +140,9 @@ func forcedFirstTool(tools []openai.Tool, message string) string {
 	// "Какви са днешните новини?": only a search knows them (attachment_force.go).
 	case asksForNews(message) && onlyTool(tools, "web_search") != nil:
 		return "web_search"
+	// "Какво ще е времето тази седмица?", "Провери до коя дата е базарът": the same (web_force.go).
+	case (asksForForecast(message) || asksToCheckWhen(message)) && onlyTool(tools, "web_search") != nil:
+		return "web_search"
 	case asksAboutLibrary(message) && onlyTool(tools, listDocumentsTool) != nil:
 		return listDocumentsTool
 	// "Кажи ми според книгите…": the books are named as the source (attachment_force.go).
