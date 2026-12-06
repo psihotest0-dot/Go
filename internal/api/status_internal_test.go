@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivermigrate"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -155,6 +157,14 @@ func TestTheDatabaseAndTheJobsChecks(t *testing.T) {
 
 	state, _ := DatabaseCheck(database).Run(context.Background())
 	assert.Equal(t, StateOK, state)
+
+	// River's tables are made by its own migrations (jobs.NewClient), not by the app's: a fresh
+	// database (the CI's) has none until the package jobs runs, which comes after this one.
+	migrator, err := rivermigrate.New(riverpgxv5.New(database.Pool), nil)
+	require.NoError(t, err)
+	_, err = migrator.Migrate(context.Background(), rivermigrate.DirectionUp, nil)
+	require.NoError(t, err)
+
 	state, detail := JobsCheck(database).Run(context.Background())
 	assert.Contains(t, []string{StateOK, StateProblem}, state, detail)
 	assert.Regexp(t, `^работят \d+, чакат \d+`, detail)
