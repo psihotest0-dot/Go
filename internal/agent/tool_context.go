@@ -124,6 +124,8 @@ type turnState struct {
 	// earlier is the last answer of the conversation that rested on passages of the library
 	// (earlier_answer.go).
 	earlier earlierAnswer
+	// more: the turn asks for more of the book of the earlier answer (more_from_book.go).
+	more moreKind
 	// explain is the subject of an explanation from the library, "" for most turns; explainDone:
 	// the dossier was given (explain.go).
 	explain     string

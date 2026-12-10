@@ -212,6 +212,61 @@ func (q *Queries) GetChunkNeighbours(ctx context.Context, arg GetChunkNeighbours
 	return items, nil
 }
 
+const getChunksAfter = `-- name: GetChunksAfter :many
+SELECT c.id, c.chunk_index, c.text
+FROM document_chunks c
+JOIN ingested_files f ON f.id = c.file_id
+WHERE c.file_id = $1 AND c.user_id = $2 AND c.chunk_type = 'raw_text'
+  AND c.chunk_index > $3 AND f.deleted_at IS NULL
+ORDER BY c.chunk_index
+LIMIT $4
+`
+
+type GetChunksAfterParams struct {
+	FileID     uuid.UUID `json:"file_id"`
+	UserID     uuid.UUID `json:"user_id"`
+	AfterIndex int32     `json:"after_index"`
+	MaxRows    int32     `json:"max_rows"`
+}
+
+type GetChunksAfterRow struct {
+	ID         uuid.UUID `json:"id"`
+	ChunkIndex int32     `json:"chunk_index"`
+	Text       string    `json:"text"`
+}
+
+// GetChunksAfter are the passages of a file that come right after a place in it, in their order
+// ("още" after an answer from the library, P121). Only the person's own chunks of a file that is
+// not deleted. There is no index on (file_id, chunk_index): the index on file_id and a sort of the
+// rows of the file took 4.7 ms on the largest book (7917 chunks, 2026-12-10).
+func (q *Queries) GetChunksAfter(ctx context.Context, arg GetChunksAfterParams) ([]GetChunksAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, getChunksAfter,
+		arg.FileID,
+		arg.UserID,
+		arg.AfterIndex,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetChunksAfterRow{}
+	for rows.Next() {
+		var i GetChunksAfterRow
+		if err := rows.Scan(&i.ID, &i.ChunkIndex, &i.Text); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getChunksForReembedding = `-- name: GetChunksForReembedding :many
 SELECT c.id, c.chunk_type, c.chunk_index, c.text, f.file_name
 FROM document_chunks c

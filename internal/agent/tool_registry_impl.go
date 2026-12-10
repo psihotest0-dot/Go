@@ -648,6 +648,17 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 		scope, scoped = []retrieval.NamedFile{book}, true
 	}
 
+	// "Още", "продължи" right after an answer from the library: the passages that come next in its
+	// book, not a new search (more_from_book.go). Such a message names nothing but more, so no file
+	// either; the query of the model may name the book ("Python Cookbook read CSV file").
+	if turnFrom(ctx).takesNextPassages() {
+		if out, ok := r.nextPassages(ctx, userID, searchLimitArg(args, maxDocumentSearchResults)); ok {
+			// Once: a second search of the turn is a search inside the book.
+			turnFrom(ctx).setMore(moreSearched)
+			return out, nil
+		}
+	}
+
 	// The first search of an explanation from the library is the dossier of the code (explain.go);
 	// a question that names a file stays inside the file, as any search does.
 	if subject := turnFrom(ctx).takeExplain(); subject != "" {

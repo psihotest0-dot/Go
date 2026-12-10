@@ -31,7 +31,7 @@ func TestTheEarlierAnswerIsTheLastOneWithSources(t *testing.T) {
 		answerWith("Марк Аврелий пише…", a, b, a),
 		user("Какво казва Марк Аврелий за смъртта?"),
 	})
-	assert.Equal(t, earlierAnswer{question: "Какво казва Марк Аврелий за смъртта?", chunkIDs: []uuid.UUID{a, b}}, got, "each source once, in order")
+	assert.Equal(t, earlierAnswer{question: "Какво казва Марк Аврелий за смъртта?", chunkIDs: []uuid.UUID{a, b}, newest: true}, got, "each source once, in order")
 
 	got = earlierAnswerOf([]db.Message{
 		user("а още?"),

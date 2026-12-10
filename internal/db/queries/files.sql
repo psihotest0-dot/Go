@@ -370,3 +370,16 @@ JOIN document_chunks n
   ON n.file_id = c.file_id AND n.chunk_type = c.chunk_type AND n.user_id = c.user_id
  AND n.chunk_index IN (c.chunk_index - 1, c.chunk_index + 1)
 WHERE c.id = $1 AND c.user_id = $2;
+
+-- GetChunksAfter are the passages of a file that come right after a place in it, in their order
+-- ("още" after an answer from the library, P121). Only the person's own chunks of a file that is
+-- not deleted. There is no index on (file_id, chunk_index): the index on file_id and a sort of the
+-- rows of the file took 4.7 ms on the largest book (7917 chunks, 2026-12-10).
+-- name: GetChunksAfter :many
+SELECT c.id, c.chunk_index, c.text
+FROM document_chunks c
+JOIN ingested_files f ON f.id = c.file_id
+WHERE c.file_id = sqlc.arg('file_id') AND c.user_id = sqlc.arg('user_id') AND c.chunk_type = 'raw_text'
+  AND c.chunk_index > sqlc.arg('after_index') AND f.deleted_at IS NULL
+ORDER BY c.chunk_index
+LIMIT sqlc.arg('max_rows');

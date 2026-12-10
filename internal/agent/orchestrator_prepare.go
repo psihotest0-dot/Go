@@ -100,6 +100,12 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			statusPlan = running
 		}
 	}
+	// "Още", "Няма ли повече подробности?" right after an answer from the library: the book is
+	// searched, or read on from where the answer was (more_from_book.go). A task in progress has
+	// its own "продължи".
+	if (req.Mode == "" || req.Mode == ModeBooks) && statusPlan == nil {
+		turn.setMore(moreOf(req.Content, chatCtx.EarlierAnswer))
+	}
 	// The messages the code answers instead of the model, in their order (code_answers.go). In a
 	// mode the person asked for the road: none of them (turn_mode.go).
 	if req.Mode == "" {

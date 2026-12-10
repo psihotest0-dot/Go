@@ -32,7 +32,15 @@ const minFoundPassages = 3
 type earlierAnswer struct {
 	question string
 	chunkIDs []uuid.UUID
+	// newest: it is the last answer before the message; searched: its record of tools has a
+	// search_documents (more_from_book.go).
+	newest, searched bool
+	// olderIDs are the sources of the answers before it, up to moreSeenAnswers answers back.
+	olderIDs []uuid.UUID
 }
+
+// searchDocumentsRecord is the record of a search of the library next to an answer (tool_log.go).
+const searchDocumentsRecord = searchDocumentsTool + ` "`
 
 // asksForMore: the message asks to go on with what was said - "а какво още има в нея", "разкажи
 // още", "продължи", "what else".
@@ -60,12 +68,23 @@ func earlierAnswerOf(history []db.Message) earlierAnswer {
 		if len(ids) == 0 {
 			continue
 		}
-		found := earlierAnswer{chunkIDs: ids}
+		found := earlierAnswer{chunkIDs: ids, newest: answers == 1,
+			searched: m.ToolLog.Valid && strings.Contains(m.ToolLog.String, searchDocumentsRecord)}
 		for _, before := range history[i+1:] {
 			if before.Role == "user" {
 				found.question = before.Content
 				break
 			}
+		}
+		older := answers
+		for _, before := range history[i+1:] {
+			if before.Role != "assistant" {
+				continue
+			}
+			if older++; older > moreSeenAnswers {
+				break
+			}
+			found.olderIDs = append(found.olderIDs, chunkIDsOf(before)...)
 		}
 		return found
 	}
@@ -139,7 +158,7 @@ type earlierPassage struct {
 func (r *DefaultToolRegistry) withEarlierAnswer(ctx context.Context, userID uuid.UUID, query string, scoped bool, limit int,
 	results []retrieval.SearchResult) ([]retrieval.SearchResult, []earlierPassage) {
 	earlier := turnFrom(ctx).earlierAnswerOfTurn()
-	if len(earlier.chunkIDs) == 0 || scoped || r.db == nil || !asksForMore.MatchString(currentQuery(ctx)) {
+	if q := currentQuery(ctx); len(earlier.chunkIDs) == 0 || scoped || r.db == nil || !(asksForMore.MatchString(q) || asksForMoreOfBook(q)) {
 		return results, nil
 	}
 	chunks, err := r.db.Queries.GetDocumentChunksWithFile(ctx, db.GetDocumentChunksWithFileParams{ChunkIds: earlier.chunkIDs, UserID: userID})

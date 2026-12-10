@@ -89,7 +89,9 @@ const (
 // turn is none of the recipes that answer otherwise - the books and the news together (books_web.go)
 // and the words of a book (passageQuoteNote).
 func booksMissTurn(turn *turnState, tools []openai.Tool, message string) bool {
-	if turn == nil || onlyTool(tools, "web_search") == nil || turn.isBooksAndWeb() || asksForPassage(message) {
+	// A request for more of the book of the earlier answer is about that book (more_from_book.go):
+	// its passages are not judged against the words "още".
+	if turn == nil || onlyTool(tools, "web_search") == nil || turn.isBooksAndWeb() || asksForPassage(message) || turn.asksMoreOfBook() {
 		return false
 	}
 	return asksByTheBooks(message) || turn.modeName() == ModeBooks
