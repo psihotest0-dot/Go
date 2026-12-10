@@ -406,6 +406,9 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 		out.send(frame)
 	}
 
+	// An answer that waits for "да" or "не", for the buttons of the client (P137).
+	out.sayAwaitsYes(sanitizeAssistantText(turnFrom(r.Context()).withoutPlanMarksIfPlanned(assistantContent)))
+
 	out.done()
 
 	return assistantContent, nil

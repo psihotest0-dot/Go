@@ -48,6 +48,11 @@ type ChatRequest struct {
 	// first answer, a line under it and the second; the frame gives the answer that is stored, to
 	// show in place of all three (P101). A client that does not know the frame must not ask for it.
 	ReplaceEvents bool `json:"replace_events,omitempty"`
+	// YesEvents asks for the frame "event: awaits_yes" (data: {"awaits_yes": true}) before the end
+	// of an answer that closes with a question of the code waiting for "да" or "не" (AwaitsYes, the
+	// rule of the Telegram buttons of P100), for buttons that send exactly the word (P137). A client
+	// that does not know the frame must not ask for it.
+	YesEvents bool `json:"yes_events,omitempty"`
 	// Mode is the button the person chose for this message (turn_mode.go): "books", "web",
 	// "library", "files", "memory" or "style" - the turn must call a tool of it. Left out: none.
 	Mode string `json:"mode,omitempty"`

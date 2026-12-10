@@ -691,6 +691,15 @@ paths:
           history keeps it; a client shows it in place of all the text of the
           reply;
 
+        * `event: awaits_yes` with `{"awaits_yes": true}` - once, last before
+          the end, only when the request has `yes_events` true and the answer
+          closes with a question of the server that waits for "да" or "не" (a
+          bill, a standing bill, a reminder, a task the server walks, the
+          internet after the books had nothing, a memory to forget) - the same
+          rule as the "Да" / "Не" buttons in Telegram. A client can put two
+          buttons under the answer that send exactly "да" or "не" as the next
+          message. Not stored: the history does not keep it;
+
         * `data: [DONE]` - the end of a good answer; by then the answer is
           stored, so the history already has it;
 
@@ -755,6 +764,11 @@ paths:
                     Ask for `event: replace` with the answer as it is stored, sent when the reply
                     was asked again after its first answer had streamed. A client that does not
                     know the frame must not ask for it. Left out: false.
+                yes_events:
+                  type: boolean
+                  description: >-
+                    Ask for `event: awaits_yes` when the answer waits for "да" or "не". A client
+                    that does not know the frame must not ask for it. Left out: false.
                 mode:
                   type: string
                   enum: [books, web, library, files, memory, style, reminder, analyze]
@@ -855,6 +869,9 @@ paths:
                   type: boolean
                   description: As for `/chat/stream`.
                 replace_events:
+                  type: boolean
+                  description: As for `/chat/stream`.
+                yes_events:
                   type: boolean
                   description: As for `/chat/stream`.
       responses:

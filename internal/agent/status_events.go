@@ -38,10 +38,10 @@ const (
 	statusDetailRunes = 60
 )
 
-// streamAsks are the frames of this file a client asked for: "status" (status_events) and
-// "replace" (replace_events).
+// streamAsks are the frames of this file a client asked for: "status" (status_events), "replace"
+// (replace_events) and "awaits_yes" (yes_events).
 type streamAsks struct {
-	status, replace bool
+	status, replace, yes bool
 }
 
 // streamOut is the one writer of a chat turn's event stream. The statuses come from wherever the
@@ -146,6 +146,20 @@ func (s *streamOut) replaceWith(content string) {
 		return
 	}
 	s.send("event: replace\ndata: " + string(b) + "\n\n")
+}
+
+// awaitsYesFrame tells a client that the answer waits for "да" or "не" (P137).
+const awaitsYesFrame = "event: awaits_yes\ndata: {\"awaits_yes\":true}\n\n"
+
+// sayAwaitsYes sends awaitsYesFrame when the client asked for it and the answer, as it is stored,
+// closes with a question of the code that waits for a yes (AwaitsYes: the rule of the Telegram
+// buttons, so the two clients never differ). The client puts "Да" and "Не" under the answer, and
+// each sends exactly the word: "Добре се справяш" is never taken for a yes there (P133).
+func (s *streamOut) sayAwaitsYes(answer string) {
+	if !s.asks.yes || !AwaitsYes(answer) {
+		return
+	}
+	s.send(awaitsYesFrame)
 }
 
 // fail ends the stream with an "error" frame.

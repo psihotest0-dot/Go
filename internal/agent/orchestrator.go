@@ -227,7 +227,7 @@ func (o *Orchestrator) HandleStreamChat(w http.ResponseWriter, r *http.Request) 
 	// One turn at a time in a conversation, from the question to the stored answer: the
 	// next one (the app and Telegram share a conversation) reads the history only after this
 	// answer is in it. The wait is part of the request's time.
-	out := newStreamOut(w, streamAsks{status: req.StatusEvents, replace: req.ReplaceEvents})
+	out := newStreamOut(w, streamAsks{status: req.StatusEvents, replace: req.ReplaceEvents, yes: req.YesEvents})
 	defer out.end()
 	unlock, err := o.sessions.lock(ctx, userID, req.SessionID, func() {
 		if req.QueueEvents {
@@ -280,9 +280,10 @@ type RegenerateRequest struct {
 	// PlanEvents is the same as in ChatRequest (P69: the client sent it and the contract
 	// promised it, but the regeneration dropped it).
 	PlanEvents bool `json:"plan_events,omitempty"`
-	// StatusEvents and ReplaceEvents are the same as in ChatRequest.
+	// StatusEvents, ReplaceEvents and YesEvents are the same as in ChatRequest.
 	StatusEvents  bool `json:"status_events,omitempty"`
 	ReplaceEvents bool `json:"replace_events,omitempty"`
+	YesEvents     bool `json:"yes_events,omitempty"`
 }
 
 // regeneratedCodeNote follows an answer of the code said again by "Регенерирай" (it is shown, not
@@ -322,7 +323,7 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 
 	// Like a new turn, a regeneration has the conversation to itself: the answer it replaces
 	// is picked out below, and a turn that came in meanwhile must not lose its answer to it.
-	out := newStreamOut(w, streamAsks{status: regenReq.StatusEvents, replace: regenReq.ReplaceEvents})
+	out := newStreamOut(w, streamAsks{status: regenReq.StatusEvents, replace: regenReq.ReplaceEvents, yes: regenReq.YesEvents})
 	defer out.end()
 	unlock, err := o.sessions.lock(ctx, userID, regenReq.SessionID, func() {
 		if regenReq.QueueEvents {
