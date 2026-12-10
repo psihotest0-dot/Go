@@ -197,6 +197,44 @@ func TestAnAppointmentWithAWeekBefore(t *testing.T) {
 	assert.Equal(t, 0, d.Rule.EarlyDays)
 }
 
+// P124: an early sending as far ahead as the repeat would take the place of the day itself; the
+// code drops it and the proposal says why, so the "да" is not for something that will not come.
+func TestAnEarlySendingTheRepeatCannotHaveIsDropped(t *testing.T) {
+	now := at(2026, 12, 7, 10, 0)
+	weekly := Fields{IsReminder: true, Text: "изнеси боклука", Date: "2026-12-08", Time: "19:00", TimeGiven: true, Repeat: Weekly}
+	d, problem := Build(weekly, "напомняй ми всеки вторник в 19 да изнеса боклука, една седмица предварително", now, berlin, 0)
+	require.Empty(t, problem)
+	assert.Equal(t, 0, d.Rule.EarlyDays)
+	assert.Equal(t, 7, d.DroppedEarly)
+	assert.Contains(t, d.Corrected, "early")
+	assert.Contains(t, ProposalText(d, now, berlin, false),
+		"(без известие седмица по-рано: напомнянето идва всяка седмица и то би паднало върху самото напомняне)")
+
+	monthly := Fields{IsReminder: true, Text: "наема", Date: "2026-12-31", Time: "09:00", TimeGiven: true, Repeat: Monthly}
+	d, problem = Build(monthly, "всеки месец на 31-во в 9 за наема, 4 седмици предварително", now, berlin, 0)
+	require.Empty(t, problem)
+	assert.Equal(t, 0, d.Rule.EarlyDays)
+	assert.Equal(t, 28, d.DroppedEarly)
+	assert.Contains(t, ProposalText(d, now, berlin, false), "без известие 28 дни по-рано: напомнянето идва всеки месец")
+
+	// Less than the repeat stays, and says nothing of a drop.
+	d, _ = Build(monthly, "всеки месец на 31-во в 9 за наема, 3 дни предварително", now, berlin, 0)
+	assert.Equal(t, 3, d.Rule.EarlyDays)
+	assert.Zero(t, d.DroppedEarly)
+	assert.NotContains(t, ProposalText(d, now, berlin, false), "без известие")
+	d, _ = Build(weekly, "всеки вторник в 19, 3 дни предварително", now, berlin, 0)
+	assert.Equal(t, 3, d.Rule.EarlyDays)
+	d, _ = Build(weekly, "всеки вторник в 19, 6 дни предварително", now, berlin, 0)
+	assert.Equal(t, 6, d.Rule.EarlyDays, "the most a weekly one allows")
+
+	// The early sending of a yearly one, kept from it, is dropped quietly when it becomes weekly:
+	// the person did not say it in this message.
+	d, _ = Build(weekly, "не, всеки вторник", now, berlin, 7)
+	assert.Equal(t, 0, d.Rule.EarlyDays)
+	assert.Zero(t, d.DroppedEarly)
+	assert.Contains(t, d.Corrected, "early")
+}
+
 // P118, 2026-12-05 16:43: "на 18.01.2027 от 9:00 имам час за ветеринар" was proposed as every year,
 // the day before and on the day. A date with its year and no word of every year is one day.
 func TestADateWithItsYearIsNotYearly(t *testing.T) {

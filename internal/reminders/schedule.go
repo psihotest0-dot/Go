@@ -141,7 +141,26 @@ func (r Rule) Valid() string {
 	default:
 		return "the repeat is not one of the repeats"
 	}
+	if r.EarlyDays > MaxEarlyFor(r.Repeat) {
+		return "the early sending would fall on an occurrence"
+	}
 	return ""
+}
+
+// MaxEarlyFor is the most days a reminder of the repeat may come early. An early sending as far
+// ahead as the gap between two of its occurrences falls in the same minute as the occurrence and
+// takes its place (Next returns the early one, then looks strictly after it), so the day itself
+// would never come: every weekday has gaps of 1 and 3 days, a week of 7, a month of 28 to 31.
+func MaxEarlyFor(repeat string) int {
+	switch repeat {
+	case Daily, Weekdays:
+		return 0
+	case Weekly:
+		return 6
+	case Monthly:
+		return 27
+	}
+	return MaxEarlyDays
 }
 
 // occursOn tells whether the rule has an occurrence on the day.

@@ -140,3 +140,62 @@ func TestTheSentTextSaysWhenItIsLate(t *testing.T) {
 	assert.Equal(t, "⏰ Днес: рожденият ден на мама",
 		SentText("рожденият ден на мама", b, at(2027, 3, 12, 9, 0), false, at(2027, 3, 12, 9, 0), berlin))
 }
+
+// missedDays walks every sending of the rule for three years and gives the days of its occurrences
+// that got no sending of their own (an early sending that fell on them took their place).
+func missedDays(r Rule) []Day {
+	got := map[Day]bool{}
+	after := r.First.AddDays(-r.EarlyDays-1).Time(0, berlin)
+	end := r.First.AddDays(3 * 366)
+	for i := 0; i < 5000; i++ {
+		t, early, ok := r.Next(after, berlin)
+		if !ok || end.Before(DayOf(t, berlin)) {
+			break
+		}
+		if !early {
+			got[DayOf(t, berlin)] = true
+		}
+		after = t
+	}
+	var missed []Day
+	for d := r.First; d.Before(end); d = d.AddDays(1) {
+		if r.occursOn(d) && !got[d] {
+			missed = append(missed, d)
+		}
+	}
+	return missed
+}
+
+// P124: "всяка седмица … седмица предварително" sent only the early one, the day never came: both
+// fall in the same minute, Next gives the early one and then looks strictly after it. The most a
+// repeat allows keeps every day; one more loses some, and Valid refuses it.
+func TestTheEarlySendingNeverTakesThePlaceOfTheDay(t *testing.T) {
+	cases := []struct {
+		name string
+		rule Rule
+	}{
+		{"daily", Rule{First: Day{2026, 12, 7}, Minute: 8 * 60, Repeat: Daily}},
+		{"weekdays from a Friday", Rule{First: Day{2026, 12, 11}, Minute: 8 * 60, Repeat: Weekdays}},
+		{"weekly", Rule{First: Day{2026, 12, 7}, Minute: 8 * 60, Repeat: Weekly}},
+		{"monthly on the 31st", Rule{First: Day{2026, 12, 31}, Minute: 8 * 60, Repeat: Monthly}},
+		{"monthly on the 28th", Rule{First: Day{2026, 12, 28}, Minute: 8 * 60, Repeat: Monthly}},
+		{"yearly on the 29th of February", Rule{First: Day{2028, 2, 29}, Minute: 8 * 60, Repeat: Yearly}},
+		{"once", Rule{First: Day{2027, 3, 10}, Minute: 8 * 60, Repeat: Once}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := c.rule
+			r.EarlyDays = MaxEarlyFor(r.Repeat)
+			assert.Equal(t, "", r.Valid())
+			assert.Empty(t, missedDays(r), "early %d", r.EarlyDays)
+			if r.EarlyDays == MaxEarlyDays {
+				return // the bound of the column, not of the repeat
+			}
+			r.EarlyDays++
+			assert.Equal(t, "the early sending would fall on an occurrence", r.Valid())
+			assert.NotEmpty(t, missedDays(r), "early %d should lose a day", r.EarlyDays)
+		})
+	}
+	assert.Equal(t, 6, MaxEarlyFor(Weekly))
+	assert.Equal(t, 27, MaxEarlyFor(Monthly))
+}

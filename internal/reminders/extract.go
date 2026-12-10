@@ -150,8 +150,11 @@ type Draft struct {
 	Early bool
 	// Corrected names what the code changed of the model's fields: "date", "time", "from_now",
 	// "next_day" (an hour that has passed today, with no day said, is tomorrow's), "once" (a date
-	// with its year that the model made yearly).
+	// with its year that the model made yearly), "early" (an early sending its repeat cannot have).
 	Corrected []string
+	// DroppedEarly is the early sending the message asked for and the repeat cannot have (0 when
+	// none was dropped); the proposal says why there is none.
+	DroppedEarly int
 	// Replaces is the kept reminder the draft changes (0 for a new one); Was says when that one comes.
 	Replaces int64
 	Was      string
@@ -209,10 +212,14 @@ func Build(f Fields, message string, now time.Time, loc *time.Location, keepEarl
 	case earlyDays == 0 && f.DayBefore && repeat == Yearly:
 		earlyDays = 1
 	}
-	// An early sending of a reminder that comes every day, or of a weekly one a week or more ahead,
-	// would only mix with its own sendings.
-	if repeat == Daily || repeat == Weekdays || (repeat == Weekly && earlyDays >= 7) {
+	// An early sending as far ahead as the reminder's own repeat would take the place of the day
+	// itself (P124): every day, a week ahead of a weekly one, 4 weeks ahead of a monthly one.
+	if earlyDays > MaxEarlyFor(repeat) {
+		if reading.EarlyDays > 0 {
+			d.DroppedEarly = earlyDays
+		}
 		earlyDays = 0
+		d.Corrected = append(d.Corrected, "early")
 	}
 	d.Rule = Rule{Repeat: repeat, EarlyDays: earlyDays}
 
@@ -321,6 +328,10 @@ func ProposalText(d Draft, now time.Time, loc *time.Location, telegram bool) str
 	} else {
 		fmt.Fprintf(&b, "Ще ти напомня: „%s“\n🗓 %s\n", d.Text, WhenText(d.Rule, d.Next, now, loc))
 	}
+	if d.DroppedEarly > 0 {
+		fmt.Fprintf(&b, "(без известие %s по-рано: напомнянето идва %s и то би паднало върху самото напомняне)\n",
+			EarlyWords(d.DroppedEarly), repeatWords[d.Rule.Repeat])
+	}
 	where := "тук, в разговора"
 	if telegram {
 		where = "в Telegram и тук, в разговора"
@@ -331,4 +342,13 @@ func ProposalText(d Draft, now time.Time, loc *time.Location, telegram bool) str
 	}
 	fmt.Fprintf(&b, "\nТака ли? Кажи „да“ и ще го запиша (напомнянето идва %s). Ако нещо не е както трябва, кажи ми какво да поправя.", where)
 	return b.String()
+}
+
+// repeatWords says how often a reminder of the repeat comes, for the note on a dropped early sending
+// (only the repeats that can drop one).
+var repeatWords = map[string]string{
+	Daily:    "всеки ден",
+	Weekdays: "всеки делничен ден",
+	Weekly:   "всяка седмица",
+	Monthly:  "всеки месец",
 }
