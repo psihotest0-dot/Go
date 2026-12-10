@@ -67,10 +67,33 @@ func TestReadStandingRequest(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, []string{"месеца"}, r.Missing)
 
+	// "на месец" is every month (P132): such words of the owner (2026-12-01) went to the model, which
+	// said "Записах" and kept nothing. Now the code asks for the day. (The shape of the owner's
+	// words; the names and the sums are made up - the bills are private.)
+	r, ok = ReadStandingRequest("запиши сметката - Beispiel Versicherung AG -31,40 евро  на месец,автоматично ,без напомняне")
+	assert.True(t, ok)
+	assert.Equal(t, StandingRequest{Cents: 3140, Currency: "EUR", Payment: DirectDebit, Missing: []string{"деня от месеца"}}, r)
+	r, ok = ReadStandingRequest("запиши че плащам всеки месец на 1во число 9 евро на месец такса на BeispielBank")
+	assert.True(t, ok)
+	assert.Equal(t, 1, r.Day)
+	assert.Equal(t, int64(900), r.Cents)
+	r, ok = ReadStandingRequest("плащам 20 евро на месец за фитнес на 5-ти")
+	assert.True(t, ok)
+	assert.Equal(t, StandingRequest{Cents: 2000, Currency: "EUR", Day: 5, Payment: Unknown}, r)
+	r, ok = ReadStandingRequest("I pay 12 EUR per month for a subscription on the 3rd")
+	assert.True(t, ok)
+	assert.Equal(t, 3, r.Day)
+	// "на година" is every year; "на годината" is not.
+	r, ok = ReadStandingRequest("запиши, че плащам 120 € на година застраховка на 15 март")
+	assert.True(t, ok)
+	assert.Equal(t, StandingRequest{Cents: 12000, Currency: "EUR", Day: 15, Month: 3, Payment: Unknown}, r)
+
 	for _, m := range []string{
-		"колко плащам всеки месец за телефон?",            // a question
-		"имам ли сметка от 16 евро всеки месец на 26-ти?", // a question too
-		"кои сметки са месечни",                           // a question
+		"запиши, че до края на годината плащам 120 € застраховка", // no "every"
+		"колко плащам на месец за телефон?",                       // a question
+		"колко плащам всеки месец за телефон?",                    // a question
+		"имам ли сметка от 16 евро всеки месец на 26-ти?",         // a question too
+		"кои сметки са месечни",                                   // a question
 		"за записа за телефон и интернет -може да го направиш като месечно плащане ,да речем всеки месец на 10-то число", // no request to keep (the owner's, 16:17)
 		"напомни ми всеки месец на 5-ти да платя наема",                                                                  // a reminder: no amount, no "имам/запиши"
 		"всеки ден пия кафе",                               // no bill

@@ -75,9 +75,10 @@ type Standing struct {
 
 var (
 	// standingRepeatMonthly / standingRepeatYearly: the words of a bill that comes back.
-	// "всяко първо число на месеца" (2026-11-25, 17:37) names the day in a word.
-	standingRepeatMonthly = regexp.MustCompile(`(?i)(?:всеки\s+месец|всеки\s+\d{1,2}|всяк[оа]\s+\d{1,2}|всеки\s+\p{L}+\s+(?:ден|число)|всяк[оа]\s+\p{L}+\s+(?:число|дата)|на\s+месеца|ежемесечн|месечн|every\s+month|monthly|of\s+every\s+month)`)
-	standingRepeatYearly  = regexp.MustCompile(`(?i)(?:всяка\s+година|ежегодн|годишн|every\s+year|yearly|annually)`)
+	// "всяко първо число на месеца" (2026-11-25, 17:37) names the day in a word. "… евро на месец"
+	// (2026-12-01) was no standing bill: the model said "Записах" and nothing was kept (P132).
+	standingRepeatMonthly = regexp.MustCompile(`(?i)(?:всеки\s+месец|всеки\s+\d{1,2}|всяк[оа]\s+\d{1,2}|всеки\s+\p{L}+\s+(?:ден|число)|всяк[оа]\s+\p{L}+\s+(?:число|дата)|на\s+месец|ежемесечн|месечн|every\s+month|monthly|per\s+month|of\s+every\s+month)`)
+	standingRepeatYearly  = regexp.MustCompile(`(?i)(?:всяка\s+година|на\s+година(?:[^\p{L}]|$)|ежегодн|годишн|every\s+year|yearly|annually|per\s+year)`)
 	// standingBillWords: the message is about a bill or a payment.
 	standingBillWords = regexp.MustCompile(`(?i)(?:сметк|плащам|плащане|плаща\s+се|абонамент|такс|вноск|наем|застраховк|изтегля|теглят|bill|subscription|i\s+pay)`)
 	// standingSaveWords: the message asks to keep it, or says it is so.
