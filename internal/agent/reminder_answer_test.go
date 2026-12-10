@@ -247,6 +247,50 @@ func TestTheChoiceBetweenRemindersIsAnsweredWithItsNumber(t *testing.T) {
 	assert.Contains(t, out, "Махнах напомнянето „среща с Иван“")
 }
 
+// P138: the number of a day or an hour in a request to remove was taken for the number of the list:
+// "махни напомнянето за 3 март" removed the 3rd reminder, without asking. Only "махни 3" is a number
+// of the list.
+func TestADateInARequestToRemoveIsNoNumberOfTheList(t *testing.T) {
+	e := newReminderEnv(t)
+	for _, f := range []reminders.Fields{
+		{IsReminder: true, Text: "да платя тока", Date: "2026-11-25", Time: "09:00", TimeGiven: true, Repeat: "none"},
+		{IsReminder: true, Text: "да проверя пощата", Date: "2026-11-30", Time: "08:00", TimeGiven: true, Repeat: reminders.Weekly},
+		{IsReminder: true, Text: "час при зъболекаря", Date: "2027-03-03", Time: "10:30", TimeGiven: true, Repeat: "none"},
+	} {
+		e.keep(t, f, "напомни ми "+f.Text)
+	}
+	activeCount := func() int {
+		active, err := e.store.Active(context.Background(), e.userID)
+		require.NoError(t, err)
+		return len(active)
+	}
+
+	for _, message := range []string{"махни напомнянето за 3 март", "изтрий напомнянето за 2 часа", "отмени напомнянето в 10 сутринта"} {
+		out := e.say(t, message)
+		assert.NotContains(t, out, "Махнах", message)
+		assert.Equal(t, 3, activeCount(), message)
+	}
+	// After the list too: the request is not "махни 3".
+	assert.Contains(t, e.say(t, "какви напомняния имам?"), "Напомнянията ти (3)")
+	for _, message := range []string{"махни напомнянето за 3 март", "махни напомнянето 3 март"} {
+		out := e.say(t, message)
+		assert.NotContains(t, out, "Махнах", message)
+		assert.Equal(t, 3, activeCount(), message)
+	}
+	out := e.say(t, "махни 7")
+	assert.Contains(t, out, "Нямам напомняне с номер 7.")
+	assert.Equal(t, 3, activeCount())
+
+	out = e.say(t, "махни №3")
+	assert.Contains(t, out, "Махнах напомнянето „час при зъболекаря“")
+	assert.Equal(t, 2, activeCount())
+
+	// Something else after the list is for the model.
+	assert.Contains(t, e.say(t, "какви напомняния имам?"), "Напомнянията ти (2)")
+	assert.Contains(t, e.say(t, "благодаря"), "Видях го.")
+	assert.Equal(t, 2, activeCount())
+}
+
 // keep makes a reminder through the chat: the request, the yes.
 func (e *reminderEnv) keep(t *testing.T, f reminders.Fields, message string) {
 	t.Helper()

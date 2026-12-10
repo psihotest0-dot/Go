@@ -61,8 +61,10 @@ var (
 	reminderChangeWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:промени|променете|смени|сменете|премести|преместете|измени|поправи|change|move)(?:[^\p{L}]|$)`)
 	// correctionOpening: "не, …", "по-добре …", "всъщност …", "а в 10?".
 	correctionOpening = regexp.MustCompile(`(?i)^\s*(?:не|по-добре|всъщност|поправи|смени|промени|а|нека|направи\s+го|no|actually|make\s+it)(?:[^\p{L}]|$)`)
-	// listNumber: the number in "махни 2", "изтрий второто" is read as a digit only.
-	listNumber = regexp.MustCompile(`(?:^|[^\d])(\d{1,2})(?:[^\d]|$)`)
+	// removeNumber: "махни 2", "изтрий №2", "махни напомнянето 2" - the number of the list is the
+	// whole of what follows the verb. A number elsewhere is no number of the list: "махни
+	// напомнянето за 3 март" removed the 3rd reminder of the list, without asking (P138).
+	removeNumber = regexp.MustCompile(`(?i)^\s*(?:махни|махнете|изтрий|изтрийте|премахни|отмени|откажи|спри|delete|remove|cancel)\s+(?:напомнянето\s+)?(?:номер\s+|№\s*)?(\d{1,2})[\s.!]*$`)
 	// reminderStopWords are the words of a request to remove that do not name a reminder.
 	reminderStopWords = map[string]bool{"махни": true, "изтрий": true, "премахни": true, "отмени": true, "откажи": true, "спри": true,
 		"моля": true, "напомнянето": true, "напомнянията": true, "напомняне": true, "напомняния": true, "искам": true, "повече": true,
@@ -311,11 +313,13 @@ func (d *reminderDesk) list(ctx context.Context, userID uuid.UUID, now time.Time
 
 // reminderListHead begins the list, so that "махни 2" right after it is read against it; so do
 // reminderPickHead (a choice between reminders) and reminderGuessHead (a reminder that matched in
-// part).
+// part). reminderListEnd ends the list, also where an answer puts it after a sentence of its own
+// ("Не намерих такова напомняне. Напомнянията ти …").
 const (
 	reminderListHead  = "Напомнянията ти"
 	reminderPickHead  = "Кое от тези да махна?"
 	reminderGuessHead = "Не намерих точно такова напомняне."
+	reminderListEnd   = "За да махнеш едно: „махни 2“ или „махни напомнянето за …“."
 )
 
 func listText(active []reminders.Reminder, now time.Time, loc *time.Location) string {
@@ -332,14 +336,14 @@ func listText(active []reminders.Reminder, now time.Time, loc *time.Location) st
 		}
 		fmt.Fprintf(&b, "%d. „%s“ — %s\n", i+1, r.Text, when)
 	}
-	b.WriteString("\nЗа да махнеш едно: „махни 2“ или „махни напомнянето за …“.")
+	b.WriteString("\n" + reminderListEnd)
 	return b.String()
 }
 
 // removesFromList tells whether a short "махни 2" answers the list of the reminders (or the choice
 // between some of them) that the code gave last in this conversation.
 func removesFromList(history []openai.ChatCompletionMessage, message string) bool {
-	if utf8.RuneCountInString(message) > 30 || !reminderRemoveWords.MatchString(message) || !listNumber.MatchString(message) {
+	if !removeNumber.MatchString(message) {
 		return false
 	}
 	for i := len(history) - 1; i >= 0; i-- {
@@ -350,7 +354,7 @@ func removesFromList(history []openai.ChatCompletionMessage, message string) boo
 					return true
 				}
 			}
-			return false
+			return strings.Contains(last, reminderListEnd)
 		}
 	}
 	return false
@@ -368,12 +372,13 @@ func (d *reminderDesk) remove(ctx context.Context, userID uuid.UUID, message str
 	}
 	var pick []reminders.Reminder
 	whole := true
-	if m := listNumber.FindStringSubmatch(message); m != nil {
-		if n, _ := strconv.Atoi(m[1]); n >= 1 && n <= len(active) {
-			pick = []reminders.Reminder{active[n-1]}
+	if m := removeNumber.FindStringSubmatch(message); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		if n < 1 || n > len(active) {
+			return fmt.Sprintf("Нямам напомняне с номер %d. ", n) + listText(active, now, d.loc)
 		}
-	}
-	if pick == nil {
+		pick = []reminders.Reminder{active[n-1]}
+	} else {
 		pick, whole = matchingReminders(active, message)
 	}
 	switch {
