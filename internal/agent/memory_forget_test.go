@@ -89,6 +89,23 @@ func TestForgetItIsTheYesAndNoKeepsIt(t *testing.T) {
 	assert.ElementsMatch(t, []string{"Ивайло обича кафе"}, e.memories(t))
 }
 
+// P133: a message that only begins with "Добре" or "Да" is no yes; after "Да го забравя ли? Изтрива
+// се завинаги." it deleted the memory for good.
+func TestPraiseAfterTheQuestionForgetsNothing(t *testing.T) {
+	e := newForgetEnv(t, "Ивайло обича кафе")
+
+	for _, message := range []string{"Добре се справяш", "Да идеш да ми купиш цигари 😁", "Добре ,кажи ми какво пише там"} {
+		e.tell(t, "Забрави, че обичам кафе")
+		out := e.tell(t, message)
+		assert.NotContains(t, out, "Забравих", message)
+		assert.Len(t, e.memories(t), 1, message)
+	}
+
+	e.tell(t, "Забрави, че обичам кафе")
+	assert.Contains(t, e.tell(t, "Да, изтрий го 👍"), "Забравих ✅")
+	assert.Empty(t, e.memories(t))
+}
+
 func TestOfSeveralMemoriesOnlyTheChosenAreForgotten(t *testing.T) {
 	e := newForgetEnv(t, "Ивайло има куче на име Рекс", "Ивайло има котка", "Ивайло живее във Варна")
 

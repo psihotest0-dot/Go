@@ -41,14 +41,29 @@ var (
 	// keyFactsWords and summaryWords say what is to be made of each document.
 	keyFactsWords = regexp.MustCompile(`(?i)(?:ключов\p{L}*\s+(?:\p{L}{1,3}\s+)?(?:факт|точк|момент|извод|данн)|основн\p{L}*\s+(?:\p{L}{1,3}\s+)?(?:факт|извод|данн)|key\s+(?:facts|points|findings)|main\s+findings)`)
 	summaryWords  = regexp.MustCompile(`(?i)(?:резюм|обобщ|summar)`)
-	// yesWords, noWords, stopWords are the short answers. A "не" anywhere makes a yes no yes.
-	yesWords  = regexp.MustCompile(`(?i)^(?:да|дa|давай|започни|започвай|започвайте|почни|пускай|пусни\s+го|хайде|добре|ок|окей|ok|okay|yes|yep|go|разбира\s+се|естествено|може|действай)(?:[\s,!.]|$)`)
+	// yesWords, noWords, stopWords are the short answers.
+	// A yes is the WHOLE message: a word of yes, then only more of them or words of agreeing ("да,
+	// пускай", "Разбира се, направи го", "ок 👍"), so "да, но …" and "да не започваш" are none. A
+	// yes word that begins a sentence of something else is none either: "Да идеш да ми купиш
+	// цигари", "Добре се справяш" (after "Да го забравя ли?" it deleted the memory), "Добре, кажи
+	// ми България…", "Може ли …?", "Go е …" (P133).
+	yesWords  = regexp.MustCompile(`(?i)^` + yesHead + `(?:[\s,.!;:—–-]+` + yesMore + `)*[\s.!…)]*(?:\p{So}\x{FE0F}?\s*)*$`)
 	noWords   = regexp.MustCompile(`(?i)^(?:не|недей|няма\s+нужда|откажи|отказ|забрави|no|nope|cancel)(?:[\s,!.]|$)`)
 	stopWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:спри|стоп|прекрати|прекъсни|откажи\s+(?:задачата|работата)|stop|cancel)(?:[^\p{L}]|$)`)
 	notWord   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])не(?:[^\p{L}]|$)`)
 	// libraryItems: the message is about documents of the library (added ones, sources), not
 	// about the files of the folder.
 	libraryItems = regexp.MustCompile(`(?i)(добав|източни[кц]|библиотек|\badded\b|\bsources?\b|\blibrary\b)`)
+)
+
+const (
+	// yesHead is a word a yes begins with.
+	yesHead = `(?:да|дa|давай|започни|започвай|започвайте|почни|пускай|пусни\s+го|хайде|добре|ок|окей|ok|okay|yes|yep|go|разбира\s+се|естествено|може|действай)`
+	// yesMore is what may follow it in a yes: another yes word, a word of agreeing, thanks, or a verb
+	// that asks for what was proposed ("направи го", "изтрий я", "запиши ги всички").
+	yesMore = `(?:` + yesHead + `|моля(?:\s+те)?|благодаря(?:\s+ти)?|мерси|ако\s+обичаш|точно(?:\s+така)?|така(?:\s+е)?|правилно|съгласен|съгласна|` +
+		`(?:направи|запиши|запази|изтрий|махни|пусни|продължи|продължавай|забрави|смени|промени|потърси|търси|прати|изпрати)(?:\s+(?:го|ги|я|това|ги\s+всички))?|` +
+		`записвай|пиши|карай|искам|please|sure|do\s+it|go\s+ahead|thanks)`
 )
 
 // noAddedDocumentsText answers a task over the added documents in a conversation that added none.
@@ -108,7 +123,7 @@ func shortReply(message string) (string, bool) {
 
 func isYes(message string) bool {
 	m, ok := shortReply(message)
-	return ok && yesWords.MatchString(m) && !notWord.MatchString(m)
+	return ok && yesWords.MatchString(m)
 }
 
 func isNo(message string) bool {
