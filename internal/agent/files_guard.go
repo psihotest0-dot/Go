@@ -120,7 +120,11 @@ var (
 	// saveVerb: the message asks to keep something ("запиши цялата статия", "запази го"):
 	// a request for the file tools even where no file is named. "напиши" and "създай" are
 	// not here: they ask for a text as often as for a file.
-	saveVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:запиш|запаз|съхран|допиш|дописв|save|append)`)
+	saveVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])((?:запиш|запаз|съхран|допиш|дописв|save|append)\p{L}*)`)
+	// ownSaveWord: the person keeps it himself or says it is kept - "ще си го запазя за сега"
+	// (2026-11-15, 19:42), "запазих го в телефона", "имам запазен час" (2026-12-05) (P134). "записах"
+	// and "записан" are not here: saveVerb never takes them ("запис", not "запиш").
+	ownSaveWord = regexp.MustCompile(`(?i)^(?:запиша|запазя|съхраня|допиша|запазих|съхраних|запазен\p{L}*|съхранен\p{L}*)$`)
 	// refusal: the assistant says it cannot, or has nothing to do it with.
 	refusal = regexp.MustCompile(`(?i)(?:не\s+мога|нямам|не\s+разполагам|не\s+е\s+възможно|не\s+съм\s+в\s+състояние|i\s+can['’]?t|cannot|i\s+don['’]?t\s+have|unable\s+to)`)
 	// asksTheUser: the answer asks for what it needs ("кажи ми името на файла") without a
@@ -195,8 +199,16 @@ func promisesFile(answer string) bool {
 // asksForStatus tells whether a message asks how far some work is.
 func asksForStatus(message string) bool { return statusQuestion.MatchString(message) }
 
-// asksToSave tells whether a message asks to keep something: "запиши цялата статия".
-func asksToSave(message string) bool { return saveVerb.MatchString(message) }
+// asksToSave tells whether a message asks to keep something: "запиши цялата статия". A word of the
+// person keeping it himself ("ще си го запазя") is no request (ownSaveWord).
+func asksToSave(message string) bool {
+	for _, w := range saveVerb.FindAllStringSubmatch(message, -1) {
+		if !ownSaveWord.MatchString(w[1]) {
+			return true
+		}
+	}
+	return false
+}
 
 // asksToWrite tells whether a message asks for a change of a file: to keep something, or to
 // add to or make a file it names.

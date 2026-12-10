@@ -132,6 +132,16 @@ func TestAsksForStatusAndToSave(t *testing.T) {
 		"напиши ми стихотворение":   false,
 		"създай ми план за деня":    false,
 		"какво мислиш за статията?": false,
+		// The person keeps it himself (P134): the owner's words of 2026-11-15 and 2026-12-05.
+		"Хахахх дойде ни на ум един мръснишки отговор но ще си го запазя за сега 🤣🤣": false,
+		"имам запазен час за фризьор":     false,
+		"вчера запазих всичко в телефона": false,
+		"ще го запиша на хартия":          false,
+		// ... and a request next to it is still one.
+		"Запиши и ми напомни една седмица предварително че имам запазен час за фризьор": true,
+		"запазих го грешно, запази го пак":                                              true,
+		"запиши си го":           true,
+		"да го запишем във файл": true,
 	} {
 		assert.Equal(t, want, asksToSave(m), m)
 	}
