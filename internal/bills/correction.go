@@ -28,8 +28,15 @@ import (
 // days of the reminder ("седмица по-рано", "3 дни преди", "в деня", "без напомняне") and whether it
 // also says yes. The proposal is changed and said back; with a yes in it, it is kept at once.
 
-// correctionMaxRunes: an answer to a proposal is a sentence or two.
-const correctionMaxRunes = 240
+// correctionMaxRunes: an answer to a proposal is a sentence or two. A longer one than
+// correctionShortRunes must also name the bill (correctionBillWords): "…явно съм изключил
+// автоматичния ъпдейт" (2026-12-01) and "потърси … файлове за изтегляне" (2026-11-30) are no "плащане
+// с директен дебит", nor "…седмичният лимит 4 дена преди да свърши седмицата" a reminder 4 days
+// before (P136). The owner's real corrections are short or name the payment.
+const (
+	correctionMaxRunes   = 240
+	correctionShortRunes = 60
+)
 
 // Correction is what an answer to a proposal changes. Nil and zero fields change nothing.
 type Correction struct {
@@ -57,6 +64,9 @@ var (
 	correctionSameDay = regexp.MustCompile(`(?i)(?:в\s+(?:самия\s+)?ден(?:я)?\s+(?:на\s+)?(?:срока|плащането)|в\s+самия\s+ден|on\s+the\s+day)`)
 	// correctionDate: "15.09.2027", "1.7.27".
 	correctionDate = regexp.MustCompile(`(?:^|[^\d.])(\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))(?:[^\d]|$)`)
+	// correctionBillWords: a longer answer is about the bill. Not "изтегля" or "автоматичн": they are
+	// what the false ones had.
+	correctionBillWords = regexp.MustCompile(`(?i)(?:сметк|плащ|плат|абонамент|такс|вноск|наем|застраховк|лизинг|срок|сума|напомн|запомн|дебит|bill|subscription|payment|due|remind|i\s+pay)`)
 )
 
 var leadNumbers = map[string]int{"един": 1, "една": 1, "два": 2, "две": 2, "три": 3, "четири": 4, "пет": 5}
@@ -65,7 +75,7 @@ var leadNumbers = map[string]int{"един": 1, "една": 1, "два": 2, "д�
 // (a bare "да" or "не" is not a correction).
 func ReadCorrection(message string) (c Correction, ok bool) {
 	m := strings.TrimSpace(message)
-	if m == "" || utf8.RuneCountInString(m) > correctionMaxRunes {
+	if n := utf8.RuneCountInString(m); m == "" || n > correctionMaxRunes || (n > correctionShortRunes && !correctionBillWords.MatchString(m)) {
 		return c, false
 	}
 	changed := false

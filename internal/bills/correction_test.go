@@ -48,6 +48,26 @@ func TestReadCorrection(t *testing.T) {
 		_, ok := ReadCorrection(m)
 		assert.False(t, ok, m)
 	}
+	// A longer message that does not name the bill is no correction (P136): the owner's of 2026-12-01,
+	// 2026-11-30 and 2026-11-16, read while a bill waits.
+	for _, m := range []string{
+		"подяволите ,явно съм изключил автоматичният ъпдейт и сега като я стартирах започна да се ъпдейтва 🤣",
+		"потърси в интернет свободни книги или файлове по обща медицина за изтегляне",
+		"За момента малко ще почивам със кода че пак изразходвах седмичният лимит 4 дена преди да свърши седмицата 🤣🤣🤣",
+	} {
+		_, ok := ReadCorrection(m)
+		assert.False(t, ok, m)
+	}
+	// ... and a longer one that names it still is.
+	for m, want := range map[string]Correction{
+		"а, и забравих да кажа, че тази сметка се изтегля автоматично от картата ми всеки път": {Payment: DirectDebit},
+		"мисля си, че ще е по-добре да ми напомниш една седмица по-рано, за да имам време":     {RemindBefore: intp(7)},
+		"всъщност се оказа, че последната вноска по него е малко по-голяма - 98,00 евро":       {Cents: 9800, Currency: "EUR"},
+	} {
+		got, ok := ReadCorrection(m)
+		assert.True(t, ok, m)
+		assert.Equal(t, want, got, m)
+	}
 	// "да" inside a request is no yes.
 	c, _ = ReadCorrection("напомни ми да платя 3 дни преди срока")
 	assert.False(t, c.Yes)
