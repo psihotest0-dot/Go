@@ -83,6 +83,13 @@ var codeAnswers = []codeAnswer{
 	{"bill", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
 		return o.billAnswer(ctx, in.userID, in.sessionID, in.message, in.history)
 	}},
+	// The reminder of a kept bill on or off, "върни напомнянето за …", and the yes to its question
+	// (bill_edit.go, P120). After "bill": "X - без напомняне" while a new bill waits is an answer to
+	// that proposal. Before "reminder": "махни напомнянето за <сметка>" turns the bill's reminder off
+	// with the reminders of its payments to come, where the reminders would take away only the next.
+	{"bill_edit", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
+		return o.billEditAnswer(ctx, in.userID, in.sessionID, in.message, in.history)
+	}},
 	// A reminder, its yes, its correction, the list and "махни …" (reminder_answer.go).
 	{"reminder", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
 		return o.reminderAnswer(ctx, in.userID, in.sessionID, in.message, in.history, false)

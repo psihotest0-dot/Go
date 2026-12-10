@@ -54,3 +54,21 @@ SELECT telegram_chat_id FROM telegram_users WHERE user_id = $1 ORDER BY telegram
 INSERT INTO reminders (user_id, session_id, text, repeat, first_date, at_minute, early_days, status, next_at, next_early)
 VALUES ($1, $2, $3, '', $4, $5, 0, 'active', $6, false)
 RETURNING *;
+
+-- name: GetReminder :one
+SELECT * FROM reminders WHERE id = $1 AND user_id = $2;
+
+-- name: RestorableReminders :many
+-- The reminders taken away since a moment whose time has not come (P120: "върни напомнянето за …"),
+-- not the ones another reminder took the place of (a change, P118): those are not taken away.
+SELECT * FROM reminders r
+WHERE r.user_id = $1 AND r.status = 'cancelled' AND r.next_at > sqlc.arg(now)::timestamptz
+  AND r.updated_at >= sqlc.arg(since)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM reminders n WHERE n.replaces_id = r.id)
+ORDER BY r.updated_at DESC, r.id DESC
+LIMIT 20;
+
+-- name: RestoreReminder :execrows
+-- A reminder taken away is active again, while its time has not come.
+UPDATE reminders SET status = 'active', updated_at = now()
+WHERE id = $1 AND user_id = $2 AND status = 'cancelled' AND next_at > sqlc.arg(now)::timestamptz;

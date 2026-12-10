@@ -151,3 +151,20 @@ RETURNING *;
 UPDATE standing_bills SET amount_cents = $3, payment = $4, remind_days_before = $5, day = $6, month = $7, until = sqlc.narg(until)::date, updated_at = now()
 WHERE id = $1 AND user_id = $2 AND status = 'proposed'
 RETURNING *;
+
+-- name: UpcomingKeptBills :many
+-- The kept bills not paid whose due day has not passed (P120): the ones whose reminder can be
+-- turned on or off - a bill from a document and a payment of a standing bill alike.
+SELECT * FROM bills
+WHERE user_id = $1 AND status = 'kept' AND paid_date IS NULL AND due_date >= sqlc.arg(from_day)::date
+ORDER BY due_date, id;
+
+-- name: SetKeptBillReminder :execrows
+-- The reminder of a kept bill turned on or off (P120): its days and the reminder it has now.
+UPDATE bills SET remind_days_before = $3, reminder_id = sqlc.narg(reminder_id), updated_at = now()
+WHERE id = $1 AND user_id = $2 AND status = 'kept';
+
+-- name: SetStandingReminderDays :execrows
+-- The reminder of a standing bill turned on or off (P120): the payments written after it follow it.
+UPDATE standing_bills SET remind_days_before = $3, updated_at = now()
+WHERE id = $1 AND user_id = $2 AND status = 'kept';

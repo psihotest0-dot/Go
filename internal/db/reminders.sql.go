@@ -246,6 +246,39 @@ func (q *Queries) GetProposedReminder(ctx context.Context, arg GetProposedRemind
 	return i, err
 }
 
+const getReminder = `-- name: GetReminder :one
+SELECT id, user_id, session_id, text, repeat, first_date, at_minute, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at, early_days, replaces_id FROM reminders WHERE id = $1 AND user_id = $2
+`
+
+type GetReminderParams struct {
+	ID     int64     `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) GetReminder(ctx context.Context, arg GetReminderParams) (Reminder, error) {
+	row := q.db.QueryRowContext(ctx, getReminder, arg.ID, arg.UserID)
+	var i Reminder
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.SessionID,
+		&i.Text,
+		&i.Repeat,
+		&i.FirstDate,
+		&i.AtMinute,
+		&i.Status,
+		&i.NextAt,
+		&i.NextEarly,
+		&i.SentCount,
+		&i.LastSentAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.EarlyDays,
+		&i.ReplacesID,
+	)
+	return i, err
+}
+
 const listActiveReminders = `-- name: ListActiveReminders :many
 SELECT id, user_id, session_id, text, repeat, first_date, at_minute, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at, early_days, replaces_id FROM reminders WHERE user_id = $1 AND status = 'active' ORDER BY next_at, id
 `
@@ -368,6 +401,83 @@ func (q *Queries) ProposeReminder(ctx context.Context, arg ProposeReminderParams
 		&i.ReplacesID,
 	)
 	return i, err
+}
+
+const restorableReminders = `-- name: RestorableReminders :many
+SELECT id, user_id, session_id, text, repeat, first_date, at_minute, status, next_at, next_early, sent_count, last_sent_at, created_at, updated_at, early_days, replaces_id FROM reminders r
+WHERE r.user_id = $1 AND r.status = 'cancelled' AND r.next_at > $2::timestamptz
+  AND r.updated_at >= $3::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM reminders n WHERE n.replaces_id = r.id)
+ORDER BY r.updated_at DESC, r.id DESC
+LIMIT 20
+`
+
+type RestorableRemindersParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Now    time.Time `json:"now"`
+	Since  time.Time `json:"since"`
+}
+
+// The reminders taken away since a moment whose time has not come (P120: "върни напомнянето за …"),
+// not the ones another reminder took the place of (a change, P118): those are not taken away.
+func (q *Queries) RestorableReminders(ctx context.Context, arg RestorableRemindersParams) ([]Reminder, error) {
+	rows, err := q.db.QueryContext(ctx, restorableReminders, arg.UserID, arg.Now, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Reminder{}
+	for rows.Next() {
+		var i Reminder
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.SessionID,
+			&i.Text,
+			&i.Repeat,
+			&i.FirstDate,
+			&i.AtMinute,
+			&i.Status,
+			&i.NextAt,
+			&i.NextEarly,
+			&i.SentCount,
+			&i.LastSentAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.EarlyDays,
+			&i.ReplacesID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const restoreReminder = `-- name: RestoreReminder :execrows
+UPDATE reminders SET status = 'active', updated_at = now()
+WHERE id = $1 AND user_id = $2 AND status = 'cancelled' AND next_at > $3::timestamptz
+`
+
+type RestoreReminderParams struct {
+	ID     int64     `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+	Now    time.Time `json:"now"`
+}
+
+// A reminder taken away is active again, while its time has not come.
+func (q *Queries) RestoreReminder(ctx context.Context, arg RestoreReminderParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, restoreReminder, arg.ID, arg.UserID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const telegramChatOfUser = `-- name: TelegramChatOfUser :one

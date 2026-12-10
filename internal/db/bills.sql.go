@@ -835,6 +835,52 @@ func (q *Queries) SetBillReminder(ctx context.Context, arg SetBillReminderParams
 	return err
 }
 
+const setKeptBillReminder = `-- name: SetKeptBillReminder :execrows
+UPDATE bills SET remind_days_before = $3, reminder_id = $4, updated_at = now()
+WHERE id = $1 AND user_id = $2 AND status = 'kept'
+`
+
+type SetKeptBillReminderParams struct {
+	ID               int64         `json:"id"`
+	UserID           uuid.UUID     `json:"user_id"`
+	RemindDaysBefore int32         `json:"remind_days_before"`
+	ReminderID       sql.NullInt64 `json:"reminder_id"`
+}
+
+// The reminder of a kept bill turned on or off (P120): its days and the reminder it has now.
+func (q *Queries) SetKeptBillReminder(ctx context.Context, arg SetKeptBillReminderParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setKeptBillReminder,
+		arg.ID,
+		arg.UserID,
+		arg.RemindDaysBefore,
+		arg.ReminderID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setStandingReminderDays = `-- name: SetStandingReminderDays :execrows
+UPDATE standing_bills SET remind_days_before = $3, updated_at = now()
+WHERE id = $1 AND user_id = $2 AND status = 'kept'
+`
+
+type SetStandingReminderDaysParams struct {
+	ID               int64     `json:"id"`
+	UserID           uuid.UUID `json:"user_id"`
+	RemindDaysBefore int32     `json:"remind_days_before"`
+}
+
+// The reminder of a standing bill turned on or off (P120): the payments written after it follow it.
+func (q *Queries) SetStandingReminderDays(ctx context.Context, arg SetStandingReminderDaysParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setStandingReminderDays, arg.ID, arg.UserID, arg.RemindDaysBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const similarKeptBills = `-- name: SimilarKeptBills :many
 SELECT id, user_id, session_id, issuer, kind, amount_cents, currency, invoice_date, due_date, paid_date, payment, repeat, summary, file_name, file_hash, status, reminder_id, created_at, updated_at, standing_id, remind_days_before FROM bills
 WHERE user_id = $1 AND status = 'kept' AND amount_cents = $2
@@ -1018,6 +1064,64 @@ type UnclaimBillReportParams struct {
 func (q *Queries) UnclaimBillReport(ctx context.Context, arg UnclaimBillReportParams) error {
 	_, err := q.db.ExecContext(ctx, unclaimBillReport, arg.UserID, arg.Month)
 	return err
+}
+
+const upcomingKeptBills = `-- name: UpcomingKeptBills :many
+SELECT id, user_id, session_id, issuer, kind, amount_cents, currency, invoice_date, due_date, paid_date, payment, repeat, summary, file_name, file_hash, status, reminder_id, created_at, updated_at, standing_id, remind_days_before FROM bills
+WHERE user_id = $1 AND status = 'kept' AND paid_date IS NULL AND due_date >= $2::date
+ORDER BY due_date, id
+`
+
+type UpcomingKeptBillsParams struct {
+	UserID  uuid.UUID `json:"user_id"`
+	FromDay time.Time `json:"from_day"`
+}
+
+// The kept bills not paid whose due day has not passed (P120): the ones whose reminder can be
+// turned on or off - a bill from a document and a payment of a standing bill alike.
+func (q *Queries) UpcomingKeptBills(ctx context.Context, arg UpcomingKeptBillsParams) ([]Bill, error) {
+	rows, err := q.db.QueryContext(ctx, upcomingKeptBills, arg.UserID, arg.FromDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Bill{}
+	for rows.Next() {
+		var i Bill
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.SessionID,
+			&i.Issuer,
+			&i.Kind,
+			&i.AmountCents,
+			&i.Currency,
+			&i.InvoiceDate,
+			&i.DueDate,
+			&i.PaidDate,
+			&i.Payment,
+			&i.Repeat,
+			&i.Summary,
+			&i.FileName,
+			&i.FileHash,
+			&i.Status,
+			&i.ReminderID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.StandingID,
+			&i.RemindDaysBefore,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const upcomingStandingPayments = `-- name: UpcomingStandingPayments :many

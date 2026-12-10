@@ -149,6 +149,39 @@ func (s *Store) Cancel(ctx context.Context, userID uuid.UUID, id int64) (bool, e
 	return n > 0, err
 }
 
+// ActiveByID tells whether the reminder with this id is kept and still to come.
+func (s *Store) ActiveByID(ctx context.Context, userID uuid.UUID, id int64) (bool, error) {
+	r, err := s.q.GetReminder(ctx, db.GetReminderParams{ID: id, UserID: userID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return r.Status == "active", nil
+}
+
+// Restorable are the reminders taken away since since whose time has not come, the last taken away
+// first (P120: "върни напомнянето за …"). A reminder another one took the place of is not one.
+func (s *Store) Restorable(ctx context.Context, userID uuid.UUID, now, since time.Time) ([]Reminder, error) {
+	rows, err := s.q.RestorableReminders(ctx, db.RestorableRemindersParams{UserID: userID, Now: now, Since: since})
+	if err != nil {
+		return nil, fmt.Errorf("list the reminders taken away: %w", err)
+	}
+	out := make([]Reminder, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, fromRow(r))
+	}
+	return out, nil
+}
+
+// Restore makes a reminder taken away active again; ok is false when it is not taken away any more
+// or its time has come.
+func (s *Store) Restore(ctx context.Context, userID uuid.UUID, id int64, now time.Time) (bool, error) {
+	n, err := s.q.RestoreReminder(ctx, db.RestoreReminderParams{ID: id, UserID: userID, Now: now})
+	return n > 0, err
+}
+
 // TelegramChat is the person's Telegram chat, ok false when none is linked.
 func (s *Store) TelegramChat(ctx context.Context, userID uuid.UUID) (int64, bool, error) {
 	id, err := s.q.TelegramChatOfUser(ctx, userID)
