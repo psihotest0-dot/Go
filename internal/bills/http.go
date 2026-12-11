@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -18,10 +19,60 @@ import (
 // bill) and "session_id" (the conversation the answer goes into). The answer is
 // {"message": "..."}: what was read and the question whether to keep it; the upload and the
 // message are in the conversation too, so a reload shows them. GET /v1/bills lists the kept and
-// the standing bills (list.go, P102).
+// the standing bills (list.go, P102). POST /v1/bills/standing/{id}/reminder with {"on": true|false}
+// turns the reminder of a standing bill on or off (the switch of the tab, Flet Ф2): the change the
+// words "<име> - без напомняне" make after the yes, done at once - the switch is the yes. The answer
+// is {"message": "...", "changed": bool}; 404 for a standing bill the person does not have.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/bills", s.uploadHandler)
 	mux.HandleFunc("GET /v1/bills", s.listHandler)
+	mux.HandleFunc("POST /v1/bills/standing/{id}/reminder", s.standingReminderHandler)
+}
+
+// standingReminderRequest is the body of POST /v1/bills/standing/{id}/reminder.
+type standingReminderRequest struct {
+	On *bool `json:"on"`
+}
+
+func (s *Service) standingReminderHandler(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(api.ParsedUserIDKey).(uuid.UUID)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "invalid standing bill id", http.StatusBadRequest)
+		return
+	}
+	var req standingReminderRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil || req.On == nil {
+		http.Error(w, `a JSON body {"on": true|false} is required`, http.StatusBadRequest)
+		return
+	}
+	turn := EditOff
+	if *req.On {
+		turn = EditOn
+	}
+	plan, err := s.PlanStandingEdit(r.Context(), userID, id, turn)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "failed to plan the reminder of a standing bill", "err", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if !plan.Found {
+		http.Error(w, "standing bill not found", http.StatusNotFound)
+		return
+	}
+	message, err := s.ApplyFromApp(r.Context(), userID, plan)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "failed to change the reminder of a standing bill", "err", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	slog.InfoContext(r.Context(), "the reminder of a standing bill was set from the app", "id", id, "on", *req.On, "changed", plan.Change)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"message": message, "changed": plan.Change})
 }
 
 func (s *Service) uploadHandler(w http.ResponseWriter, r *http.Request) {

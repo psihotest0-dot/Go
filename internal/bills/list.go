@@ -70,6 +70,10 @@ type StandingDTO struct {
 	Payment     string `json:"payment"`
 	PaymentName string `json:"payment_name"`
 	Summary     string `json:"summary"`
+	// Reminds tells whether its payments have a reminder (the switch of the tab, Flet Ф2), and
+	// RemindWhen says when in words ("ден преди всяко плащане"; "" without one).
+	Reminds    bool   `json:"reminds"`
+	RemindWhen string `json:"remind_when"`
 }
 
 // BillsDTO is the answer of GET /v1/bills: the kept bills, the newest first (Truncated when there
@@ -99,11 +103,16 @@ func billDTO(r db.Bill) BillDTO {
 }
 
 func standingDTO(st Standing) StandingDTO {
-	return StandingDTO{
+	dto := StandingDTO{
 		ID: st.ID, Issuer: st.Issuer, Kind: st.Kind, KindName: KindNames[st.Kind],
 		AmountCents: st.Cents, Currency: st.Currency, Amount: Money(st.Cents, st.Currency),
 		When: standingWhen(st), Payment: st.Payment, PaymentName: PaymentNames[st.Payment], Summary: st.Summary,
+		Reminds: st.RemindBefore >= 0,
 	}
+	if dto.Reminds {
+		dto.RemindWhen = remindWhen(st.RemindBefore, "всяко плащане")
+	}
+	return dto
 }
 
 // List is what GET /v1/bills answers for the user.

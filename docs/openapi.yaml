@@ -424,6 +424,105 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/reminders/removed:
+    get:
+      summary: The reminders taken away that can come back
+      description: >-
+        For "Върни" in the tab of the reminders (Flet Ф2): the reminders cancelled in the
+        last 30 days whose time has not come, the newest change first, at most 20; not the
+        ones a change put another reminder in the place of. Served only when
+        REMINDERS_ENABLED.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: The reminders (`[]` when there are none)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Reminder'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/reminders/{id}/restore:
+    post:
+      summary: Bring a reminder taken away back
+      description: >-
+        The same as "върни напомнянето" in the chat (P120), and the undo of the tab after a
+        removal: the reminder is active again. One that was never taken away, whose time has
+        passed or that is of someone else is a 404.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - $ref: '#/components/parameters/UserId'
+      responses:
+        '204':
+          description: Reminder active again
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/bills/standing/{id}/reminder:
+    post:
+      summary: Turn the reminder of a standing bill on or off
+      description: >-
+        The switch of the tab of the bills (Flet Ф2): the change "<име> - без напомняне" /
+        "<име> със напомняне" makes in the chat after the yes (P120), done at once - the
+        switch is the yes. Off cancels the reminders of the payments to come; on writes them
+        (a day before each payment, or the days it had). `changed` is false when it was so
+        already. Served only when BILLS_ENABLED.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [on]
+              properties:
+                'on':
+                  type: boolean
+      responses:
+        '200':
+          description: What was done, in words
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, changed]
+                properties:
+                  message:
+                    type: string
+                  changed:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /system/status:
     get:
       summary: The state of the system
@@ -2572,7 +2671,7 @@ components:
           description: Still to pay (no paid day, neither paid already nor taken from the account)
     StandingBill:
       type: object
-      required: [id, issuer, kind, kind_name, amount_cents, currency, amount, when, payment, payment_name, summary]
+      required: [id, issuer, kind, kind_name, amount_cents, currency, amount, when, payment, payment_name, summary, reminds, remind_when]
       properties:
         id:
           type: integer
@@ -2600,6 +2699,12 @@ components:
           type: string
         summary:
           type: string
+        reminds:
+          type: boolean
+          description: Its payments have a reminder (the switch of the tab, Flet Ф2)
+        remind_when:
+          type: string
+          description: '"напомням в 09:00 ден преди всяко плащане"; "" without a reminder'
     Reminder:
       type: object
       required: [id, session_id, text, next_at, next, repeat, early]

@@ -191,7 +191,44 @@ func (s *Service) PlanEdit(ctx context.Context, userID uuid.UUID, req EditReques
 		plan.Found, plan.Text = true, b.String()
 		return plan, nil
 	}
-	plan.Found, plan.target = true, targets[pick[0]]
+	return s.planTarget(ctx, userID, plan, targets[pick[0]])
+}
+
+// PlanStandingEdit plans the reminder of a standing bill named by its id, on or off (turn): the
+// switch of the tab of the bills (Flet Ф2), the same change as the words of the chat. Found is false
+// when the person has no such standing bill.
+func (s *Service) PlanStandingEdit(ctx context.Context, userID uuid.UUID, id int64, turn string) (EditPlan, error) {
+	plan := EditPlan{req: EditRequest{Turn: turn}}
+	targets, err := s.editTargets(ctx, userID)
+	if err != nil {
+		return plan, err
+	}
+	for _, t := range targets {
+		if t.standing != nil && t.standing.ID == id {
+			plan.req.Name = t.standing.Issuer
+			if plan.req.Name == "" {
+				plan.req.Name = KindNames[t.standing.Kind]
+			}
+			return s.planTarget(ctx, userID, plan, t)
+		}
+	}
+	return plan, nil
+}
+
+// ApplyFromApp makes the change of a plan made in the app: a reminder written for it goes into the
+// person's Telegram conversation, else the conversation of their newest bill (as the report).
+func (s *Service) ApplyFromApp(ctx context.Context, userID uuid.UUID, plan EditPlan) (string, error) {
+	session, _, err := s.reportSession(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	return s.ApplyEdit(ctx, userID, session, plan), nil
+}
+
+// planTarget says what a request will do to the bill it found.
+func (s *Service) planTarget(ctx context.Context, userID uuid.UUID, plan EditPlan, target editTarget) (EditPlan, error) {
+	req := plan.req
+	plan.Found, plan.target = true, target
 	now := s.now()
 	t := plan.target
 	on, err := s.remindsNow(ctx, userID, t)

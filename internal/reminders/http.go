@@ -29,8 +29,12 @@ type ReminderDTO struct {
 
 // Routes are the endpoints of the reminders:
 //
-//	GET    /v1/reminders       the kept reminders of the user, the next first
-//	DELETE /v1/reminders/{id}  cancel one (as "махни напомнянето" in the chat does)
+//	GET    /v1/reminders              the kept reminders of the user, the next first
+//	DELETE /v1/reminders/{id}         cancel one (as "махни напомнянето" in the chat does)
+//	GET    /v1/reminders/removed      the ones taken away in the last RestoreDays whose time has not
+//	                                  come, the newest change first (Flet Ф2)
+//	POST   /v1/reminders/{id}/restore bring one of those back (as "върни напомнянето" in the chat,
+//	                                  P120; the undo of the app after a removal)
 //
 // A reminder is made in the chat, where the person says yes to it, never here.
 type Routes struct {
@@ -49,6 +53,66 @@ func NewRoutes(store *Store, loc *time.Location) *Routes {
 func (h *Routes) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/reminders", h.list)
 	mux.HandleFunc("DELETE /v1/reminders/{id}", h.cancel)
+	mux.HandleFunc("GET /v1/reminders/removed", h.removed)
+	mux.HandleFunc("POST /v1/reminders/{id}/restore", h.restore)
+}
+
+// RestoreDays is how far back a reminder taken away is offered back.
+const RestoreDays = 30
+
+// removed lists the reminders taken away in the last RestoreDays that can still come.
+func (h *Routes) removed(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(api.ParsedUserIDKey).(uuid.UUID)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	now := h.now()
+	gone, err := h.store.Restorable(r.Context(), userID, now, now.AddDate(0, 0, -RestoreDays))
+	if err != nil {
+		slog.ErrorContext(r.Context(), "failed to list the reminders taken away", "err", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	out := make([]ReminderDTO, 0, len(gone))
+	for _, rem := range gone {
+		out = append(out, ReminderDTO{
+			ID: rem.ID, SessionID: rem.Session, Text: rem.Text, NextAt: rem.Next,
+			Next: NextText(rem, now, h.loc), Repeat: RepeatText(rem.Rule), Early: rem.Early,
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(out); err != nil {
+		slog.ErrorContext(r.Context(), "failed to write the reminders taken away", "err", err)
+	}
+}
+
+// restore brings back one reminder taken away: 204, or 404 when there is none such (never taken
+// away, its time has passed, or of someone else).
+func (h *Routes) restore(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(api.ParsedUserIDKey).(uuid.UUID)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "invalid reminder id", http.StatusBadRequest)
+		return
+	}
+	found, err := h.store.Restore(r.Context(), userID, id, h.now())
+	if err != nil {
+		slog.ErrorContext(r.Context(), "failed to restore a reminder", "err", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		http.Error(w, "reminder not found", http.StatusNotFound)
+		return
+	}
+	metrics.Reminders.WithLabelValues("restored").Inc()
+	slog.InfoContext(r.Context(), "reminder restored from the app", "id", id, "user_id", userID.String())
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Routes) list(w http.ResponseWriter, r *http.Request) {
