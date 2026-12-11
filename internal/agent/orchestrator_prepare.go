@@ -208,11 +208,9 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 
 	// The memories and the summaries of the turn after the history, for the prompt cache
 	// (turn_context.go). The pruned history ends with the person's message as the full one does.
-	var turnContext *openai.ChatCompletionMessage
-	if o.contextAfterHistory {
-		if turnContext, err = takeTurnContext(&chatCtx, history); err != nil {
-			return preparedTurn{}, fmt.Errorf("failed to render the context of the turn: %w", err)
-		}
+	turnContext, err := takeTurnContext(&chatCtx, history)
+	if err != nil {
+		return preparedTurn{}, fmt.Errorf("failed to render the context of the turn: %w", err)
 	}
 
 	systemMessage, err := buildSystemPrompt(chatCtx)

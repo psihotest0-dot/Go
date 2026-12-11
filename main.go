@@ -293,10 +293,6 @@ func run() error {
 		orchestrator.WithLeanPrompt()
 		logger.Info("the lean prompt is on")
 	}
-	if cfg.ContextAfterHistoryEnabled {
-		orchestrator.WithContextAfterHistory()
-		logger.Info("the memories and the summaries of a turn go after the history")
-	}
 	orchestrator.WithDistillationStatus(func(ctx context.Context, userID uuid.UUID, since time.Time) ([]jobs.DistillationFile, error) {
 		return jobs.DistillationProgress(ctx, database, userID, since)
 	})

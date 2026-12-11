@@ -43,23 +43,10 @@ func turnContextEnv(t *testing.T) (*attachmentEnv, *Orchestrator) {
 	return e, o
 }
 
-func TestTheMemoriesOfATurnStayInTheSystemPromptByDefault(t *testing.T) {
-	e, o := turnContextEnv(t)
-
-	prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "tc", Content: turnContextMessage}, false)
-	require.NoError(t, err)
-
-	assert.Contains(t, prep.messages[0].Content, turnContextMemory)
-	for _, m := range prep.messages[1:] {
-		assert.NotContains(t, m.Content, turnContextMemory)
-	}
-}
-
-// With CONTEXT_AFTER_HISTORY the memory goes into a system message of its own right before the
+// The memory goes into a system message of its own right before the
 // person's message; the system prompt at the start no longer has it, nor its heading.
 func TestTheMemoriesOfATurnGoAfterTheHistory(t *testing.T) {
 	e, o := turnContextEnv(t)
-	o.WithContextAfterHistory()
 
 	prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "tc", Content: turnContextMessage}, false)
 	require.NoError(t, err)

@@ -14,7 +14,7 @@ import (
 // more at its end. The memories and the book summaries found for a turn stood in the system
 // prompt, before the history, so every turn with other ones made the whole history be read again.
 //
-// contextAfterHistory (CONTEXT_AFTER_HISTORY_ENABLED) puts them in a system message of their own
+// So they go in a system message of their own (always, since P129 on 2026-12-11)
 // right before the person's last message; the system prompt at the start is then the same in
 // every turn. The message is in the copy the model reads only: the stored history keeps the
 // person's words, so the next turn has the same start up to there. A system message, not words
@@ -41,11 +41,6 @@ import (
 // Gemma searched the books for 32 of 43 questions to the books and went to the paid web search
 // for most of the others.
 
-// WithContextAfterHistory puts the memories and the summaries of a turn after the history.
-func (o *Orchestrator) WithContextAfterHistory() *Orchestrator {
-	o.contextAfterHistory = true
-	return o
-}
 
 // takeTurnContext renders the memories and the summaries of the turn as the message that goes
 // before the person's last one, and takes them out of the context of the system prompt. It
