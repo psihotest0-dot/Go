@@ -105,8 +105,6 @@ type Orchestrator struct {
 	// distillation reads how far the distillation of the files is (distillation_answer.go); nil: the
 	// model answers.
 	distillation distillationReader
-	// helpAnswer is HELP_ANSWER_ENABLED: "какво можеш?" is answered by the code (help_answer.go).
-	helpAnswer bool
 	// diaryOn: the diary job writes new entries (DIARY_ENABLED, diary_answer.go); the entries
 	// there are read and used either way.
 	diaryOn bool

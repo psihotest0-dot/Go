@@ -51,7 +51,7 @@ func TestTheNoteAboutPicturesGoesToTheModelOnly(t *testing.T) {
 }
 
 func TestTheHelpSaysThatPicturesAreReadAsText(t *testing.T) {
-	o := (&Orchestrator{}).WithHelpAnswer()
+	o := &Orchestrator{}
 	o.bills = nil
 	assert.NotContains(t, o.helpText(), "OCR", "with the bills off the line is not there")
 	o.bills = &bills.Service{}

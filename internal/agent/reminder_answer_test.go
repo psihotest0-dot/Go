@@ -67,7 +67,7 @@ func newReminderEnv(t *testing.T) *reminderEnv {
 	reader := &llm.MockLLM{}
 	store := reminders.NewStore(e.db)
 	env := &reminderEnv{attachmentEnv: e, chat: chat, reader: reader, store: store, session: "rem"}
-	env.o = orchestratorWith(t, e, chat).WithHelpAnswer().WithReminders(store, reminders.NewExtractor(reader), func() { env.wakes++ })
+	env.o = orchestratorWith(t, e, chat).WithReminders(store, reminders.NewExtractor(reader), func() { env.wakes++ })
 	env.o.reminders.now = func() time.Time { return reminderNow }
 	// A long conversation starts the rolling summary in the background.
 	t.Cleanup(env.o.summaryWG.Wait)

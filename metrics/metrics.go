@@ -288,7 +288,7 @@ var (
 	// the memory marks ([1], [2]...) of the planned answers: "used" for a mark of a given
 	// memory, "unknown" for a number the plan did not give.
 	// HelpAnswers counts the answers of the code to "какво можеш / какви инструменти имаш"
-	// (internal/agent/help_answer.go). Only while HELP_ANSWER_ENABLED is on.
+	// (internal/agent/help_answer.go).
 	HelpAnswers = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "help_answers_total",
 		Help: "Answers of the code to a question about what the assistant can do.",

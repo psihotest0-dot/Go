@@ -108,7 +108,6 @@ func TestTheLibraryModeWithoutALinkIsAnsweredByTheCode(t *testing.T) {
 // "Какво можеш?" in a mode goes down the road of the mode, not to the help list of the code.
 func TestInAModeTheCodeDoesNotAnswerInsteadOfTheModel(t *testing.T) {
 	e := newTaskRunEnv(t)
-	e.o.WithHelpAnswer()
 	code, out := e.sayIn(t, "m", "Какви инструменти имаш?", ModeMemory)
 	require.Equal(t, http.StatusOK, code)
 	assert.NotContains(t, out, "Ето какво мога")

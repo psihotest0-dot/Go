@@ -304,10 +304,6 @@ func run() error {
 		})
 		logger.Info("the answer to a question about the work comes from the code")
 	}
-	if cfg.HelpAnswerEnabled {
-		orchestrator.WithHelpAnswer()
-		logger.Info("the answer to what the assistant can do comes from the code")
-	}
 	if cfg.DiaryEnabled {
 		orchestrator.WithDiary()
 		logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")

@@ -413,7 +413,7 @@ func TestANameAfterTheQuestionPinsTheBook(t *testing.T) {
 func TestTheTurnSaysThatNoBookHasTheName(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.book(t, "Сенека - Писма.pdf", 1)
-	o := orchestratorWith(t, e, answeringModel()).WithHelpAnswer()
+	o := orchestratorWith(t, e, answeringModel())
 	ask := func(session, message string) string {
 		for _, m := range answerThen(pinWhichIntro+" Напиши името ѝ.", message) {
 			storeTurnMessages(t, e, session, [2]string{m.Role, m.Content})

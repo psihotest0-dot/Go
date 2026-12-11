@@ -20,7 +20,8 @@ import (
 //
 // So the code answers such a question itself, as it answers "успя ли?" (status_answer.go): a
 // short list with a sentence to write for each thing, and only the things that are on now - the
-// list follows the switches of the .env. No model is asked. Off unless HELP_ANSWER_ENABLED.
+// list follows the switches of the .env. No model is asked. Always on since P129 (2026-12-11):
+// the model alone named none of it in 6 of 6.
 
 // helpMaxRunes: a longer message asks for something more than the list.
 const helpMaxRunes = 120
@@ -46,15 +47,9 @@ func asksForHelp(message string) bool {
 	return helpQuestion.MatchString(message)
 }
 
-// WithHelpAnswer turns on the answer of the code to a question about what the assistant can do.
-func (o *Orchestrator) WithHelpAnswer() *Orchestrator {
-	o.helpAnswer = true
-	return o
-}
-
 // helpAnswerFor is the answer of the code to the message, "" when the model answers it.
 func (o *Orchestrator) helpAnswerFor(message string) string {
-	if !o.helpAnswer || !asksForHelp(message) {
+	if !asksForHelp(message) {
 		return ""
 	}
 	metrics.HelpAnswers.Inc()

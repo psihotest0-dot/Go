@@ -77,10 +77,8 @@ func TestTheHelpTextSaysOnlyWhatIsOn(t *testing.T) {
 	assert.NotContains(t, filesOnly.helpText(), "Успя ли?", "the status answer is off")
 }
 
-func TestTheHelpAnswerIsOffByDefault(t *testing.T) {
+func TestTheHelpAnswerIsCounted(t *testing.T) {
 	o := &Orchestrator{}
-	assert.Empty(t, o.helpAnswerFor("какво можеш?"))
-	o.WithHelpAnswer()
 	before := counterValue(t, metrics.HelpAnswers)
 	assert.NotEmpty(t, o.helpAnswerFor("какво можеш?"))
 	assert.Empty(t, o.helpAnswerFor("уморен съм"))
@@ -91,7 +89,7 @@ func TestTheHelpAnswerIsOffByDefault(t *testing.T) {
 func TestAQuestionAboutWhatSheCanDoIsAnsweredByTheCode(t *testing.T) {
 	e := newAttachmentEnv(t)
 	model := answeringModel()
-	o := orchestratorWith(t, e, model).WithFileTools().WithHelpAnswer()
+	o := orchestratorWith(t, e, model).WithFileTools()
 
 	body, _ := json.Marshal(ChatRequest{SessionID: "help-1", Content: "какви инструменти имаш и как да ги извикам?"})
 	req := httptest.NewRequest(http.MethodPost, "/chat/stream", bytes.NewReader(body))
