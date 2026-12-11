@@ -136,7 +136,7 @@ func libraryOverviewText(files []db.IngestedFile) string {
 	})
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "В библиотеката ти има %d книги и документа:\n", len(files))
+	fmt.Fprintf(&b, "В библиотеката ти има %d %s:\n", len(files), plural(len(files), "книга или документ", "книги и документа"))
 	for _, c := range cats {
 		name := categoryNames[c]
 		if name == "" {
@@ -156,7 +156,8 @@ func libraryOverviewText(files []db.IngestedFile) string {
 		b.WriteString(line + "\n")
 	}
 	if waiting > 0 {
-		fmt.Fprintf(&b, "\n%d от тях още се обработват или не са прочетени докрай.\n", waiting)
+		fmt.Fprintf(&b, "\n%d от тях още %s.\n", waiting,
+			plural(waiting, "се обработва или не е прочетен докрай", "се обработват или не са прочетени докрай"))
 	}
 	b.WriteString("\nЗа нещо конкретно питай „Имаш ли книгата …?“ или „Какви книги имаш за …?“ — тогава търся в имената и в текста.")
 	return b.String()
@@ -192,7 +193,11 @@ func memoryOverviewText(mems []db.Memory) string {
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Importance > sorted[j].Importance })
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Помня за теб %d неща (най-важните първо):\n", len(mems))
+	if len(mems) == 1 {
+		b.WriteString("Помня за теб 1 нещо:\n")
+	} else {
+		fmt.Fprintf(&b, "Помня за теб %d неща (най-важните първо):\n", len(mems))
+	}
 	for i, m := range sorted {
 		if i == memoryOverviewMax {
 			fmt.Fprintf(&b, "… и още %d — всички са в таба „Памет“ във Flet.\n", len(sorted)-memoryOverviewMax)

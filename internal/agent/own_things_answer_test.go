@@ -83,9 +83,17 @@ func TestTheLibraryOverviewCountsByCategoryAndNamesTheNewest(t *testing.T) {
 	assert.Contains(t, text, "1. Нова книга (10.12.2026)")
 	assert.Contains(t, text, "5. Rust (06.12.2026)")
 	assert.NotContains(t, text, "Стара (", "only the five newest by name")
-	assert.Contains(t, text, "1 от тях още се обработват")
+	assert.Contains(t, text, "1 от тях още се обработва или не е прочетен докрай.")
 
 	assert.Contains(t, libraryOverviewText(nil), "празна")
+
+	// One book: not "1 книги" (live check of 2026-12-12); two waiting: the plural.
+	one := libraryOverviewText(files[1:2])
+	assert.Contains(t, one, "В библиотеката ти има 1 книга или документ:\n")
+	assert.NotContains(t, one, "още се обработ", "nothing waits")
+	two := libraryOverviewText([]db.IngestedFile{files[0], {FileName: "Друга.pdf", Category: "medicine", Status: "pending"}})
+	assert.Contains(t, two, "има 2 книги и документа:\n")
+	assert.Contains(t, two, "2 от тях още се обработват или не са прочетени докрай.")
 }
 
 func TestTheMemoryOverviewListsTheMostImportantFirst(t *testing.T) {
@@ -105,6 +113,10 @@ func TestTheMemoryOverviewListsTheMostImportantFirst(t *testing.T) {
 	}
 	assert.Contains(t, memoryOverviewText(many), "… и още 3")
 	assert.Contains(t, memoryOverviewText(nil), "Още нямам записани спомени")
+
+	single := memoryOverviewText(mems[:1])
+	assert.Contains(t, single, "Помня за теб 1 нещо:\n1. Пие кафе без захар.\n")
+	assert.NotContains(t, single, "неща")
 }
 
 // The whole turn: the code reads the tables of this person only, and the model is not asked.
