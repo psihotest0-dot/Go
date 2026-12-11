@@ -69,7 +69,7 @@ const noLinksForTaskText = "Не виждам линкове, написани �
 // linkTaskAnswer is the answer of the code to a task over the links of the conversation: the proposal,
 // or why there is none; "" when the message is no such task or the server cannot walk it.
 func (o *Orchestrator) linkTaskAnswer(ctx context.Context, userID uuid.UUID, session, message string, history []openai.ChatCompletionMessage) string {
-	if o.runPlans == nil || !o.addToLibrary {
+	if o.runPlans == nil {
 		return ""
 	}
 	kind, named := linkTaskKind(message)

@@ -56,14 +56,14 @@ func TestAsksForHelp(t *testing.T) {
 // The list follows what is on: a switch that is off takes its lines out.
 func TestTheHelpTextSaysOnlyWhatIsOn(t *testing.T) {
 	plain := (&Orchestrator{}).helpText()
-	for _, always := range []string{"Книгите ти", "„Какво казва Сенека за гнева?“", "Интернет", "Паметта", "„Запомни, че …“", "Как да говорим"} {
+	for _, always := range []string{"Книгите ти", "„Какво казва Сенека за гнева?“", "Интернет", "Паметта", "„Запомни, че …“", "Как да говорим", "Библиотеката", "Не разбирам какво е"} {
 		assert.Contains(t, plain, always)
 	}
-	for _, off := range []string{"Библиотеката", "Моите файлове", "Успя ли?", "Прикачи файл", "облак / вкъщи"} {
+	for _, off := range []string{"Моите файлове", "Успя ли?", "Прикачи файл", "облак / вкъщи"} {
 		assert.NotContains(t, plain, off, "off: "+off)
 	}
 
-	all := &Orchestrator{addToLibrary: true, paid: &llm.MockLLM{}}
+	all := &Orchestrator{paid: &llm.MockLLM{}}
 	all.WithFileTools()
 	text := all.helpText()
 	for _, on := range []string{"Не разбирам какво е", "под заглавие", "Запиши цялата статия във файл", "Успя ли?", "„Запази в библиотеката“", "облак / вкъщи"} {

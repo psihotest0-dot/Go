@@ -145,10 +145,10 @@ func asksToAddToLibrary(message string) bool {
 	return libraryWord.MatchString(text) && libraryAddVerb.MatchString(text)
 }
 
-// offersLibraryAdd tells whether a turn offers add_to_library: the tool is on, and the
-// person wrote a link in the conversation.
+// offersLibraryAdd tells whether a turn offers add_to_library: the person wrote a link in the
+// conversation.
 func (o *Orchestrator) offersLibraryAdd(urls map[string]string) bool {
-	return o.addToLibrary && len(urls) > 0
+	return len(urls) > 0
 }
 
 // addRow is a line of the table the model gets.

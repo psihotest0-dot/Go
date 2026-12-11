@@ -177,7 +177,7 @@ func TestTheQuestionAboutTheLinksIsAnsweredByTheCode(t *testing.T) {
 	}}
 	e.reg.WithLibraryAdd(f, &fakeAdder{})
 	model := answeringModel()
-	o := orchestratorWith(t, e, model).WithLibraryAdd()
+	o := orchestratorWith(t, e, model)
 
 	askAboutFilesWith(t, o, e.userID, "links", "ето източниците: https://a.example/paper.pdf")
 	asked := len(model.Requests)
@@ -186,20 +186,13 @@ func TestTheQuestionAboutTheLinksIsAnsweredByTheCode(t *testing.T) {
 	assert.Equal(t, asked, len(model.Requests), "the model is not asked")
 	assert.Contains(t, out, "1. paper.pdf — PDF")
 	assert.Equal(t, []string{"https://a.example/paper.pdf"}, f.asked, "the link was opened once")
-
-	// Without add_to_library the code does not open links.
-	off := orchestratorWith(t, e, answeringModel())
-	f.asked = nil
-	askAboutFilesWith(t, off, e.userID, "links-off", "ето: https://a.example/paper.pdf")
-	askAboutFilesWith(t, off, e.userID, "links-off", "за всеки линк ми кажи какво е и колко е голям")
-	assert.Empty(t, f.asked)
 }
 
 func TestWithoutLinksTheCodeSaysWhereToPutThem(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.reg.WithLibraryAdd(&fakeFetcher{}, &fakeAdder{})
 	model := answeringModel()
-	o := orchestratorWith(t, e, model).WithLibraryAdd()
+	o := orchestratorWith(t, e, model)
 
 	out := streamedText(t, askAboutFilesWith(t, o, e.userID, "none", "може първо за всеки линк да ми обясниш дали е книга или статия"))
 	assert.Contains(t, out, "Не виждам линкове")
@@ -208,8 +201,7 @@ func TestWithoutLinksTheCodeSaysWhereToPutThem(t *testing.T) {
 
 func TestTheHelpListNamesTheLinkCheck(t *testing.T) {
 	e := newAttachmentEnv(t)
-	assert.Contains(t, orchestratorWith(t, e, answeringModel()).WithLibraryAdd().helpText(), "За всеки линк ми кажи какво е")
-	assert.NotContains(t, orchestratorWith(t, e, answeringModel()).helpText(), "За всеки линк ми кажи какво е")
+	assert.Contains(t, orchestratorWith(t, e, answeringModel()).helpText(), "За всеки линк ми кажи какво е")
 }
 
 // askAboutFilesWith sends one message of the person in a conversation, as Flet does.

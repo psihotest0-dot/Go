@@ -280,8 +280,7 @@ func TestWhileATaskRunsSayingThatWorkGoesOnIsNoStall(t *testing.T) {
 
 func TestTheHelpListNamesTheTaskWhenItIsOn(t *testing.T) {
 	e := newTaskRunEnv(t)
-	e.o.WithLibraryAdd()
 	assert.Contains(t, e.o.helpText(), "ключовите му факти")
-	plain := orchestratorWith(t, e.attachmentEnv, answeringModel()).WithFileTools().WithLibraryAdd()
+	plain := orchestratorWith(t, e.attachmentEnv, answeringModel()).WithFileTools()
 	assert.NotContains(t, plain.helpText(), "ключовите му факти")
 }

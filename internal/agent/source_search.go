@@ -596,7 +596,7 @@ func (o *Orchestrator) findOne(ctx context.Context, f *sourceFind, searcher webS
 // sourceSearchAnswer is the answer of the code to a request to look for the sources of a list: the
 // proposal, or why there is none; "" when the message is no such request or the server cannot do it.
 func (o *Orchestrator) sourceSearchAnswer(ctx context.Context, userID uuid.UUID, session, message string, history []openai.ChatCompletionMessage) string {
-	if o.runPlans == nil || !o.addToLibrary || !asksToFindSources(message) {
+	if o.runPlans == nil || !asksToFindSources(message) {
 		return ""
 	}
 	prober, ok := o.tools.(linkProber)

@@ -149,10 +149,6 @@ type Config struct {
 	// FilesDir (FILES_DIR) is the folder of those files, an absolute path outside any
 	// folder that is synchronised to the cloud. Default: Lili-files in the home folder.
 	FilesDir string
-	// LibraryAddEnabled (LIBRARY_ADD_ENABLED) turns on the tool with which the assistant
-	// downloads the documents behind links the user wrote and adds them to the library
-	// (plan item P53). Off by default: without it nothing changes.
-	LibraryAddEnabled bool
 	// WaybackEnabled (WAYBACK_ENABLED) lets web_fetch and save_page
 	// and add_to_library read a link that is gone, refuses a program or does not answer from its
 	// newest copy in the Wayback Machine of the Internet Archive (internal/agent/wayback.go). Off by
@@ -436,7 +432,6 @@ func Load() *Config {
 		EnableDistillation: distillation,
 		FilesEnabled:       boolEnv("FILES_ENABLED", false),
 		FilesDir:           filesDir(),
-		LibraryAddEnabled:  boolEnv("LIBRARY_ADD_ENABLED", false),
 		WaybackEnabled:     boolEnv("WAYBACK_ENABLED", false),
 		TaskPlanEnabled:    boolEnv("TASK_PLAN_ENABLED", false),
 		TaskRunEnabled:     boolEnv("TASK_RUN_ENABLED", false),

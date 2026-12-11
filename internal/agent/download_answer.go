@@ -31,7 +31,7 @@ const downloadHowText = "Мога да сваля книга или докуме
 // downloadAfterWebAnswer answers a request to download made right after an answer from the
 // internet, in a conversation where the person wrote no link; "" for any other message.
 func (o *Orchestrator) downloadAfterWebAnswer(message string, history []openai.ChatCompletionMessage) string {
-	if !o.addToLibrary || !asksToDownloadAfterWeb(message, history) {
+	if !asksToDownloadAfterWeb(message, history) {
 		return ""
 	}
 	return downloadHowText

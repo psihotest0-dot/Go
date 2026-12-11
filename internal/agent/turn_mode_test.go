@@ -98,7 +98,6 @@ func TestAnUnknownModeIsRefused(t *testing.T) {
 // The library mode needs a link the person wrote; without one the code says so.
 func TestTheLibraryModeWithoutALinkIsAnsweredByTheCode(t *testing.T) {
 	e := newTaskRunEnv(t)
-	e.o.WithLibraryAdd()
 	code, out := e.sayIn(t, "m", "добави статията за вниманието", ModeLibrary)
 	require.Equal(t, http.StatusOK, code)
 	assert.Contains(t, out, "ми трябва линк")

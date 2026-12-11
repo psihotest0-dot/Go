@@ -55,7 +55,6 @@ func linkTaskEnv(t *testing.T) (*taskRunEnv, *fakeFetcher, *fakeAdder) {
 	}
 	adder := &fakeAdder{}
 	e.reg.WithLibraryAdd(f, adder)
-	e.o.WithLibraryAdd()
 	return e, f, adder
 }
 
@@ -180,6 +179,6 @@ func TestALinkAlreadyInTheLibraryIsAStepOnItsDocument(t *testing.T) {
 func TestTheHelpListNamesTheTaskOverLinks(t *testing.T) {
 	e, _, _ := linkTaskEnv(t)
 	assert.Contains(t, e.o.helpText(), "За всеки линк направи файл")
-	plain := orchestratorWith(t, e.attachmentEnv, answeringModel()).WithFileTools().WithLibraryAdd()
+	plain := orchestratorWith(t, e.attachmentEnv, answeringModel()).WithFileTools()
 	assert.NotContains(t, plain.helpText(), "За всеки линк направи файл", "not without the tasks of the server")
 }

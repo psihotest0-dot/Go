@@ -19,7 +19,7 @@ func webAnswerThen(message string) []openai.ChatCompletionMessage {
 }
 
 func TestDownloadAfterWebAnswer(t *testing.T) {
-	o := &Orchestrator{addToLibrary: true}
+	o := &Orchestrator{}
 	// The owner's own words of 2026-11-30, which got "нямам техническата възможност" and a false
 	// "Опитах се да намеря директни линкове".
 	for _, m := range []string{
@@ -50,6 +50,4 @@ func TestDownloadAfterWebAnswer(t *testing.T) {
 	// Not after an answer from the books or from the model alone.
 	plain := answerThen("Ето какво пише в книгите ти.", "свали я")
 	assert.Empty(t, o.downloadAfterWebAnswer("свали я", plain))
-	// Off when the library takes no links: the answer would promise what cannot be done.
-	assert.Empty(t, (&Orchestrator{}).downloadAfterWebAnswer("опитай да изтеглиш от тях", webAnswerThen("опитай да изтеглиш от тях")))
 }

@@ -261,12 +261,8 @@ func run() error {
 	}
 
 	// The tool that downloads the documents behind the links the user wrote and adds them
-	// to the library (plan item P53): off unless LIBRARY_ADD_ENABLED.
-	if cfg.LibraryAddEnabled {
-		toolRegistry.WithLibraryAdd(agent.NewLibraryFetcher(min(webfetch.DefaultMaxBytes, cfg.MaxUploadBytes)), apiService.NewLibraryAdder(riverClient))
-		orchestrator.WithLibraryAdd()
-		logger.Info("the tool add_to_library is on")
-	}
+	// to the library (plan item P53).
+	toolRegistry.WithLibraryAdd(agent.NewLibraryFetcher(min(webfetch.DefaultMaxBytes, cfg.MaxUploadBytes)), apiService.NewLibraryAdder(riverClient))
 	// web_fetch from this machine first, the paid API after it (plan step 3.1).
 	toolRegistry.WithLocalWebFetch(agent.NewLocalPageFetcher())
 	// The copy in the Wayback Machine when a link cannot be read (internal/agent/wayback.go).
@@ -306,10 +302,8 @@ func run() error {
 			runPlans := taskplan.NewStore(database)
 			// The report of a task walked in a conversation shared with Telegram goes to the chat too.
 			runner := taskrun.New(database, runPlans, retrievalService, llmClient, fileStore).WithNotifier(orchestrator.NotifyOutside)
-			if cfg.LibraryAddEnabled {
-				// A task over the links of a conversation puts each link into the library first.
-				runner.WithLinks(toolRegistry)
-			}
+			// A task over the links of a conversation puts each link into the library first.
+			runner.WithLinks(toolRegistry)
 			// A research on the internet reads the pages the search found, from this machine.
 			runner.WithPages(toolRegistry)
 			loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)

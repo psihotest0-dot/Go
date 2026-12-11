@@ -286,7 +286,7 @@ const noLinksText = "Не виждам линкове, написани в то�
 // linkProbeAnswer is the answer of the code to "какво са тези линкове и колко са големи?", "" when
 // the model is to answer.
 func (o *Orchestrator) linkProbeAnswer(ctx context.Context, userID uuid.UUID, message string, history []openai.ChatCompletionMessage) string {
-	if !o.addToLibrary || !asksAboutLinks(message) {
+	if !asksAboutLinks(message) {
 		return ""
 	}
 	prober, ok := o.tools.(linkProber)

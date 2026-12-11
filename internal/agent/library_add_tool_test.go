@@ -352,14 +352,12 @@ func TestTheLinksOfAMessageAreFoundWithoutTheirPunctuation(t *testing.T) {
 }
 
 func TestTheToolIsOfferedOnlyWhereTheUserWroteALink(t *testing.T) {
-	on := &Orchestrator{addToLibrary: true}
-	off := &Orchestrator{}
+	on := &Orchestrator{}
 	withLink := userURLKeys([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "виж https://a.org/x.pdf"}})
 	noLink := userURLKeys([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "здравей"}})
 
 	assert.True(t, on.offersLibraryAdd(withLink))
 	assert.False(t, on.offersLibraryAdd(noLink))
-	assert.False(t, off.offersLibraryAdd(withLink), "the flag is off")
 	assert.Equal(t, addToLibraryTool, addToLibraryDefinition().Function.Name)
 }
 
