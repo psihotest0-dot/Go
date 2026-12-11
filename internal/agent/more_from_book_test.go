@@ -21,10 +21,13 @@ func TestARequestForMoreOfTheBook(t *testing.T) {
 		"още", "Още!", "и още", "още моля", "Няма ли повече подробности ?", "продължи", "изкарай всичко",
 		"Изкарай ми от там цялата информация за Франция", "по-подробно", "дай ми всичко", "А какво още има в нея?",
 		"more details?", "go on", "continue", "more", "what else does it say", "tell me more", "is there more?", "show me the rest",
+		// A part by its subject (2026-11-30, 21:32; the live check of P147 answered it from what the model knew).
+		"Добре ,започни с географията", "мини на икономиката", "давай със населението", "start with the history", "move on to the economy",
 	} {
 		assert.True(t, asksForMoreOfBook(m), m)
 	}
 	for _, m := range []string{
+		"започни", "давай", "започни отначало", "Започнах", "мини мисъл",
 		"още ли спиш", "още не съм решил", "благодаря за всичко", "Изтрий всичко", "Какво казва Марк Аврелий за смъртта?",
 		"Добре се справяш", "more or less", "everything is fine", "I don't need anything more", "",
 		"Разкажи ми още за това как се прави баница, но този път с повече подробности за тестото, плънката, фурната и времето за печене",
@@ -34,10 +37,12 @@ func TestARequestForMoreOfTheBook(t *testing.T) {
 }
 
 func TestARequestForMoreWithASubjectIsSearched(t *testing.T) {
-	for _, m := range []string{"още", "Няма ли повече подробности ?", "продължи", "изкарай всичко", "more details?", "go on", "continue", "what else does it say", "А какво още има в нея?"} {
+	for _, m := range []string{"още", "Няма ли повече подробности ?", "продължи", "изкарай всичко", "more details?", "go on", "continue", "what else does it say", "А какво още има в нея?",
+		"Добре, започни с нея", "премини към него", "start with it"} {
 		assert.True(t, moreWithoutSubject(m), m)
 	}
-	for _, m := range []string{"още за смъртта", "Изкарай ми цялата информация за Франция", "tell me more about the economy"} {
+	for _, m := range []string{"още за смъртта", "Изкарай ми цялата информация за Франция", "tell me more about the economy",
+		"Добре ,започни с географията", "move on to the economy"} {
 		assert.False(t, moreWithoutSubject(m), m)
 	}
 }

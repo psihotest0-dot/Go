@@ -60,6 +60,11 @@ var moreOfBookWords = regexp.MustCompile(`(?i)(?:` +
 	`(?:цялата|пълната)\s+(?:информация|инфо)|целия\s+текст|` +
 	`(?:изкарай|извади|дай|кажи|напиши|изпиши|покажи|цитирай)(?:\s+ми)?(?:\s+от\s+там)?\s+всичко|` +
 	`нататък|` +
+	// "Добре, започни с географията" (2026-11-30, right after "цялата информация за България"):
+	// a part of what was asked, by its subject; in the live check of P147 (2026-12-11) the model
+	// answered it from what it knew.
+	`(?:започни|започнете|почни|почнете|мини|минете|премини|преминете|давай)\s+(?:с|със|от|на|към)\s+\p{L}+|` +
+	`(?:start|begin)\s+with|move\s+on\s+to|` +
 	`more\s+details?|in\s+(?:more\s+)?detail|is\s+there\s+(?:any\s+)?more|anything\s+more\s+(?:in|about|there|on)|` +
 	`(?:give|show|tell)(?:\s+me)?\s+(?:the\s+rest|everything|all\s+of\s+it)|the\s+rest\s+of\s+it|everything\s+(?:it|in|from|there)` +
 	`)(?:[^\p{L}]|$)|` +
@@ -83,7 +88,8 @@ func init() {
 		информация информацията инфо цялата цялото целия текст пълната пълния всичко останалото нещо малко друго други
 		какво какви кои има няма ли пише казва казват кажи дай изкарай извади изпиши напиши покажи разкажи обясни цитирай
 		моля искам може можеш ами добре хайде давай там нея него тях това тази този тези книгата книга документа
-		документът документ файла файлът текста веднъж също
+		документът документ файла файлът текста веднъж също започни започнете почни почнете мини минете премини преминете със към
+		start begin with move
 		more details detail about from what else does say says tell keep going continue rest everything all please give show
 		any there other info information full whole text book document file the and that this it`) {
 		moreFillerWords[w] = true
