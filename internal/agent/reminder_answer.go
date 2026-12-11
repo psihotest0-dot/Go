@@ -155,11 +155,15 @@ func (o *Orchestrator) reminderAnswer(ctx context.Context, userID uuid.UUID, ses
 	if proposal != nil {
 		reading := reminders.Read(message, now, desk.loc)
 		readSomething := reading.Day != nil || reading.Minute != nil || reading.FromNow > 0 || reading.EarlyDays > 0
+		earlyDays, earlyOnly := reminders.OnlyEarly(message)
 		switch {
 		case isYes(message) && !readSomething:
 			return desk.keep(ctx, userID, session, *proposal, now)
 		case vaguelyEarlier.MatchString(message):
 			return howMuchEarlier
+		case earlyOnly:
+			// "Един ден по-рано": only the early sending changes, by the code (reminders/early.go).
+			return desk.proposeEarly(ctx, userID, session, *proposal, earlyDays, now)
 		case isNo(message) && !readSomething && utf8.RuneCountInString(message) <= 15:
 			logDropped(ctx, "reminder", desk.store.DropProposed(ctx, userID, session))
 			metrics.Reminders.WithLabelValues("declined").Inc()
@@ -261,6 +265,26 @@ func (o *Orchestrator) reminderAnswer(ctx context.Context, userID uuid.UUID, ses
 	// the reminders skips the answers that would have dropped them).
 	o.dropOtherProposals(ctx, userID, session, proposalReminder)
 	return reminders.ProposalText(draft, now, desk.loc, desk.hasTelegram(ctx, userID, session))
+}
+
+// proposeEarly proposes again the reminder p with its early sending days ahead and nothing else
+// changed, with no model (reminders.WithEarly).
+func (d *reminderDesk) proposeEarly(ctx context.Context, userID uuid.UUID, session string, p reminders.Reminder, days int, now time.Time) string {
+	draft, problem := reminders.WithEarly(reminders.Draft{Text: p.Text, Rule: p.Rule}, days, now, d.loc)
+	if p.Replaces != 0 {
+		draft.Replaces = p.Replaces
+		draft.Was = d.whenOf(ctx, userID, p.Replaces, now)
+	}
+	if problem != "" {
+		metrics.Reminders.WithLabelValues("problem_" + problem).Inc()
+		return reminders.ProblemText(problem, draft, d.loc)
+	}
+	if _, err := d.store.Propose(ctx, userID, session, draft); err != nil {
+		slog.WarnContext(ctx, "the proposed reminder could not be stored", "err", err)
+		return "Не успях да запазя напомнянето (грешка в базата). Опитай пак след малко. Нищо не е записано."
+	}
+	metrics.Reminders.WithLabelValues("proposed").Inc()
+	return reminders.ProposalText(draft, now, d.loc, d.hasTelegram(ctx, userID, session))
 }
 
 // keep makes the proposal a reminder, after the person's yes.

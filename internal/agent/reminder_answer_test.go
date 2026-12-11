@@ -169,6 +169,30 @@ func TestVaguelyEarlierKeepsTheReminderProposal(t *testing.T) {
 	assert.Contains(t, e.say(t, "да"), "Записах ✅")
 }
 
+// "Един ден по-рано" after a proposal changes only its early sending, by the code. In the live check
+// of 2026-12-11 the model, asked to read it, moved the day to the 19th and made it every year.
+func TestAnEarlyOnlyCorrectionKeepsTheDayAndTheRepeat(t *testing.T) {
+	e := newReminderEnv(t)
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "да проверя пощата", Date: "2026-12-20", Time: "10:00", TimeGiven: true, Repeat: "none"})
+	e.say(t, "напомни ми на 20.12.2026 в 10:00 да проверя пощата")
+	e.reader.LastRequest = openai.ChatCompletionRequest{}
+
+	// What the model answered in the live check: it is not asked.
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "да проверя пощата", Date: "2026-12-19", Time: "10:00", TimeGiven: true, Repeat: reminders.Yearly, DayBefore: true})
+	out := e.say(t, "един ден по-рано")
+	assert.Empty(t, e.reader.LastRequest.Messages, "the reader of reminders was not asked")
+	assert.Contains(t, out, "20.12.2026")
+	assert.NotContains(t, out, "всяка година")
+
+	e.say(t, "да")
+	active, err := e.store.Active(context.Background(), e.userID)
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+	assert.Equal(t, reminders.Once, active[0].Rule.Repeat)
+	assert.Equal(t, 1, active[0].Rule.EarlyDays)
+	assert.Equal(t, time.Date(2026, 12, 19, 10, 0, 0, 0, reminders.Location()), active[0].Next.In(reminders.Location()))
+}
+
 func TestAnotherMessageDropsTheReminderProposal(t *testing.T) {
 	e := newReminderEnv(t)
 	e.reads(t, reminders.Fields{IsReminder: true, Text: "да платя тока", Date: "2026-11-25", Time: "09:00", TimeGiven: true, Repeat: "none"})
