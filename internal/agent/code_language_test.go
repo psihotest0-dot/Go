@@ -37,6 +37,16 @@ func TestWithCodeLanguageAddsTheLanguageOnlyToAQueryAboutProgrammingThatNamesNon
 		{"async code with node.js", "async code with node.js", "a runtime names its language"},
 		{"C++ code structure", "C++ code structure", ""},
 		{"", "", "an empty query"},
+		// "go" and "node" as English words name no language (P143).
+		{"how the functions go together in a module", "how the functions go together in a module Python", "the verb go"},
+		{"remove a node from a tree function", "remove a node from a tree function Python", "a node of a tree"},
+		{"let go of global state in code", "let go of global state in code Python", ""},
+		// As names they still do.
+		{"Go code structure and packages", "Go code structure and packages", "Go as a name"},
+		{"error handling in go code", "error handling in go code", "go next to a word of the language"},
+		{"concurrency patterns in go functions", "concurrency patterns in go functions", "in go"},
+		{"node server modules architecture", "node server modules architecture", "node next to a word of the runtime"},
+		{"golang modules", "golang modules", ""},
 	}
 	for _, c := range cases {
 		assert.Equal(t, c.want, withCodeLanguage(c.query, "Python"), "%q: %s", c.query, c.why)

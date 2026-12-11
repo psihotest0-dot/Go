@@ -19,8 +19,19 @@ var (
 		`код|кода|кодът|програмир\p{L}*|софтуер\p{L}*|рефактор\p{L}*|архитектур\p{L}*|функци\p{L}*|модул\p{L}*)(?:\P{L}|$)`)
 	// languageNames: a query that already names a language (or a runtime or a framework of one)
 	// is left as it is, whichever language it names.
-	languageNames = regexp.MustCompile(`(?i)(?:^|[^\p{L}#+])(?:python|golang|go|rust|javascript|typescript|node\.?js|node|java|kotlin|c#|c\+\+|ruby|php|swift|dart|scala|lua|bash|powershell|sql|flet|django|flask|fastapi|react)(?:[^\p{L}#+]|$)`)
+	// "go" and "node" alone are common English words ("how the parts go together", "a node of the
+	// tree"), so they name a language only as goNames and nodeNames say (P143).
+	languageNames = regexp.MustCompile(`(?i)(?:^|[^\p{L}#+])(?:python|golang|rust|javascript|typescript|node\.?js|npm|java|kotlin|c#|c\+\+|ruby|php|swift|dart|scala|lua|bash|powershell|sql|flet|django|flask|fastapi|react)(?:[^\p{L}#+]|$)`)
+	// goNames: "Go" written as a name, or "go" next to a word of the language.
+	goNames = regexp.MustCompile(`(?:^|[^\p{L}#+])(?:Go|GO)(?:[^\p{L}#+]|$)|(?i)(?:^|\P{L})(?:go\s+(?:language|lang|code|programming|modules?|routines?|concurrency|generics|channels?)|(?:in|with|на|с|за)\s+go)(?:\P{L}|$)`)
+	// nodeNames: "Node" next to a word of the runtime.
+	nodeNames = regexp.MustCompile(`(?i)(?:^|\P{L})node\s+(?:runtime|server|modules?|packages?|backend|application|app)(?:\P{L}|$)`)
 )
+
+// namesALanguage tells whether a query already names a language, a runtime or a framework of one.
+func namesALanguage(query string) bool {
+	return languageNames.MatchString(query) || goNames.MatchString(query) || nodeNames.MatchString(query)
+}
 
 // attachedCodeLanguage is the language of the attached code files, or "" when none of the files is
 // code or they are in more than one language.
@@ -42,7 +53,7 @@ func attachedCodeLanguage(names []string) string {
 
 // withCodeLanguage adds the language to a query about programming that names none.
 func withCodeLanguage(query, language string) string {
-	if language == "" || query == "" || !programmingWords.MatchString(query) || languageNames.MatchString(query) {
+	if language == "" || query == "" || !programmingWords.MatchString(query) || namesALanguage(query) {
 		return query
 	}
 	return query + " " + language
