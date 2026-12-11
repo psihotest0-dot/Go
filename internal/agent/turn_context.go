@@ -41,7 +41,6 @@ import (
 // Gemma searched the books for 32 of 43 questions to the books and went to the paid web search
 // for most of the others.
 
-
 // takeTurnContext renders the memories and the summaries of the turn as the message that goes
 // before the person's last one, and takes them out of the context of the system prompt. It
 // returns nil (and leaves the context as it is) when there is nothing to move or the last

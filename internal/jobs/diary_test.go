@@ -430,10 +430,10 @@ func TestAFailedModelLeavesTheMessageForTheNextRun(t *testing.T) {
 func TestMessagesThatAreNoReactionAreReadWithoutTheModel(t *testing.T) {
 	e := newDiaryEnv(t)
 	user := e.user()
-	first := e.message(user, "s1", "user", "здравей", "")                // nothing of hers before it
+	first := e.message(user, "s1", "user", "здравей", "") // nothing of hers before it
 	e.message(user, "s1", "assistant", "Прочетох страницата: ...", "web_fetch example.org/a: page read (9.0 KB)")
 	afterWeb := e.message(user, "s1", "user", "браво, точно това", "") // her reply read the web
-	second := e.message(user, "s1", "user", "и още нещо", "")         // after his own message
+	second := e.message(user, "s1", "user", "и още нещо", "")          // after his own message
 
 	e.run()
 
