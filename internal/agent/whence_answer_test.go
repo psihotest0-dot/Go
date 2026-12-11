@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,6 +88,17 @@ func TestTheWhenceAnswerReadsTheRecord(t *testing.T) {
 	general := o.whenceAnswer(ctx, user, "От къде черпиш знанията си", storedAnswer("x", ptr("")))
 	assert.Contains(t, general, "три места", "a question about her knowledge as a whole says it first")
 	assert.Contains(t, general, whenceNothingText)
+
+	// The first message of a conversation: the question about her knowledge as a whole is the
+	// code's (live check of 2026-12-11), a bare "откъде знаеш?" stays with the model.
+	for _, first := range []string{"откъде черпиш знанията си?", "Откъде знаеш изобщо?", "от къде знаеш толкова много"} {
+		alone := o.whenceAnswer(ctx, user, first, nil)
+		assert.True(t, strings.HasPrefix(alone, "Отговарям от три места"), first)
+		assert.Contains(t, alone, "„според книгите …“", first)
+		assert.NotContains(t, alone, "За предишния отговор", first)
+	}
+	assert.Empty(t, o.whenceAnswer(ctx, user, "откъде знаеш?", nil))
+	assert.Empty(t, o.whenceAnswer(ctx, user, "черпиш ли знания от книгите", nil), "not the whence question")
 }
 
 // The whole turn: the record and the stored sources of the last answer name the book of the

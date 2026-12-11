@@ -57,6 +57,11 @@ const whenceMaxBooks = 5
 const whenceGeneralText = "Отговарям от три места: книгите в библиотеката ти (търся в тях), интернет (когато търся там) и " +
 	"обучението на модела — общите знания, с които съм направена; те може и да грешат.\n\n"
 
+// whenceGeneralAloneText ends the answer to a question about her knowledge as a whole when the
+// conversation has no answer before it to tell about: how to ask for each of the three places.
+const whenceGeneralAloneText = "Ако искаш отговор от книгите ти, кажи „според книгите …“; от интернет — „потърси в интернет …“. " +
+	"След всеки мой отговор „Откъде знаеш?“ ти казва откъде е бил."
+
 // whenceNothingText is the answer when the last answer used no tool and no source.
 const whenceNothingText = "За предишния отговор не съм търсила нищо — нито в книгите ти, нито в интернет. " +
 	"Знам го от обучението си (общите знания на модела), затова може и да греши. " +
@@ -84,14 +89,25 @@ func lastAnswerOf(dbMsgs []db.Message) *db.Message {
 	return nil
 }
 
-// whenceAnswer is the answer of the code to "откъде знаеш?", or "" for any other message and when
-// the conversation has no answer before it.
+// whenceAnswer is the answer of the code to "откъде знаеш?", or "" for any other message. With no
+// answer before it in the conversation only the question about her knowledge as a whole ("откъде
+// черпиш знанията си?") is answered: as the first message of a conversation it went to the model,
+// which said it was "обучена от Google" and could read the documents the person "shared" (live
+// check of 2026-12-11) - the three places and how to ask for them are the code's to tell. A bare
+// "откъде знаеш?" with nothing before it is about nothing the server keeps: the model answers.
 func (o *Orchestrator) whenceAnswer(ctx context.Context, userID uuid.UUID, message string, last *db.Message) string {
-	if last == nil || !asksWhence(message) {
+	if !asksWhence(message) {
 		return ""
 	}
+	general := whenceGeneral.MatchString(message)
+	if last == nil {
+		if !general {
+			return ""
+		}
+		return whenceGeneralText + whenceGeneralAloneText
+	}
 	var b strings.Builder
-	if whenceGeneral.MatchString(message) {
+	if general {
 		b.WriteString(whenceGeneralText)
 	}
 	b.WriteString(o.whenceOf(ctx, userID, last))
