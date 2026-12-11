@@ -59,6 +59,32 @@ func TestAsksForInformation(t *testing.T) {
 	}
 }
 
+// "разполагаш ли с данни за синузит?" (2026-11-30): the model said it knew it from its training
+// and the owner had to ask "провери има ли нещо записано" (P119.0).
+func TestAsksForDataOn(t *testing.T) {
+	for _, m := range []string{
+		"разполагаш ли с данни за синузит?",
+		"Имаш ли информация за Римската империя?",
+		"има ли данни за населението на Норвегия",
+	} {
+		assert.True(t, asksForDataOn(m), m)
+		assert.Equal(t, searchDocumentsTool, forcedFirstTool(toolDefinitions(), m), m)
+	}
+	for _, m := range []string{
+		"Мека проверим медицината - какви данни имаш", // no subject: the list of the library
+		"какви данни имаш за мен",                     // about the two who talk
+		"имаш ли информация за днешните новини",       // the news
+		"данни за синузит",                            // asks nothing
+		"разполагаш ли с време за мен?",               // no word for data
+		// a request about the trading bot, not a question of what is held (2026-11-09)
+		"Незнам като се прибера ще разбера ,пробвай да извадиш информация за бота- дали имаш команди за инфо от него",
+		"разполагаш ли с данни за синузит? " + strings.Repeat("и още много думи ", 30),
+	} {
+		assert.False(t, asksForDataOn(m), m)
+	}
+	assert.Equal(t, listDocumentsTool, forcedFirstTool(toolDefinitions(), "Мека проверим медицината - какви данни имаш"))
+}
+
 func TestClaimsTheTexts(t *testing.T) {
 	for _, c := range realInformationTurns {
 		assert.True(t, claimsTheTexts(c.answer), c.answer)

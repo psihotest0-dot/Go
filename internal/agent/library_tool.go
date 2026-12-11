@@ -89,7 +89,15 @@ func asksAboutLibrary(message string) bool {
 	if libraryFolder.MatchString(message) && !libraryBooks.MatchString(message) {
 		return false
 	}
-	return libraryAsking.MatchString(message) && libraryObject.MatchString(message)
+	if !libraryAsking.MatchString(message) {
+		return false
+	}
+	// "Мека проверим медицината - какви данни имаш" (2026-11-30, answered with no tool): data with
+	// no subject is what the library holds; with one ("… данни за синузит") the books are searched
+	// (asksForDataOn). Not about the two who talk ("какви данни имаш за мен").
+	dataOfLibrary := informationWords.MatchString(message) && !aboutSubject.MatchString(message) &&
+		!conversationalWords.MatchString(message) && !currentAffairs.MatchString(message)
+	return libraryObject.MatchString(message) || dataOfLibrary
 }
 
 // lastUserContent is the text of the message the model is about to answer, as the person

@@ -32,6 +32,9 @@ func TestAsksAboutLibrary(t *testing.T) {
 		"Има ли в папката с книги книга за готвене?",
 		"Какви книги имаш в тази папка?",
 		"Имаш ли записана книга за Rust?",
+		// data with no subject is what the library holds (2026-11-30, answered with no tool; P119.0)
+		"Мека проверим медицината - какви данни имаш",
+		"Каква информация имаш?",
 	}
 	for _, m := range asks {
 		assert.True(t, asksAboutLibrary(m), m)
@@ -54,6 +57,10 @@ func TestAsksAboutLibrary(t *testing.T) {
 		"Какво имаш записано във файлове за мен?",
 		"Имаш ли някакви бележки за мен във файл?",
 		"Which files have you saved for me?",
+		// data on a subject is searched in the books (asksForDataOn), data on the two who talk is not
+		"разполагаш ли с данни за синузит?",
+		"какви данни имаш за мен",
+		"имаш ли информация за днешните новини",
 	}
 	for _, m := range doesNotAsk {
 		assert.False(t, asksAboutLibrary(m), m)
