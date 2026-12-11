@@ -77,6 +77,59 @@ func TestNearestBookMapLines(t *testing.T) {
 	assert.Empty(t, rows)
 }
 
+// A part is saved in place of what it had, and the parts up to it count as done.
+func TestSaveBookMapPartReplacesThePart(t *testing.T) {
+	e := newDeleteEnv(t)
+	f := e.file(t, "parts.pdf")
+	require.NoError(t, e.d.StartBookMapOver(e.ctx, f, e.user, 1, 3))
+	line := func(kind, text string, at int) BookMapLine {
+		return BookMapLine{Kind: kind, Text: text, Embedding: vec(map[int]float32{at: 1})}
+	}
+	require.NoError(t, e.d.SaveBookMapPart(e.ctx, f, e.user, 1, config.DefaultEmbedModel,
+		[]BookMapLine{line("theme", "old theme", 1), line("rule", "old rule", 2)}))
+	require.NoError(t, e.d.SaveBookMapPart(e.ctx, f, e.user, 2, config.DefaultEmbedModel, nil))
+	// Part 1 again (a job stopped after the insert and before the commit is all or nothing).
+	require.NoError(t, e.d.SaveBookMapPart(e.ctx, f, e.user, 1, config.DefaultEmbedModel,
+		[]BookMapLine{line("theme", "new theme", 3)}))
+
+	var texts []string
+	rows, err := e.d.SqlDB.QueryContext(e.ctx, `SELECT text FROM book_map_lines WHERE file_id = $1 ORDER BY part, text`, f)
+	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var s string
+		require.NoError(t, rows.Scan(&s))
+		texts = append(texts, s)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, []string{"new theme"}, texts)
+	m, err := e.d.Queries.GetBookMap(e.ctx, GetBookMapParams{FileID: f, UserID: e.user})
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), m.PartsDone, "the last part saved")
+
+	// A part past the end of the map is refused whole (the check of parts_done), its lines too.
+	err = e.d.SaveBookMapPart(e.ctx, f, e.user, 4, config.DefaultEmbedModel, []BookMapLine{line("theme", "too far", 4)})
+	require.Error(t, err)
+	lines, _ := e.mapRows(t, f)
+	assert.Equal(t, 1, lines)
+}
+
+// A map started over takes the lines of the old map with it.
+func TestStartBookMapOverDeletesTheOldLines(t *testing.T) {
+	e := newDeleteEnv(t)
+	f, other := e.file(t, "over.pdf"), e.file(t, "other.pdf")
+	for _, id := range []uuid.UUID{f, other} {
+		require.NoError(t, e.d.StartBookMapOver(e.ctx, id, e.user, 1, 2))
+		e.mapLine(t, id, 1, "theme", "a theme", 1)
+	}
+	require.NoError(t, e.d.StartBookMapOver(e.ctx, f, e.user, 2, 4))
+	lines, maps := e.mapRows(t, f)
+	assert.Equal(t, 0, lines)
+	assert.Equal(t, 1, maps)
+	lines, _ = e.mapRows(t, other)
+	assert.Equal(t, 1, lines, "only its own map")
+}
+
 // A map started again (the book distilled again, a new prompt) begins from the first part.
 func TestStartBookMapAgainResets(t *testing.T) {
 	e := newDeleteEnv(t)
