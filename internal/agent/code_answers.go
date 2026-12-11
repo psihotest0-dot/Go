@@ -71,6 +71,11 @@ var codeAnswers = []codeAnswer{
 	{"link_probe", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
 		return o.linkProbeAnswer(ctx, in.userID, in.message, in.history)
 	}},
+	// "Опитай да изтеглиш от тях" right after an answer from the internet with no link of the
+	// person's: how the library takes a document (download_answer.go, P119.0).
+	{"download_how", func(o *Orchestrator, _ context.Context, in codeAnswerInput) string {
+		return o.downloadAfterWebAnswer(in.message, in.history)
+	}},
 	// "Какво можеш?": what is on now, by the same road (help_answer.go).
 	{"help", func(o *Orchestrator, _ context.Context, in codeAnswerInput) string {
 		return o.helpAnswerFor(in.message)
