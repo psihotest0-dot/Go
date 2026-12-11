@@ -153,11 +153,7 @@ type Config struct {
 	// downloads the documents behind links the user wrote and adds them to the library
 	// (plan item P53). Off by default: without it nothing changes.
 	LibraryAddEnabled bool
-	// WebFetchLocalEnabled (WEB_FETCH_LOCAL_ENABLED) makes the web_fetch of the chat read a page
-	// or a PDF from this machine first, and the paid API only when that gives nothing (plan step
-	// 3.1, internal/agent/web_fetch_local.go). Off by default: without it nothing changes.
-	WebFetchLocalEnabled bool
-	// WaybackEnabled (WAYBACK_ENABLED) lets web_fetch and save_page (with WEB_FETCH_LOCAL_ENABLED)
+	// WaybackEnabled (WAYBACK_ENABLED) lets web_fetch and save_page
 	// and add_to_library read a link that is gone, refuses a program or does not answer from its
 	// newest copy in the Wayback Machine of the Internet Archive (internal/agent/wayback.go). Off by
 	// default: without it nothing changes.
@@ -281,7 +277,6 @@ func (c *Config) Validate() (warnings []string, err error) {
 	needs(c.BillsReportEnabled, "BILLS_REPORT_ENABLED", c.BillsEnabled, "BILLS_ENABLED")
 	needs(c.DigestEnabled, "DIGEST_ENABLED", c.RemindersEnabled, "REMINDERS_ENABLED")
 	needs(c.PhotoOCREnabled, "PHOTO_OCR_ENABLED", c.BillsEnabled, "BILLS_ENABLED")
-	needs(c.WaybackEnabled, "WAYBACK_ENABLED", c.WebFetchLocalEnabled || c.LibraryAddEnabled, "WEB_FETCH_LOCAL_ENABLED or LIBRARY_ADD_ENABLED")
 	if c.LLMBackgroundSlots > c.LLMSlots {
 		warnings = append(warnings, fmt.Sprintf("LLM_BACKGROUND_SLOTS=%d is more than LLM_SLOTS=%d: the background work gets all %d", c.LLMBackgroundSlots, c.LLMSlots, c.LLMSlots))
 	}
@@ -433,28 +428,27 @@ func Load() *Config {
 		LLMTopP:                floatEnv("LLM_TOP_P", 0.8, 0.01, 1),
 		LLMPresencePenalty:     floatEnv("LLM_PRESENCE_PENALTY", 0, 0, 2),
 
-		EmbedderURL:          os.Getenv("EMBEDDER_URL"),
-		EmbedderTimeout:      time.Duration(positiveIntEnv("EMBEDDER_TIMEOUT_SECONDS", int(DefaultEmbedderTimeout/time.Second))) * time.Second,
-		DatabaseURL:          dbURL,
-		TelegramBotToken:     os.Getenv("TELEGRAM_BOT_TOKEN"),
-		EnableAdaptiveSkip:   adaptiveSkip,
-		EnableDistillation:   distillation,
-		FilesEnabled:         boolEnv("FILES_ENABLED", false),
-		FilesDir:             filesDir(),
-		LibraryAddEnabled:    boolEnv("LIBRARY_ADD_ENABLED", false),
-		WebFetchLocalEnabled: boolEnv("WEB_FETCH_LOCAL_ENABLED", false),
-		WaybackEnabled:       boolEnv("WAYBACK_ENABLED", false),
-		TaskPlanEnabled:      boolEnv("TASK_PLAN_ENABLED", false),
-		TaskRunEnabled:       boolEnv("TASK_RUN_ENABLED", false),
-		RemindersEnabled:     boolEnv("REMINDERS_ENABLED", false),
-		BillsEnabled:         boolEnv("BILLS_ENABLED", false),
-		BillsReportEnabled:   boolEnv("BILLS_REPORT_ENABLED", false),
-		DigestEnabled:        boolEnv("DIGEST_ENABLED", false),
-		DigestAt:             strings.TrimSpace(os.Getenv("DIGEST_AT")),
-		PhotoOCREnabled:      boolEnv("PHOTO_OCR_ENABLED", false),
-		AnswerPlanEnabled:    boolEnv("ANSWER_PLAN_ENABLED", false),
-		DiaryEnabled:         boolEnv("DIARY_ENABLED", false),
-		ExplainLLM:           strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
+		EmbedderURL:        os.Getenv("EMBEDDER_URL"),
+		EmbedderTimeout:    time.Duration(positiveIntEnv("EMBEDDER_TIMEOUT_SECONDS", int(DefaultEmbedderTimeout/time.Second))) * time.Second,
+		DatabaseURL:        dbURL,
+		TelegramBotToken:   os.Getenv("TELEGRAM_BOT_TOKEN"),
+		EnableAdaptiveSkip: adaptiveSkip,
+		EnableDistillation: distillation,
+		FilesEnabled:       boolEnv("FILES_ENABLED", false),
+		FilesDir:           filesDir(),
+		LibraryAddEnabled:  boolEnv("LIBRARY_ADD_ENABLED", false),
+		WaybackEnabled:     boolEnv("WAYBACK_ENABLED", false),
+		TaskPlanEnabled:    boolEnv("TASK_PLAN_ENABLED", false),
+		TaskRunEnabled:     boolEnv("TASK_RUN_ENABLED", false),
+		RemindersEnabled:   boolEnv("REMINDERS_ENABLED", false),
+		BillsEnabled:       boolEnv("BILLS_ENABLED", false),
+		BillsReportEnabled: boolEnv("BILLS_REPORT_ENABLED", false),
+		DigestEnabled:      boolEnv("DIGEST_ENABLED", false),
+		DigestAt:           strings.TrimSpace(os.Getenv("DIGEST_AT")),
+		PhotoOCREnabled:    boolEnv("PHOTO_OCR_ENABLED", false),
+		AnswerPlanEnabled:  boolEnv("ANSWER_PLAN_ENABLED", false),
+		DiaryEnabled:       boolEnv("DIARY_ENABLED", false),
+		ExplainLLM:         strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),

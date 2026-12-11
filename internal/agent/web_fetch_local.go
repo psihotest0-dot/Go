@@ -18,7 +18,7 @@ import (
 
 // web_fetch from this machine (plan step 3.1). The tool of the chat read pages through the paid
 // API: every page cost a call, DeepSeek saw which pages Lili read, and it could not read a PDF -
-// the articles the owner sent on 2026-11-21 were PDFs. With WEB_FETCH_LOCAL_ENABLED the page is
+// the articles the owner sent on 2026-11-21 were PDFs. Now (always, since P129) the page is
 // fetched here, by the fetcher of add_to_library (internal/webfetch: the address of every
 // connection and redirect is checked, the sizes are bounded, the PDF behind the page of an
 // article is taken), and its text is taken out by the extractors of the ingest (HTML, and a PDF

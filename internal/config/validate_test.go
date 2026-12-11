@@ -66,8 +66,6 @@ func TestASwitchThatNeedsAnotherOneWarns(t *testing.T) {
 		{"bills report", func(c *Config) { c.BillsReportEnabled = true }, func(c *Config) { c.BillsEnabled = true }, "BILLS_REPORT_ENABLED does nothing without BILLS_ENABLED"},
 		{"photo ocr", func(c *Config) { c.PhotoOCREnabled = true }, func(c *Config) { c.BillsEnabled = true }, "PHOTO_OCR_ENABLED does nothing without BILLS_ENABLED"},
 		{"digest", func(c *Config) { c.DigestEnabled = true }, func(c *Config) { c.RemindersEnabled = true }, "DIGEST_ENABLED does nothing without REMINDERS_ENABLED"},
-		{"wayback, local fetch", func(c *Config) { c.WaybackEnabled = true }, func(c *Config) { c.WebFetchLocalEnabled = true }, "WAYBACK_ENABLED does nothing without"},
-		{"wayback, library add", func(c *Config) { c.WaybackEnabled = true }, func(c *Config) { c.LibraryAddEnabled = true }, "WAYBACK_ENABLED does nothing without"},
 		{"slots", func(c *Config) { c.LLMBackgroundSlots = 3 }, func(c *Config) { c.LLMSlots = 3 }, "LLM_BACKGROUND_SLOTS=3 is more than LLM_SLOTS=2"},
 	}
 	for _, tc := range cases {

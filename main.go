@@ -268,17 +268,11 @@ func run() error {
 		logger.Info("the tool add_to_library is on")
 	}
 	// web_fetch from this machine first, the paid API after it (plan step 3.1).
-	if cfg.WebFetchLocalEnabled {
-		toolRegistry.WithLocalWebFetch(agent.NewLocalPageFetcher())
-		logger.Info("web_fetch reads pages from this machine first")
-	}
+	toolRegistry.WithLocalWebFetch(agent.NewLocalPageFetcher())
 	// The copy in the Wayback Machine when a link cannot be read (internal/agent/wayback.go).
 	if cfg.WaybackEnabled {
 		toolRegistry.WithWayback()
-		// Without WEB_FETCH_LOCAL_ENABLED or LIBRARY_ADD_ENABLED it does nothing: cfg.Validate warned.
-		if cfg.WebFetchLocalEnabled || cfg.LibraryAddEnabled {
-			logger.Info("a link that cannot be read is read from its copy in the Wayback Machine")
-		}
+		logger.Info("a link that cannot be read is read from its copy in the Wayback Machine")
 	}
 
 	// The loops of the server: cancelled and waited for before the files, River and the database
@@ -287,8 +281,6 @@ func run() error {
 	loops := background.New(ctx, logger)
 	defer loops.Stop(backgroundShutdownWait)
 
-	// The plan of a task (package taskplan): off unless TASK_PLAN_ENABLED. The server keeps the
-	// plan of a conversation and checks that a step is done before it is marked so.
 	orchestrator.WithDistillationStatus(func(ctx context.Context, userID uuid.UUID, since time.Time) ([]jobs.DistillationFile, error) {
 		return jobs.DistillationProgress(ctx, database, userID, since)
 	})
@@ -296,6 +288,8 @@ func run() error {
 		orchestrator.WithDiary()
 		logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")
 	}
+	// The plan of a task (package taskplan): off unless TASK_PLAN_ENABLED. The server keeps the
+	// plan of a conversation and checks that a step is done before it is marked so.
 	if cfg.TaskPlanEnabled {
 		plans := taskplan.NewStore(database)
 		toolRegistry.WithPlans(plans)
@@ -316,10 +310,8 @@ func run() error {
 				// A task over the links of a conversation puts each link into the library first.
 				runner.WithLinks(toolRegistry)
 			}
-			if cfg.WebFetchLocalEnabled {
-				// A research on the internet reads the pages the search found, from this machine.
-				runner.WithPages(toolRegistry)
-			}
+			// A research on the internet reads the pages the search found, from this machine.
+			runner.WithPages(toolRegistry)
 			loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)
 			orchestrator.WithTaskRun(runPlans, runner)
 			logger.Info("the server walks tasks over many documents itself")

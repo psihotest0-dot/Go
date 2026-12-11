@@ -1,8 +1,8 @@
 // Package webfetch downloads a document from the web - a PDF, or a page - from this machine.
 //
 // It serves two tools: add_to_library (plan item P53), which takes a document a user pointed to
-// into the library and only an article (a page with little text is an abstract), and, with
-// WEB_FETCH_LOCAL_ENABLED, the web_fetch of the chat (plan step 3.1), which gives the model the
+// into the library and only an article (a page with little text is an abstract), and
+// the web_fetch of the chat (plan step 3.1), which gives the model the
 // text of any page or PDF; the paid API reads a page only when this cannot.
 //
 // The address comes from a person and the request is made from the server, so every
