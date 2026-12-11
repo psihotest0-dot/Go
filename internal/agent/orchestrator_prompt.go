@@ -194,7 +194,8 @@ func toolDefinitions() []openai.Tool {
 					"properties": map[string]interface{}{
 						"url": map[string]interface{}{
 							"type":        "string",
-							"description": "The URL to fetch. Must be at most 8192 characters and an HTTP or HTTPS URL with a host.",
+							// The limit is the one the code checks (P139: it said 8192 while the code stopped at 2048).
+							"description": fmt.Sprintf("The URL to fetch. Must be at most %d characters and an HTTP or HTTPS URL with a host.", maxWebURLChars),
 						},
 					},
 					"required": []string{"url"},
