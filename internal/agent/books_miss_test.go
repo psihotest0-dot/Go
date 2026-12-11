@@ -126,6 +126,24 @@ func TestASearchThatFoundNoPassageIsSaidByTheCode(t *testing.T) {
 	assert.Nil(t, model.LastSchema, "nothing to judge")
 }
 
+// A search that gave only passages of the earlier answer found the subject in the books - it is in
+// that answer - so the model answers, with no "nothing in the books" and no judge (P144).
+func TestOnlyPassagesOfTheEarlierAnswerLeaveTheAnswerToTheModel(t *testing.T) {
+	earlier := map[string]interface{}{"status": "success", "results": []map[string]interface{}{
+		{"file_name": "Avtor-Edno_-_Gotvarska_kniga_-_1111-b.pdf", "content": "ДОМАТИ С ЯЙЦА …", "from_earlier_answer": true},
+	}}
+	model := searchThenAnswer(openai.ChatCompletionResponse{})
+	o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: earlier}}
+	before := booksMissCount(booksMissEarlier)
+
+	content, _, err := ask(t, o, context.Background(), tomatoQuestion)
+
+	require.NoError(t, err)
+	assert.Equal(t, "отговорът на модела", content)
+	assert.Nil(t, model.LastSchema, "nothing to judge")
+	assert.EqualValues(t, 1, booksMissCount(booksMissEarlier)-before)
+}
+
 func TestOnlyAQuestionToTheBooksWithTheInternetOnOfferIsChecked(t *testing.T) {
 	skipped := map[string]interface{}{"status": statusSkipped, "results": []interface{}{}}
 	for name, c := range map[string]struct {

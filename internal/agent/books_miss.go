@@ -82,6 +82,7 @@ const (
 	booksMissFound   = "found"   // some passage is on it: the model answers
 	booksMissEmpty   = "empty"   // the search gave no passage at all: the code offered the internet
 	booksMissFailed  = "failed"  // the short call failed: the model answers
+	booksMissEarlier = "earlier" // only passages of the earlier answer: the model answers (P144)
 )
 
 // booksMissTurn tells whether the passages of this turn's search are checked: the person named the
@@ -103,7 +104,7 @@ func (t *turnState) watchBookSearch() {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.bookWatch, t.bookSearched, t.bookPassages = true, false, nil
+	t.bookWatch, t.bookSearched, t.bookPassages, t.bookEarlier = true, false, nil, 0
 }
 
 // noteBookSearch keeps the passages of the first search of the books in a turn that is checked.
@@ -125,35 +126,43 @@ func (t *turnState) noteBookSearch(tool string, res interface{}) {
 	rows, _ := m["results"].([]map[string]interface{})
 	for _, r := range rows {
 		if earlier, _ := r["from_earlier_answer"].(bool); earlier {
+			t.bookEarlier++
 			continue
 		}
 		t.bookPassages = append(t.bookPassages, bookPassage{file: fmt.Sprint(r["file_name"]), text: fmt.Sprint(r["content"])})
 	}
 }
 
-// takeBookSearch is what the first search of the books gave, and ends the watch; searched is false
-// (and the watch goes on) while there was none - a turn may read an attached file first.
-func (t *turnState) takeBookSearch() (passages []bookPassage, searched bool) {
+// takeBookSearch is what the first search of the books gave - its new passages and how many of the
+// earlier answer it gave again - and ends the watch; searched is false (and the watch goes on) while
+// there was none - a turn may read an attached file first.
+func (t *turnState) takeBookSearch() (passages []bookPassage, earlier int, searched bool) {
 	if t == nil {
-		return nil, false
+		return nil, 0, false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !t.bookSearched {
-		return nil, false
+		return nil, 0, false
 	}
-	passages = t.bookPassages
-	t.bookWatch, t.bookSearched, t.bookPassages = false, false, nil
-	return passages, true
+	passages, earlier = t.bookPassages, t.bookEarlier
+	t.bookWatch, t.bookSearched, t.bookPassages, t.bookEarlier = false, false, nil, 0
+	return passages, earlier, true
 }
 
 // booksMissAnswer is the answer of the code after a round of tools of a checked turn. decided is
 // false while the books were not searched yet; text is "" when the model is to answer: some passage
 // is on the subject, or the check failed.
 func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string) (text string, decided bool) {
-	passages, searched := turnFrom(ctx).takeBookSearch()
+	passages, earlier, searched := turnFrom(ctx).takeBookSearch()
 	if !searched {
 		return "", false
+	}
+	// Only passages the earlier answer already used (P144): the books have it - it is in that
+	// answer - so the model answers from them, and no "nothing in the books" is said.
+	if len(passages) == 0 && earlier > 0 {
+		metrics.BooksMiss.WithLabelValues(booksMissEarlier).Inc()
+		return "", true
 	}
 	subject := ""
 	if len(passages) == 0 {

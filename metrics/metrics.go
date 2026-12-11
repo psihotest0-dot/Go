@@ -288,7 +288,8 @@ var (
 	// BooksMiss counts the checks of a question to the books whose search may hold nothing on its
 	// subject (internal/agent/books_miss.go), by result: "offered" (no passage on it: the code offered
 	// the internet), "empty" (no passage at all: offered too), "found" (the model answers), "failed"
-	// (the short call failed: the model answers).
+	// (the short call failed: the model answers), "earlier" (only passages the earlier answer already
+	// used: the model answers).
 	BooksMiss = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "books_miss_total",
 		Help: "Checks whether the passages of a question to the books are on its subject, by result.",

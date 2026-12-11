@@ -107,6 +107,8 @@ type turnState struct {
 	// for the check whether any is on the subject (books_miss.go).
 	bookWatch, bookSearched bool
 	bookPassages            []bookPassage
+	// bookEarlier counts the passages of that search that the earlier answer already used (P144).
+	bookEarlier int
 	// since is the time from which a change of a file counts as work done for a question about
 	// how far the work is (requestSince); the zero time: not known.
 	since time.Time
@@ -420,7 +422,6 @@ func (t *turnState) noteFileWrite() {
 	t.fileWrites++
 }
 
-// filesWritten is how many times a file tool wrote or added text in this turn.
 // markWriteProposed records a write of a file left for the person to confirm.
 func (t *turnState) markWriteProposed() {
 	if t == nil {
