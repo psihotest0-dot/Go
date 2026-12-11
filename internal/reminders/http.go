@@ -14,8 +14,9 @@ import (
 )
 
 // ReminderDTO is a kept reminder as the clients see it (P102): Next is when it is sent next, in
-// words as the chat says it; Repeat is "" for a reminder sent once; Early marks a sending the day
-// before its day (a yearly reminder "ден преди това").
+// words as the chat says it; Repeat is "" for a reminder sent once; Early marks a sending ahead of
+// its day ("ден преди това", "седмица предварително"), which Next already says ("… (седмица преди
+// 12.12)"), so a client adds no label of its own (Flet Ф6).
 type ReminderDTO struct {
 	ID        int64     `json:"id"`
 	SessionID string    `json:"session_id"`
