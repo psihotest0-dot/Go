@@ -39,6 +39,14 @@ func (d *Database) DeleteFile(ctx context.Context, userID, fileID uuid.UUID) (in
 	if err != nil {
 		return 0, fmt.Errorf("delete chunks: %w", err)
 	}
+	// The map of the book goes with it (migration 50): its lines would bring a deleted book back
+	// into an analysis.
+	if err := q.DeleteFileBookMapLines(ctx, DeleteFileBookMapLinesParams{FileID: fileID, UserID: userID}); err != nil {
+		return 0, fmt.Errorf("delete map lines: %w", err)
+	}
+	if err := q.DeleteFileBookMap(ctx, DeleteFileBookMapParams{FileID: fileID, UserID: userID}); err != nil {
+		return 0, fmt.Errorf("delete map: %w", err)
+	}
 	// A conversation pinned to the file is pinned to nothing now (migration 46).
 	if _, err := q.DeleteFileSessionBooks(ctx, DeleteFileSessionBooksParams{UserID: userID, FileID: fileID}); err != nil {
 		return 0, fmt.Errorf("unpin the file: %w", err)

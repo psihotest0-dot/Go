@@ -10,6 +10,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/bookmap"
 	"go-monolith/internal/db"
 	"go-monolith/internal/taskplan"
 	"go-monolith/metrics"
@@ -43,7 +44,7 @@ const KindBook = "book"
 
 const (
 	// BookPartRunes is the size of a part: about 2 100 tokens of the English summaries.
-	BookPartRunes = 12000
+	BookPartRunes = bookmap.PartRunes
 	// BookMaxParts bounds a book: about 1.4 million characters of summaries.
 	BookMaxParts = 140
 	// SecondsPerBookPart is the time of one part, for the estimate (5-7 s measured, the model may
@@ -100,31 +101,9 @@ func init() {
 }
 
 // BookParts cuts the summaries of a book into parts of at most BookPartRunes characters, a summary
-// never cut (a longer one is a part of its own).
-func BookParts(summaries []string) []string {
-	var parts []string
-	var cur strings.Builder
-	size := 0
-	for _, s := range summaries {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		n := utf8.RuneCountInString(s)
-		if size > 0 && size+n > BookPartRunes {
-			parts = append(parts, strings.TrimSpace(cur.String()))
-			cur.Reset()
-			size = 0
-		}
-		cur.WriteString(s)
-		cur.WriteString("\n\n")
-		size += n + 2
-	}
-	if size > 0 {
-		parts = append(parts, strings.TrimSpace(cur.String()))
-	}
-	return parts
-}
+// never cut (a longer one is a part of its own). The map of the library (bookmap) cuts the same
+// parts, so a part of the map is the part of the summary with the same number.
+func BookParts(summaries []string) []string { return bookmap.Parts(summaries) }
 
 // BookSeconds is the estimate of a book of parts parts.
 func BookSeconds(parts int) int { return parts*SecondsPerBookPart + bookFinishSeconds }

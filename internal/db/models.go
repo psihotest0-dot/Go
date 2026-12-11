@@ -47,6 +47,16 @@ type Bill struct {
 	RemindDaysBefore int32         `json:"remind_days_before"`
 }
 
+type BookMap struct {
+	FileID        uuid.UUID `json:"file_id"`
+	UserID        uuid.UUID `json:"user_id"`
+	PromptVersion int32     `json:"prompt_version"`
+	Parts         int32     `json:"parts"`
+	PartsDone     int32     `json:"parts_done"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
 type ChatAttachment struct {
 	ID          uuid.UUID `json:"id"`
 	UserID      uuid.UUID `json:"user_id"`
