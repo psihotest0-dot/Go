@@ -113,11 +113,15 @@ func TestBookPartsKeepEverySummaryWhole(t *testing.T) {
 	assert.Empty(t, BookParts(nil))
 }
 
-func TestPartSectionsAreReadBackInTheirOrder(t *testing.T) {
+func TestNoteSectionsAreReadBackInTheirOrder(t *testing.T) {
 	first := "# Бележки по части: x\n\nИзточник\n\n## Част 1 от 3\n\n- едно\n\n## Част 2 от 3\n\n- две\n"
-	second := "# Бележки по части: x (продължение)\n\n## Част 3 от 3\n\n- три\n"
-	assert.Equal(t, []string{"- едно", "- две", "- три"}, partSections(first, second))
-	assert.Empty(t, partSections("# само заглавие"))
+	second := "# Бележки по части: x (продължение)\n\n## Част 3 от 3\n\n- три\n\n### Части 1-2\n\n- група\n\n### Части 3-3\n\nНЯМА\n"
+	parts, groups := noteSections(first, second)
+	assert.Equal(t, []string{"- едно", "- две", "- три"}, parts, "a group after the last part is not in its notes")
+	assert.Equal(t, map[string]string{"1-2": "- група", "3-3": noneWord}, groups)
+	parts, groups = noteSections("# само заглавие")
+	assert.Empty(t, parts)
+	assert.Empty(t, groups)
 }
 
 func TestABookIsSummarisedFromItsDistillation(t *testing.T) {
@@ -190,6 +194,91 @@ func TestALongBookIsPutTogetherInGroups(t *testing.T) {
 	assert.Contains(t, summary, "## По части")
 	assert.Contains(t, summary, "### Части 1-10")
 	assert.Contains(t, summary, fmt.Sprintf("### Части 11-%d", n))
+	notes := e.read(t, "Big - бележки по части.md")
+	assert.Contains(t, notes, "### Части 1-10\n\n- Тези части покриват", "every group is kept in the notes")
+}
+
+// longBook starts the summary of a book of two groups and reads all its parts.
+func longBook(t *testing.T, e *env, name string) {
+	t.Helper()
+	doc := e.bookDocument(t, name, summaries(11*bookGroupParts+11*3)...)
+	e.start(t, KindBook, "book", doc)
+	for e.plan(t, "book").Steps[0].Parts == 0 || e.plan(t, "book").Steps[0].PartsDone < e.plan(t, "book").Steps[0].Parts {
+		require.True(t, e.runner.pass(e.ctx))
+	}
+}
+
+// TestEveryGroupOfTheEndIsAUnitOfItsOwn is P125: the end of a book of ~100 parts was one unit of
+// stepTimeout with up to 15 requests to the model in it; now a unit asks the model once.
+func TestEveryGroupOfTheEndIsAUnitOfItsOwn(t *testing.T) {
+	e := newEnv(t)
+	fake := withBook(e)
+	longBook(t, e, "Units.pdf")
+
+	for i, want := range []string{bookGroupPrompt, bookGroupPrompt, bookFinalPrompt} {
+		before := len(fake.requests)
+		require.True(t, e.runner.pass(e.ctx))
+		require.Len(t, fake.requests, before+1, "unit %d of the end asks the model once", i+1)
+		assert.Equal(t, want, fake.requests[before].Messages[0].Content)
+		status := e.plan(t, "book").Steps[0].Status
+		if i < 2 {
+			assert.Equal(t, taskplan.StepDoing, status, "a group is not the end of the step")
+		} else {
+			assert.Equal(t, taskplan.StepDone, status)
+		}
+	}
+}
+
+func TestARestartBetweenTheGroupsDoesNotAskTheFirstAgain(t *testing.T) {
+	e := newEnv(t)
+	fake := withBook(e)
+	longBook(t, e, "Halfway.pdf")
+	require.True(t, e.runner.pass(e.ctx))
+	require.Len(t, fake.asked(bookGroupPrompt), 1)
+
+	again := &bookLLM{parts: bookPartAnswer, group: "- Втората група: мрежите и сигурността.", final: bookFinalAnswer}
+	e.runner = New(e.db, e.plans, nil, again, e.files)
+	e.walk(t)
+	require.Equal(t, taskplan.StepDone, e.plan(t, "book").Steps[0].Status, e.plan(t, "book").Steps[0].Note)
+	groups := again.asked(bookGroupPrompt)
+	require.Len(t, groups, 1, "only the group that was not written")
+	assert.Contains(t, groups[0].Messages[1].Content, "части 11-")
+	final := again.asked(bookFinalPrompt)
+	require.Len(t, final, 1)
+	assert.Contains(t, final[0].Messages[1].Content, "покриват алгоритмите", "the first group is read back from the notes")
+	assert.Contains(t, final[0].Messages[1].Content, "Втората група")
+}
+
+func TestAGroupWithNoCheckedLineIsLeftOutAndNotAskedAgain(t *testing.T) {
+	e := newEnv(t)
+	fake := withBook(e)
+	fake.group = "Не мога."
+	longBook(t, e, "Empty.pdf")
+	require.True(t, e.runner.pass(e.ctx))
+	assert.Contains(t, e.read(t, "Empty - бележки по части.md"), "### Части 1-10\n\nНЯМА")
+	fake.group = bookGroupAnswer
+	e.walk(t)
+
+	p := e.plan(t, "book")
+	require.Equal(t, taskplan.StepDone, p.Steps[0].Status, p.Steps[0].Note)
+	assert.Len(t, fake.asked(bookGroupPrompt), 2, "the empty group is not asked again")
+	summary := e.read(t, "Empty - обобщение.md")
+	assert.NotContains(t, summary, "### Части 1-10")
+	assert.NotContains(t, summary, "НЯМА")
+	assert.Contains(t, summary, "### Части 11-")
+}
+
+func TestABookWhoseGroupsAllGiveNothingFails(t *testing.T) {
+	e := newEnv(t)
+	fake := withBook(e)
+	fake.group = "Не мога."
+	longBook(t, e, "Nothing.pdf")
+	e.walk(t)
+	p := e.plan(t, "book")
+	assert.Equal(t, taskplan.StepFailed, p.Steps[0].Status)
+	assert.Contains(t, p.Steps[0].Note, "бележките не се събраха в обобщение")
+	assert.Len(t, fake.asked(bookGroupPrompt), 2)
+	assert.Empty(t, fake.asked(bookFinalPrompt))
 }
 
 func TestABookWithoutItsDistillationFailsWithItsReason(t *testing.T) {

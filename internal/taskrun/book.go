@@ -26,7 +26,11 @@ import (
 // runner a part; the notes go to the end of a file, as for a whole document, full.go). When every
 // part is read the notes are read back from the file and put together: groups of bookGroupParts
 // parts into a few lines each, then the summary of the whole book from those (the window of the
-// local model, 16K, does not hold the notes of 65 parts at once). The summary is a file of its own
+// local model, 16K, does not hold the notes of 65 parts at once). Every group is a unit of work of
+// its own and goes to the end of the file of the notes ("### Части 11-20"); the summary of the whole
+// book is the last unit (P125: the end was one unit of stepTimeout, with up to 14 groups and the
+// summary in it, and a book of ~100 parts could lose ~13 minutes of work to "не стана"; a group
+// that is in the file is not asked again after a restart). The summary is a file of its own
 // and, short, the report in the conversation and in Telegram. Every number must be in the text it
 // was written from, as for the other kinds.
 //
@@ -125,15 +129,16 @@ func BookParts(summaries []string) []string {
 // BookSeconds is the estimate of a book of parts parts.
 func BookSeconds(parts int) int { return parts*SecondsPerBookPart + bookFinishSeconds }
 
-// advanceBook does one unit of work of the summary of a book - a part, or at the end putting the
-// notes together - and saves the plan.
+// advanceBook does one unit of work of the summary of a book - a part, at the end a group of the
+// notes, and last the summary of the whole book - and saves the plan.
 func (r *Runner) advanceBook(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step, file db.IngestedFile) bool {
 	workCtx, cancel := context.WithTimeout(ctx, stepTimeout)
 	started := r.now()
 	var err error
 	finishing := step.Parts > 0 && step.PartsDone >= step.Parts
+	written := false
 	if finishing {
-		err = r.bookFinish(workCtx, p, step, file)
+		written, err = r.bookFinish(workCtx, p, step, file)
 	} else {
 		err = r.bookPart(workCtx, p, step, file)
 	}
@@ -150,11 +155,14 @@ func (r *Runner) advanceBook(ctx context.Context, p taskplan.RunPlan, step *task
 		step.Status, step.Note = taskplan.StepFailed, why
 		metrics.TaskRunSteps.WithLabelValues(p.Kind, resultFailed).Inc()
 		slog.Warn("a step of a task failed", "plan_id", p.ID, "step", step.ID, "reason", why)
-	case finishing:
+	case written:
 		step.Status = taskplan.StepDone
 		metrics.TaskRunSteps.WithLabelValues(p.Kind, resultDone).Inc()
 		slog.Info("the summary of a book is written", "plan_id", p.ID, "step", step.ID, "parts", step.Parts,
 			"seconds", int(r.now().Sub(started).Seconds()))
+	case finishing:
+		slog.Info("a group of the notes of a book is put together", "plan_id", p.ID, "step", step.ID,
+			"parts", step.Parts, "seconds", int(r.now().Sub(started).Seconds()))
 	default:
 		slog.Info("a part of a book is read", "plan_id", p.ID, "step", step.ID,
 			"part", step.PartsDone, "parts", step.Parts, "seconds", int(r.now().Sub(started).Seconds()))
@@ -218,30 +226,38 @@ func (r *Runner) createBookNotes(p taskplan.RunPlan, docName string, parts int) 
 	return r.newFile(p.UserID, docName, bookNotesSuffix, head)
 }
 
-// partHeading begins the section of a part in the file of the notes.
-var partHeading = regexp.MustCompile(`(?m)^## Част \d+ от \d+\s*$`)
+// noteHeading begins a section of the file of the notes: the notes of a part ("## Част 3 от 65"),
+// or a group of parts put together at the end ("### Части 11-20").
+var noteHeading = regexp.MustCompile(`(?m)^(?:## Част \d+ от \d+|### Части (\d+)-(\d+))\s*$`)
 
-// partSections are the notes of the parts in the files of the notes, in their order.
-func partSections(texts ...string) []string {
-	var out []string
+// noteSections are the notes of the parts in the files of the notes, in their order, and the
+// groups already put together, by their parts ("11-20"; noneWord for a group that gave nothing).
+func noteSections(texts ...string) (parts []string, groups map[string]string) {
+	groups = map[string]string{}
 	for _, text := range texts {
-		idx := partHeading.FindAllStringIndex(text, -1)
+		idx := noteHeading.FindAllStringSubmatchIndex(text, -1)
 		for i, at := range idx {
 			end := len(text)
 			if i+1 < len(idx) {
 				end = idx[i+1][0]
 			}
-			if s := strings.TrimSpace(text[at[1]:end]); s != "" {
-				out = append(out, s)
+			body := strings.TrimSpace(text[at[1]:end])
+			if at[2] >= 0 {
+				groups[text[at[2]:at[3]]+"-"+text[at[4]:at[5]]] = body
+				continue
+			}
+			if body != "" {
+				parts = append(parts, body)
 			}
 		}
 	}
-	return out
+	return parts, groups
 }
 
-// bookFinish puts the notes of the parts together into the summary of the book, writes its file
-// and keeps the short summary for the report.
-func (r *Runner) bookFinish(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step, file db.IngestedFile) error {
+// bookFinish does the next unit of the end of the summary of a book: the first group of the notes
+// that is not in the file yet, or, when they all are, the summary of the whole book - its file and
+// the short summary for the report; written says the summary is done.
+func (r *Runner) bookFinish(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step, file db.IngestedFile) (written bool, err error) {
 	var names []string
 	if step.Evidence != "" {
 		names = strings.Split(step.Evidence, "; ")
@@ -253,13 +269,13 @@ func (r *Runner) bookFinish(ctx context.Context, p taskplan.RunPlan, step *taskp
 	for _, name := range names {
 		text, _, err := r.files.Text(p.UserID, name)
 		if err != nil {
-			return fmt.Errorf("файлът с бележките %s не се прочете: %s", name, fileError(err))
+			return false, fmt.Errorf("файлът с бележките %s не се прочете: %s", name, fileError(err))
 		}
 		texts = append(texts, text)
 	}
-	sections := partSections(texts...)
+	sections, made := noteSections(texts...)
 	if len(sections) == 0 {
-		return fmt.Errorf("нито една част не даде бележки")
+		return false, fmt.Errorf("нито една част не даде бележки")
 	}
 	known := numbersIn(append(sections, file.FileName)...)
 
@@ -269,23 +285,18 @@ func (r *Runner) bookFinish(ctx context.Context, p taskplan.RunPlan, step *taskp
 	if len(sections) > bookGroupParts {
 		for from := 0; from < len(sections); from += bookGroupParts {
 			to := min(from+bookGroupParts, len(sections))
-			answer, err := r.askWith(ctx, []openai.ChatCompletionMessage{
-				{Role: openai.ChatMessageRoleSystem, Content: bookGroupPrompt},
-				{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf("Книга: %s\nБележките на части %d-%d от %d:\n\n%s",
-					file.FileName, from+1, to, len(sections), strings.Join(sections[from:to], "\n\n"))},
-			}, bookGroupTokens)
-			if err != nil {
-				return err
+			text, ok := made[fmt.Sprintf("%d-%d", from+1, to)]
+			if !ok {
+				return false, r.bookGroup(ctx, p, step, file, sections, from, to, known)
 			}
-			c := checkAnswer(answer, known)
-			if c.facts == 0 {
+			if text == noneWord || text == "" {
 				continue
 			}
-			groups = append(groups, fmt.Sprintf("### Части %d-%d\n\n%s", from+1, to, c.text))
-			groupLines = append(groupLines, c.text)
+			groups = append(groups, fmt.Sprintf("### Части %d-%d\n\n%s", from+1, to, text))
+			groupLines = append(groupLines, text)
 		}
 		if len(groupLines) == 0 {
-			return fmt.Errorf("бележките не се събраха в обобщение")
+			return false, fmt.Errorf("бележките не се събраха в обобщение")
 		}
 	} else {
 		groupLines = sections
@@ -296,14 +307,14 @@ func (r *Runner) bookFinish(ctx context.Context, p taskplan.RunPlan, step *taskp
 		{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf("Книга: %s\n\n%s", file.FileName, strings.Join(groupLines, "\n\n"))},
 	}, bookFinalTokens)
 	if err != nil {
-		return err
+		return false, err
 	}
 	c := checkAnswer(fromBrief(answer), known)
 	if c.dropped > 0 {
 		metrics.TaskRunDroppedLines.WithLabelValues(p.Kind).Add(float64(c.dropped))
 	}
 	if c.facts < minBookLines {
-		return fmt.Errorf("обобщението на книгата не излезе")
+		return false, fmt.Errorf("обобщението на книгата не излезе")
 	}
 
 	var b strings.Builder
@@ -317,14 +328,33 @@ func (r *Runner) bookFinish(ctx context.Context, p taskplan.RunPlan, step *taskp
 	b.WriteString("\n")
 	name, err := r.newFile(p.UserID, file.FileName, recipes[KindBook].fileSuffix, b.String())
 	if err != nil {
-		return err
+		return false, err
 	}
 	step.Brief = cutRunes(briefOf(c.text), briefRunes)
 	step.Evidence = fmt.Sprintf("%s (обобщение от %d части; бележките по части — във %s)", name, step.Parts, strings.Join(names, ", "))
 	if step.Note != "" {
 		step.Evidence += "; не станаха: " + step.Note
 	}
-	return nil
+	return true, nil
+}
+
+// bookGroup puts the notes of parts from+1..to together into a few lines and adds them to the end
+// of the file of the notes, noneWord when no line was checked (the group is not asked again).
+func (r *Runner) bookGroup(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step, file db.IngestedFile, sections []string, from, to int, known map[string]bool) error {
+	answer, err := r.askWith(ctx, []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleSystem, Content: bookGroupPrompt},
+		{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf("Книга: %s\nБележките на части %d-%d от %d:\n\n%s",
+			file.FileName, from+1, to, len(sections), strings.Join(sections[from:to], "\n\n"))},
+	}, bookGroupTokens)
+	if err != nil {
+		return err
+	}
+	text := noneWord
+	if c := checkAnswer(answer, known); c.facts > 0 {
+		text = c.text
+	}
+	section := fmt.Sprintf("\n### Части %d-%d\n\n%s\n", from+1, to, text)
+	return r.appendPart(p.UserID, file.FileName, step, section, "Бележки по части", bookNotesSuffix)
 }
 
 // fromBrief drops what the model wrote before "Накратко" ("Ето обобщението…").
