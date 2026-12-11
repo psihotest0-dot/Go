@@ -22,10 +22,21 @@ const DiaryQuestion = "какво си записала в дневника си
 // diaryAnswerEntries is how many entries the answer lists, the newest first.
 const diaryAnswerEntries = 10
 
-// diaryPhrases name HER diary; "дневник" alone may be his ("водя си дневник на тренировките").
-var diaryPhrases = []string{
-	"дневника си", "дневникът си", "дневника ти", "дневникът ти", "твоя дневник", "твоят дневник",
-	"дневника на лили", "дневникът на лили", "личния си дневник", "личния ти дневник",
+// herDiaryPhrases name HER diary whoever speaks; "дневник" alone may be his ("водя си дневник на
+// тренировките").
+var herDiaryPhrases = []string{
+	"дневника ти", "дневникът ти", "твоя дневник", "твоят дневник",
+	"дневника на лили", "дневникът на лили", "личния ти дневник",
+}
+
+// ownDiaryPhrases name the diary of whoever does the verb: hers in "какво си записала в дневника
+// си?", his in "записах в дневника си, че бягах" (P141).
+var ownDiaryPhrases = []string{"дневника си", "дневникът си", "личния си дневник"}
+
+// hisDiaryVerbs are verbs of the first person: with them the own diary is his (P141).
+var hisDiaryVerbs = map[string]bool{
+	"записах": true, "написах": true, "отбелязах": true, "вписах": true, "добавих": true,
+	"записвам": true, "пиша": true, "отбелязвам": true, "вписвам": true, "водя": true, "водих": true,
 }
 
 // asksForDiary tells whether a message asks what is in her diary.
@@ -34,7 +45,17 @@ func asksForDiary(message string) bool {
 	if len([]rune(m)) > 200 {
 		return false // a long message is about something else
 	}
-	for _, p := range diaryPhrases {
+	for _, p := range herDiaryPhrases {
+		if strings.Contains(m, p) {
+			return true
+		}
+	}
+	for _, w := range strings.Fields(m) {
+		if hisDiaryVerbs[strings.Trim(w, ".,!?;:\"„“'()")] {
+			return false
+		}
+	}
+	for _, p := range ownDiaryPhrases {
 		if strings.Contains(m, p) {
 			return true
 		}

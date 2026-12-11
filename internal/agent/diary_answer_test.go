@@ -27,6 +27,7 @@ func TestAsksForDiary(t *testing.T) {
 		"какво има в дневника на Лили",
 		"Прочети ми личния си дневник",
 		"какво записа  в дневника днес?",
+		"записах нещо важно, а ти какво пише в твоя дневник?", // her diary named outright
 	} {
 		assert.True(t, asksForDiary(yes), yes)
 	}
@@ -37,6 +38,11 @@ func TestAsksForDiary(t *testing.T) {
 		"Дневникът на Анне Франк — какво знаеш за него?",
 		"",
 		"какво си записала в дневника си? " + strings.Repeat("и още нещо ", 30), // a long message asks for more
+		// His own diary (P141): the first person of the verb makes "дневника си" his.
+		"записах в дневника си, че бягах 5 км",
+		"Днес написах в дневника си за срещата.",
+		"водя си дневника си всеки ден",
+		"записах в дневника колко изтичах",
 	} {
 		assert.False(t, asksForDiary(no), no)
 	}
