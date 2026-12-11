@@ -22,8 +22,9 @@ const (
 var (
 	// knowledgeOpening: a question word or a request for an explanation at the start
 	// of the message (after the little words a speaker puts in front of it). Only the
-	// start counts: "здравей, как си днес?" opens with a greeting.
-	knowledgeOpening = regexp.MustCompile(`(?i)^\s*(?:(?:а|и|ами|тогава|добре|е|но)[,\s]+)?(?:` +
+	// start counts: "здравей, как си днес?" opens with a greeting. The name in front is an address:
+	// "Лили какво заболяване е вариола" (2026-12-04) was answered from what the model knew (P119.0).
+	knowledgeOpening = regexp.MustCompile(`(?i)^\s*(?:(?:лили|lili|а|и|ами|тогава|добре|е|но)[,\s]+){0,3}(?:` +
 		`какво|какви|какъв|каква|как|защо|кой|коя|кое|кои|къде|кога|колко|` +
 		`разкажи|обясни|опиши|разясни|дефинирай|` +
 		`what|how|why|who|where|when|which|explain|describe|define|tell\s+me` +
@@ -63,7 +64,7 @@ var (
 		`\d\s*(?:по|плюс|минус|делено\s+на|[+*×/÷])\s*\d`)
 
 	// requestFiller: the little words a speaker puts in front of a request.
-	requestFiller = `(?i)^\s*(?:(?:а|и|ами|добре|моля|хайде|please)[,\s]+)?`
+	requestFiller = `(?i)^\s*(?:(?:лили|lili|а|и|ами|добре|моля|хайде|please)[,\s]+){0,3}`
 
 	// passageRequest: a request that opens with a verb asking for something
 	// ("дай ми", "покажи", "прочети", "give me", "find") - it asks for words of a

@@ -36,6 +36,9 @@ func TestAsksForKnowledge(t *testing.T) {
 		"What is the stream of consciousness according to William James?",
 		"How do I read assembly code when reverse engineering a binary?",
 		"Explain what a mutex is",
+		// her name in front is an address (2026-12-04, answered from what the model knew; P119.0)
+		"Лили какво заболяване е вариола",
+		"Лили, а какво е стоицизъм?",
 		// the books do not cover these; the search finds nothing close, at the cost of a round
 		"Коя е столицата на Франция?",
 		"Кой спечели световното първенство по футбол през 2018?",
@@ -72,6 +75,8 @@ func TestAsksForKnowledge(t *testing.T) {
 		"днес ми е добър ден, на работа всичко беше спокойно",
 		"What do you think about me?",
 		"How are you today?",
+		"Лили, как си днес?", // the name does not make small talk a question
+		"Лили до къде е дистилацията",
 		// found on 2026-11-20 (task 3): the real messages of the owner that were taken for
 		// questions to the books, and the same kind of question from the set of task 32
 		"как се казвам и от къде съм",
@@ -151,6 +156,7 @@ func TestAsksForPassage(t *testing.T) {
 		// a filler in front, a request for a page
 		"моля, прочети ми страница от книгата за Дао",
 		"а дай ми още един цитат",
+		"Лили, дай ми откъс от Сенека за гнева", // her name in front (P119.0)
 	}
 	for _, m := range asks {
 		assert.True(t, asksForPassage(m), m)
