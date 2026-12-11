@@ -319,7 +319,7 @@ paths:
         the amount and the dates are kept only when the text holds them. The upload and the
         answer - what was read and the question whether to keep it - are written into the
         conversation; the person's "да" in the chat keeps the bill (with a reminder of its
-        due day when the reminders are on). Served only when BILLS_ENABLED. At most 20 MB.
+        due day). At most 20 MB.
       parameters:
       - $ref: '#/components/parameters/UserId'
       requestBody:
@@ -360,8 +360,7 @@ paths:
         (by due day, else invoice day, else paid day), at most 200 (`truncated` when there
         are more; the sums of the chat count all of them), and the standing bills (paid
         every month or year without a document). A proposed bill is not listed. Reading
-        changes nothing: a bill is kept, marked paid or removed in the chat. Served only
-        when BILLS_ENABLED.
+        changes nothing: a bill is kept, marked paid or removed in the chat.
       parameters:
       - $ref: '#/components/parameters/UserId'
       responses:
@@ -380,8 +379,7 @@ paths:
       summary: The kept reminders
       description: >-
         For the tab of the reminders (P102): the reminders the user said yes to in the
-        chat, the next first. A reminder is made only in the chat. Served only when
-        REMINDERS_ENABLED.
+        chat, the next first. A reminder is made only in the chat.
       parameters:
       - $ref: '#/components/parameters/UserId'
       responses:
@@ -430,8 +428,7 @@ paths:
       description: >-
         For "Върни" in the tab of the reminders (Flet Ф2): the reminders cancelled in the
         last 30 days whose time has not come, the newest change first, at most 20; not the
-        ones a change put another reminder in the place of. Served only when
-        REMINDERS_ENABLED.
+        ones a change put another reminder in the place of.
       parameters:
       - $ref: '#/components/parameters/UserId'
       responses:
@@ -482,7 +479,7 @@ paths:
         "<име> със напомняне" makes in the chat after the yes (P120), done at once - the
         switch is the yes. Off cancels the reminders of the payments to come; on writes them
         (a day before each payment, or the days it had). `changed` is false when it was so
-        already. Served only when BILLS_ENABLED.
+        already.
       parameters:
       - name: id
         in: path
@@ -1197,9 +1194,9 @@ paths:
       summary: The files the assistant keeps for the user
       description: >-
         The user's own text files - notes, lists, drafts the assistant writes down
-        when asked (plan item P44). The routes exist only when the backend runs
-        with `FILES_ENABLED=true`; otherwise they answer `404`, as an unknown
-        path does. The folder is flat (no subfolders), one per user, and the
+        when asked (plan item P44). The routes exist only when the folder of the
+        files opened when the backend started; otherwise they answer `404`, as
+        an unknown path does. The folder is flat (no subfolders), one per user, and the
         assistant has no way to delete: that is `DELETE /workspace/files/{name}`,
         for the user. Only `.txt .md .csv .json .yaml .yml .log` files with plain
         names are listed. Limits: 64 KB a file, 200 files, 20 MB together with
@@ -1721,7 +1718,7 @@ paths:
         only shows it: nothing here changes a plan. What the tools did (the ledger) is not part of
         the answer; the line that says it is `evidence` of a done step.
 
-        With `TASK_RUN_ENABLED=true` the plan may also be one the server walks itself (`kind` is
+        The plan may also be one the server walks itself (`kind` is
         set): "for each added source make a file with its key facts" is answered with the list of
         the documents and "да започна ли?", and after the person's yes the server makes one file a
         document in the background, each step's `ref` being the document and its `evidence` the
