@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	pgvector "github.com/pgvector/pgvector-go"
 )
 
@@ -147,6 +148,72 @@ func (q *Queries) NearestBookMapLines(ctx context.Context, arg NearestBookMapLin
 	items := []NearestBookMapLinesRow{}
 	for rows.Next() {
 		var i NearestBookMapLinesRow
+		if err := rows.Scan(
+			&i.FileID,
+			&i.FileName,
+			&i.Category,
+			&i.Part,
+			&i.Kind,
+			&i.Text,
+			&i.Distance,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nearestBookMapLinesIn = `-- name: NearestBookMapLinesIn :many
+SELECT l.file_id, f.file_name, f.category, l.part, l.kind, l.text,
+       (l.embedding <=> $1::vector)::float8 AS distance
+FROM book_map_lines l
+JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
+WHERE l.user_id = $2 AND f.category = ANY($3::text[])
+ORDER BY l.embedding <=> $1::vector
+LIMIT $4
+`
+
+type NearestBookMapLinesInParams struct {
+	Embedding  pgvector.Vector `json:"embedding"`
+	UserID     uuid.UUID       `json:"user_id"`
+	Categories []string        `json:"categories"`
+	MatchCount int32           `json:"match_count"`
+}
+
+type NearestBookMapLinesInRow struct {
+	FileID   uuid.UUID `json:"file_id"`
+	FileName string    `json:"file_name"`
+	Category string    `json:"category"`
+	Part     int32     `json:"part"`
+	Kind     string    `json:"kind"`
+	Text     string    `json:"text"`
+	Distance float64   `json:"distance"`
+}
+
+// NearestBookMapLinesIn are NearestBookMapLines of the books of the given categories only: for code,
+// the lines of the other books would take the places of the nearest (measured 2026-12-11: rules of
+// books on trading, cooking and psychology among the nearest for 9 of 22 functions of a file).
+func (q *Queries) NearestBookMapLinesIn(ctx context.Context, arg NearestBookMapLinesInParams) ([]NearestBookMapLinesInRow, error) {
+	rows, err := q.db.QueryContext(ctx, nearestBookMapLinesIn,
+		arg.Embedding,
+		arg.UserID,
+		pq.Array(arg.Categories),
+		arg.MatchCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NearestBookMapLinesInRow{}
+	for rows.Next() {
+		var i NearestBookMapLinesInRow
 		if err := rows.Scan(
 			&i.FileID,
 			&i.FileName,

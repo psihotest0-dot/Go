@@ -39,3 +39,15 @@ JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
 WHERE l.user_id = sqlc.arg(user_id)
 ORDER BY l.embedding <=> sqlc.arg(embedding)::vector
 LIMIT sqlc.arg(match_count);
+
+-- NearestBookMapLinesIn are NearestBookMapLines of the books of the given categories only: for code,
+-- the lines of the other books would take the places of the nearest (measured 2026-12-11: rules of
+-- books on trading, cooking and psychology among the nearest for 9 of 22 functions of a file).
+-- name: NearestBookMapLinesIn :many
+SELECT l.file_id, f.file_name, f.category, l.part, l.kind, l.text,
+       (l.embedding <=> sqlc.arg(embedding)::vector)::float8 AS distance
+FROM book_map_lines l
+JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
+WHERE l.user_id = sqlc.arg(user_id) AND f.category = ANY(sqlc.arg(categories)::text[])
+ORDER BY l.embedding <=> sqlc.arg(embedding)::vector
+LIMIT sqlc.arg(match_count);
