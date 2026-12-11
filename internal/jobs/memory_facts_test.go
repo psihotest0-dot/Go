@@ -298,3 +298,15 @@ func TestAFactWithoutThePersonsWordsIsNotStored(t *testing.T) {
 	e.say("Живея в София")
 	assert.Equal(t, map[string]string{"Потребителят живее в София": "active"}, e.statuses())
 }
+
+// P123: a fact with a secret in its statement or its value is skipped, the rest of the message is
+// stored (the PIN is a public-looking sample, not a real one).
+func TestAFactWithASecretIsNotStored(t *testing.T) {
+	e := newConsolidationEnv(t,
+		`[{"evidence": "Живея в София", "fact_key": "location", "value": "София", "statement": "Потребителят живее в София", "is_explicit_change": false},`+
+			` {"evidence": "ПИН: 4821", "fact_key": "pin", "value": "4821", "statement": "ПИН: 4821", "is_explicit_change": false},`+
+			` {"evidence": "4111 1111 1111 1111", "fact_key": "card", "value": "4111 1111 1111 1111", "statement": "Потребителят има карта", "is_explicit_change": false}]`,
+	)
+	e.say("Живея в София, ПИН: 4821, картата ми е 4111 1111 1111 1111")
+	assert.Equal(t, map[string]string{"Потребителят живее в София": "active"}, e.statuses())
+}

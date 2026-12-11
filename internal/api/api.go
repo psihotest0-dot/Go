@@ -334,6 +334,11 @@ func (a *API) CreateMemoryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := db.CheckMemorySecret(r.Context(), "api", req.Content); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest) // the message names the kind, never the value
+		return
+	}
+
 	contentHash := db.GenerateHash(req.Content)
 	existingMem, err := a.db.Queries.GetMemoryByHash(r.Context(), db.GetMemoryByHashParams{
 		UserID:      userID,
@@ -505,6 +510,11 @@ func (a *API) MemoryByIDHandler(w http.ResponseWriter, r *http.Request) {
 			} else {
 				writeInternalError(w, r, "failed to get existing memory", dbErr)
 			}
+			return
+		}
+
+		if err := db.CheckMemorySecret(r.Context(), "api", req.Content); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 

@@ -125,6 +125,11 @@ func (w *MemoryConsolidationWorker) processFact(ctx context.Context, msg db.Mess
 	if fact.Statement == "" {
 		return nil
 	}
+	// P123: a fact whose statement or value holds a secret is skipped (counted and logged by kind,
+	// never by value); the value also goes into the metadata, so both are checked.
+	if db.CheckMemorySecret(ctx, "facts", fact.Statement+"\n"+fact.Value) != nil {
+		return nil
+	}
 	hash := db.GenerateHash(fact.Statement)
 
 	var stored *db.Memory

@@ -55,6 +55,15 @@ var (
 	}, []string{"outcome"}) // outcome: retried, failed
 
 	// Proposals counts the writes the model asked for that wait for the user.
+	// MemorySecretRejected counts the memories refused because their text holds a secret (P123):
+	// path is where the memory came from ("tool" for create_memory of the chat, "api" for the HTTP
+	// API, "facts" for the background fact job, "store" for any other writer, such as a proposal
+	// confirmed after it waited), kind is iban, card or password.
+	MemorySecretRejected = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "memory_secret_rejected_total",
+		Help: "Memories refused because their text holds a password, a PIN, a card number or an IBAN.",
+	}, []string{"path", "kind"})
+
 	Proposals = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "agent_proposals_total",
 		Help: "Rule and memory proposals made by the model, by kind and outcome.",

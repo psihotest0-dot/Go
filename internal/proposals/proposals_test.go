@@ -118,6 +118,23 @@ func TestNormalizeMemoryLimits(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+// P123: a memory with a secret is refused with a reason the model can act on (it names the kind,
+// never the value); the same fact without the value is saved.
+func TestNormalizeMemoryRefusesSecrets(t *testing.T) {
+	_, err := NormalizeMemory("Паролата на потребителя за пощата е Kotka12!", 5)
+	var invalid *InvalidError
+	require.ErrorAs(t, err, &invalid)
+	assert.Contains(t, invalid.Reason, "password")
+	assert.NotContains(t, invalid.Reason, "Kotka12")
+
+	_, err = NormalizeMemory("Картата на потребителя е 4111 1111 1111 1111.", 5)
+	require.ErrorAs(t, err, &invalid)
+	assert.Contains(t, invalid.Reason, "card")
+
+	_, err = NormalizeMemory("Потребителят има карта в банката.", 5)
+	assert.NoError(t, err)
+}
+
 func TestProposedRuleIsNotSavedUntilApproved(t *testing.T) {
 	e := newEnv(t, nil)
 

@@ -157,6 +157,12 @@ func NormalizeMemory(content string, importance int) (MemoryPayload, error) {
 	if n := utf8.RuneCountInString(content); n > MaxMemoryRunes {
 		return MemoryPayload{}, &InvalidError{fmt.Sprintf("the memory is %d characters; the limit is %d, keep one short fact", n, MaxMemoryRunes)}
 	}
+	// P123: a secret never goes into a memory. The model is told not to retry with the value and
+	// to tell the user; the fact without the value ("has a card at bank X") may still be saved.
+	if kind, ok := textutil.LooksSecret(content); ok {
+		metrics.MemorySecretRejected.WithLabelValues("tool", kind).Inc()
+		return MemoryPayload{}, &InvalidError{fmt.Sprintf("the memory holds a %s value; passwords, PINs, card numbers and IBANs are never saved in memories. Do not retry with the value: tell the user it was not saved and why (you may save the fact without the value)", kind)}
+	}
 	if importance == 0 {
 		importance = DefaultImportance
 	}
@@ -666,6 +672,10 @@ func (s *Service) apply(ctx context.Context, userID uuid.UUID, row db.PendingAct
 		})
 		_, err := s.retrieval.CreateMemory(ctx, userID, payload.Content, payload.Importance, "active",
 			pqtype.NullRawMessage{RawMessage: metadata, Valid: true})
+		if errors.Is(err, db.ErrMemorySecret) {
+			// A proposal made before P123 (new ones are refused by NormalizeMemory).
+			return &ApplyError{Reason: "Спомените не пазят пароли, ПИН-ове, номера на карти и IBAN — този спомен не е записан. Отхвърли предложението."}
+		}
 		if err != nil && !errors.Is(err, db.ErrMemoryExists) {
 			return fmt.Errorf("failed to save the memory: %w", err)
 		}

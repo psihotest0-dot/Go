@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"time"
@@ -14,6 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	goose "github.com/pressly/goose/v3"
+
+	"go-monolith/internal/textutil"
+	"go-monolith/metrics"
 )
 
 type Database struct {
@@ -153,8 +157,29 @@ func GenerateHash(content string) string {
 
 var ErrMemoryExists = errors.New("memory already exists")
 
+// ErrMemorySecret: the text of a memory holds a password, a PIN, a card number or an IBAN (P123).
+// A memory goes into the prompt of later turns, into answers and into the backups, so such a
+// value is never kept; the fact around it can be saved without it.
+var ErrMemorySecret = errors.New("a memory may not hold a password, a PIN, a card number or an IBAN")
+
+// CheckMemorySecret refuses a memory text that holds a secret. The refusal is counted under path
+// (where the memory came from) and logged with the kind only, never the value.
+func CheckMemorySecret(ctx context.Context, path, content string) error {
+	kind, ok := textutil.LooksSecret(content)
+	if !ok {
+		return nil
+	}
+	metrics.MemorySecretRejected.WithLabelValues(path, kind).Inc()
+	slog.WarnContext(ctx, "memory refused: it holds a secret", slog.String("path", path), slog.String("kind", kind))
+	return fmt.Errorf("%w (%s)", ErrMemorySecret, kind)
+}
+
 // CreateMemoryWithCheck creates a memory after checking if it already exists by content hash.
+// A text with a secret is refused with ErrMemorySecret before anything is written.
 func (db *Database) CreateMemoryWithCheck(ctx context.Context, params CreateMemoryParams) (Memory, error) {
+	if err := CheckMemorySecret(ctx, "store", params.Content); err != nil {
+		return Memory{}, err
+	}
 	params.ContentHash = GenerateHash(params.Content)
 
 	// Create new memory
@@ -178,7 +203,13 @@ func (db *Database) CreateMemoryWithCheck(ctx context.Context, params CreateMemo
 }
 
 // UpdateMemoryWithCheck updates a memory after regenerating the content hash if content is provided.
+// A new text with a secret is refused with ErrMemorySecret, as in CreateMemoryWithCheck.
 func (db *Database) UpdateMemoryWithCheck(ctx context.Context, params UpdateMemoryParams) (Memory, error) {
+	if params.Content.Valid {
+		if err := CheckMemorySecret(ctx, "store", params.Content.String); err != nil {
+			return Memory{}, err
+		}
+	}
 	if params.Content.Valid && params.Content.String != "" {
 		params.ContentHash = sql.NullString{String: GenerateHash(params.Content.String), Valid: true}
 	}

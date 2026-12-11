@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -82,6 +83,42 @@ func TestTheMetadataOfAMemoryIsStored(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code, "metadata %v is not an object", bad)
 	}
 	assert.Equal(t, want, storedMetadata(t, database, userID, created.ID))
+}
+
+// P123: the API refuses a memory with a secret (400, the kind in the message, never the value),
+// on create and on edit, and nothing is written; the store refuses it too for any other caller.
+func TestAMemoryWithASecretIsRefused(t *testing.T) {
+	a, database, userID := setupAPI(t)
+	ctx := context.Background()
+
+	w := sendMemory(t, a, userID, http.MethodPost, "/memories", map[string]any{
+		"content": "IBAN-ът му е GB82 WEST 1234 5698 7654 32", "importance": 5,
+	})
+	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "iban")
+	assert.NotContains(t, w.Body.String(), "WEST")
+
+	w = sendMemory(t, a, userID, http.MethodPost, "/memories", map[string]any{"content": "Има сметка в банка.", "importance": 5})
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var created api.MemoryDTO
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+
+	w = sendMemory(t, a, userID, http.MethodPut, "/memories/"+created.ID.String(), map[string]any{
+		"content": "ПИН: 4821", "status": "active", "importance": 5,
+	})
+	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	mem, err := database.Queries.GetMemoryByID(ctx, db.GetMemoryByIDParams{ID: created.ID, UserID: userID})
+	require.NoError(t, err)
+	assert.Equal(t, "Има сметка в банка.", mem.Content, "the edit wrote nothing")
+
+	_, err = database.CreateMemoryWithCheck(ctx, db.CreateMemoryParams{
+		UserID: userID, Content: "паролата е Kotka12", Status: "active", Importance: 5,
+	})
+	assert.ErrorIs(t, err, db.ErrMemorySecret)
+	_, err = database.UpdateMemoryWithCheck(ctx, db.UpdateMemoryParams{
+		ID: created.ID, UserID: userID, Content: sql.NullString{String: "картата е 4111111111111111", Valid: true},
+	})
+	assert.ErrorIs(t, err, db.ErrMemorySecret)
 }
 
 // The themes of a memory (step 2.12) belong to its text and only the theme job writes them: a
