@@ -538,6 +538,30 @@ func TestAStandingBillAnsweredNoIsForgotten(t *testing.T) {
 	}
 }
 
+// "Малко по-рано" after a bill that was read (2026-11-25) and after a standing bill: the code asks
+// how much, and the proposal waits for its yes (P119.0).
+func TestVaguelyEarlierKeepsTheBillProposal(t *testing.T) {
+	ctx := context.Background()
+	e := newBillEnv(t)
+	e.reads(t, madeUpFields)
+	_, err := e.svc.Read(ctx, e.userID, e.session, "rechnung.pdf", []byte("%PDF-1.4 one"))
+	require.NoError(t, err)
+	assert.Contains(t, e.say(t, "Малко по рано"), howMuchEarlier)
+	assert.Empty(t, e.chat.Requests, "the chat model was not asked")
+	assert.Contains(t, e.say(t, "да"), "Записах сметката ✅")
+}
+
+func TestVaguelyEarlierKeepsTheStandingBillProposal(t *testing.T) {
+	ctx := context.Background()
+	e := newBillEnv(t)
+	e.readsStanding(t, bills.StandingFields{Issuer: "Beispiel Spiele Club", Kind: "subscription", Summary: "Абонамент за игри"})
+	require.Contains(t, e.say(t, "запиши че на всяка 28 дата имам сметка от 14 евро към beispeil spiele club"), "Постоянна сметка:")
+	assert.Contains(t, e.say(t, "малко по-рано"), howMuchEarlier)
+	waiting, err := e.svc.ProposedStanding(ctx, e.userID, e.session)
+	require.NoError(t, err)
+	assert.NotNil(t, waiting, "the standing bill still waits")
+}
+
 // readsStanding makes the model name the issuer and the kind of a standing bill.
 func (e *billEnv) readsStanding(t *testing.T, f bills.StandingFields) {
 	t.Helper()

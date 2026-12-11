@@ -59,6 +59,11 @@ var (
 	reminderRemoveWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:махни|махнете|изтрий|изтрийте|премахни|отмени|откажи|спри|изчисти|delete|remove|cancel)(?:[^\p{L}]|$)`)
 	// reminderChangeWords: "промени напомнянето …", "премести напомнянето за …".
 	reminderChangeWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:промени|променете|смени|сменете|премести|преместете|измени|поправи|change|move)(?:[^\p{L}]|$)`)
+	// vaguelyEarlier: "малко по-рано" with no number - after a proposal the code asks how much,
+	// and the proposal waits (P119.0: on 2026-11-25 "Малко по рано" after a bill went to the model,
+	// which promised "ще те предупредя малко преди" and kept nothing). "3 дни по-рано" is read.
+	vaguelyEarlier = regexp.MustCompile(`(?i)^\s*(?:(?:а|и|ами|добре|не|да)[,\s]+)?(?:(?:малко|мъничко|една\s+идея|още|някак)\s+)?по[-\s]?рано(?:\s+(?:малко|моля))?[\s.!?]*$|` +
+		`^\s*(?:a\s+(?:bit|little)\s+)?earlier(?:\s+please)?[\s.!?]*$`)
 	// correctionOpening: "не, …", "по-добре …", "всъщност …", "а в 10?".
 	correctionOpening = regexp.MustCompile(`(?i)^\s*(?:не|по-добре|всъщност|поправи|смени|промени|а|нека|направи\s+го|no|actually|make\s+it)(?:[^\p{L}]|$)`)
 	// removeNumber: "махни 2", "изтрий №2", "махни напомнянето 2" - the number of the list is the
@@ -153,6 +158,8 @@ func (o *Orchestrator) reminderAnswer(ctx context.Context, userID uuid.UUID, ses
 		switch {
 		case isYes(message) && !readSomething:
 			return desk.keep(ctx, userID, session, *proposal, now)
+		case vaguelyEarlier.MatchString(message):
+			return howMuchEarlier
 		case isNo(message) && !readSomething && utf8.RuneCountInString(message) <= 15:
 			logDropped(ctx, "reminder", desk.store.DropProposed(ctx, userID, session))
 			metrics.Reminders.WithLabelValues("declined").Inc()

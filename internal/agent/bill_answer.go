@@ -60,6 +60,8 @@ func (o *Orchestrator) billAnswer(ctx context.Context, userID uuid.UUID, session
 			return "Добре, не записвам сметката."
 		case isNoise(message):
 			return stillWaiting
+		case vaguelyEarlier.MatchString(message):
+			return howMuchEarlier
 		default:
 			// Something else: the bill is not left to be kept by a later "да".
 			o.dropBill(ctx, userID, session)
@@ -85,6 +87,8 @@ func (o *Orchestrator) billAnswer(ctx context.Context, userID uuid.UUID, session
 			return "Добре, не записвам постоянната сметка."
 		case isNoise(message):
 			return stillWaiting
+		case vaguelyEarlier.MatchString(message):
+			return howMuchEarlier
 		default:
 			_ = o.bills.DropStanding(ctx, userID, session)
 			metrics.Bills.WithLabelValues("standing_declined").Inc()
@@ -119,6 +123,10 @@ func (o *Orchestrator) billAnswer(ctx context.Context, userID uuid.UUID, session
 
 // stillWaiting is the answer to a word that is neither yes nor no while a bill waits for one.
 const stillWaiting = "Сметката по-горе още чака — кажи „да“, за да я запиша, или „не“."
+
+// howMuchEarlier answers "малко по-рано" after a proposal of a bill or a reminder (vaguelyEarlier):
+// the proposal waits.
+const howMuchEarlier = "С колко по-рано? Напиши например „една седмица по-рано“ или „3 дни по-рано“ — предложението по-горе още чака, нищо не е записано."
 
 // noiseMaxRunes: "Бе", "хм", "ок?" (2026-11-25, 18:31: "Бе" before "Не" dropped the bill, and the
 // "Не" then went to the model) are no answer to the proposal, and do not drop it.

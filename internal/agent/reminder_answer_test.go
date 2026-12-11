@@ -145,6 +145,30 @@ func TestACorrectionReplacesTheProposal(t *testing.T) {
 	assert.Equal(t, 10, active[0].Next.In(reminders.Location()).Hour())
 }
 
+func TestVaguelyEarlier(t *testing.T) {
+	for _, m := range []string{"Малко по рано", "малко по-рано", "по-рано", "Добре, малко по-рано!", "една идея по-рано", "earlier", "a bit earlier please"} {
+		assert.True(t, vaguelyEarlier.MatchString(m), m)
+	}
+	for _, m := range []string{"Една седмица по рано", "3 дни по-рано", "ден по-рано", "по-рано ли ще дойде?", "можеш ли да дойдеш по-рано утре", "earlier today I paid it"} {
+		assert.False(t, vaguelyEarlier.MatchString(m), m)
+	}
+}
+
+// "Малко по-рано" after a proposal: the code asks how much, and the proposal waits for its yes
+// (P119.0; on 2026-11-25 it went to the model, which promised and kept nothing).
+func TestVaguelyEarlierKeepsTheReminderProposal(t *testing.T) {
+	e := newReminderEnv(t)
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "да платя тока", Date: "2026-11-25", Time: "09:00", TimeGiven: true, Repeat: "none"})
+	e.say(t, "напомни ми утре в 9 да платя тока")
+
+	assert.Contains(t, e.say(t, "малко по-рано"), howMuchEarlier)
+	assert.Empty(t, e.chat.Requests, "the chat model was not asked")
+	p, err := e.store.Proposed(context.Background(), e.userID, e.session)
+	require.NoError(t, err)
+	require.NotNil(t, p, "the proposal still waits")
+	assert.Contains(t, e.say(t, "да"), "Записах ✅")
+}
+
 func TestAnotherMessageDropsTheReminderProposal(t *testing.T) {
 	e := newReminderEnv(t)
 	e.reads(t, reminders.Fields{IsReminder: true, Text: "да платя тока", Date: "2026-11-25", Time: "09:00", TimeGiven: true, Repeat: "none"})
