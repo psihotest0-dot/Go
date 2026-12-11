@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/db"
 	"go-monolith/internal/taskplan"
 )
 
@@ -21,6 +22,9 @@ type codeAnswerInput struct {
 	historyAt []time.Time
 	// earlier is the last answer of the conversation from the library ("закачи тази книга").
 	earlier earlierAnswer
+	// last is the newest answer before the message, with its record of tools and its sources; nil
+	// for none.
+	last *db.Message
 	// plan is the plan a question about the work is answered from: the model's, else the one the
 	// server walks (task_run.go); nil for none.
 	plan *taskplan.Plan
@@ -75,6 +79,10 @@ var codeAnswers = []codeAnswer{
 	// person's: how the library takes a document (download_answer.go, P119.0).
 	{"download_how", func(o *Orchestrator, _ context.Context, in codeAnswerInput) string {
 		return o.downloadAfterWebAnswer(in.message, in.history)
+	}},
+	// "Откъде знаеш?": where the last answer came from, from its record (whence_answer.go, P122).
+	{"whence", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
+		return o.whenceAnswer(ctx, in.userID, in.message, in.last)
 	}},
 	// "Какво можеш?": what is on now, by the same road (help_answer.go).
 	{"help", func(o *Orchestrator, _ context.Context, in codeAnswerInput) string {

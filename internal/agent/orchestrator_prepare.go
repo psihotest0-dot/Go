@@ -116,6 +116,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			history:   chatCtx.History,
 			historyAt: chatCtx.HistoryAt,
 			earlier:   chatCtx.EarlierAnswer,
+			last:      chatCtx.LastAnswer,
 			plan:      statusPlan,
 		})
 		turn.setStatusAnswer(text)

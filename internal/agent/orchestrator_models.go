@@ -7,6 +7,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/api"
+	"go-monolith/internal/db"
 )
 
 const (
@@ -86,6 +87,9 @@ type chatContext struct {
 	// EarlierAnswer is the last answer of the conversation that rested on passages of the
 	// library (earlier_answer.go).
 	EarlierAnswer earlierAnswer
+	// LastAnswer is the newest answer of the conversation before the message, with its record and
+	// sources ("откъде знаеш?", whence_answer.go); nil for none.
+	LastAnswer *db.Message
 	// Book is the book the conversation is pinned to, when HasBook (session_book.go).
 	Book    sessionBook
 	HasBook bool

@@ -325,6 +325,7 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 	}
 
 	chatCtx.EarlierAnswer = earlierAnswerOf(dbMsgs)
+	chatCtx.LastAnswer = lastAnswerOf(dbMsgs)
 
 	// The message history: dbMsgs are returned in DESC order (newest first).
 	// We need them in ASC order (oldest first) for the prompt history.
