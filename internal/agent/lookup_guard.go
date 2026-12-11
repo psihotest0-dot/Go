@@ -130,6 +130,10 @@ var (
 		`(?:в|във|от|според)\s+„[^“”"\n]{1,120}\.(?:md|pdf|txt|epub|docx?)[“”"]|` +
 		`(?:in|from|according\s+to)\s+(?:the\s+|your\s+)?(?:documents|factbooks?)` +
 		`)(?:[^\p{L}]|$)`)
+	// textsLater: a sentence about what the two may do with the documents later is no claim of where
+	// the answer comes from - "С удоволствие ще продължим да разглеждаме останалите факти от
+	// документите ти" after "Добре се справяш" (the live check of P147, 2026-12-11).
+	textsLater = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ще|мога|можем|можеш|бих|бихме|will|can|could|would|shall)(?:[^\p{L}]|$)`)
 	// sentenceWithEnd is a sentence with the marks that end it, to tell a question. A mark with no
 	// space after it ends nothing: "„Factbook_europe.md“" is one name.
 	sentenceWithEnd = regexp.MustCompile(`(?:[^.!?\n]|[.!?][^\s.!?])+[.!?\n]*`)
@@ -258,7 +262,7 @@ func claimsTheTexts(answer string) bool {
 		if strings.Contains(sentence, "?") {
 			continue
 		}
-		if lookupFromTexts.MatchString(sentence) && !lookupCondition.MatchString(sentence) {
+		if lookupFromTexts.MatchString(sentence) && !lookupCondition.MatchString(sentence) && !textsLater.MatchString(sentence) {
 			return true
 		}
 	}
