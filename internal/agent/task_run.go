@@ -25,7 +25,8 @@ import (
 // the question "да започна ли?". The person's yes starts the walk in the background (the owner,
 // 2026-11-23: that yes is enough for every file of the list); "спри" stops it; "докъде стигна?"
 // is answered from the plan (status_answer.go). Any other message drops the proposal, and the
-// model answers it as before. Off unless TASK_RUN_ENABLED (WithTaskRun).
+// model answers it as before. Always on since P129 (2026-12-11), unless the folder of the files
+// cannot be opened (WithTaskRun is not called then).
 
 const (
 	// maxReplyRunes: a yes, a no or a stop is short; a longer message says more than that.

@@ -15,7 +15,7 @@ import (
 
 // The tests of waiting_proposals.go: a "да" is for the question asked last.
 
-// withTasks lets o walk tasks over many documents, as TASK_RUN_ENABLED does.
+// withTasks lets o walk tasks over many documents, as main does.
 func withTasks(e *attachmentEnv, o *Orchestrator) *taskplan.Store {
 	plans := taskplan.NewStore(e.db)
 	o.WithTaskRun(plans, &countingWaker{})

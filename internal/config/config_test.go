@@ -417,24 +417,6 @@ func TestFileCategories(t *testing.T) {
 }
 
 func TestLoadFilesSettings(t *testing.T) {
-	t.Run("off by default", func(t *testing.T) {
-		t.Setenv("FILES_ENABLED", "")
-		if Load().FilesEnabled {
-			t.Error("the file tools must be off unless asked for")
-		}
-	})
-	t.Run("on when asked for", func(t *testing.T) {
-		t.Setenv("FILES_ENABLED", "true")
-		if !Load().FilesEnabled {
-			t.Error("FILES_ENABLED=true must turn them on")
-		}
-	})
-	t.Run("junk leaves them off", func(t *testing.T) {
-		t.Setenv("FILES_ENABLED", "maybe")
-		if Load().FilesEnabled {
-			t.Error("an unparsable value must not turn them on")
-		}
-	})
 	t.Run("the folder defaults to Lili-files at home", func(t *testing.T) {
 		t.Setenv("FILES_DIR", "")
 		dir := Load().FilesDir

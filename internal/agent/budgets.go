@@ -170,9 +170,7 @@ func newBudgets(cfg *config.Config) budgets {
 
 		// Room for the dynamic prompt and the history once everything with a
 		// fixed size is paid for, including 5 % for the estimates being rough.
-		if cfg.FilesEnabled {
-			b.extraFixedTokens = filesStubTokens
-		}
+		b.extraFixedTokens = filesStubTokens
 		if cfg.TaskPlanEnabled {
 			b.extraFixedTokens += planStubTokens()
 		}

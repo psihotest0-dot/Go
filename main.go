@@ -242,22 +242,20 @@ func run() error {
 	orchestrator := agent.NewOrchestrator(database, retrievalService, llmClient, toolRegistry).WithAttachments(attachmentService)
 	distillationNotice.Set(orchestrator.NotifyPerson)
 
-	// The user's own text files (plan item P44): off unless FILES_ENABLED. If the folder
+	// The user's own text files (plan item P44). If the folder
 	// cannot be opened the server runs without them.
 	var fileStore *userfiles.Store
-	if cfg.FilesEnabled {
-		store, err := userfiles.Open(cfg.FilesDir, userfiles.Limits{})
-		if err != nil {
-			logger.Error("the file tools are off: the folder of the user's files cannot be opened", slog.String("dir", cfg.FilesDir), slog.Any("error", err))
-		} else {
-			defer store.Close()
-			// The button "Запази в библиотеката" of the folder (POST /workspace/files/{name}/library).
-			fileStore = store.WithLibrary(apiService.NewLibraryAdder(riverClient))
-			proposalService.WithFiles(store)
-			toolRegistry.WithFiles(store)
-			orchestrator.WithFileTools()
-			logger.Info("the file tools are on", slog.String("dir", cfg.FilesDir))
-		}
+	store, err := userfiles.Open(cfg.FilesDir, userfiles.Limits{})
+	if err != nil {
+		logger.Error("the file tools are off: the folder of the user's files cannot be opened", slog.String("dir", cfg.FilesDir), slog.Any("error", err))
+	} else {
+		defer store.Close()
+		// The button "Запази в библиотеката" of the folder (POST /workspace/files/{name}/library).
+		fileStore = store.WithLibrary(apiService.NewLibraryAdder(riverClient))
+		proposalService.WithFiles(store)
+		toolRegistry.WithFiles(store)
+		orchestrator.WithFileTools()
+		logger.Info("the file tools are on", slog.String("dir", cfg.FilesDir))
 	}
 
 	// The tool that downloads the documents behind the links the user wrote and adds them
@@ -293,23 +291,21 @@ func run() error {
 		logger.Info("the plan of a task is on")
 	}
 
-	// A task over many documents that the server walks itself (package taskrun): off unless
-	// TASK_RUN_ENABLED. It writes its files in the folder of the file tools.
-	if cfg.TaskRunEnabled {
-		if fileStore == nil {
-			logger.Error("the tasks of the server stay off: they need the file tools (FILES_ENABLED)")
-		} else {
-			runPlans := taskplan.NewStore(database)
-			// The report of a task walked in a conversation shared with Telegram goes to the chat too.
-			runner := taskrun.New(database, runPlans, retrievalService, llmClient, fileStore).WithNotifier(orchestrator.NotifyOutside)
-			// A task over the links of a conversation puts each link into the library first.
-			runner.WithLinks(toolRegistry)
-			// A research on the internet reads the pages the search found, from this machine.
-			runner.WithPages(toolRegistry)
-			loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)
-			orchestrator.WithTaskRun(runPlans, runner)
-			logger.Info("the server walks tasks over many documents itself")
-		}
+	// A task over many documents that the server walks itself (package taskrun). It writes its
+	// files in the folder of the file tools.
+	if fileStore == nil {
+		logger.Error("the tasks of the server stay off: the folder of the user's files cannot be opened")
+	} else {
+		runPlans := taskplan.NewStore(database)
+		// The report of a task walked in a conversation shared with Telegram goes to the chat too.
+		runner := taskrun.New(database, runPlans, retrievalService, llmClient, fileStore).WithNotifier(orchestrator.NotifyOutside)
+		// A task over the links of a conversation puts each link into the library first.
+		runner.WithLinks(toolRegistry)
+		// A research on the internet reads the pages the search found, from this machine.
+		runner.WithPages(toolRegistry)
+		loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)
+		orchestrator.WithTaskRun(runPlans, runner)
+		logger.Info("the server walks tasks over many documents itself")
 	}
 
 	// The reminders (package reminders): off unless REMINDERS_ENABLED. The local model reads a

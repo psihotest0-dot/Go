@@ -102,7 +102,7 @@ type Orchestrator struct {
 	// bills: the answers of the code about the bills (bill_answer.go); nil means off.
 	bills *bills.Service
 	// runPlans keeps the plans of the tasks the server walks itself and runner walks them
-	// (TASK_RUN_ENABLED, task_run.go); nil: off.
+	// (task_run.go); nil: off (the folder of the files cannot be opened, or a test).
 	runPlans *taskplan.Store
 	runner   taskRunWaker
 	// questionEvery is CHAT_QUESTION_EVERY: every this-many-th reply of a conversation ends

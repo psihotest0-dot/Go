@@ -143,9 +143,6 @@ type Config struct {
 	TelegramAllowedChatIDs []int64
 	EnableAdaptiveSkip     bool
 	EnableDistillation     bool
-	// FilesEnabled (FILES_ENABLED) turns on the tools with which the assistant keeps the
-	// user's own text files (plan item P44). Off by default: without it nothing changes.
-	FilesEnabled bool
 	// FilesDir (FILES_DIR) is the folder of those files, an absolute path outside any
 	// folder that is synchronised to the cloud. Default: Lili-files in the home folder.
 	FilesDir string
@@ -158,12 +155,6 @@ type Config struct {
 	// plan of a task with several steps, the server keeps it and checks that a step is done
 	// before it is marked so (package taskplan). Off by default: without it nothing changes.
 	TaskPlanEnabled bool
-	// TaskRunEnabled (TASK_RUN_ENABLED) lets the server walk a task over many documents itself (plan
-	// steps 3.3-3.7, package taskrun): "за всеки от добавените източници направи файл с ключовите
-	// му факти" is answered with the list and "да започна ли?", and after the yes the server makes a
-	// file from the passages of each document, with its numbers checked. Needs FILES_ENABLED. Off by
-	// default.
-	TaskRunEnabled bool
 	// RemindersEnabled (REMINDERS_ENABLED) turns on the reminders (plan item И8, package
 	// reminders): "напомни ми утре в 9 да платя тока" is read by the local model, said back by the
 	// code with the date and kept after "да"; the server sends it to Telegram and into the
@@ -269,7 +260,6 @@ func (c *Config) Validate() (warnings []string, err error) {
 			warnings = append(warnings, name+" does nothing without "+otherName)
 		}
 	}
-	needs(c.TaskRunEnabled, "TASK_RUN_ENABLED", c.FilesEnabled, "FILES_ENABLED")
 	needs(c.BillsReportEnabled, "BILLS_REPORT_ENABLED", c.BillsEnabled, "BILLS_ENABLED")
 	needs(c.DigestEnabled, "DIGEST_ENABLED", c.RemindersEnabled, "REMINDERS_ENABLED")
 	needs(c.PhotoOCREnabled, "PHOTO_OCR_ENABLED", c.BillsEnabled, "BILLS_ENABLED")
@@ -430,11 +420,9 @@ func Load() *Config {
 		TelegramBotToken:   os.Getenv("TELEGRAM_BOT_TOKEN"),
 		EnableAdaptiveSkip: adaptiveSkip,
 		EnableDistillation: distillation,
-		FilesEnabled:       boolEnv("FILES_ENABLED", false),
 		FilesDir:           filesDir(),
 		WaybackEnabled:     boolEnv("WAYBACK_ENABLED", false),
 		TaskPlanEnabled:    boolEnv("TASK_PLAN_ENABLED", false),
-		TaskRunEnabled:     boolEnv("TASK_RUN_ENABLED", false),
 		RemindersEnabled:   boolEnv("REMINDERS_ENABLED", false),
 		BillsEnabled:       boolEnv("BILLS_ENABLED", false),
 		BillsReportEnabled: boolEnv("BILLS_REPORT_ENABLED", false),

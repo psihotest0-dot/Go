@@ -355,7 +355,7 @@ var (
 
 	// TaskRunSteps counts the steps of the tasks the server walks itself (package taskrun), by kind
 	// (key_facts, summary) and result: done (the file is written), failed (with its reason in the
-	// plan), stopped (the person stopped the task while the step ran). Only while TASK_RUN_ENABLED.
+	// plan), stopped (the person stopped the task while the step ran).
 	TaskRunSteps = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "task_run_steps_total",
 		Help: "Steps of the tasks the server walks, by kind and result (done, failed, stopped).",

@@ -108,7 +108,7 @@ func (o *Orchestrator) analysisBooks(ctx context.Context, userID uuid.UUID, sess
 // proposeBookSummary proposes the summary of a book, or says why it cannot be made now.
 func (o *Orchestrator) proposeBookSummary(ctx context.Context, userID uuid.UUID, session string, book retrieval.NamedFile) string {
 	if o.runPlans == nil || o.db == nil {
-		return "Обобщение на цяла книга правя като задача на заден план, а задачите на сървъра са изключени (TASK_RUN_ENABLED)."
+		return "Обобщение на цяла книга правя като задача на заден план, а задачите на сървъра сега не работят: папката на файловете не се отвори (виж backend.log)."
 	}
 	texts, err := o.db.Queries.GetConceptSummariesByFile(ctx, db.GetConceptSummariesByFileParams{FileID: book.ID, UserID: userID})
 	if err != nil {

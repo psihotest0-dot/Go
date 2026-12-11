@@ -62,7 +62,6 @@ func TestASwitchThatNeedsAnotherOneWarns(t *testing.T) {
 		mend  func(*Config)
 		words string
 	}{
-		{"task run", func(c *Config) { c.TaskRunEnabled = true }, func(c *Config) { c.FilesEnabled = true }, "TASK_RUN_ENABLED does nothing without FILES_ENABLED"},
 		{"bills report", func(c *Config) { c.BillsReportEnabled = true }, func(c *Config) { c.BillsEnabled = true }, "BILLS_REPORT_ENABLED does nothing without BILLS_ENABLED"},
 		{"photo ocr", func(c *Config) { c.PhotoOCREnabled = true }, func(c *Config) { c.BillsEnabled = true }, "PHOTO_OCR_ENABLED does nothing without BILLS_ENABLED"},
 		{"digest", func(c *Config) { c.DigestEnabled = true }, func(c *Config) { c.RemindersEnabled = true }, "DIGEST_ENABLED does nothing without REMINDERS_ENABLED"},

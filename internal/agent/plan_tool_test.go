@@ -509,12 +509,9 @@ func TestThePlanReservesRoomForItsStub(t *testing.T) {
 	cfg.TaskPlanEnabled = true
 	with := newBudgets(cfg)
 
-	assert.Zero(t, without.extraFixedTokens)
-	assert.Equal(t, planStubTokens(), with.extraFixedTokens)
-	cfg.FilesEnabled = true
-	both := newBudgets(cfg)
-	assert.Equal(t, filesStubTokens+planStubTokens(), both.extraFixedTokens, "the two stubs add up")
-	assert.LessOrEqual(t, both.worstCaseTokens(), 16384)
+	assert.Equal(t, filesStubTokens, without.extraFixedTokens, "the stub of the file tools is always there")
+	assert.Equal(t, filesStubTokens+planStubTokens(), with.extraFixedTokens, "the two stubs add up")
+	assert.LessOrEqual(t, with.worstCaseTokens(), 16384)
 }
 
 func TestAsksForManySteps(t *testing.T) {
