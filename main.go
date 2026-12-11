@@ -30,6 +30,7 @@ import (
 	"go-monolith/internal/bills"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
+	"go-monolith/internal/digest"
 	"go-monolith/internal/ingest"
 	"go-monolith/internal/jobs"
 	"go-monolith/internal/llm"
@@ -387,6 +388,26 @@ func run() error {
 			})
 		}
 		logger.Info("the bills are on", "reminders", reminderStore != nil, "ocr_languages", billLangs)
+	}
+
+	// The morning digest (P119.2, internal/digest): off unless DIGEST_ENABLED. The code decides whether
+	// the day has anything; the local model may only write the opening sentence.
+	if cfg.DigestEnabled && cfg.RemindersEnabled {
+		if minute, err := digest.ParseAt(cfg.DigestAt); err != nil {
+			logger.Error("the morning digest stays off", "err", err)
+		} else {
+			var unpaid digest.UnpaidBills
+			if billService != nil {
+				unpaid = func(ctx context.Context, userID uuid.UUID) ([]bills.Bill, error) {
+					list, _, err := billService.Unpaid(ctx, userID)
+					return list, err
+				}
+			}
+			digestService := digest.New(database, minute, unpaid, llmClient)
+			loops.Go("the morning digest", "it waits for a restart", func(ctx context.Context) {
+				digestService.Run(ctx, orchestrator.NotifyOutside)
+			})
+		}
 	}
 
 	// The plan of an answer to a personal message (П55, internal/answerplan): off unless

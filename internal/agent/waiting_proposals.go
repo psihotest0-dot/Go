@@ -10,6 +10,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/bills"
+	"go-monolith/internal/digest"
 	"go-monolith/internal/reminders"
 	"go-monolith/internal/taskrun"
 	"go-monolith/metrics"
@@ -131,8 +132,9 @@ func (o *Orchestrator) dropBill(ctx context.Context, userID uuid.UUID, session s
 }
 
 // serverNoticeLogs start the records of the messages the server writes into a conversation on its
-// own, outside a turn: a reminder that came, the monthly report of the bills, the report of a task.
-var serverNoticeLogs = []string{reminders.SentLog, bills.ReportLog, taskrun.ReportLog}
+// own, outside a turn: a reminder that came, the monthly report of the bills, the report of a task,
+// the morning digest.
+var serverNoticeLogs = []string{reminders.SentLog, bills.ReportLog, taskrun.ReportLog, digest.SentLog}
 
 // isServerNotice tells whether a stored record (messages.tool_log) is the one of a message the
 // server wrote on its own (serverNoticeLogs).

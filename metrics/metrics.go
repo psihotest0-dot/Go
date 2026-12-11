@@ -64,6 +64,14 @@ var (
 		Help: "Memories refused because their text holds a password, a PIN, a card number or an IBAN.",
 	}, []string{"path", "kind"})
 
+	// Digests counts the morning digest (P119.2): "sent", "empty" (a person's day had nothing, no
+	// message), "plain_opening" (no model answer), "opening_refused" (the model's opening had a
+	// number the facts do not have, or was too long).
+	Digests = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "morning_digest_total",
+		Help: "The morning digest: sent, empty days, and how its opening was written.",
+	}, []string{"outcome"})
+
 	Proposals = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "agent_proposals_total",
 		Help: "Rule and memory proposals made by the model, by kind and outcome.",

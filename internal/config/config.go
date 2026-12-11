@@ -185,6 +185,14 @@ type Config struct {
 	// the 1st (the month before: total, by kind, the change, the unpaid ones) into the conversation and
 	// to Telegram. Needs BILLS_ENABLED. Off by default.
 	BillsReportEnabled bool
+	// DigestEnabled (DIGEST_ENABLED) sends the morning digest (P119.2, internal/digest) at DigestAt:
+	// the overdue bills and those due in the next days, the reminders of the day, the tasks the server
+	// walks - only on a day that has any, into the person's Telegram conversation. Needs
+	// REMINDERS_ENABLED (it goes the way the reminders go). Off by default.
+	DigestEnabled bool
+	// DigestAt (DIGEST_AT, "HH:MM"; empty is 08:30) is the hour of the morning digest, on the clock of
+	// the reminders (digest.ParseAt).
+	DigestAt string
 	// PhotoOCREnabled (PHOTO_OCR_ENABLED) reads a picture of a bill (POST /v1/bills, a photo sent to the
 	// Telegram bot) as a phone photo of a page: scaled, the light flattened, the table's rules taken
 	// out, read with --psm 6 in the languages of its script (ingest/photo_ocr.go). Off by default: the
@@ -296,6 +304,7 @@ func (c *Config) Validate() (warnings []string, err error) {
 	}
 	needs(c.TaskRunEnabled, "TASK_RUN_ENABLED", c.FilesEnabled, "FILES_ENABLED")
 	needs(c.BillsReportEnabled, "BILLS_REPORT_ENABLED", c.BillsEnabled, "BILLS_ENABLED")
+	needs(c.DigestEnabled, "DIGEST_ENABLED", c.RemindersEnabled, "REMINDERS_ENABLED")
 	needs(c.PhotoOCREnabled, "PHOTO_OCR_ENABLED", c.BillsEnabled, "BILLS_ENABLED")
 	needs(c.WaybackEnabled, "WAYBACK_ENABLED", c.WebFetchLocalEnabled || c.LibraryAddEnabled, "WEB_FETCH_LOCAL_ENABLED or LIBRARY_ADD_ENABLED")
 	if c.LLMBackgroundSlots > c.LLMSlots {
@@ -465,6 +474,8 @@ func Load() *Config {
 		RemindersEnabled:           boolEnv("REMINDERS_ENABLED", false),
 		BillsEnabled:               boolEnv("BILLS_ENABLED", false),
 		BillsReportEnabled:         boolEnv("BILLS_REPORT_ENABLED", false),
+		DigestEnabled:              boolEnv("DIGEST_ENABLED", false),
+		DigestAt:                   strings.TrimSpace(os.Getenv("DIGEST_AT")),
 		PhotoOCREnabled:            boolEnv("PHOTO_OCR_ENABLED", false),
 		AnswerPlanEnabled:          boolEnv("ANSWER_PLAN_ENABLED", false),
 		MemoryThemesEnabled:        boolEnv("MEMORY_THEMES_ENABLED", false),
