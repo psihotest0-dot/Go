@@ -32,6 +32,11 @@ func TestAsksForDistillation(t *testing.T) {
 		"докъде стигна дистилацията на „Химия за напреднали“",
 		"how far is the distillation of the files?",
 		"is the distillation done?",
+		// The owner's own words of 2026-11-30, which the model answered (P119.0).
+		"Здравей , приключи ли дестилацията на файловете",
+		"Чудех се дали можеш да провериш дали файловете са обработени ,за тази дестилация ставаше въпрос",
+		"как върви дестилацията",
+		"дестилирани ли са всички файлове?",
 	} {
 		assert.True(t, asksForDistillation(m, nil), m)
 	}
@@ -52,6 +57,9 @@ func TestAsksForDistillation(t *testing.T) {
 		"харесва ми дистилацията",
 		"дистилацията " + strings.Repeat("на файловете ", 14) + "готова ли е?",
 		"what is distillation and is it done",
+		"какво е дестилация и докъде стига?",
+		"обработи дестилацията на новите файлове",
+		"готова ли е ракията след дестилацията?",
 	} {
 		assert.False(t, asksForDistillation(m, nil), m)
 	}

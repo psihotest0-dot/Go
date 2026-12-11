@@ -57,13 +57,15 @@ const (
 const distillationIntro = "Дистилацията на файловете"
 
 var (
-	distillWord = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:дистил|distil)\p{L}*`)
-	// distillState: how far it is.
-	distillState = regexp.MustCompile(`(?i)(?:до\s*къде|стигна|готов|свърш|приключ|завърш|довърш|как\s+върви|какво\s+става\s+с|в\s+ход|остава|чака|опашк|напред|статус|състояни|` +
-		`(?:върви|тече|мина|дистилира\p{L}*)\s+ли|ли\s+(?:са|е|се)\s+дистилира|се\s+дистилира|` +
+	// "дестилацията" too: the owner's spelling on 2026-11-30 (P119.0), which the model answered.
+	distillWord = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:д[ие]стил|distil)\p{L}*`)
+	// distillState: how far it is. "обработени" is a state ("дали файловете са обработени, за тази
+	// дестилация ставаше въпрос", 2026-11-30); "обработи" would be a request.
+	distillState = regexp.MustCompile(`(?i)(?:до\s*къде|стигна|готов|свърш|приключ|завърш|довърш|обработен|как\s+върви|какво\s+става\s+с|в\s+ход|остава|чака|опашк|напред|статус|състояни|` +
+		`(?:върви|тече|мина|д[ие]стилира\p{L}*)\s+ли|ли\s+(?:са|е|се)\s+д[ие]стилира|се\s+д[ие]стилира|` +
 		`how\s+far|done|finish|progress|status|left|queue)`)
 	// distillNot: what it is, why, a request, or the distillation of something else.
-	distillNot = regexp.MustCompile(`(?i)(?:какво\s+(?:е|значи|означава|представлява)\s+(?:това\s+)?(?:дистил|distil)|обясни|защо|как\s+(?:работи|се\s+прави)|` +
+	distillNot = regexp.MustCompile(`(?i)(?:какво\s+(?:е|значи|означава|представлява)\s+(?:това\s+)?(?:д[ие]стил|distil)|обясни|защо|как\s+(?:работи|се\s+прави)|` +
 		`(?:^|[^\p{L}])(?:пусни|спри|стартирай|изключи|включи|направи|започни|ракия\p{L}*|спирт\p{L}*|алкохол\p{L}*|казан\p{L}*|уиски|масл\p{L}*|парфюм\p{L}*|вода\p{L}*|химич\p{L}*)(?:[^\p{L}]|$)|` +
 		`what\s+is|explain|why|start|stop|whisk|alcohol)`)
 	// distillAgain: the same question after the answer, without the word.
