@@ -141,11 +141,15 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// does not grow past its budget. A turn without a link has the budgets it always had.
 	userURLs := userURLKeys(chatCtx.History)
 	tools := o.turnTools()
-	if o.leanPrompt && len(chatCtx.Attachments) == 0 {
-		// Without an attached file the tool that reads one is of no use (255 tokens a turn).
+	if len(chatCtx.Attachments) == 0 {
+		// Without an attached file the tool that reads one is of no use (255 tokens a turn). Part
+		// of the lean prompt (P129 made it the only one; the template lost the tone examples, the
+		// list of the tools and the second description of the web tools): measured on 2026-11-22
+		// (go-monolith-backups\measurements\prompt_modules_2026-11-22), the 90 cases of the tools
+		// and the books 177 of 180 instead of 171, the web after a read file 0 of 6 instead of 4
+		// of 6, about 15 % faster; the owner's blind test of the tone 5 : 5.
 		tools = slices.DeleteFunc(tools, func(t openai.Tool) bool { return t.Function != nil && t.Function.Name == readAttachmentTool })
 	}
-	chatCtx.Lean = o.leanPrompt
 	historyTokens := plan.limits.historyTokens
 	if taskPlan != nil {
 		// The tools of the plan are on offer from the start, in the place of their stub; the note

@@ -289,10 +289,6 @@ func run() error {
 
 	// The plan of a task (package taskplan): off unless TASK_PLAN_ENABLED. The server keeps the
 	// plan of a conversation and checks that a step is done before it is marked so.
-	if cfg.LeanPromptEnabled {
-		orchestrator.WithLeanPrompt()
-		logger.Info("the lean prompt is on")
-	}
 	orchestrator.WithDistillationStatus(func(ctx context.Context, userID uuid.UUID, since time.Time) ([]jobs.DistillationFile, error) {
 		return jobs.DistillationProgress(ctx, database, userID, since)
 	})

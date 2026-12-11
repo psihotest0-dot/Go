@@ -332,33 +332,6 @@ func TestDerivedBudgetsAlwaysLeaveRoomForToolResults(t *testing.T) {
 	}
 }
 
-// P84 (the analysis of 2026-12-03): the lean prompt is 884 tokens shorter (the Gemma tokenizer),
-// and the budgets left that room to nothing. It goes to the passages and the history now; the
-// whole request is no bigger than the window allowed.
-func TestTheLeanPromptGivesItsRoomToTheHistoryAndThePassages(t *testing.T) {
-	for _, thinking := range []bool{true, false} {
-		cfg := &config.Config{LLMContextTokens: 16384, LLMEnableThinking: thinking, FilesEnabled: true, TaskPlanEnabled: true}
-		full := newBudgets(cfg)
-		cfg.LeanPromptEnabled = true
-		lean := newBudgets(cfg)
-
-		assert.Equal(t, fixedPromptTokens, full.fixedTokens)
-		assert.Equal(t, fixedPromptTokens-leanPromptSavingTokens, lean.fixedTokens)
-		assert.Equal(t, full.promptContextTokens+full.historyTokens+leanPromptSavingTokens,
-			lean.promptContextTokens+lean.historyTokens, "thinking=%v", thinking)
-		assert.Greater(t, lean.historyTokens, full.historyTokens)
-		assert.Greater(t, lean.promptContextTokens, full.promptContextTokens)
-		assert.Equal(t, full.worstCaseTokens(), lean.worstCaseTokens(), "thinking=%v", thinking)
-		assert.LessOrEqual(t, lean.worstCaseTokens(), 16384)
-		assert.Equal(t, full.toolResultTokens, lean.toolResultTokens)
-	}
-
-	// The budgets set by hand are not touched.
-	set := newBudgets(&config.Config{LLMContextTokens: 16384, LeanPromptEnabled: true, LLMHistoryTokens: 2000, LLMPromptContextTokens: 1500})
-	assert.Equal(t, 2000, set.historyTokens)
-	assert.Equal(t, 1500, set.promptContextTokens)
-}
-
 // The stub of a group of tools is in every request, so the room for it comes out of the
 // history and the passages of the prompt - the worst case does not grow.
 func TestTheFileToolsReserveRoomForTheirStub(t *testing.T) {

@@ -28,7 +28,11 @@ import (
 // Recalibrated on 2026-11-15 for the reply rule about where the knowledge comes from: the
 // estimate is 5 127 (template 3 745, tool definitions 1 376) and the tokenizer counts 4 227
 // against a reserve of 4 370; the limit sits 3 % above the estimate.
-const maxFixedPromptEstimate = 5280
+// The lean prompt (P84) was calibrated on 2026-12-04: the estimate of the lean template with the
+// tool definitions is 4 104 (the lean template 2 722 against 3 754 for the full one), the
+// tokenizer counts the lean template 884 below the full one; the limit sits 3 % above the
+// estimate. Since P129 (2026-12-11) the lean prompt is the only one, and this is its limit.
+const maxFixedPromptEstimate = 4230
 
 // fixedPromptTokens is measured by hand with the tokenizer of the model, and it
 // once fell behind unnoticed (task 62: the V4 prompt had grown past the old
@@ -54,33 +58,6 @@ func TestFixedPromptStaysWithinItsReserve(t *testing.T) {
 			"that fixedPromptTokens (%d) was measured against. Measure both with the model's own tokenizer "+
 			"(see the comment at fixedPromptTokens), then update fixedPromptTokens and maxFixedPromptEstimate together",
 		template, tools, total, maxFixedPromptEstimate, fixedPromptTokens)
-}
-
-// maxLeanFixedPromptEstimate is the same barrier for the lean prompt (P84): the budgets count
-// its template leanPromptSavingTokens below fixedPromptTokens. Calibrated on 2026-12-04: the
-// estimate of the lean template with the tool definitions is 4 104 (the lean template 2 722 against
-// 3 754 for the full one), the tokenizer counts the lean template 884 below the full one; the
-// limit sits 3 % above the estimate.
-const maxLeanFixedPromptEstimate = 4230
-
-// A lean template that grows eats the room the budgets gave to the history: past the limit,
-// measure the two templates again with the model's own tokenizer and update
-// leanPromptSavingTokens and the limit together.
-func TestTheLeanPromptStaysWithinItsReserve(t *testing.T) {
-	previous := prompts.GlobalManager
-	prompts.Init("")
-	t.Cleanup(func() { prompts.GlobalManager = previous })
-
-	full, err := buildSystemPrompt(chatContext{})
-	require.NoError(t, err)
-	lean, err := buildSystemPrompt(chatContext{Lean: true})
-	require.NoError(t, err)
-	require.Less(t, len(lean.Content), len(full.Content), "the lean template was rendered")
-
-	total := estimatePromptTokens([]openai.ChatCompletionMessage{lean}, toolDefinitions())
-	assert.LessOrEqual(t, total, maxLeanFixedPromptEstimate,
-		"the lean template and the tool definitions are %d estimated tokens, over the %d that "+
-			"leanPromptSavingTokens (%d) was measured against", total, maxLeanFixedPromptEstimate, leanPromptSavingTokens)
 }
 
 // With the file tools on, the stub is in the request too: it must fit in the same reserve

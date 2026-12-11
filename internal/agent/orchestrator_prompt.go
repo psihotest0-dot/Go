@@ -36,7 +36,6 @@ func buildSystemPrompt(ctx chatContext) (openai.ChatCompletionMessage, error) {
 		"RelevantMemories": ctx.Memories,
 		"Chunks":           ctx.Chunks,
 		"Attachments":      ctx.Attachments,
-		"Lean":             ctx.Lean,
 	})
 	if err != nil {
 		return openai.ChatCompletionMessage{}, err
@@ -193,7 +192,7 @@ func toolDefinitions() []openai.Tool {
 					"type": "object",
 					"properties": map[string]interface{}{
 						"url": map[string]interface{}{
-							"type":        "string",
+							"type": "string",
 							// The limit is the one the code checks (P139: it said 8192 while the code stopped at 2048).
 							"description": fmt.Sprintf("The URL to fetch. Must be at most %d characters and an HTTP or HTTPS URL with a host.", maxWebURLChars),
 						},

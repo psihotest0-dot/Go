@@ -212,10 +212,6 @@ type Config struct {
 	// writes what she learns about herself; the entries go into her prompt. Off by default: without
 	// it no entry is written (the ones there are still shown and used).
 	DiaryEnabled bool
-	// LeanPromptEnabled (LEAN_PROMPT_ENABLED) sends the lean chat prompt (agent.WithLeanPrompt):
-	// without the tone examples, the repeated description of the tools and of the web, and
-	// without read_attachment when no file is attached. Off by default.
-	LeanPromptEnabled bool
 	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
 	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
 	// even though it is a library question; "deepseek" - the paid one (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
@@ -464,7 +460,6 @@ func Load() *Config {
 		AnswerPlanEnabled:    boolEnv("ANSWER_PLAN_ENABLED", false),
 		MemoryThemesEnabled:  boolEnv("MEMORY_THEMES_ENABLED", false),
 		DiaryEnabled:         boolEnv("DIARY_ENABLED", false),
-		LeanPromptEnabled:    boolEnv("LEAN_PROMPT_ENABLED", false),
 		ExplainLLM:           strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),

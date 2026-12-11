@@ -71,15 +71,12 @@ const (
 	// its sample sentence) took it to template 3 177 plus tool definitions 1 050 = 4 227 (the
 	// same method; 4 105 before, the tool definitions having grown by 25 since 2026-11-14).
 	// 4 370 keeps about 140 of slack.
-	fixedPromptTokens = 4370
-
-	// leanPromptSavingTokens is what LEAN_PROMPT_ENABLED takes off the template (P84, the
-	// analysis of 2026-12-03): with the Gemma tokenizer the template is 3 180 tokens full and
-	// 2 296 lean, measured on 2026-12-03 and again on 2026-12-04. The budgets left those 884 to
-	// nothing; the room goes to the passages of the prompt and the history now. The tool that
-	// reads an attached file (255 more) is taken out only for a turn without a file, so it is
-	// not counted here.
-	leanPromptSavingTokens = 884
+	// The lean prompt (P84, the analysis of 2026-12-03): with the Gemma tokenizer the template is
+	// 3 180 tokens full and 2 296 lean, measured on 2026-12-03 and again on 2026-12-04, so the
+	// budgets counted it 884 below 4 370. On 2026-12-11 (P129) the lean prompt became the only
+	// one: 4 370 - 884 = 3 486, the same slack. The tool that reads an attached file (255 more)
+	// is taken out only for a turn without a file, so it is not counted here.
+	fixedPromptTokens = 3486
 
 	// toolFloorTokens is what the derived budgets leave free for tool results
 	// even when the conversation and the dynamic prompt are as large as they may
@@ -118,8 +115,7 @@ type budgets struct {
 	historyTokens       int
 	historyMessages     int
 	toolResultTokens    int
-	// fixedTokens is the room of the template and the tool definitions: fixedPromptTokens, less
-	// leanPromptSavingTokens with the lean prompt.
+	// fixedTokens is the room of the template and the tool definitions: fixedPromptTokens.
 	fixedTokens int
 	// extraFixedTokens is what the groups of tools cost on top of fixedTokens: the stub of
 	// each is in every request (see toolGroup).
@@ -162,10 +158,6 @@ func newBudgets(cfg *config.Config) budgets {
 		topP:                cfg.LLMTopP,
 		presencePenalty:     cfg.LLMPresencePenalty,
 		fixedTokens:         fixedPromptTokens,
-	}
-	// main turns the lean prompt on (Orchestrator.WithLeanPrompt) by the same setting.
-	if cfg.LeanPromptEnabled {
-		b.fixedTokens -= leanPromptSavingTokens
 	}
 
 	if b.contextTokens > 0 {

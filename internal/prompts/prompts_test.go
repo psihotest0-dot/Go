@@ -3,7 +3,6 @@ package prompts
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -112,7 +111,6 @@ func TestChatPromptKeepsTheCloseRegisterAndTheRulesThatLimitIt(t *testing.T) {
 		"no general remark in the third person":  "не говори за него в трето лице",
 		"plain correct Bulgarian":                "правилен български с прости, добре познати думи",
 		"a different reaction every time":        "реагирай различно всеки път",
-		"examples show the tone, not the words":  "не повтаряй техни изрази",
 		"compliments must be earned":             "Compliments must be earned",
 		"feminine forms for herself":             "always use feminine grammatical forms",
 		"ends with a statement, not a question":  "End the reply with a statement",
@@ -170,24 +168,12 @@ func TestChatPromptSendsFactsOfTheWorldToTheWeb(t *testing.T) {
 	}
 }
 
-// Gemma follows an example to the letter. With a question allowed at the end 14 of 14
-// answers ended with one, and an example for a situation the person is likely to
-// write about came back word for word 4 times in 4. So no example reply ends with a
-// question, and no example is a message people send as it stands.
-func TestChatPromptExamplesDoNotTeachQuestionsOrInviteCopying(t *testing.T) {
-	chat := chatPrompt(t)
-
-	replies := regexp.MustCompile(`Лили: „([^\n]*)“\n`).FindAllStringSubmatch(chat, -1)
-	require.GreaterOrEqual(t, len(replies), 4, "the examples are there")
-	for _, reply := range replies {
-		assert.False(t, strings.HasSuffix(strings.TrimSpace(reply[1]), "?"), "an example ends with a question: %q", reply[1])
-	}
-
-	for _, sentence := range []string{
-		"Уморен съм днес", "Днес всичко ми идва в повече", "Понякога вечер ми става самотно", "Най-накрая завърших проекта",
-	} {
-		assert.NotContains(t, chat, "Потребител: „"+sentence, "copied word for word in the measurement")
-	}
+// The examples of the tone are gone with the lean prompt (measured 2026-11-22: the owner's
+// blind test 5 : 5, they added nothing; the only prompt since P129). Gemma follows an example
+// to the letter (a question at the end came back 14 of 14, a likely message word for word 4
+// of 4), so new ones need that measurement first.
+func TestChatPromptHasNoToneExamples(t *testing.T) {
+	assert.NotRegexp(t, `Лили: „`, chatPrompt(t))
 }
 
 // The background reflector saved "сега съм на работа" and "още се излежавам и пия кафе"
