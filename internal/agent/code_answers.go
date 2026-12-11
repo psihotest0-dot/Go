@@ -84,6 +84,14 @@ var codeAnswers = []codeAnswer{
 	{"whence", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
 		return o.whenceAnswer(ctx, in.userID, in.message, in.last)
 	}},
+	// "Какви книги имам?" and "какви спомени имаш за мен?": the overview from the tables
+	// (own_things_answer.go, P130). A question about a topic stays with the model and its search.
+	{"library_overview", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
+		return o.libraryOverviewAnswer(ctx, in.userID, in.message)
+	}},
+	{"memory_overview", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
+		return o.memoryOverviewAnswer(ctx, in.userID, in.message)
+	}},
 	// "Какво можеш?": what is on now, by the same road (help_answer.go).
 	{"help", func(o *Orchestrator, _ context.Context, in codeAnswerInput) string {
 		return o.helpAnswerFor(in.message)
