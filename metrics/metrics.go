@@ -335,7 +335,7 @@ var (
 	// MemoryThemes counts the memories the theme job (step 2.12, jobs.MemoryThemesWorker) looked
 	// at, by result: themed (themes stored, the vector made from them), empty (the model gave
 	// none), changed (the text changed or the memory went meanwhile), failed (the model or the
-	// embedder failed; the next run tries again). Only while MEMORY_THEMES_ENABLED is on.
+	// embedder failed; the next run tries again).
 	MemoryThemes = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "memory_themes_total",
 		Help: "Memories the theme job looked at, by result (themed, empty, changed, failed).",

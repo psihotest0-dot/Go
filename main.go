@@ -205,7 +205,7 @@ func run() error {
 	// orchestrator) is built after River starts, so it is set below.
 	distillationNotice := &jobs.DistillationNotice{}
 	riverClient, err := jobs.NewRiverClient(startupCtx, database.Pool, database, llmClient, embedder, catMgr,
-		jobs.Options{MemoryThemes: cfg.MemoryThemesEnabled, DistillationNotice: distillationNotice, Diary: cfg.DiaryEnabled})
+		jobs.Options{DistillationNotice: distillationNotice, Diary: cfg.DiaryEnabled})
 	if err != nil {
 		return fmt.Errorf("failed to create river client: %w", err)
 	}

@@ -202,11 +202,6 @@ type Config struct {
 	// message (П55 phase 1, internal/answerplan): the code picks the person's memories for the
 	// reply and the model writes it from them. Off by default: without it nothing changes.
 	AnswerPlanEnabled bool
-	// MemoryThemesEnabled (MEMORY_THEMES_ENABLED) turns on the theme job of the memories (step
-	// 2.12, jobs.MemoryThemesWorker): the local model gives each memory a few theme words and its
-	// vector is made from "themes: memory", so that the search finds it for a mood or a moment.
-	// Off by default: without it no memory gets themes and nothing changes.
-	MemoryThemesEnabled bool
 	// DiaryEnabled (DIARY_ENABLED) turns on the job of Lili's diary (P112, jobs.DiaryWorker): in a
 	// quiet conversation the local model finds the person's praise and corrections of her work and
 	// writes what she learns about herself; the entries go into her prompt. Off by default: without
@@ -458,7 +453,6 @@ func Load() *Config {
 		DigestAt:             strings.TrimSpace(os.Getenv("DIGEST_AT")),
 		PhotoOCREnabled:      boolEnv("PHOTO_OCR_ENABLED", false),
 		AnswerPlanEnabled:    boolEnv("ANSWER_PLAN_ENABLED", false),
-		MemoryThemesEnabled:  boolEnv("MEMORY_THEMES_ENABLED", false),
 		DiaryEnabled:         boolEnv("DIARY_ENABLED", false),
 		ExplainLLM:           strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 

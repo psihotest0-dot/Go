@@ -26,7 +26,7 @@ import (
 // theme words - when it would help to recall it ("умора", "почивка", "вечер") - and the memory's
 // vector is made again from "<themes>: <memory>" (db.MemoryEmbeddingText). Measured on 2026-11-22
 // (measurements\memthemes_2026-11-22): the right memory came first for 29 of 37 personal messages
-// instead of 24. Only while MEMORY_THEMES_ENABLED is on. A memory is written without themes and
+// instead of 24. Always on since P129 (2026-12-11). A memory is written without themes and
 // with a plain vector first, so no write path waits for the model; the job comes later.
 type MemoryThemesArgs struct{}
 
@@ -282,7 +282,7 @@ func cleanThemes(themes []string) []string {
 	return out
 }
 
-// memoryThemesJob is the periodic job, registered only while MEMORY_THEMES_ENABLED is on.
+// memoryThemesJob is the periodic job (every five minutes).
 func memoryThemesJob() *river.PeriodicJob {
 	return river.NewPeriodicJob(
 		river.PeriodicInterval(memoryThemesInterval),

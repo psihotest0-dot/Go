@@ -17,8 +17,6 @@ import (
 
 // Options turn on the jobs that are behind a flag.
 type Options struct {
-	// MemoryThemes (MEMORY_THEMES_ENABLED) runs the theme job of the memories (memory_themes.go).
-	MemoryThemes bool
 	// DistillationNotice tells the person when a file has been distilled; nil tells nobody.
 	DistillationNotice *DistillationNotice
 	// Diary (DIARY_ENABLED) runs the job of Lili's diary (diary.go, P112).
@@ -86,9 +84,7 @@ func periodicJobs(opts Options) []*river.PeriodicJob {
 			},
 			&river.PeriodicJobOpts{RunOnStart: true},
 		),
-	}
-	if opts.MemoryThemes {
-		periodic = append(periodic, memoryThemesJob())
+		memoryThemesJob(),
 	}
 	if opts.Diary {
 		periodic = append(periodic, diaryJob())
