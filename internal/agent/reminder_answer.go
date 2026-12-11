@@ -95,6 +95,11 @@ func (o *Orchestrator) WithReminders(store *reminders.Store, extractor *reminder
 // asksForReminder tells whether a message asks to be reminded of something: a word for it (and
 // not "напомни ми какво говорихме"), or the date of an event of every year.
 func asksForReminder(message string) bool {
+	return asksForReminderAt(message, time.Now(), reminders.Location())
+}
+
+// asksForReminderAt is asksForReminder at the time now in loc (the clock of the desk, P145).
+func asksForReminderAt(message string, now time.Time, loc *time.Location) bool {
 	message = strings.TrimSpace(withoutClosingNote(message))
 	if message == "" || utf8.RuneCountInString(message) > reminderMaxRunes || pageLink.MatchString(message) {
 		return false
@@ -108,7 +113,7 @@ func asksForReminder(message string) bool {
 	// "напомняне" or a birthday asks for a reminder only with a day or an hour, and not in a
 	// request about a file ("запиши в бележки.md: напомняне за тока").
 	if (reminderWords.MatchString(message) || eventWords.MatchString(message)) && !fileMention.MatchString(message) {
-		r := reminders.Read(message, time.Now(), reminders.Location())
+		r := reminders.Read(message, now, loc)
 		return r.Day != nil || r.FromNow > 0 || (r.Minute != nil && reminderWords.MatchString(message))
 	}
 	return false
@@ -207,7 +212,7 @@ func (o *Orchestrator) reminderAnswer(ctx context.Context, userID uuid.UUID, ses
 			forced, button = true, true
 		}
 	}
-	if !forced && !asksForReminder(message) {
+	if !forced && !asksForReminderAt(message, now, desk.loc) {
 		return ""
 	}
 

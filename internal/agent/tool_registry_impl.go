@@ -231,7 +231,7 @@ func searchQueryArg(ctx context.Context, tool string, args map[string]interface{
 
 	if query := strings.TrimSpace(currentQuery(ctx)); query != "" {
 		query = textutil.Fit(query, maxFallbackQueryRunes)
-		slog.Warn("search tool called without a query, using the current user message",
+		slog.WarnContext(ctx, "search tool called without a query, using the current user message",
 			"tool", tool, "query_chars", utf8.RuneCountInString(query))
 		return query, nil
 	}
