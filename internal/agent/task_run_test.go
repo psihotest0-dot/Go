@@ -112,7 +112,7 @@ func newTaskRunEnv(t *testing.T) *taskRunEnv {
 	model := answeringModel()
 	plans := taskplan.NewStore(e.db)
 	waker := &countingWaker{}
-	o := orchestratorWith(t, e, model).WithFileTools().WithStatusAnswer().WithTaskRun(plans, waker)
+	o := orchestratorWith(t, e, model).WithFileTools().WithTaskRun(plans, waker)
 	return &taskRunEnv{attachmentEnv: e, o: o, model: model, plans: plans, waker: waker}
 }
 

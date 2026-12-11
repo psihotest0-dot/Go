@@ -63,18 +63,16 @@ func TestTheHelpTextSaysOnlyWhatIsOn(t *testing.T) {
 		assert.NotContains(t, plain, off, "off: "+off)
 	}
 
-	all := &Orchestrator{addToLibrary: true, explainDossier: true, statusAnswer: true, paid: &llm.MockLLM{}}
+	all := &Orchestrator{addToLibrary: true, explainDossier: true, paid: &llm.MockLLM{}}
 	all.WithFileTools()
 	text := all.helpText()
 	for _, on := range []string{"Не разбирам какво е", "под заглавие", "Запиши цялата статия във файл", "Успя ли?", "„Запази в библиотеката“", "облак / вкъщи"} {
 		assert.Contains(t, text, on, "on: "+on)
 	}
 
-	noFiles := &Orchestrator{statusAnswer: true}
-	assert.NotContains(t, noFiles.helpText(), "Успя ли?", "the status is about the files")
 	filesOnly := (&Orchestrator{}).WithFileTools()
 	assert.Contains(t, filesOnly.helpText(), "Моите файлове")
-	assert.NotContains(t, filesOnly.helpText(), "Успя ли?", "the status answer is off")
+	assert.Contains(t, filesOnly.helpText(), "Успя ли?", "the status is about the files")
 }
 
 func TestTheHelpAnswerIsCounted(t *testing.T) {

@@ -100,8 +100,6 @@ type Orchestrator struct {
 	// explainDossier is EXPLAIN_DOSSIER_ENABLED: the explanation from the library (explain.go);
 	// explainCloud is EXPLAIN_LLM=deepseek: such a turn goes to the paid model.
 	explainDossier, explainCloud bool
-	// statusAnswer is STATUS_ANSWER_ENABLED: "успя ли?" is answered by the code (status_answer.go).
-	statusAnswer bool
 	// distillation reads how far the distillation of the files is (distillation_answer.go); nil: the
 	// model answers.
 	distillation distillationReader

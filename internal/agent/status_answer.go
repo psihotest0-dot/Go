@@ -32,7 +32,8 @@ import (
 // Only a short question that asks nothing more ("успя ли?", "готово ли е?", "докъде стигна с
 // файловете") is answered so; "успя ли? запиши го тогава в бележки.md" is a request and goes to the
 // model. A question about other work ("успя ли да намериш книгата?") goes to the model too: the
-// folder does not tell it. Off unless STATUS_ANSWER_ENABLED (WithStatusAnswer).
+// folder does not tell it. Always on since P129 (2026-12-11): the model said "Да, успях" with the
+// file untouched in 4 of 8 replays.
 
 const (
 	// statusAnswerMaxRunes: a longer message carries more than the question.
@@ -54,17 +55,11 @@ func (r *DefaultToolRegistry) ListUserFiles(userID uuid.UUID) ([]userfiles.Info,
 	return r.files.List(userID)
 }
 
-// WithStatusAnswer turns on the answer to a question about the work from the code.
-func (o *Orchestrator) WithStatusAnswer() *Orchestrator {
-	o.statusAnswer = true
-	return o
-}
-
 // statusAnswerFor is the answer of the code to the last message of the history, "" when the
 // model is to answer it. at are the times of the history's messages; the last one is the question.
 // message is the person's message as written (the history's copy carries the notes for the model).
 func (o *Orchestrator) statusAnswerFor(ctx context.Context, userID uuid.UUID, message string, history []openai.ChatCompletionMessage, at []time.Time, plan *taskplan.Plan) string {
-	if !o.statusAnswer || len(history) == 0 || history[len(history)-1].Role != openai.ChatMessageRoleUser {
+	if len(history) == 0 || history[len(history)-1].Role != openai.ChatMessageRoleUser {
 		return ""
 	}
 	message = strings.TrimSpace(message)

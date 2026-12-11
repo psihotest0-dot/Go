@@ -244,7 +244,7 @@ func TestTheTurnAnswersHowFarTheDistillationIs(t *testing.T) {
 			{ID: garden, Name: "Handbook of Gardening.pdf", Status: "completed", Parts: 529, Done: 312, Job: "running", JobStarted: time.Now(), LastSummary: time.Now()}, other,
 		}, fail
 	}
-	o := orchestratorWith(t, e, answeringModel()).WithStatusAnswer().WithDistillationStatus(read)
+	o := orchestratorWith(t, e, answeringModel()).WithDistillationStatus(read)
 	n := 0
 	ask := func(message, mode string, before ...[2]string) string {
 		n++

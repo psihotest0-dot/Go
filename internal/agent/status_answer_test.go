@@ -91,9 +91,6 @@ func TestTheCodeAnswersOnlyAShortQuestionAboutWorkOnTheFiles(t *testing.T) {
 	}
 	const request = "запиши цялата статия в статия.md"
 
-	assert.Empty(t, answer(o, request, "Ще започна", "успя ли?", nil), "off by default")
-	o.WithStatusAnswer()
-
 	got := answer(o, request, "Ще започна", "успя ли?", nil)
 	assert.Contains(t, got, "• статия.md")
 	assert.NotContains(t, got, "стар.md", "only the files changed since the request")
@@ -116,7 +113,7 @@ func TestTheCodeAnswersOnlyAShortQuestionAboutWorkOnTheFiles(t *testing.T) {
 	assert.Contains(t, answer(o, "намери ми книгата на Фром за любовта", "Добре.", "докъде си?", plan), "Планът „цел“: готови 1 от 1",
 		"a plan in progress answers whatever the work")
 
-	noFiles := (&Orchestrator{tools: reg}).WithStatusAnswer()
+	noFiles := (&Orchestrator{tools: reg})
 	assert.Empty(t, answer(noFiles, request, "Ще започна", "успя ли?", nil), "without the file tools the folder says nothing")
 }
 
@@ -150,7 +147,7 @@ func TestAStatusQuestionIsAnsweredFromTheFolder(t *testing.T) {
 	require.NoError(t, os.Chtimes(filepath.Join(dir, e.userID.String(), "стар.md"), old, old))
 
 	model := answeringModel()
-	o := orchestratorWith(t, e, model).WithFileTools().WithStatusAnswer()
+	o := orchestratorWith(t, e, model).WithFileTools()
 	storeTurnMessages(t, e, "st-1", [2]string{"user", "запиши цялата статия в статия.md"}, [2]string{"assistant", "Ще започна веднага."})
 
 	body, _ := json.Marshal(ChatRequest{SessionID: "st-1", Content: "успя ли?"})
