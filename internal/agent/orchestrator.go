@@ -97,9 +97,9 @@ type Orchestrator struct {
 	// contextAfterHistory is CONTEXT_AFTER_HISTORY_ENABLED: the memories and the summaries of a
 	// turn go after the history, for the prompt cache of the model servers (turn_context.go).
 	contextAfterHistory bool
-	// explainDossier is EXPLAIN_DOSSIER_ENABLED: the explanation from the library (explain.go);
-	// explainCloud is EXPLAIN_LLM=deepseek: such a turn goes to the paid model.
-	explainDossier, explainCloud bool
+	// explainCloud is EXPLAIN_LLM=deepseek: an explanation from the library (explain.go) goes to
+	// the paid model.
+	explainCloud bool
 	// distillation reads how far the distillation of the files is (distillation_answer.go); nil: the
 	// model answers.
 	distillation distillationReader

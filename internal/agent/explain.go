@@ -40,7 +40,8 @@ import (
 //     owner's button of a conversation - cloud or home - still decides first, model_routing.go);
 //   - an explanation gets no plan of an answer (answer_plan.go): the two notes would compete.
 //
-// Off unless EXPLAIN_DOSSIER_ENABLED (WithExplainDossier).
+// Always on since P129 (2026-12-11): the dossier won 131 to 123 points with a judge and 8 of 8
+// in the owner's blind choice.
 //
 // The measured recipe asked for the number of a passage after a sentence ("[2]"); here it does
 // not. The marks had to be taken out of the answer, and an explanation of code has "a[1]" and
@@ -375,22 +376,22 @@ func nonEmpty(parts ...string) []string {
 	return out
 }
 
-// WithExplainDossier turns on the explanation from the library; cloud sends such a turn to the
-// paid model (EXPLAIN_LLM=deepseek), when there is one.
-func (o *Orchestrator) WithExplainDossier(cloud bool) *Orchestrator {
-	o.explainDossier, o.explainCloud = true, cloud
+func init() {
 	for _, r := range []string{explainBuilt, explainEmpty, explainFailed, explainScoped} {
 		metrics.ExplainDossiers.WithLabelValues(r)
 	}
+}
+
+// WithExplainCloud sends an explanation from the library to the paid model (EXPLAIN_LLM=deepseek),
+// when there is one.
+func (o *Orchestrator) WithExplainCloud(cloud bool) *Orchestrator {
+	o.explainCloud = cloud
 	return o
 }
 
-// explainSubjectFor is the subject of an explanation in this message, "" when the dossier is off
-// or the message asks for none.
+// explainSubjectFor is the subject of an explanation in this message, "" when the message asks
+// for none.
 func (o *Orchestrator) explainSubjectFor(message string) string {
-	if !o.explainDossier {
-		return ""
-	}
 	return explainSubject(withoutClosingNote(message))
 }
 

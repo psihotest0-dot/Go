@@ -479,13 +479,11 @@ func run() error {
 			orchestrator.WithPaidModel(client, name, library)
 		}
 	}
-	// The explanation from the library (step 2.8): off unless EXPLAIN_DOSSIER_ENABLED; EXPLAIN_LLM
-	// says whether the local model or the paid one writes it.
-	if cfg.ExplainDossierEnabled {
-		cloud := cfg.ExplainLLM == "deepseek" && paid != nil
-		orchestrator.WithExplainDossier(cloud)
-		logger.Info("the explanation from the library is on", slog.Bool("written_by_the_paid_model", cloud))
-	}
+	// The explanation from the library (step 2.8): EXPLAIN_LLM says whether the local model or
+	// the paid one writes it.
+	explainCloud := cfg.ExplainLLM == "deepseek" && paid != nil
+	orchestrator.WithExplainCloud(explainCloud)
+	logger.Info("the explanation from the library", slog.Bool("written_by_the_paid_model", explainCloud))
 	oracleModel := llm.OracleClient(cfg, llmClient, paid, logger)
 	oracleService := oracle.NewService(oracleModel, oracleStore)
 	// The rows of the answers served from memory are written in the background; the shutdown

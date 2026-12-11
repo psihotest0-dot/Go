@@ -73,9 +73,7 @@ func (o *Orchestrator) helpText() string {
 	if o.distillation != nil {
 		b.WriteString("• „До къде стигна дистилацията на файловете?“ — коя книга се работи, кои чакат, колко остава; когато файл е готов, ти пиша в Telegram\n")
 	}
-	if o.explainDossier {
-		b.WriteString("• „Не разбирам какво е …“, „Обясни ми …“ — обяснявам по книгите ти, с имената им\n")
-	}
+	b.WriteString("• „Не разбирам какво е …“, „Обясни ми …“ — обяснявам по книгите ти, с имената им\n")
 
 	b.WriteString("\n🌐 Интернет\n")
 	b.WriteString("• „Потърси в интернет …“\n")

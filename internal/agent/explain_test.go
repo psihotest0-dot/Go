@@ -99,13 +99,9 @@ func TestPickDossierKeepsTwoPassagesOfABookAndEightInAll(t *testing.T) {
 	assert.Empty(t, pickDossier(nil))
 }
 
-func TestTheExplanationIsOffUnlessTurnedOn(t *testing.T) {
+func TestAnExplanationGetsItsSubjectAndNoPlan(t *testing.T) {
 	const message = "не разбирам какво са горутините в Go"
 	o := &Orchestrator{}
-	assert.Empty(t, o.explainSubjectFor(message))
-	assert.False(t, o.planSignals(context.Background(), message, false, false).ForcedTool)
-
-	o.WithExplainDossier(false)
 	assert.Equal(t, "горутините в Go", o.explainSubjectFor(message+"\n\n"+closingNoteQuestion), "the closing note is not part of the subject")
 	assert.True(t, o.planSignals(context.Background(), message, false, false).ForcedTool,
 		"an explanation gets no plan of an answer")
@@ -153,22 +149,22 @@ func TestAnExplanationGoesWhereExplainLLMSays(t *testing.T) {
 
 	t.Run("local by default", func(t *testing.T) {
 		before := routeCount("local", "explain_local")
-		content, by := explain(t, routed(say("локално"), say("облак"), true).WithExplainDossier(false), context.Background())
+		content, by := explain(t, routed(say("локално"), say("облак"), true).WithExplainCloud(false), context.Background())
 		assert.Equal(t, "локално", content)
 		assert.Equal(t, "local", by)
 		assert.EqualValues(t, 1, routeCount("local", "explain_local")-before)
 	})
 	t.Run("the cloud with EXPLAIN_LLM=deepseek", func(t *testing.T) {
 		before := routeCount("paid", "explain")
-		content, by := explain(t, routed(say("локално"), say("облак"), false).WithExplainDossier(true), context.Background())
+		content, by := explain(t, routed(say("локално"), say("облак"), false).WithExplainCloud(true), context.Background())
 		assert.Equal(t, "облак", content, "even with LIBRARY_LLM=local")
 		assert.Equal(t, "deepseek", by)
 		assert.EqualValues(t, 1, routeCount("paid", "explain")-before)
 	})
 	t.Run("the button of the conversation decides first", func(t *testing.T) {
-		content, _ := explain(t, routed(say("локално"), say("облак"), true).WithExplainDossier(true), WithLLMChoice(context.Background(), no()))
+		content, _ := explain(t, routed(say("локално"), say("облак"), true).WithExplainCloud(true), WithLLMChoice(context.Background(), no()))
 		assert.Equal(t, "локално", content)
-		content, _ = explain(t, routed(say("локално"), say("облак"), true).WithExplainDossier(false), WithLLMChoice(context.Background(), yes()))
+		content, _ = explain(t, routed(say("локално"), say("облак"), true).WithExplainCloud(false), WithLLMChoice(context.Background(), yes()))
 		assert.Equal(t, "облак", content)
 	})
 }
@@ -278,11 +274,6 @@ func TestPrepareTurnMarksAnExplanation(t *testing.T) {
 	storeReplies(t, e, "ex-1", 0, message)
 
 	prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "ex-1", Content: message}, false)
-	require.NoError(t, err)
-	assert.False(t, prep.turn.explaining(), "off: an ordinary turn")
-
-	o.WithExplainDossier(false)
-	prep, err = o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "ex-1", Content: message}, false)
 	require.NoError(t, err)
 	assert.True(t, prep.turn.explaining())
 	assert.Equal(t, "горутините в Go", prep.turn.takeExplain())

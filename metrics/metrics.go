@@ -297,7 +297,7 @@ var (
 	// ExplainDossiers counts the dossiers of the explanation from the library (step 2.8,
 	// internal/agent/explain.go), by result: "built", "empty" (no search found anything),
 	// "failed" (every search failed), "scoped" (the question named a file: an ordinary search
-	// of that file). Only while EXPLAIN_DOSSIER_ENABLED is on.
+	// of that file).
 	ExplainDossiers = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "explain_dossier_total",
 		Help: "Dossiers of the explanation from the library, by result.",

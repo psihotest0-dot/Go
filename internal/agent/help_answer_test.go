@@ -59,11 +59,11 @@ func TestTheHelpTextSaysOnlyWhatIsOn(t *testing.T) {
 	for _, always := range []string{"Книгите ти", "„Какво казва Сенека за гнева?“", "Интернет", "Паметта", "„Запомни, че …“", "Как да говорим"} {
 		assert.Contains(t, plain, always)
 	}
-	for _, off := range []string{"Не разбирам какво е", "Библиотеката", "Моите файлове", "Успя ли?", "Прикачи файл", "облак / вкъщи"} {
+	for _, off := range []string{"Библиотеката", "Моите файлове", "Успя ли?", "Прикачи файл", "облак / вкъщи"} {
 		assert.NotContains(t, plain, off, "off: "+off)
 	}
 
-	all := &Orchestrator{addToLibrary: true, explainDossier: true, paid: &llm.MockLLM{}}
+	all := &Orchestrator{addToLibrary: true, paid: &llm.MockLLM{}}
 	all.WithFileTools()
 	text := all.helpText()
 	for _, on := range []string{"Не разбирам какво е", "под заглавие", "Запиши цялата статия във файл", "Успя ли?", "„Запази в библиотеката“", "облак / вкъщи"} {

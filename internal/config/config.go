@@ -220,13 +220,9 @@ type Config struct {
 	// summaries of a turn after the history, for the prompt cache of the model servers (step 2.11,
 	// internal/agent/turn_context.go). Off by default.
 	ContextAfterHistoryEnabled bool
-	// ExplainDossierEnabled (EXPLAIN_DOSSIER_ENABLED) turns on the explanation from the library
-	// (step 2.8, internal/agent/explain.go): for "не разбирам X" / "обясни ми X" the code gathers
-	// the passages and the model writes the explanation from them. Off by default.
-	ExplainDossierEnabled bool
-	// ExplainLLM (EXPLAIN_LLM) says which model writes such an explanation: "local" or empty (the
-	// default) - the local model, even though it is a library question; "deepseek" - the paid one
-	// (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
+	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
+	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
+	// even though it is a library question; "deepseek" - the paid one (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
 	ExplainLLM string
 	// OracleToken is the bearer token the trading bot presents to POST
 	// /oracle/evaluate (ORACLE_TOKEN). Empty, or shorter than internal/oracle
@@ -474,7 +470,6 @@ func Load() *Config {
 		DiaryEnabled:               boolEnv("DIARY_ENABLED", false),
 		LeanPromptEnabled:          boolEnv("LEAN_PROMPT_ENABLED", false),
 		ContextAfterHistoryEnabled: boolEnv("CONTEXT_AFTER_HISTORY_ENABLED", false),
-		ExplainDossierEnabled:      boolEnv("EXPLAIN_DOSSIER_ENABLED", false),
 		ExplainLLM:                 strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
