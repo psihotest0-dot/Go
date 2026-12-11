@@ -119,6 +119,21 @@ var (
 	// are those of the person's own text.
 	lookupSourceWords = regexp.MustCompile(`(?i)(?:източни|сайт|(?:^|[^\p{L}])(?:sources?|websites?|sites?)(?:[^\p{L}]|$))`)
 
+	// lookupFromTexts: the answer says what it writes comes from the person's texts - "В
+	// документите има…", "Инфото извадих от документите…", "В „Factbook_europe.md“ има…", "в
+	// фактбуците" (the owner's Telegram, 2026-11-30: five answers so, with no tool called and no
+	// passage in the prompt; the last one said "Не съм търсила нищо сега — знам го от обучението
+	// си"). No verb of a look is in them, and "документ" is no word of lookupLibraryWords. Only the
+	// plural: "в документа няма ясни данни за сметка" (2026-12-05) is about the photo of a bill.
+	lookupFromTexts = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:` +
+		`(?:в|във|от|според|по)\s+(?:\p{L}+\s+){0,2}?(?:документите|фактбу\p{L}*|справочник\p{L}*|енциклопеди\p{L}*)|` +
+		`(?:в|във|от|според)\s+„[^“”"\n]{1,120}\.(?:md|pdf|txt|epub|docx?)[“”"]|` +
+		`(?:in|from|according\s+to)\s+(?:the\s+|your\s+)?(?:documents|factbooks?)` +
+		`)(?:[^\p{L}]|$)`)
+	// sentenceWithEnd is a sentence with the marks that end it, to tell a question. A mark with no
+	// space after it ends nothing: "„Factbook_europe.md“" is one name.
+	sentenceWithEnd = regexp.MustCompile(`(?:[^.!?\n]|[.!?][^\s.!?])+[.!?\n]*`)
+
 	// sentenceEnd splits an answer into sentences, roughly.
 	sentenceEnd = regexp.MustCompile(`[.!?\n]+`)
 
@@ -229,6 +244,27 @@ func lookupClaim(answer, message string) lookupPlace {
 	return ""
 }
 
+// claimsTheTexts tells whether the opening of an answer says that what it writes comes from the
+// person's documents (lookupFromTexts). Meant for a turn that called no tool and read no text: the
+// answer then can only be from what the model knows. An offer or a condition ("Ако искаш, ще
+// потърся в документите") and a question to the person ("Кой от документите ти … смяташ, че…?",
+// 2026-11-24) are no claim.
+func claimsTheTexts(answer string) bool {
+	answer = strings.TrimSpace(answer)
+	if r := []rune(answer); len(r) > maxLookupClaimRunes {
+		answer = string(r[:maxLookupClaimRunes])
+	}
+	for _, sentence := range sentenceWithEnd.FindAllString(answer, -1) {
+		if strings.Contains(sentence, "?") {
+			continue
+		}
+		if lookupFromTexts.MatchString(sentence) && !lookupCondition.MatchString(sentence) {
+			return true
+		}
+	}
+	return false
+}
+
 // claimsALook tells whether a sentence says the assistant looked, or will look now. offer: the
 // answer ends with a question, so a promise in it hands the turn back to the user.
 func claimsALook(sentence string, offer bool) bool {
@@ -283,6 +319,10 @@ func (o *Orchestrator) retryUnbackedLookup(
 	}
 	message := lastUserContent(messages)
 	place := lookupClaim(content, message)
+	if place == "" && len(turnFrom(ctx).externalSources()) == 0 && claimsTheTexts(content) {
+		// "В документите има…" and the turn read no text at all (2026-11-30).
+		place = lookupLibrary
+	}
 	if place == "" {
 		return content, executed, nil
 	}

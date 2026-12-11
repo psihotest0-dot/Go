@@ -76,6 +76,23 @@ var (
 	// quoteRequest: a verb that asks for the words of a text by itself.
 	quoteRequest = regexp.MustCompile(requestFiller + `(?:цитирай|цитирайте|quote|cite)(?:[^\p{L}]|$)`)
 
+	// informationVerb and informationWords: a request for what the texts hold about a subject that
+	// opens with no question word - "Изкарай ми инфо за Германия", "Изкарай ми от там цялата
+	// информация за България", "Изкарай ми някой интересен факт от фактбуците" (the owner's
+	// Telegram, 2026-11-30). The verb alone is not one ("кажи ми нещо хубаво", "изкарай ми
+	// файла"): only with a word for information.
+	informationVerb = regexp.MustCompile(requestFiller + `(?:` +
+		`кажи|кажете|изкарай|изкарайте|извади|извадете|дай|дайте|покажи|покажете|` +
+		`tell|give|show|get` +
+		`)(?:[^\p{L}]|$)`)
+	informationWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:` +
+		`инфо|информация|информацията|данни|данните|факт|факта|фактът|факти|фактите|подробности|подробностите|` +
+		`info|information|data|facts?|details` +
+		`)(?:[^\p{L}]|$)`)
+	// whatItSays: what a text says, anywhere in the message - "Добре, кажи ми България, какво
+	// пише там" (2026-11-30, answered with no search).
+	whatItSays = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:какво\s+(?:пише|се\s+казва|казва)\s+(?:там|в|във|за)|what\s+(?:does\s+it|do\s+they)\s+say)(?:[^\p{L}]|$)`)
+
 	// passageWords: a piece of a text or a book, as a whole word.
 	passageWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:` +
 		`абзац\p{L}*|откъс\p{L}*|цитат\p{L}*|пасаж\p{L}*|глав[аи]\p{L}*|страниц\p{L}*|книг\p{L}*|` +
@@ -125,6 +142,22 @@ func asksForKnowledge(message string) bool {
 	return knowledgeOpening.MatchString(message) && !conversationalWords.MatchString(message) && !currentAffairs.MatchString(message)
 }
 
+// asksForInformation tells whether a message asks for what the texts hold about a subject without
+// a question word in front: "Изкарай ми инфо за Германия", "Добре, кажи ми България, какво пише
+// там". On 2026-11-30 the model answered five such messages in a row from what it knew, each
+// answer saying "В документите има…", and in the end "Не съм търсила нищо сега — знам го от
+// обучението си". The same exclusions as asksForKnowledge: not about the two who talk, not news.
+func asksForInformation(message string) bool {
+	message = strings.TrimSpace(message)
+	if utf8.RuneCountInString(message) > maxKnowledgeQuestionRunes || len(strings.Fields(message)) < minKnowledgeQuestionWords {
+		return false
+	}
+	if shouldSkipRetrieval(message) || conversationalWords.MatchString(message) || currentAffairs.MatchString(message) {
+		return false
+	}
+	return whatItSays.MatchString(message) || informationVerb.MatchString(message) && informationWords.MatchString(message)
+}
+
 // forcedFirstTool names the tool the first round must call, or "" when the model
 // is left to choose. Work on every item of a set comes first and is a plan (the stub of the
 // plan is on offer only when the plan is on and the conversation has none in progress); a
@@ -154,7 +187,7 @@ func forcedFirstTool(tools []openai.Tool, message string) string {
 	// "Кажи ми според книгите…": the books are named as the source (attachment_force.go).
 	case asksByTheBooks(message) && onlyTool(tools, searchDocumentsTool) != nil:
 		return searchDocumentsTool
-	case (asksForKnowledge(message) || asksForPassage(message)) && onlyTool(tools, searchDocumentsTool) != nil:
+	case (asksForKnowledge(message) || asksForPassage(message) || asksForInformation(message)) && onlyTool(tools, searchDocumentsTool) != nil:
 		return searchDocumentsTool
 	}
 	return ""
