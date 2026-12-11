@@ -321,40 +321,36 @@ func run() error {
 		logger.Info("the reminders are on")
 	}
 
-	// The bills (package bills): off unless BILLS_ENABLED. A PDF or a picture of a bill is read by the
+	// The bills (package bills). A PDF or a picture of a bill is read by the
 	// local model (a bill holds an address and an account: never the paid one), checked against its
 	// text and kept after "да"; with the reminders on, its due day gets a reminder.
 	var billService *bills.Service
-	if cfg.BillsEnabled {
-		// The bills are mostly German: their scans are read with German first, when Tesseract has it
-		// (deu.traineddata); the library keeps Bulgarian and English.
-		billLangs := ingest.DefaultOCRLanguages
-		if ingest.OCRLanguagesInstalled(ctx, bills.OCRLanguages) {
-			billLangs = bills.OCRLanguages
-		}
-		billImages := ingest.NewImageOCRExtractor().WithLanguages(billLangs)
-		if cfg.PhotoOCREnabled {
-			// A photo from the phone is cleaned before it is read (ingest/photo_prep.go).
-			billImages = billImages.WithPhotoCleanup()
-			logger.Info("pictures of bills are read as phone photos of a page")
-		}
-		billService = bills.NewService(database, ingest.NewPDFExtractor().WithOCRLanguages(billLangs),
-			billImages, bills.NewExtractor(llmClient), reminderStore, reminderWake)
-		// The text of an upload that is no bill is attached to the conversation ("какво пише?").
-		billService.WithAttachments(func(ctx context.Context, userID uuid.UUID, session, name, text string) error {
-			_, err := attachmentService.Add(ctx, userID, session, name, text)
-			return err
-		})
-		orchestrator.WithBills(billService)
-		// The payments of the standing bills, a few days before each of their days (bills/standing.go).
-		loops.Go("the payments of the standing bills", "they wait for a restart", billService.RunStanding)
-		if cfg.BillsReportEnabled {
-			loops.Go("the monthly report of the bills", "it waits for a restart", func(ctx context.Context) {
-				billService.RunReports(ctx, orchestrator.NotifyOutside)
-			})
-		}
-		logger.Info("the bills are on", "reminders", reminderStore != nil, "ocr_languages", billLangs)
+	// The bills are mostly German: their scans are read with German first, when Tesseract has it
+	// (deu.traineddata); the library keeps Bulgarian and English.
+	billLangs := ingest.DefaultOCRLanguages
+	if ingest.OCRLanguagesInstalled(ctx, bills.OCRLanguages) {
+		billLangs = bills.OCRLanguages
 	}
+	billImages := ingest.NewImageOCRExtractor().WithLanguages(billLangs)
+	if cfg.PhotoOCREnabled {
+		// A photo from the phone is cleaned before it is read (ingest/photo_prep.go).
+		billImages = billImages.WithPhotoCleanup()
+		logger.Info("pictures of bills are read as phone photos of a page")
+	}
+	billService = bills.NewService(database, ingest.NewPDFExtractor().WithOCRLanguages(billLangs),
+		billImages, bills.NewExtractor(llmClient), reminderStore, reminderWake)
+	// The text of an upload that is no bill is attached to the conversation ("какво пише?").
+	billService.WithAttachments(func(ctx context.Context, userID uuid.UUID, session, name, text string) error {
+		_, err := attachmentService.Add(ctx, userID, session, name, text)
+		return err
+	})
+	orchestrator.WithBills(billService)
+	// The payments of the standing bills, a few days before each of their days (bills/standing.go).
+	loops.Go("the payments of the standing bills", "they wait for a restart", billService.RunStanding)
+	loops.Go("the monthly report of the bills", "it waits for a restart", func(ctx context.Context) {
+		billService.RunReports(ctx, orchestrator.NotifyOutside)
+	})
+	logger.Info("the bills are on", "reminders", reminderStore != nil, "ocr_languages", billLangs)
 
 	// The morning digest (P119.2, internal/digest): off unless DIGEST_ENABLED. The code decides whether
 	// the day has anything; the local model may only write the opening sentence.

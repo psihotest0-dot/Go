@@ -160,14 +160,6 @@ type Config struct {
 	// code with the date and kept after "да"; the server sends it to Telegram and into the
 	// conversation in its hour. Off by default.
 	RemindersEnabled bool
-	// BillsEnabled (BILLS_ENABLED) turns on the bills (package bills): POST /v1/bills and a document
-	// sent to the Telegram bot are read into a bill, said back and kept after "да", with a reminder
-	// of the due day when the reminders are on. Off by default.
-	BillsEnabled bool
-	// BillsReportEnabled (BILLS_REPORT_ENABLED) sends the monthly report of the bills after 09:00 on
-	// the 1st (the month before: total, by kind, the change, the unpaid ones) into the conversation and
-	// to Telegram. Needs BILLS_ENABLED. Off by default.
-	BillsReportEnabled bool
 	// DigestEnabled (DIGEST_ENABLED) sends the morning digest (P119.2, internal/digest) at DigestAt:
 	// the overdue bills and those due in the next days, the reminders of the day, the tasks the server
 	// walks - only on a day that has any, into the person's Telegram conversation. Needs
@@ -260,9 +252,7 @@ func (c *Config) Validate() (warnings []string, err error) {
 			warnings = append(warnings, name+" does nothing without "+otherName)
 		}
 	}
-	needs(c.BillsReportEnabled, "BILLS_REPORT_ENABLED", c.BillsEnabled, "BILLS_ENABLED")
 	needs(c.DigestEnabled, "DIGEST_ENABLED", c.RemindersEnabled, "REMINDERS_ENABLED")
-	needs(c.PhotoOCREnabled, "PHOTO_OCR_ENABLED", c.BillsEnabled, "BILLS_ENABLED")
 	if c.LLMBackgroundSlots > c.LLMSlots {
 		warnings = append(warnings, fmt.Sprintf("LLM_BACKGROUND_SLOTS=%d is more than LLM_SLOTS=%d: the background work gets all %d", c.LLMBackgroundSlots, c.LLMSlots, c.LLMSlots))
 	}
@@ -424,8 +414,6 @@ func Load() *Config {
 		WaybackEnabled:     boolEnv("WAYBACK_ENABLED", false),
 		TaskPlanEnabled:    boolEnv("TASK_PLAN_ENABLED", false),
 		RemindersEnabled:   boolEnv("REMINDERS_ENABLED", false),
-		BillsEnabled:       boolEnv("BILLS_ENABLED", false),
-		BillsReportEnabled: boolEnv("BILLS_REPORT_ENABLED", false),
 		DigestEnabled:      boolEnv("DIGEST_ENABLED", false),
 		DigestAt:           strings.TrimSpace(os.Getenv("DIGEST_AT")),
 		PhotoOCREnabled:    boolEnv("PHOTO_OCR_ENABLED", false),

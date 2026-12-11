@@ -23,7 +23,7 @@ import (
 // the person's conversation and to Telegram. A backend that was off on the 1st sends it when it
 // starts, up to the 7th: later than that the report is old news. On 2026-11-25 the owner kept the
 // first bill of October and the report of October came at once, 24 days late - on the 1st there had
-// been no bill to report, and nothing said that its day was over. Off unless BILLS_REPORT_ENABLED.
+// been no bill to report, and nothing said that its day was over. Always on since P129 (2026-12-11).
 
 const (
 	reportEvery  = 10 * time.Minute

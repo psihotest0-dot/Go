@@ -19,7 +19,7 @@ import (
 // keep it. The person's "да" in the chat keeps it, with the reminder of its due day; "не" drops
 // it; "платих …" marks a kept bill paid; a bill with no document that comes every month or year
 // ("запиши, че всеки месец на 5-ти плащам 20 € на …") is a standing bill, and "къде са сметките?"
-// is answered with the database they are in. The code answers all of it. Off unless BILLS_ENABLED.
+// is answered with the database they are in. The code answers all of it. Always on since P129 (2026-12-11).
 
 // billPaidWords: "платих тока", "преведох на зъболекаря", "платена е".
 var billPaidWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:платих|изплатих|преведох|платена\s+е|платено\s+е|i\s+paid)(?:[^\p{L}]|$)`)
