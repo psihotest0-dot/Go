@@ -62,7 +62,6 @@ func TestASwitchThatNeedsAnotherOneWarns(t *testing.T) {
 		mend  func(*Config)
 		words string
 	}{
-		{"digest", func(c *Config) { c.DigestEnabled = true }, func(c *Config) { c.RemindersEnabled = true }, "DIGEST_ENABLED does nothing without REMINDERS_ENABLED"},
 		{"slots", func(c *Config) { c.LLMBackgroundSlots = 3 }, func(c *Config) { c.LLMSlots = 3 }, "LLM_BACKGROUND_SLOTS=3 is more than LLM_SLOTS=2"},
 	}
 	for _, tc := range cases {

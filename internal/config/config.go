@@ -155,15 +155,9 @@ type Config struct {
 	// plan of a task with several steps, the server keeps it and checks that a step is done
 	// before it is marked so (package taskplan). Off by default: without it nothing changes.
 	TaskPlanEnabled bool
-	// RemindersEnabled (REMINDERS_ENABLED) turns on the reminders (plan item И8, package
-	// reminders): "напомни ми утре в 9 да платя тока" is read by the local model, said back by the
-	// code with the date and kept after "да"; the server sends it to Telegram and into the
-	// conversation in its hour. Off by default.
-	RemindersEnabled bool
 	// DigestEnabled (DIGEST_ENABLED) sends the morning digest (P119.2, internal/digest) at DigestAt:
 	// the overdue bills and those due in the next days, the reminders of the day, the tasks the server
-	// walks - only on a day that has any, into the person's Telegram conversation. Needs
-	// REMINDERS_ENABLED (it goes the way the reminders go). Off by default.
+	// walks - only on a day that has any, into the person's Telegram conversation. Off by default.
 	DigestEnabled bool
 	// DigestAt (DIGEST_AT, "HH:MM"; empty is 08:30) is the hour of the morning digest, on the clock of
 	// the reminders (digest.ParseAt).
@@ -225,8 +219,8 @@ type Config struct {
 // Validate checks the settings that must agree with each other, right after Load and before
 // anything starts (plan item P98). err holds every problem that stops the start, all of them at
 // once: an unknown model name, where a typo must not choose a model, and the paid model without its
-// key. warnings are the combinations that quietly do nothing: a switch that needs another one which
-// is off. Load has already warned about a single value it could not read.
+// key. warnings are the combinations that quietly do not work as written (more background slots
+// than slots). Load has already warned about a single value it could not read.
 func (c *Config) Validate() (warnings []string, err error) {
 	var problems []error
 	for _, setting := range []struct{ name, value string }{
@@ -247,12 +241,6 @@ func (c *Config) Validate() (warnings []string, err error) {
 		problems = append(problems, errors.New("PAID_LLM_ENABLED=true needs DEEPSEEK_API_KEY"))
 	}
 
-	needs := func(on bool, name string, other bool, otherName string) {
-		if on && !other {
-			warnings = append(warnings, name+" does nothing without "+otherName)
-		}
-	}
-	needs(c.DigestEnabled, "DIGEST_ENABLED", c.RemindersEnabled, "REMINDERS_ENABLED")
 	if c.LLMBackgroundSlots > c.LLMSlots {
 		warnings = append(warnings, fmt.Sprintf("LLM_BACKGROUND_SLOTS=%d is more than LLM_SLOTS=%d: the background work gets all %d", c.LLMBackgroundSlots, c.LLMSlots, c.LLMSlots))
 	}
@@ -413,7 +401,6 @@ func Load() *Config {
 		FilesDir:           filesDir(),
 		WaybackEnabled:     boolEnv("WAYBACK_ENABLED", false),
 		TaskPlanEnabled:    boolEnv("TASK_PLAN_ENABLED", false),
-		RemindersEnabled:   boolEnv("REMINDERS_ENABLED", false),
 		DigestEnabled:      boolEnv("DIGEST_ENABLED", false),
 		DigestAt:           strings.TrimSpace(os.Getenv("DIGEST_AT")),
 		PhotoOCREnabled:    boolEnv("PHOTO_OCR_ENABLED", false),

@@ -30,7 +30,7 @@ import (
 // sender (reminders.Runner) writes it into this conversation and sends it to Telegram in its hour.
 //
 // Before this, asked to remind, the chat model said "Ще ти напомням за тях, когато времето стане
-// подходящо" (2026-11-24, 18:41) - an ability it did not have. Off unless REMINDERS_ENABLED.
+// подходящо" (2026-11-24, 18:41) - an ability it did not have. Always on since P129 (2026-12-11).
 
 // ModeReminder is the button of the reminders: the message is a request for one, whatever it says.
 const ModeReminder = "reminder"

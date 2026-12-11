@@ -308,18 +308,16 @@ func run() error {
 		logger.Info("the server walks tasks over many documents itself")
 	}
 
-	// The reminders (package reminders): off unless REMINDERS_ENABLED. The local model reads a
+	// The reminders (package reminders). The local model reads a
 	// request; the sender writes a reminder into its conversation and sends it to Telegram.
 	var reminderStore *reminders.Store
 	var reminderWake func()
-	if cfg.RemindersEnabled {
-		reminderStore = reminders.NewStore(database)
-		reminderRunner := reminders.NewRunner(database, reminderStore, orchestrator.NotifyOutside)
-		reminderWake = reminderRunner.Wake
-		loops.Go("the sender of the reminders", "the reminders wait for a restart", reminderRunner.Run)
-		orchestrator.WithReminders(reminderStore, reminders.NewExtractor(llmClient), reminderRunner.Wake)
-		logger.Info("the reminders are on")
-	}
+	reminderStore = reminders.NewStore(database)
+	reminderRunner := reminders.NewRunner(database, reminderStore, orchestrator.NotifyOutside)
+	reminderWake = reminderRunner.Wake
+	loops.Go("the sender of the reminders", "the reminders wait for a restart", reminderRunner.Run)
+	orchestrator.WithReminders(reminderStore, reminders.NewExtractor(llmClient), reminderRunner.Wake)
+	logger.Info("the reminders are on")
 
 	// The bills (package bills). A PDF or a picture of a bill is read by the
 	// local model (a bill holds an address and an account: never the paid one), checked against its
@@ -354,7 +352,7 @@ func run() error {
 
 	// The morning digest (P119.2, internal/digest): off unless DIGEST_ENABLED. The code decides whether
 	// the day has anything; the local model may only write the opening sentence.
-	if cfg.DigestEnabled && cfg.RemindersEnabled {
+	if cfg.DigestEnabled {
 		if minute, err := digest.ParseAt(cfg.DigestAt); err != nil {
 			logger.Error("the morning digest stays off", "err", err)
 		} else {
