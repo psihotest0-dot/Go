@@ -26,12 +26,12 @@ func TestClosingNoteAsksForAQuestionOnEveryFourthReply(t *testing.T) {
 		if replies%4 == 3 {
 			want = closingNoteQuestion
 		}
-		assert.Equal(t, want, closingNoteFor(replies, "как си", false, 4), "after %d replies", replies)
+		assert.Equal(t, want, closingNoteFor(replies, "днес бях в планината", false, 4), "after %d replies", replies)
 	}
 	// Across 100 replies exactly a quarter end with a question.
 	questions := 0
 	for replies := int64(0); replies < 100; replies++ {
-		if closingNoteFor(replies, "как си", false, 4) == closingNoteQuestion {
+		if closingNoteFor(replies, "днес бях в планината", false, 4) == closingNoteQuestion {
 			questions++
 		}
 	}
@@ -40,13 +40,13 @@ func TestClosingNoteAsksForAQuestionOnEveryFourthReply(t *testing.T) {
 
 // The distance is a setting: every second reply, or no note at all.
 func TestClosingNoteFollowsTheDistanceOfTheSetting(t *testing.T) {
-	assert.Equal(t, closingNoteStatement, closingNoteFor(0, "как си", false, 2))
-	assert.Equal(t, closingNoteQuestion, closingNoteFor(1, "как си", false, 2))
-	assert.Equal(t, closingNoteStatement, closingNoteFor(2, "как си", false, 2))
-	assert.Equal(t, closingNoteQuestion, closingNoteFor(0, "как си", false, 1), "every reply")
+	assert.Equal(t, closingNoteStatement, closingNoteFor(0, "днес бях в планината", false, 2))
+	assert.Equal(t, closingNoteQuestion, closingNoteFor(1, "днес бях в планината", false, 2))
+	assert.Equal(t, closingNoteStatement, closingNoteFor(2, "днес бях в планината", false, 2))
+	assert.Equal(t, closingNoteQuestion, closingNoteFor(0, "днес бях в планината", false, 1), "every reply")
 	for replies := int64(0); replies < 8; replies++ {
-		assert.Empty(t, closingNoteFor(replies, "как си", false, 0), "0 puts the notes off")
-		assert.Empty(t, closingNoteFor(replies, "как си", false, -1), "a negative distance is no dose")
+		assert.Empty(t, closingNoteFor(replies, "днес бях в планината", false, 0), "0 puts the notes off")
+		assert.Empty(t, closingNoteFor(replies, "днес бях в планината", false, -1), "a negative distance is no dose")
 	}
 }
 
@@ -104,7 +104,7 @@ func TestPrepareTurnPutsTheNoteNextToTheLastMessageOnly(t *testing.T) {
 	storeReplies(t, e, "cn-first", 0, "здравей")
 	first, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "cn-first", Content: "здравей"}, false)
 	require.NoError(t, err)
-	assert.Equal(t, "здравей"+closingNoteStatement, lastMessage(t, first), "the first reply ends with a statement")
+	assert.Equal(t, "здравей"+closingNoteShort, lastMessage(t, first), "the first reply ends with a statement (a short one: a greeting is light talk)")
 
 	storeReplies(t, e, "cn-fourth", 3, "разкажи ми още")
 	fourth, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "cn-fourth", Content: "разкажи ми още"}, false)
@@ -288,7 +288,7 @@ func TestTheNoteCountsInTheHistoryBudget(t *testing.T) {
 }
 
 func TestWithoutClosingNoteGivesBackTheWordsOfThePerson(t *testing.T) {
-	for _, note := range []string{closingNoteQuestion, closingNoteStatement} {
+	for _, note := range []string{closingNoteQuestion, closingNoteStatement, closingNoteShortQuestion, closingNoteShort} {
 		assert.Equal(t, "имаш ли книгата", withoutClosingNote("имаш ли книгата"+note))
 		// a note of another kind that came after ours stays
 		assert.Equal(t, "изтрий файла\n\n"+removalNote, withoutClosingNote("изтрий файла"+note+"\n\n"+removalNote))

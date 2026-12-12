@@ -94,7 +94,7 @@ func (o *Orchestrator) withAnswerPlan(ctx context.Context, userID uuid.UUID, ses
 	turn := answerplan.Turn{
 		Text:        text,
 		Signals:     s,
-		AskQuestion: strings.Contains(content, closingNoteQuestion),
+		AskQuestion: strings.Contains(content, closingNoteQuestion) || strings.Contains(content, closingNoteShortQuestion),
 	}
 	// The cheap reasons first: most turns end here, without a query.
 	if reason := answerplan.SkipReason(text, s); reason != "" {

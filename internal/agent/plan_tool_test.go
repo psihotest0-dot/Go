@@ -475,7 +475,7 @@ func TestWithoutThePlanFeatureATurnIsAsItWas(t *testing.T) {
 	prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "p4", Content: "здравей"}, false)
 
 	require.NoError(t, err)
-	assert.Equal(t, "здравей"+closingNoteStatement, lastMessage(t, prep))
+	assert.Equal(t, "здравей"+closingNoteShort, lastMessage(t, prep))
 	assert.NotContains(t, toolNames(prep.tools), planStubTool)
 	assert.Zero(t, prep.turn.extraRounds())
 }
