@@ -1,0 +1,96 @@
+<#
+.SYNOPSIS
+Runs the backend and keeps it running (P150): builds main.exe from the current code, starts it,
+and after a crash builds and starts it again.
+
+.DESCRIPTION
+Started at logon by the shortcut "Lili backend" in the Startup folder
+(scripts\install-backend-autostart.ps1) and by scripts\restart-backend.ps1, in a window of its own
+titled "Lili backend". Before the first start it waits for PostgreSQL (Docker Desktop starts with
+Windows too, but later). It does not start a second backend: if port 8080 is taken it says by
+which process and ends.
+
+A crash (main.exe ends with a code other than 0) is followed by a new build and start after 15 s;
+after 5 crashes in 10 minutes it stops trying and waits for Enter, so a broken build or a bad .env
+does not loop forever. A failed build waits 60 s and tries again (the code may be fixed meanwhile).
+
+Stop: Ctrl+C in its window. The server stops gracefully and the window closes; that is a stop,
+not a crash, so nothing starts again. To restart with the newest code: scripts\restart-backend.ps1.
+
+.EXAMPLE
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-backend.ps1
+#>
+[CmdletBinding()]
+param(
+    [string]$ListenPort = "8080",
+    [string]$DatabasePort = "5432"
+)
+
+$ErrorActionPreference = "Stop"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Set-Location $repoRoot
+$Host.UI.RawUI.WindowTitle = "Lili backend"
+
+function Test-Port([string]$port) {
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $client.Connect("127.0.0.1", [int]$port)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $client.Close()
+    }
+}
+
+function Write-Line([string]$text) {
+    Write-Host ("{0:HH:mm:ss}  {1}" -f (Get-Date), $text)
+}
+
+$holder = Get-NetTCPConnection -LocalPort ([int]$ListenPort) -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($holder) {
+    $process = Get-Process -Id $holder.OwningProcess -ErrorAction SilentlyContinue
+    Write-Line "Port $ListenPort is already taken by $($process.ProcessName) (pid $($holder.OwningProcess)): a backend runs already. Not starting a second one."
+    Start-Sleep -Seconds 20
+    exit 0
+}
+
+$waited = 0
+while (-not (Test-Port $DatabasePort)) {
+    if ($waited % 60 -eq 0) {
+        Write-Line "Waiting for PostgreSQL on port $DatabasePort (is Docker Desktop running?) ..."
+    }
+    Start-Sleep -Seconds 5
+    $waited += 5
+}
+
+$crashes = New-Object System.Collections.Generic.List[datetime]
+while ($true) {
+    Write-Line "Building main.exe from the current code ..."
+    & go build -o main.exe .
+    if ($LASTEXITCODE -ne 0) {
+        Write-Line "go build failed (exit $LASTEXITCODE). Trying again in 60 s."
+        Start-Sleep -Seconds 60
+        continue
+    }
+
+    Write-Line "Starting the backend (log: backend.log). Ctrl+C here stops it."
+    & .\main.exe
+    $code = $LASTEXITCODE
+    if ($code -eq 0) {
+        Write-Line "The backend stopped (exit 0)."
+        break
+    }
+
+    $now = Get-Date
+    $crashes.Add($now)
+    $recent = @($crashes | Where-Object { $_ -gt $now.AddMinutes(-10) })
+    Write-Line "The backend ended with exit code $code ($($recent.Count) in the last 10 minutes)."
+    if ($recent.Count -ge 5) {
+        Write-Line "5 crashes in 10 minutes: not starting it again. Look at backend.log, then run scripts\restart-backend.ps1."
+        Read-Host "Press Enter to close this window"
+        exit 1
+    }
+    Write-Line "Starting it again in 15 s."
+    Start-Sleep -Seconds 15
+}
