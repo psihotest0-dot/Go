@@ -41,6 +41,10 @@ var (
 	// leaveItRunning: "Ще оставя кодовете да продължат работата си", "ще оставя процеса да върви",
 	// "Ще оставя всичко да се обработи спокойно до утре сутринта" (the live check, 17:40).
 	leaveItRunning = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+оставя\s+(?:\p{L}+\s+){0,2}(?:процес\p{L}*|код\p{L}*|систем\p{L}*|обработк\p{L}*|файлов\p{L}*|книг\p{L}*|библиотек\p{L}*|всичко)\s+да\s+(?:продълж|върв|работ|се\s+обработ|приключ)`)
+	// willWork and whileAway: work promised for a time after the answer - "ще ги обработвам спокойно до
+	// утре сутринта", "ще се погрижа за всичко до утре" (the live check, 17:55). Nothing runs then.
+	willWork  = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+(?:(?:ги|го|я|ти|се)\s+)?(?:обработвам|обработя|работя|чета|прочета|дистилирам|преглеждам|прегледам|погрижа|подготвя|подготвям|подредя|подреждам|оставам\s+[„"]?на\s+пост)(?:[^\p{L}]|$)`)
+	whileAway = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:до\s+утре|до\s+сутринта|през\s+нощта|цяла(?:та)?\s+нощ|тази\s+нощ|докато\s+(?:спиш|почиваш|те\s+няма|си\s+навън)|на\s+заден\s+план)(?:[^\p{L}]|$)`)
 	// tellLater: a promise to tell later how far it is - "Ще ти дам известие веднага, когато всичко
 	// приключи", "Утре ще ти кажа как върви всичко".
 	tellLaterVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+(?:ти\s+)?(?:кажа|съобщя|пиша|докладвам|известя|дам\s+(?:известие|знак|сигнал|актуализация)|пратя\s+(?:известие|съобщение))(?:[^\p{L}]|$)`)
@@ -78,7 +82,7 @@ func claimsBackgroundWork(answer string) bool {
 		case workMode.MatchString(s), leaveItRunning.MatchString(s):
 			return true
 		case able:
-		case startedWork.MatchString(s):
+		case startedWork.MatchString(s), willWork.MatchString(s) && whileAway.MatchString(s):
 			return true
 		case backgroundMarker.MatchString(s) && backgroundVerb.MatchString(s) && backgroundObject.MatchString(s) && !backgroundCondition.MatchString(s):
 			return true
