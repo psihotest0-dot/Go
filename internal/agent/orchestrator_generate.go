@@ -538,6 +538,8 @@ func (o *Orchestrator) runRounds(
 	turnFrom(ctx).forgetCalls()
 
 	var assistantContent strings.Builder
+	// The words of an earlier run of the rounds in the turn (before a retry) are not its answer.
+	turnFrom(ctx).noteLastWords("")
 	var executed []openai.ToolCall
 
 	// Two kinds of question are not left to the model's choice, which is not to look:
@@ -663,6 +665,7 @@ func (o *Orchestrator) runRounds(
 		}
 
 		if len(result.toolCalls) == 0 {
+			turnFrom(ctx).noteLastWords(result.content)
 			return assistantContent.String(), executed, nil
 		}
 
@@ -741,6 +744,7 @@ func (o *Orchestrator) runRounds(
 	// whole turn looked at it was all the user got (found 2026-12-03). Words in the last round
 	// are left alone, they may be the whole answer.
 	if lastRound != "" {
+		turnFrom(ctx).noteLastWords(lastRound)
 		return assistantContent.String(), executed, nil
 	}
 	say := func(text string) error {

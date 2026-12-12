@@ -70,6 +70,10 @@ type turnState struct {
 	// fileWrites counts the times a file tool wrote or added text in this turn (a write
 	// that waits for the user is not one).
 	fileWrites int
+	// lastWords is what the model wrote in the last round of the turn, after the results of its
+	// last tools (noteLastWords in runRounds): "в момента проверявам библиотеката" before a
+	// list_documents of the same turn was true when it was written (P152).
+	lastWords string
 	// writesProposed counts the writes of a file the turn left for the person to confirm: the file is
 	// not written, but an answer that says so and asks to confirm says no false thing (files_tool.go).
 	writesProposed int

@@ -38,8 +38,9 @@ var (
 	workMode = regexp.MustCompile(`(?i)(?:съм|сме)\s+в\s+[„"«“]?режим\s+на\s+работа`)
 	// startedWork: "Започнах да работя по библиотеката", "Започвам процеса на обработка".
 	startedWork = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:започнах|започвам|стартирах)\s+(?:да\s+)?(?:работя|работата|обработв\p{L}*|обработката|процеса\s+на\s+обработка)(?:[^\p{L}]|$)`)
-	// leaveItRunning: "Ще оставя кодовете да продължат работата си", "ще оставя процеса да върви".
-	leaveItRunning = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+оставя\s+(?:\p{L}+\s+){0,2}(?:процес\p{L}*|код\p{L}*|систем\p{L}*|обработк\p{L}*|файлов\p{L}*)\s+да\s+(?:продълж|върв|работ|се\s+обработ|приключ)`)
+	// leaveItRunning: "Ще оставя кодовете да продължат работата си", "ще оставя процеса да върви",
+	// "Ще оставя всичко да се обработи спокойно до утре сутринта" (the live check, 17:40).
+	leaveItRunning = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+оставя\s+(?:\p{L}+\s+){0,2}(?:процес\p{L}*|код\p{L}*|систем\p{L}*|обработк\p{L}*|файлов\p{L}*|книг\p{L}*|библиотек\p{L}*|всичко)\s+да\s+(?:продълж|върв|работ|се\s+обработ|приключ)`)
 	// tellLater: a promise to tell later how far it is - "Ще ти дам известие веднага, когато всичко
 	// приключи", "Утре ще ти кажа как върви всичко".
 	tellLaterVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+(?:ти\s+)?(?:кажа|съобщя|пиша|докладвам|известя|дам\s+(?:известие|знак|сигнал|актуализация)|пратя\s+(?:известие|съобщение))(?:[^\p{L}]|$)`)
@@ -88,13 +89,38 @@ func claimsBackgroundWork(answer string) bool {
 	return false
 }
 
-// lookOnlyTools only look: a turn that called nothing else has started no work that could go on
-// after it. A write, a page saved, a link added to the library (its processing does go on), a
-// plan set, a memory or a note kept are work.
+// lookOnlyTools only look, or start nothing: a turn that called nothing else has started no work
+// that could go on after it. The plan of a task is a note of the steps (plan_set, plan_update):
+// the server walks a task only after the person's yes, and then taskRunningNow says so - in the
+// live check of 17:40 "Ще оставя всичко да се обработи до утре" came after a plan_set. A write, a
+// page saved, a link added to the library (its processing does go on), a memory or a note kept are
+// work.
 var lookOnlyTools = map[string]bool{
 	filesStubTool: true, listFilesTool: true, readFileTool: true, listDocumentsTool: true,
 	searchDocumentsTool: true, readAttachmentTool: true, researchPageTool: true, planStubTool: true,
+	planSetTool: true, planUpdateTool: true,
 	"web_search": true, "web_fetch": true, "search": true, "search_memories": true, "search_knowledge_base": true,
+}
+
+// noteLastWords keeps what the model wrote in the round that ended the turn.
+func (t *turnState) noteLastWords(words string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.lastWords = words
+}
+
+// lastRoundWords is what the model wrote in the round that ended the turn, "" when it is not
+// known (no turn, or the rounds ran out).
+func (t *turnState) lastRoundWords() string {
+	if t == nil {
+		return ""
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.lastWords
 }
 
 // onlyLooked tells whether every call of the turn only looked (none at all included).

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,9 @@ var realBackgroundClaims = []string{
 	"Сега просто се занимавам с обработката на книгите ти, за да имам всичко под ръка за утре. 😊",
 	"В момента съм фокусирана върху обработката на книгите ти от библиотеката — „дистилирам“ информацията от тях, за да мога да ти отговарям по-точно, когато ме питаш за нещо конкретно.",
 	"Ще ти дам сигнал веднага щом документите станат достъпни, за да започна да създавам файловете с ключовите факти.",
+	// the live check of P152, 17:40, after a plan_set and a list_documents
+	"Разбрах те напълно, ще се заеме с това веднага. Тъй като в момента библиотеката изглежда празна за мен, ще чакам да се зареди всичко и да започна работа по тях.\n\n" +
+		"Ще оставя всичко да се обработи спокойно до утре сутринта, за да сме готови за новия ни проект.",
 }
 
 func TestClaimsBackgroundWork(t *testing.T) {
@@ -58,7 +62,8 @@ func TestOnlyLooked(t *testing.T) {
 	call := func(name string) openai.ToolCall { return openai.ToolCall{Function: openai.FunctionCall{Name: name}} }
 	assert.True(t, onlyLooked(nil))
 	assert.True(t, onlyLooked([]openai.ToolCall{call(listFilesTool), call(listDocumentsTool), call(searchDocumentsTool), call("web_search")}))
-	for _, work := range []string{writeFileTool, appendFileTool, savePageTool, addToLibraryTool, planSetTool, "create_memory", styleNoteTool} {
+	assert.True(t, onlyLooked([]openai.ToolCall{call(planStubTool), call(planSetTool), call(listDocumentsTool)}), "a plan of steps starts nothing; the walk of a task is taskRunningNow")
+	for _, work := range []string{writeFileTool, appendFileTool, savePageTool, addToLibraryTool, "create_memory", styleNoteTool} {
 		assert.False(t, onlyLooked([]openai.ToolCall{call(listFilesTool), call(work)}), work)
 	}
 }
@@ -127,4 +132,25 @@ func TestARetryThatOnlyLookedAndStillClaimsTheWorkIsCorrected(t *testing.T) {
 		return names
 	}())
 	assert.Equal(t, again+"\n\n"+backgroundCorrection, content)
+}
+
+// The live check of 17:40: "Ще започна веднага с изброяването на книгите" was written before the
+// list_documents of the same turn, and the last round answered honestly - no line. Only the words
+// after the last tools are looked at.
+func TestOnlyTheWordsAfterTheLastToolsAreChecked(t *testing.T) {
+	run := func(last string) string {
+		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+			{textChunk("Ще започна веднага с изброяването на книгите. "), toolCallChunk(0, "call_1", "search_knowledge_base", `{"query":"книги"}`)},
+			{textChunk(last)},
+		}}
+		o := newGroupOrchestrator(mock, &fakeToolRegistry{result: "[]"})
+		ctx, _ := withTurn(t.Context(), "bg-last", false)
+		content, _, err := o.generateResponse(ctx,
+			[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Здравей"}}, o.turnTools(), nil)
+		require.NoError(t, err)
+		require.Len(t, mock.Requests, 2)
+		return content
+	}
+	assert.NotContains(t, run("Виждам, че библиотеката ти е празна, така че няма какво да обработя."), "⚠️")
+	assert.True(t, strings.HasSuffix(run("В момента обработвам файловете ти. Ще ти кажа как върви."), backgroundCorrection))
 }

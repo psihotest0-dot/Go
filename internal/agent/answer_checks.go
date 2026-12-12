@@ -83,11 +83,17 @@ var answerChecks = []answerCheck{
 			if !onlyLooked(f.executed) || f.turn.taskRunningNow() {
 				return ""
 			}
-			if !promisesWork(f.content) && !promisesFile(f.content) && !claimsBackgroundWork(f.content) {
+			// The words after the last tools: "Проверявам библиотеката…" before a call of the same
+			// turn was true (the live check of 17:40, "Ще започна веднага с изброяването на книгите").
+			words := f.turn.lastRoundWords()
+			if strings.TrimSpace(words) == "" {
+				words = f.content
+			}
+			if !promisesWork(words) && !promisesFile(words) && !claimsBackgroundWork(words) {
 				return ""
 			}
 			// The library may be processed for hours: only words about it are let be then.
-			if backgroundObject.MatchString(f.content) && o.libraryBusy(ctx) {
+			if backgroundObject.MatchString(words) && o.libraryBusy(ctx) {
 				return ""
 			}
 			return backgroundCorrection
