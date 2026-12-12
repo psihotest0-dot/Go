@@ -188,6 +188,9 @@ func forcedFirstTool(tools []openai.Tool, message string) string {
 	switch {
 	case asksForManySteps(message) && onlyTool(tools, planStubTool) != nil:
 		return planStubTool
+	// "Запомни, че …": the memory is saved, not only promised (remember_force.go).
+	case asksToRemember(message) && onlyTool(tools, "create_memory") != nil:
+		return "create_memory"
 	// "Според документите и новините…": the books first, the internet in the round after (books_web.go).
 	case booksAndWebTurn(tools, message):
 		return searchDocumentsTool
