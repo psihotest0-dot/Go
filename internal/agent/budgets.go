@@ -76,7 +76,10 @@ const (
 	// budgets counted it 884 below 4 370. On 2026-12-11 (P129) the lean prompt became the only
 	// one: 4 370 - 884 = 3 486, the same slack. The tool that reads an attached file (255 more)
 	// is taken out only for a turn without a file, so it is not counted here.
-	fixedPromptTokens = 3486
+	// On 2026-12-12 the character of Lili changed (a romantic friend who does not talk of being an AI,
+	// the owner's choice after blind tests): the same method counts template 2 435 plus tool
+	// definitions 1 050 = 3 485 (3 347 before, +138). 3 625 keeps the same slack of about 140.
+	fixedPromptTokens = 3625
 
 	// toolFloorTokens is what the derived budgets leave free for tool results
 	// even when the conversation and the dynamic prompt are as large as they may

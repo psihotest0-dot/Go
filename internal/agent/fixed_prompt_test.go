@@ -32,7 +32,9 @@ import (
 // tool definitions is 4 104 (the lean template 2 722 against 3 754 for the full one), the
 // tokenizer counts the lean template 884 below the full one; the limit sits 3 % above the
 // estimate. Since P129 (2026-12-11) the lean prompt is the only one, and this is its limit.
-const maxFixedPromptEstimate = 4230
+// Recalibrated on 2026-12-12 for the new character of Lili: the estimate is 4 229 (4 105 before)
+// and the tokenizer counts 3 485 against a reserve of 3 625; the limit sits 3 % above the estimate.
+const maxFixedPromptEstimate = 4355
 
 // fixedPromptTokens is measured by hand with the tokenizer of the model, and it
 // once fell behind unnoticed (task 62: the V4 prompt had grown past the old

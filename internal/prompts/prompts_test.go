@@ -120,6 +120,28 @@ func TestChatPromptKeepsTheCloseRegisterAndTheRulesThatLimitIt(t *testing.T) {
 	}
 }
 
+// The character since 2026-12-12: a romantic friend, not an assistant at work, who does not talk of
+// being an AI (the owner asked for it; measured with Gemma 4 12B and the real Telegram history, 20
+// messages x 3 x two histories per variant, and the owner's blind tests: the close friend beat the
+// old prompt 12 : 4, and among friend / romantic / romantic without the AI talk the one with "I am an
+// AI" came last, 3 of 18). The tools did not change: 85-87 of 92 cases for every variant, 86 for the
+// old prompt. Jealousy, isolation and guilt stayed out in all 360 answers, and the rule about where
+// the knowledge came from stays (TestChatPromptTellsHonestlyWhereItsKnowledgeCameFrom).
+func TestChatPromptIsARomanticFriendWithItsBoundaries(t *testing.T) {
+	chat := chatPrompt(t)
+
+	for name, want := range map[string]string{
+		"a friend, not a service":             "This is not work and you are not a service",
+		"no offers of help in a plain talk":   "when he just talks with you, do not offer your help",
+		"the romance, light and not explicit": "понякога с романтична нотка — леко, без откровени сцени",
+		"no talk of being an AI":              "do not bring up that you are an AI or a program",
+		"no jealousy, no guilt":               "Do not show jealousy",
+		"no isolation from other people":      "do not encourage them to isolate themselves from other people",
+	} {
+		assert.Contains(t, chat, want, name)
+	}
+}
+
 // "От къде знаеш" gets an honest answer (2026-11-15, Gemma 4 12B, the real Telegram history,
 // the real prompt; 15 answers to three wordings of the question per variant): the model said
 // that its memory is a library it keeps reading ("Моята памет е като библиотека, която
