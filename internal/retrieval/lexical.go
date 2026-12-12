@@ -127,9 +127,18 @@ func lexGroup(text string) string {
 // lexicalQuery builds the to_tsquery text of the lexical half of the chunk
 // search: all the telling words of the question must be in the chunk, or all the
 // words of one of the concept themes. The themes (phrases the model recorded for
-// the concept summaries that matched) widen the search to what the question
-// leaves unsaid. It returns "" when there is nothing to look for; the query then
-// matches no chunk and only the vectors decide.
+// the concept summaries that matched) are a bridge between the scripts: they let a
+// Bulgarian question find an English book. It returns "" when there is nothing to
+// look for; the query then matches no chunk and only the vectors decide.
+//
+// Only the themes written in the other script than the question are used. A theme
+// in the question's own script adds nothing the question's words do not already
+// find, but it pulls in chunks that match only it, often off the subject. Measured
+// 2026-12-12 (P146, 212 files):
+//   - 23 advice questions: of the top 5, 62 slots matched only theme words; with
+//     other-script themes, 25.
+//   - 93 questions with a known book: the right book in the first 3/5/8 rose from
+//     75/81/84 to 78/84/85.
 //
 // Only letters and digits reach the result, so the text cannot add operators of
 // its own to the query.
@@ -144,10 +153,16 @@ func lexicalQuery(question string, themes []string) string {
 		}
 	}
 	add(question)
-	for i, theme := range themes {
-		if i >= lexMaxThemes {
+	questionCyrillic := queryIsCyrillic(question)
+	used := 0
+	for _, theme := range themes {
+		if used >= lexMaxThemes {
 			break
 		}
+		if queryIsCyrillic(theme) == questionCyrillic {
+			continue
+		}
+		used++
 		add(theme)
 	}
 	if len(groups) == 1 {

@@ -50,22 +50,34 @@ func TestLexicalQuery(t *testing.T) {
 			want:     "",
 		},
 		{
-			name:     "themes add alternatives",
+			name:     "themes in the other script add alternatives",
 			question: "лични финанси",
-			themes:   []string{"инвестиране в България", "и на"},
-			want:     "(личн:* & финан:*) | (инвестир:* & българ:*)",
+			themes:   []string{"investing in stocks", "of the"},
+			want:     "(личн:* & финан:*) | (invest:* & stoc:*)",
 		},
 		{
-			name:     "a theme equal to the question is not repeated",
+			name:     "themes in the question's own script are not used",
 			question: "лични финанси",
-			themes:   []string{"Лични финанси"},
-			want:     "личн:* & финан:*",
+			themes:   []string{"инвестиране в България", "personal budget", "самооценка"},
+			want:     "(личн:* & финан:*) | (person:* & budg:*)",
+		},
+		{
+			name:     "an English question takes the Bulgarian themes only",
+			question: "personal finance",
+			themes:   []string{"saving money", "лични финанси"},
+			want:     "(person:* & finan:*) | (личн:* & финан:*)",
+		},
+		{
+			name:     "the theme limit counts only the themes that are used",
+			question: "лични финанси",
+			themes:   []string{"а1 б2", "alpha", "в3", "bravo", "charlie", "delta", "echoes", "foxtrot"},
+			want:     "(личн:* & финан:*) | (alph:*) | (brav:*) | (charl:*) | (delt:*) | (echo:*)",
 		},
 		{
 			name:     "when the question says nothing the themes still search",
 			question: "а как така",
-			themes:   []string{"данъци"},
-			want:     "данъ:*",
+			themes:   []string{"taxes"},
+			want:     "taxe:*",
 		},
 	}
 	for _, tt := range tests {
