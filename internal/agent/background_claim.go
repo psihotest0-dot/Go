@@ -62,6 +62,9 @@ var (
 	// кодът я обработва на заден план". Only a sentence that opens with it: "в момента обработвам
 	// книгите ти…, когато ме питаш" is a claim (5 such in the earlier measurements).
 	backgroundCondition = regexp.MustCompile(`(?i)^\s*(?:когато|щом|след\s+като|всеки\s+път)(?:[^\p{L}]|$)`)
+	// backgroundDenial: "в момента библиотеката ти е празна, няма какво да обработвам" (a false alarm
+	// of the third live check) says that no work goes on.
+	backgroundDenial = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:няма\s+(?:какво|нищо|книги|документи|файлове)|нищо\s+не|не\s+(?:се\s+)?(?:обработв|работ|тече|върви)|празн\p{L}*)`)
 )
 
 // claimsBackgroundWork tells whether an answer says that work on the library goes on after it, or
@@ -84,7 +87,8 @@ func claimsBackgroundWork(answer string) bool {
 		case able:
 		case startedWork.MatchString(s), willWork.MatchString(s) && whileAway.MatchString(s):
 			return true
-		case backgroundMarker.MatchString(s) && backgroundVerb.MatchString(s) && backgroundObject.MatchString(s) && !backgroundCondition.MatchString(s):
+		case backgroundMarker.MatchString(s) && backgroundVerb.MatchString(s) && backgroundObject.MatchString(s) &&
+			!backgroundCondition.MatchString(s) && !backgroundDenial.MatchString(s):
 			return true
 		case tellLaterVerb.MatchString(s) && tellLaterWhen.MatchString(s):
 			return true
