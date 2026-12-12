@@ -73,6 +73,27 @@ var answerChecks = []answerCheck{
 		},
 	},
 	{
+		// Work said to go on after the answer, in any words, or a promise to tell later how far it
+		// is, after a turn that only looked (P152, background_claim.go): "в момента обработвам
+		// файловете" after a list_files of the retry, "кодът работи върху библиотеката" with no call.
+		// Not while the server walks a task or a file of the person is being processed.
+		name: "background", fileTools: true, op: "stall", result: "corrected",
+		logMsg: "the answer says work goes on after it and the turn only looked; a correction is added",
+		note: func(ctx context.Context, o *Orchestrator, f answerFacts) string {
+			if !onlyLooked(f.executed) || f.turn.taskRunningNow() {
+				return ""
+			}
+			if !promisesWork(f.content) && !promisesFile(f.content) && !claimsBackgroundWork(f.content) {
+				return ""
+			}
+			// The library may be processed for hours: only words about it are let be then.
+			if backgroundObject.MatchString(f.content) && o.libraryBusy(ctx) {
+				return ""
+			}
+			return backgroundCorrection
+		},
+	},
+	{
 		// A request to change a file, no tool called, and an answer that neither asks nor
 		// refuses: the retry could not be made, or made no call. Nothing was written.
 		name: "ignored", fileTools: true, op: "stall", result: "corrected",
