@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"go-monolith/internal/api"
 	"go-monolith/metrics"
@@ -36,12 +37,18 @@ type Handler struct {
 	// tokenDigest is the SHA-256 of the token: comparing digests takes the same time
 	// whatever the length of what the caller sent.
 	tokenDigest [sha256.Size]byte
+	// watch notes every call with the right token: the bot's health check pings every minute
+	// (bot.go, Р4).
+	watch *Watch
 }
 
 // NewHandler returns the handlers. token is ORACLE_TOKEN.
 func NewHandler(svc *Service, store Store, token string) *Handler {
-	return &Handler{svc: svc, store: store, tokenDigest: sha256.Sum256([]byte(token))}
+	return &Handler{svc: svc, store: store, tokenDigest: sha256.Sum256([]byte(token)), watch: &Watch{}}
 }
+
+// Watch is what knows when the bot last called.
+func (h *Handler) Watch() *Watch { return h.watch }
 
 // RegisterBotRoutes adds the routes the trading bot calls to mux. They sit outside the
 // user check (the caller is not a user of the chat) and carry their own token check.
@@ -69,6 +76,7 @@ func (h *Handler) bearer(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
+		h.watch.Seen(time.Now())
 		next.ServeHTTP(w, r)
 	})
 }

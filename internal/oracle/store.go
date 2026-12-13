@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"go-monolith/internal/db"
 )
@@ -87,6 +88,23 @@ func (s *DBStore) SaveServed(ctx context.Context, e Evaluation) (bool, error) {
 		return false, fmt.Errorf("save the served oracle evaluation: %w", err)
 	}
 	return n > 0, nil
+}
+
+// DaySummary counts the questions, the signals and their newest verdicts of [since, until), by
+// mode (bot.go).
+func (s *DBStore) DaySummary(ctx context.Context, since, until time.Time) ([]ModeDay, error) {
+	rows, err := s.q.OracleDaySummary(ctx, db.OracleDaySummaryParams{Since: since, Until: until})
+	if err != nil {
+		return nil, fmt.Errorf("count the oracle evaluations of a day: %w", err)
+	}
+	out := make([]ModeDay, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, ModeDay{
+			Mode: r.Mode, Questions: int(r.Questions), Signals: int(r.Signals),
+			Approve: int(r.Approve), Veto: int(r.Veto), Hold: int(r.Hold), Failed: int(r.Failed),
+		})
+	}
+	return out, nil
 }
 
 func (s *DBStore) List(ctx context.Context, f ListFilter) ([]Evaluation, error) {

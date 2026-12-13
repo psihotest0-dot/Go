@@ -211,3 +211,77 @@ func (q *Queries) ListOracleEvaluations(ctx context.Context, arg ListOracleEvalu
 	}
 	return items, nil
 }
+
+const oracleDaySummary = `-- name: OracleDaySummary :many
+WITH day AS (
+    SELECT id, signal_id, mode, status, verdict
+    FROM oracle_evaluations
+    WHERE created_at >= $1::timestamptz
+      AND created_at < $2::timestamptz
+      AND signal_version IS DISTINCT FROM 'oracle-probe'
+), newest AS (
+    SELECT DISTINCT ON (signal_id, mode) mode, status, verdict
+    FROM day
+    ORDER BY signal_id, mode, id DESC
+)
+SELECT newest.mode,
+       (SELECT count(*) FROM day WHERE day.mode = newest.mode)::int AS questions,
+       count(*)::int AS signals,
+       count(*) FILTER (WHERE newest.verdict = 'APPROVE')::int AS approve,
+       count(*) FILTER (WHERE newest.verdict = 'VETO')::int AS veto,
+       count(*) FILTER (WHERE newest.verdict = 'HOLD')::int AS hold,
+       count(*) FILTER (WHERE newest.status = 'failed')::int AS failed
+FROM newest
+GROUP BY newest.mode
+ORDER BY newest.mode
+`
+
+type OracleDaySummaryParams struct {
+	Since time.Time `json:"since"`
+	Until time.Time `json:"until"`
+}
+
+type OracleDaySummaryRow struct {
+	Mode      string `json:"mode"`
+	Questions int32  `json:"questions"`
+	Signals   int32  `json:"signals"`
+	Approve   int32  `json:"approve"`
+	Veto      int32  `json:"veto"`
+	Hold      int32  `json:"hold"`
+	Failed    int32  `json:"failed"`
+}
+
+// The counts of one stretch of time, by mode, for "какво прави ботът?" and the page of the state
+// (Р4, Ф8): the questions asked, the signals they were about and the newest answer of each signal
+// (a HOLD is asked again, so a signal can have many rows). The probes of the bot's own check
+// (signal_version 'oracle-probe') are no signals.
+func (q *Queries) OracleDaySummary(ctx context.Context, arg OracleDaySummaryParams) ([]OracleDaySummaryRow, error) {
+	rows, err := q.db.QueryContext(ctx, oracleDaySummary, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OracleDaySummaryRow{}
+	for rows.Next() {
+		var i OracleDaySummaryRow
+		if err := rows.Scan(
+			&i.Mode,
+			&i.Questions,
+			&i.Signals,
+			&i.Approve,
+			&i.Veto,
+			&i.Hold,
+			&i.Failed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

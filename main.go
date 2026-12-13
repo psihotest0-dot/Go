@@ -462,6 +462,9 @@ func run() error {
 	})
 	oracleHandler := oracle.NewHandler(oracleService, oracleStore, cfg.OracleToken)
 	oracleHandler.RegisterReadRoutes(protectedMux)
+	// What the trading bot does (Р4, Ф8): the page of the state and "какво прави ботът?".
+	tradingBot := oracle.NewBot(oracleStore, oracleHandler.Watch(), oracle.TokenUsable(cfg.OracleToken), started, reminders.Location())
+	orchestrator.WithBot(tradingBot)
 	switch {
 	case oracle.TokenUsable(cfg.OracleToken):
 		oracleHandler.RegisterBotRoutes(mux)
@@ -487,6 +490,7 @@ func run() error {
 		api.EmbedderCheck(embedder.CheckModel),
 		api.JobsCheck(database),
 		api.TelegramCheck(cfg.TelegramBotToken != ""),
+		tradingBot.Check(),
 		api.PaidCheck(paidSpent, cfg.PaidLLMDailyUSD),
 		api.BackupCheck(backupDir(), backupInterval(), reminders.Location(), time.Now),
 	).Register(protectedMux)

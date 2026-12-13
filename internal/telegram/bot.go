@@ -544,6 +544,9 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 		// Lili's diary (P112): the code answers the words (agent/diary_answer.go). Telegram offers
 		// only Latin commands; "/дневник" typed by hand comes as one too.
 		content = agent.DiaryQuestion
+	case "bot":
+		// What the trading bot does (Р4): the code answers the words (agent/bot_answer.go).
+		content = agent.BotQuestion
 	}
 	if m, ok := modeCommands[command]; ok {
 		if args == "" {

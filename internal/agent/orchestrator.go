@@ -97,6 +97,8 @@ type Orchestrator struct {
 	// diaryOn: the diary job writes new entries (DIARY_ENABLED, diary_answer.go); the entries
 	// there are read and used either way.
 	diaryOn bool
+	// bot answers "какво прави ботът?" (bot_answer.go, Р4); nil: the model answers.
+	bot BotReporter
 	// reminders: the reminders of the chat (reminder_answer.go); nil means off.
 	reminders *reminderDesk
 	// bills: the answers of the code about the bills (bill_answer.go); nil means off.

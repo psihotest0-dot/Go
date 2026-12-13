@@ -92,6 +92,11 @@ var codeAnswers = []codeAnswer{
 	{"memory_overview", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
 		return o.memoryOverviewAnswer(ctx, in.userID, in.message)
 	}},
+	// "Какво прави ботът?": when the trading bot last called and what the Oracle answered it
+	// (bot_answer.go, Р4).
+	{"bot", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
+		return o.botAnswerFor(ctx, in.message)
+	}},
 	// "Какво можеш?": what is on now, by the same road (help_answer.go).
 	{"help", func(o *Orchestrator, _ context.Context, in codeAnswerInput) string {
 		return o.helpAnswerFor(in.message)

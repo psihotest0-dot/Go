@@ -82,3 +82,15 @@ func TestTheDiaryCommandBecomesTheQuestionAboutHerDiary(t *testing.T) {
 		assert.Empty(t, r.Mode)
 	}
 }
+
+// /bot is the question the code answers about the trading bot (Р4).
+func TestTheBotCommandBecomesTheQuestionAboutTheTradingBot(t *testing.T) {
+	f := newFixture(1)
+	f.bot.handleMessage(context.Background(), privateMessage(1, "/bot"))
+
+	f.processor.mu.Lock()
+	defer f.processor.mu.Unlock()
+	require.Len(t, f.processor.reqs, 1)
+	assert.Equal(t, agent.BotQuestion, f.processor.reqs[0].Content)
+	assert.Empty(t, f.processor.reqs[0].Mode)
+}

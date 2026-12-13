@@ -120,6 +120,12 @@ func (o *Orchestrator) helpText() string {
 			"(във Flet: табът „Дневникът на Лили“; в Telegram: /diary)\n")
 	}
 
+	if o.bot != nil {
+		b.WriteString("\n🤖 Трейдинг ботът\n")
+		b.WriteString("• „Какво прави ботът?“ — кога се е обадил за последно и какво му е отговорил Оракулът " +
+			"(в Telegram: /bot; във Flet: табът „Състояние“)\n")
+	}
+
 	if o.reminders != nil {
 		b.WriteString("\n⏰ Напомняния (идват в Telegram и тук)\n")
 		b.WriteString("• „Напомни ми утре в 9 да платя тока“, „… след 20 минути …“, „… в петък в 18:30 …“ — казвам датата обратно, записвам след „да“\n")

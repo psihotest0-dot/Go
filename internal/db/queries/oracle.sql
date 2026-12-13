@@ -23,6 +23,33 @@ WHERE (sqlc.arg(symbol)::text = '' OR symbol = sqlc.arg(symbol))
 ORDER BY id DESC
 LIMIT sqlc.arg(row_limit)::int;
 
+-- The counts of one stretch of time, by mode, for "какво прави ботът?" and the page of the state
+-- (Р4, Ф8): the questions asked, the signals they were about and the newest answer of each signal
+-- (a HOLD is asked again, so a signal can have many rows). The probes of the bot's own check
+-- (signal_version 'oracle-probe') are no signals.
+-- name: OracleDaySummary :many
+WITH day AS (
+    SELECT id, signal_id, mode, status, verdict
+    FROM oracle_evaluations
+    WHERE created_at >= sqlc.arg(since)::timestamptz
+      AND created_at < sqlc.arg(until)::timestamptz
+      AND signal_version IS DISTINCT FROM 'oracle-probe'
+), newest AS (
+    SELECT DISTINCT ON (signal_id, mode) mode, status, verdict
+    FROM day
+    ORDER BY signal_id, mode, id DESC
+)
+SELECT newest.mode,
+       (SELECT count(*) FROM day WHERE day.mode = newest.mode)::int AS questions,
+       count(*)::int AS signals,
+       count(*) FILTER (WHERE newest.verdict = 'APPROVE')::int AS approve,
+       count(*) FILTER (WHERE newest.verdict = 'VETO')::int AS veto,
+       count(*) FILTER (WHERE newest.verdict = 'HOLD')::int AS hold,
+       count(*) FILTER (WHERE newest.status = 'failed')::int AS failed
+FROM newest
+GROUP BY newest.mode
+ORDER BY newest.mode;
+
 -- The light row of a call that did not reach the model (migration 33): the verdict of an
 -- earlier call, repeated to another caller. It is written only when the signal has no row
 -- in the mode of this call yet; the unique index on (signal_id, mode) of the served rows

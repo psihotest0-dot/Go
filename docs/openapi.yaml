@@ -528,6 +528,10 @@ paths:
         (one that does not answer is a problem of its own line). In order: the database,
         the local model (Lemonade's `/health`, else `/models`), the embedder, the background
         jobs (River: running, waiting, waiting for another try, given up in 24 h), Telegram,
+        the trading bot (Ф8: when it last called the Oracle with its token - its health check
+        pings `/oracle/ping` every minute, five minutes without a call is a problem; `off`
+        without a usable `ORACLE_TOKEN` - and the newest answer of the Oracle with the counts of
+        its day, the bot's own test questions left out; no trades),
         the paid model (spent today against the daily limit) and the newest automatic backup
         (`BACKUP_DIR/auto`, older than the interval and an hour is a problem). No address,
         key or path is said.
