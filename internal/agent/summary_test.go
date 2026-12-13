@@ -27,10 +27,13 @@ import (
 type summaryLLM struct {
 	*llm.MockLLM
 
-	mu         sync.Mutex
-	answer     string
-	err        error
-	gate       chan struct{} // when set, Chat waits for it to be closed
+	mu     sync.Mutex
+	answer string
+	err    error
+	gate   chan struct{} // when set, Chat waits for it to be closed
+	// respond, when set, answers instead of answer: by the instructions (the system
+	// message), so a pass and the fold of the summary can answer differently.
+	respond    func(system string) (string, openai.FinishReason)
 	prompts    []string
 	requests   []openai.ChatCompletionRequest
 	background []bool
@@ -57,11 +60,22 @@ func (s *summaryLLM) Chat(ctx context.Context, req openai.ChatCompletionRequest)
 		return openai.ChatCompletionResponse{}, failure
 	}
 	s.mu.Lock()
-	answer := s.answer
+	answer, respond := s.answer, s.respond
 	s.mu.Unlock()
+	finish := openai.FinishReasonStop
+	if respond != nil {
+		answer, finish = respond(req.Messages[0].Content)
+	}
 	return openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{
-		Message: openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: answer},
+		Message:      openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: answer},
+		FinishReason: finish,
 	}}}, nil
+}
+
+func (s *summaryLLM) setRespond(respond func(system string) (string, openai.FinishReason)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.respond = respond
 }
 
 func (s *summaryLLM) setGate(gate chan struct{}) {
@@ -269,7 +283,7 @@ func TestRollingSummaryContinuesWhereItStopped(t *testing.T) {
 	assert.NotContains(t, second, "[#40]")
 
 	row, _ := e.stored(t, e.userID, "sess")
-	assert.Equal(t, "резюме-две", row.Summary)
+	assert.Equal(t, "резюме-текст\nрезюме-две", row.Summary, "the pass writes only the new points and the code adds them")
 	requireSameInstant(t, e.at(39), row.CoveredUntilAt, "covered until")
 }
 
@@ -563,6 +577,137 @@ func TestRollingSummaryHidesThinkingFromTheStoredText(t *testing.T) {
 	row, ok := e.stored(t, e.userID, "sess")
 	require.True(t, ok)
 	assert.Equal(t, "потребителят обича чай", row.Summary)
+}
+
+// storeSummary puts a summary of points in place, covering the messages up to #upTo.
+func (e *summaryEnv) storeSummary(t *testing.T, session string, points []string, upTo int) {
+	t.Helper()
+	require.NoError(t, e.db.Queries.UpsertSessionSummary(e.ctx, db.UpsertSessionSummaryParams{
+		UserID:                e.userID,
+		SessionID:             session,
+		Summary:               strings.Join(points, "\n"),
+		CoveredUntilMessageID: e.messageID(t, session, upTo),
+		CoveredUntilAt:        e.at(upTo),
+	}))
+}
+
+// fullSummary is 30 points of about 150 bytes: over maxSummaryTokens together.
+func fullSummary() []string {
+	points := make([]string, 30)
+	for i := range points {
+		points[i] = fmt.Sprintf("точка-%02d %s", i, strings.Repeat("я", 70))
+	}
+	return points
+}
+
+// foldOr answers the fold of the summary with fold and a pass with "нова-точка".
+func foldOr(fold string, finish openai.FinishReason) func(string) (string, openai.FinishReason) {
+	return func(system string) (string, openai.FinishReason) {
+		if strings.Contains(system, "Съкрати") {
+			return fold, finish
+		}
+		return "нова-точка", openai.FinishReasonStop
+	}
+}
+
+// TestACutPassIsNotStored: on 2026-12-13 the live summaries of long conversations ended
+// mid-word - the rewrite hit its answer limit on every pass and was stored as covering
+// the messages, so nothing new got in any more.
+func TestACutPassIsNotStored(t *testing.T) {
+	e := newSummaryEnv(t)
+	e.addMessages(t, e.userID, "sess", 0, 20)
+	e.model.setRespond(func(string) (string, openai.FinishReason) {
+		return "отрязано по сре", openai.FinishReasonLength
+	})
+
+	e.summarise("sess", e.at(10))
+
+	_, ok := e.stored(t, e.userID, "sess")
+	assert.False(t, ok, "a cut answer is not stored")
+
+	e.model.setRespond(nil)
+	e.summarise("sess", e.at(10))
+	require.Equal(t, 2, e.model.calls())
+	assert.Contains(t, e.model.prompt(1), "[#0]", "the messages stay pending and the next pass reads them again")
+	row, ok := e.stored(t, e.userID, "sess")
+	require.True(t, ok)
+	assert.Equal(t, "резюме-текст", row.Summary)
+}
+
+func TestNothingNewKeepsTheSummaryAndMovesOn(t *testing.T) {
+	e := newSummaryEnv(t)
+	e.addMessages(t, e.userID, "sess", 0, 40)
+	e.summarise("sess", e.at(30))
+
+	e.addMessages(t, e.userID, "sess", 40, 50)
+	e.model.setFailure(nil, " - ")
+	e.summarise("sess", e.at(40))
+
+	row, ok := e.stored(t, e.userID, "sess")
+	require.True(t, ok)
+	assert.Equal(t, "резюме-текст", row.Summary, "a pass with nothing new adds nothing")
+	requireSameInstant(t, e.at(39), row.CoveredUntilAt, "and the messages count as read")
+}
+
+// TestAFullSummaryFoldsItsOlderPoints: over the cap the older two thirds are folded by the
+// model and the newest third stays word for word.
+func TestAFullSummaryFoldsItsOlderPoints(t *testing.T) {
+	e := newSummaryEnv(t)
+	e.addMessages(t, e.userID, "sess", 0, 40)
+	e.storeSummary(t, "sess", fullSummary(), 29)
+	e.model.setRespond(foldOr("сгъстено-старо", openai.FinishReasonStop))
+
+	e.summarise("sess", e.at(40))
+
+	require.Equal(t, 2, e.model.calls(), "a pass and a fold")
+	fold := e.model.prompt(1)
+	assert.Contains(t, fold, "точка-00")
+	assert.Contains(t, fold, "точка-19")
+	assert.NotContains(t, fold, "точка-20", "the newest third is not folded")
+	assert.NotContains(t, fold, "нова-точка")
+
+	row, _ := e.stored(t, e.userID, "sess")
+	points := summaryPoints(row.Summary)
+	require.Len(t, points, 12)
+	assert.Equal(t, "сгъстено-старо", points[0])
+	assert.Equal(t, fullSummary()[20:], points[1:11], "the newest third word for word")
+	assert.Equal(t, "нова-точка", points[11])
+	assert.LessOrEqual(t, estimateTokens(row.Summary), maxSummaryTokens)
+	requireSameInstant(t, e.at(39), row.CoveredUntilAt, "covered until")
+}
+
+// TestAFoldThatDoesNotHelpDropsTheOldestPoints: the new points must always fit.
+func TestAFoldThatDoesNotHelpDropsTheOldestPoints(t *testing.T) {
+	for name, respond := range map[string]func(string) (string, openai.FinishReason){
+		"cut":      foldOr("сгъстено", openai.FinishReasonLength),
+		"longer":   foldOr(strings.Repeat("дълго ", 600), openai.FinishReasonStop),
+		"empty":    foldOr("  ", openai.FinishReasonStop),
+		"no fold":  foldOr("-", openai.FinishReasonStop),
+		"too long": foldOr(strings.Join(fullSummary()[:20], "\n")+"\nи още", openai.FinishReasonStop),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newSummaryEnv(t)
+			e.addMessages(t, e.userID, "sess", 0, 40)
+			e.storeSummary(t, "sess", fullSummary(), 29)
+			e.model.setRespond(respond)
+
+			e.summarise("sess", e.at(40))
+
+			row, _ := e.stored(t, e.userID, "sess")
+			points := summaryPoints(row.Summary)
+			assert.LessOrEqual(t, estimateTokens(row.Summary), maxSummaryTokens)
+			assert.Equal(t, "нова-точка", points[len(points)-1], "the new point is in")
+			assert.Equal(t, fullSummary()[29], points[len(points)-2], "the newest old points stay")
+			assert.NotContains(t, row.Summary, "точка-00", "the oldest went")
+			assert.NotContains(t, row.Summary, "сгъстено")
+			assert.NotContains(t, row.Summary, "дълго")
+			// Only as many as needed went: one more old point would not fit.
+			gone := len(fullSummary()) - (len(points) - 1)
+			assert.Equal(t, fullSummary()[gone:], points[:len(points)-1])
+			withOneMore := strings.Join(append(fullSummary()[gone-1:], "нова-точка"), "\n")
+			assert.Greater(t, estimateTokens(withOneMore), maxSummaryTokens)
+		})
+	}
 }
 
 func TestRollingSummaryIsScopedPerUser(t *testing.T) {

@@ -426,6 +426,15 @@ var (
 		Help: "Messages read for the books of the conversation by result (added, no, empty, error).",
 	}, []string{"event"})
 
+	// RollingSummary counts the passes of the conversation's rolling summary by result: stored (the
+	// new points added), nothing_new (the model found nothing to keep; the messages count as read),
+	// cut (the answer hit its limit: not stored, the messages stay pending), empty, error,
+	// compressed (the older points were folded), dropped (the oldest points were cut to keep the cap).
+	RollingSummary = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "rolling_summary_total",
+		Help: "Passes of the rolling summary by result (stored, nothing_new, cut, empty, error, compressed, dropped).",
+	}, []string{"event"})
+
 	// Bills counts the bills read from documents by event: proposed, kept, reminder (a reminder of
 	// its due day was kept), declined, paid, same_file, unsupported, unread, no_text, not_a_bill,
 	// amount_missing, extract_failed, dropped_<date> (a date the model gave that the text does not hold).

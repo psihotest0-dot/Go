@@ -15,6 +15,7 @@ import (
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/prompts"
+	"go-monolith/metrics"
 )
 
 // The rolling summary is a digest of the messages that no longer fit into the
@@ -38,8 +39,8 @@ const (
 	summaryTimeout = 2 * time.Minute
 	// summarySaveTimeout bounds the database write that follows it.
 	summarySaveTimeout = 10 * time.Second
-	// maxSummaryTokens caps the retained summary so a runaway model response
-	// cannot grow the system prompt past the context window.
+	// maxSummaryTokens caps the retained summary so it cannot grow the system prompt
+	// past the context window: over it the older points are folded (compactSummary).
 	maxSummaryTokens = 1000
 	// maxSummaryAnswerTokens is the answer limit of the summarising request.
 	maxSummaryAnswerTokens = 600
@@ -221,9 +222,15 @@ func (o *Orchestrator) WaitForSummaries(timeout time.Duration) bool {
 	}
 }
 
-// generateSummary folds the pending messages into the previous summary and
-// stores the result. It runs in a detached goroutine, so it must never panic and
-// must always clear the in-flight marker.
+// generateSummary adds the points of the pending messages to the previous summary and
+// stores the result. The model writes only the new points and the code appends them:
+// until 2026-12-13 the model rewrote the whole summary on every pass, and on a long
+// conversation that rewrite hit its answer limit after ~10 passes, was cut mid-word on
+// every pass after that and took nothing new in, while the messages were recorded as
+// covered (measurements\stm_2026-12-13: pass 30 the same as pass 10 at 98 %; the rewrite
+// also dropped numbers and names). Over maxSummaryTokens the older points are folded
+// (compactSummary). It runs in a detached goroutine, so it must never panic and must
+// always clear the in-flight marker.
 func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key string, userID uuid.UUID, sessionID, previous string, pending []db.Message) {
 	defer o.summaryWG.Done()
 	defer o.summaryRuns.end(key)
@@ -264,39 +271,39 @@ func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key s
 		return
 	}
 
-	// Background: the summary must not take a model slot from a chat turn.
-	sumCtx, sumCancel := context.WithTimeout(llm.WithBackground(context.Background()), summaryTimeout)
-	defer sumCancel()
-
-	resp, err := o.llmClient.Chat(sumCtx, openai.ChatCompletionRequest{
-		// The instructions are a system message and the conversation to digest is
-		// the user message (a chat template needs a user turn to answer).
-		Messages: []openai.ChatCompletionMessage{
-			{Role: openai.ChatMessageRoleSystem, Content: summaryInstructions},
-			{Role: openai.ChatMessageRoleUser, Content: summaryInput},
-		},
-		//lint:ignore SA1019 llama-server and DeepSeek read max_tokens; max_completion_tokens is OpenAI's own name.
-		MaxTokens: maxSummaryAnswerTokens,
-		// The digest is a plain rewrite. Thinking would spend the whole answer
-		// limit on reasoning and leave the summary empty.
-		ChatTemplateKwargs: map[string]any{"enable_thinking": false},
-		Temperature:        0.3,
-	})
+	answer, finish, err := o.summaryCall(summaryInstructions, summaryInput)
 	if err != nil {
+		metrics.RollingSummary.WithLabelValues(summaryError).Inc()
 		slog.Error("failed to generate rolling summary", "err", err, "session_id", sessionID)
 		return
 	}
-	if len(resp.Choices) == 0 {
-		slog.Error("rolling summary response contained no choices", "session_id", sessionID)
+	if finish == openai.FinishReasonLength {
+		// A cut answer would be stored as if it covered the messages, and what it lost
+		// would be lost for good (2026-12-13: the old full rewrite hit its limit on every
+		// pass of a long conversation and froze). They stay pending and are tried again.
+		metrics.RollingSummary.WithLabelValues(summaryCut).Inc()
+		slog.Warn("rolling summary pass was cut by its answer limit; the messages stay pending", "session_id", sessionID)
 		return
 	}
-
-	summary := truncateTokens(sanitizeAssistantText(resp.Choices[0].Message.Content), maxSummaryTokens)
-	if summary == "" {
+	answer = sanitizeAssistantText(answer)
+	if answer == "" {
 		// Marking the messages as covered by an empty summary would lose them.
+		metrics.RollingSummary.WithLabelValues(summaryEmpty).Inc()
 		slog.Error("rolling summary came back empty; the messages stay pending", "session_id", sessionID)
 		return
 	}
+
+	points := summaryPoints(answer)
+	event := summaryStored
+	if len(points) == 0 {
+		// The model said there is nothing new to keep: the messages count as read.
+		event = summaryNothingNew
+	}
+	summary := strings.Join(append(summaryPoints(previous), points...), "\n")
+	if estimateTokens(summary) > maxSummaryTokens {
+		summary = o.compactSummary(templates, sessionID, summary)
+	}
+	metrics.RollingSummary.WithLabelValues(event).Inc()
 
 	last := pending[included-1]
 	saveCtx, saveCancel := context.WithTimeout(context.Background(), summarySaveTimeout)
@@ -312,7 +319,98 @@ func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key s
 		return
 	}
 
-	slog.Info("rolling summary updated", "session_id", sessionID, "messages_covered", included)
+	slog.Info("rolling summary updated", "session_id", sessionID, "messages_covered", included, "result", event, "new_points", len(points))
+}
+
+// Events of metrics.RollingSummary.
+const (
+	summaryStored     = "stored"
+	summaryNothingNew = "nothing_new"
+	summaryCut        = "cut"
+	summaryEmpty      = "empty"
+	summaryError      = "error"
+	summaryCompressed = "compressed"
+	summaryDropped    = "dropped"
+)
+
+// summaryCall is one request of a summary pass, as background work without thinking:
+// the instructions are a system message and the text the user message (a chat template
+// needs a user turn to answer).
+func (o *Orchestrator) summaryCall(instructions, input string) (string, openai.FinishReason, error) {
+	// Background: the summary must not take a model slot from a chat turn.
+	ctx, cancel := context.WithTimeout(llm.WithBackground(context.Background()), summaryTimeout)
+	defer cancel()
+
+	resp, err := o.llmClient.Chat(ctx, openai.ChatCompletionRequest{
+		Messages: []openai.ChatCompletionMessage{
+			{Role: openai.ChatMessageRoleSystem, Content: instructions},
+			{Role: openai.ChatMessageRoleUser, Content: input},
+		},
+		//lint:ignore SA1019 llama-server and DeepSeek read max_tokens; max_completion_tokens is OpenAI's own name.
+		MaxTokens: maxSummaryAnswerTokens,
+		// Thinking would spend the whole answer limit on reasoning and leave the summary empty.
+		ChatTemplateKwargs: map[string]any{"enable_thinking": false},
+		Temperature:        0.3,
+	})
+	if err != nil {
+		return "", "", err
+	}
+	if len(resp.Choices) == 0 {
+		return "", "", errors.New("the response contained no choices")
+	}
+	return resp.Choices[0].Message.Content, resp.Choices[0].FinishReason, nil
+}
+
+// summaryPoints are the lines of a summary or of a pass's answer, without the empty ones
+// and without the lone dash the pass writes when there is nothing new.
+func summaryPoints(text string) []string {
+	var points []string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || line == "-" || line == "—" {
+			continue
+		}
+		points = append(points, line)
+	}
+	return points
+}
+
+// compactSummary brings a summary over maxSummaryTokens back under it. The model folds
+// the older two thirds of the points into about a third of their size and the newest
+// third stays word for word, which leaves room for a few passes: every fold loses a
+// little, so fewer folds keep a fact longer (2026-12-13, measurements\stm_2026-12-13: the
+// older half folded on every pass kept the planted facts 5-10 passes, the two thirds
+// 5-20). If the fold fails or does not shrink them, the points stay as they are; then,
+// in both cases, the oldest points go until the rest fits, so the new ones always do.
+func (o *Orchestrator) compactSummary(templates *prompts.TemplateManager, sessionID, summary string) string {
+	points := summaryPoints(summary)
+	older := max(1, len(points)*2/3)
+	head := points[:older]
+	instructions, err := templates.Render("rolling_summary_compress.tmpl", nil)
+	if err == nil {
+		var short string
+		var finish openai.FinishReason
+		short, finish, err = o.summaryCall(instructions, strings.Join(head, "\n"))
+		folded := summaryPoints(sanitizeAssistantText(short))
+		switch {
+		case err != nil:
+			slog.Error("failed to fold the rolling summary", "err", err, "session_id", sessionID)
+		case finish != openai.FinishReasonLength && len(folded) > 0 &&
+			len(strings.Join(folded, "\n")) < len(strings.Join(head, "\n")):
+			head = folded
+			metrics.RollingSummary.WithLabelValues(summaryCompressed).Inc()
+		}
+	} else {
+		slog.Error("failed to render the rolling summary fold prompt", "err", err)
+	}
+
+	kept := append(head[:len(head):len(head)], points[older:]...)
+	for len(kept) > 1 && estimateTokens(strings.Join(kept, "\n")) > maxSummaryTokens {
+		kept = kept[1:]
+		metrics.RollingSummary.WithLabelValues(summaryDropped).Inc()
+	}
+	// One point longer than the whole cap (a summary of the old kind, in one paragraph).
+	return truncateTokens(strings.Join(kept, "\n"), maxSummaryTokens)
 }
 
 // summaryInputText flattens messages into a bounded transcript so a single huge
