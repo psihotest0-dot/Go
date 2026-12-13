@@ -58,6 +58,9 @@ type turnKey struct{}
 // happening, which untrusted text it has read, and the proposals it made.
 type turnState struct {
 	sessionID string
+	// conversation are the lines of the conversation outside the window: the points of its
+	// summary and the messages that left the window (conversation_recall.go).
+	conversation []string
 
 	mu        sync.Mutex
 	external  []string

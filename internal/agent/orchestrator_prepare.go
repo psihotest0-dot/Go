@@ -218,6 +218,8 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// the window does not use (summary.go, withGap).
 	summary, gap := o.summaryAndGap(ctx, userID, req.SessionID, chatCtx.windowStart(len(history)))
 	chatCtx.RollingSum = withGap(summary, gap, historyTokens-historyTokensOf(history))
+	// search_memories looks there too: an empty search outweighed the summary in the prompt.
+	turn.setConversation(conversationLines(summary, gap))
 
 	// The memories and the summaries of the turn after the history, for the prompt cache
 	// (turn_context.go). The pruned history ends with the person's message as the full one does.

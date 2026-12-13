@@ -126,7 +126,12 @@ func toolLogLine(tool string, args map[string]interface{}, res interface{}, size
 		}
 		return fmt.Sprintf("search_documents %q: %d passages", toolLogArg(args, "query", "text"), resultCount(res, "results"))
 	case "search_memories":
-		return fmt.Sprintf("search_memories %q: %d memories", toolLogArg(args, "query"), resultCount(res, "results"))
+		said := conversationRecallCount(res)
+		line := fmt.Sprintf("search_memories %q: %d memories", toolLogArg(args, "query"), resultCount(res, "results")-said)
+		if said > 0 {
+			line += fmt.Sprintf(", %d lines of this conversation", said)
+		}
+		return line
 	case listDocumentsTool:
 		return fmt.Sprintf("list_documents: %d files", resultCount(res, "count"))
 	case listFilesTool:

@@ -537,6 +537,14 @@ func (r *DefaultToolRegistry) executeSearchMemories(ctx context.Context, userID 
 			"score":   res.Score,
 		})
 	}
+	// What was said earlier in this conversation, outside the window: an empty search made
+	// the model deny a fact its own summary held (conversation_recall.go).
+	for _, line := range turnFrom(ctx).conversationRecall(query) {
+		formattedResults = append(formattedResults, map[string]interface{}{
+			"content": line,
+			"source":  conversationRecallSource,
+		})
+	}
 
 	return map[string]interface{}{
 		"status":  "success",
