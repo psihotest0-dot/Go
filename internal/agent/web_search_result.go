@@ -22,7 +22,11 @@ const (
 	maxWebSearchResults = 6
 	// maxWebSearchTitleRunes and maxWebSearchTextRunes bound the title and the text of a result.
 	maxWebSearchTitleRunes = 100
-	maxWebSearchTextRunes  = 500
+	// 500 until 2026-12-13. The summaries of the search are 1 000-4 000 characters and the
+	// results after the sixth are weaker, often in other languages (measurements\websearch_2026-11-22),
+	// so the room the tool results got then (5 500 tokens instead of 4 000) goes to more text of
+	// the first six, not to more results.
+	maxWebSearchTextRunes = 900
 	// webSearchDateLen keeps the day of a date ("2026-11-11T16:00:00+00:00" -> "2026-11-11").
 	webSearchDateLen = len("2006-01-02")
 )

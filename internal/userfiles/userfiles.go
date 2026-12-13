@@ -46,9 +46,10 @@ const (
 	// DefaultMaxPageBytes is the largest text of a page the server saves whole (CreatePage): as
 	// large as the folder may be.
 	DefaultMaxPageBytes = 20 << 20
-	// DefaultMaxReadBytes is how much of a file one Read returns: about 800 tokens of
-	// Bulgarian text, so that reading does not eat the room of the answer.
-	DefaultMaxReadBytes = 4000
+	// DefaultMaxReadBytes is how much of a file one Read returns: about 1 600 tokens of
+	// Bulgarian text, so that reading does not eat the room of the answer (4 000 until
+	// 2026-12-13, when the tool results of a round got 5 500 tokens instead of 4 000).
+	DefaultMaxReadBytes = 8000
 	// DefaultReadLines is how many lines one Read returns when the caller does not say.
 	DefaultReadLines = 200
 

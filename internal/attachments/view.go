@@ -12,9 +12,11 @@ const (
 	// returns by default and at most.
 	DefaultReadLines = 200
 	MaxReadLines     = 400
-	// MaxReadBytes caps one reading by size too, about 3 000 tokens of code: the
-	// results of a round of tool calls share a budget of 4 000.
-	MaxReadBytes = 9000
+	// MaxReadBytes caps one reading by size too, about 4 300 tokens of code: the
+	// results of a round of tool calls share a budget of 5 500 (LLM_TOOL_RESULT_TOKENS since
+	// 2026-12-13; it was 4 000 and this 9 000, and on 2026-11-29 a file of 501 lines could not be
+	// read whole in a turn). With a smaller budget a reading is cut at a line (fitAttachmentRead).
+	MaxReadBytes = 13000
 
 	lineCutMarker = " [line cut]"
 )
