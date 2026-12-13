@@ -216,6 +216,15 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 
 **Сам при влизане и след срив (П150, 2026-12-12).** `scripts\run-backend.ps1` чака PostgreSQL, билдва `main.exe` от текущия код, пуска го в прозорец „Lili backend“ и ако падне (код, различен от 0) — билдва и пуска наново след 15 s; след 5 срива за 10 минути спира и чака Enter. Ctrl+C в този прозорец е спиране, не срив. `scripts\install-backend-autostart.ps1` слага пряк път „Lili backend“ в папката Startup, така че това тръгва при всяко влизане (без администраторски права; `-Remove` го маха). **Рестарт с най-новия код:** `powershell -ExecutionPolicy Bypass -File scripts\restart-backend.ps1` (Ctrl+C към конзолата на това, което слуша на 8080, през `scripts\send-ctrl-c.ps1` — сървърът спира чисто — после `run-backend.ps1` в нов прозорец; `-StopOnly` само спира, `-Force` спира насила след 60 s). Не пускайте втори бекенд с `go run main.go` до него: `run-backend.ps1` отказва, когато 8080 е зает, а `go run` ще падне на порта.
 
+**Всичко с едно щракване (пряк път „Lili“ на плота, 2026-12-13).** `scripts\start-lili.ps1` пуска това, което още не върви: Docker Desktop (когато PostgreSQL не отговаря), бекенда през `run-backend.ps1` (смален), VS Code върху тази папка и, щом `/healthz` отговори, Flet клиента от съседната папка `..\Flet` (неговият `venv\Scripts\pythonw.exe main.py`; `-FletDir` посочва друга папка, `-NoCode`/`-NoFlet` ги пропускат). Второ щракване не пуска нищо два пъти. `scripts\install-lili-shortcut.ps1` слага прекия път с иконата `scripts\lili.ico` на плота (`-StartMenu` — и в менюто „Старт“, `-Remove` ги маха); към лентата на задачите се закача на ръка с десен бутон.
+
+**След преинсталиране на Windows** (папките се връщат от бекъп): инсталирайте Docker Desktop, Go, VS Code и Python, върнете хранилището на мястото му и Flet клиента до него (`..\Flet`, с наново направен `venv`, както казва неговият README), върнете `.env` и пуснете веднъж от корена на хранилището:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-lili-shortcut.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-backend-autostart.ps1
+```
+Преките пътища сочат в папката на хранилището: ако тя се премести, пуснете ги пак.
+
 ### Poppler и Tesseract на Windows (текст от PDF и OCR)
 Две програми извън Go и Docker четат PDF файловете и изображенията: **Poppler** (`pdftotext`, `pdfinfo`, `pdftoppm`) и **Tesseract**. Бекендът ги стартира като дъщерни процеси на хоста, затова те трябва да са инсталирани на машината, където върви `main.exe`; контейнерите на Docker не ги ползват. Така е настроена машината за разработка:
 
