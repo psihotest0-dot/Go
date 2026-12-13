@@ -48,24 +48,26 @@ func TestIsLightTalk(t *testing.T) {
 	}
 }
 
-// Light talk gets the short notes, with the same dose of questions as the others.
-func TestLightTalkGetsTheShortClosingNotes(t *testing.T) {
+// Light talk gets its own notes, with the same dose of questions as the others.
+func TestLightTalkGetsItsOwnClosingNotes(t *testing.T) {
 	for replies := int64(0); replies < 8; replies++ {
-		want := closingNoteShort
+		want := closingNoteLight
 		if replies%4 == 3 {
-			want = closingNoteShortQuestion
+			want = closingNoteLightQuestion
 		}
 		assert.Equal(t, want, closingNoteFor(replies, "Здравей, как си?", false, 4), "after %d replies", replies)
 	}
 	assert.Empty(t, closingNoteFor(0, "здравей", false, 0), "0 puts every note off")
 	assert.Equal(t, closingNoteStatement, closingNoteFor(0, "Уморен съм, днес беше тежък ден", false, 4))
 
-	for _, note := range []string{closingNoteShort, closingNoteShortQuestion} {
+	for _, note := range []string{closingNoteLight, closingNoteLightQuestion} {
 		assert.Contains(t, note, "not from the user")
-		assert.Contains(t, note, "one or two short sentences")
+		// 2026-12-13: not "one or two short sentences" - that made her answer "с две думи".
+		assert.Contains(t, note, "as long as the moment asks")
+		assert.NotContains(t, note, "short sentences")
 		assert.Contains(t, strings.ToLower(note), "no offer of help", "no offer at the end")
 		assert.Equal(t, "лека нощ", withoutClosingNote("лека нощ"+note), "the person's words come back")
 	}
-	assert.True(t, strings.Contains(closingNoteShortQuestion, "ONE short question"))
-	assert.NotContains(t, closingNoteShort, "question back", "the statement note asks for no question")
+	assert.True(t, strings.Contains(closingNoteLightQuestion, "ONE short question"))
+	assert.NotContains(t, closingNoteLight, "question back", "the statement note asks for no question")
 }

@@ -104,7 +104,7 @@ func TestPrepareTurnPutsTheNoteNextToTheLastMessageOnly(t *testing.T) {
 	storeReplies(t, e, "cn-first", 0, "здравей")
 	first, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "cn-first", Content: "здравей"}, false)
 	require.NoError(t, err)
-	assert.Equal(t, "здравей"+closingNoteShort, lastMessage(t, first), "the first reply ends with a statement (a short one: a greeting is light talk)")
+	assert.Equal(t, "здравей"+closingNoteLight, lastMessage(t, first), "the first reply ends with a statement (the light-talk one: a greeting is light talk)")
 
 	storeReplies(t, e, "cn-fourth", 3, "разкажи ми още")
 	fourth, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "cn-fourth", Content: "разкажи ми още"}, false)
@@ -288,7 +288,7 @@ func TestTheNoteCountsInTheHistoryBudget(t *testing.T) {
 }
 
 func TestWithoutClosingNoteGivesBackTheWordsOfThePerson(t *testing.T) {
-	for _, note := range []string{closingNoteQuestion, closingNoteStatement, closingNoteShortQuestion, closingNoteShort} {
+	for _, note := range []string{closingNoteQuestion, closingNoteStatement, closingNoteLightQuestion, closingNoteLight} {
 		assert.Equal(t, "имаш ли книгата", withoutClosingNote("имаш ли книгата"+note))
 		// a note of another kind that came after ours stays
 		assert.Equal(t, "изтрий файла\n\n"+removalNote, withoutClosingNote("изтрий файла"+note+"\n\n"+removalNote))

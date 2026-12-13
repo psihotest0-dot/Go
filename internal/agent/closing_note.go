@@ -44,12 +44,12 @@ func closingNoteFor(repliesBefore int64, userText string, hasFiles bool, every i
 		return ""
 	}
 	question := repliesBefore%int64(every) == int64(every)-1
-	// Light talk gets the short notes (light_talk.go), with the same dose of questions.
+	// Light talk gets its own notes (light_talk.go), with the same dose of questions.
 	if isLightTalk(userText) {
 		if question {
-			return closingNoteShortQuestion
+			return closingNoteLightQuestion
 		}
-		return closingNoteShort
+		return closingNoteLight
 	}
 	if question {
 		return closingNoteQuestion
@@ -62,7 +62,7 @@ func closingNoteFor(repliesBefore int64, userText string, hasFiles bool, every i
 func withoutClosingNote(content string) string {
 	// The note about pictures (image_note.go) is not the person's either.
 	content = strings.Replace(content, "\n\n"+imageNote, "", 1)
-	for _, note := range []string{closingNoteQuestion, closingNoteStatement, closingNoteShortQuestion, closingNoteShort} {
+	for _, note := range []string{closingNoteQuestion, closingNoteStatement, closingNoteLightQuestion, closingNoteLight} {
 		if i := strings.LastIndex(content, note); i >= 0 {
 			return content[:i] + content[i+len(note):]
 		}
