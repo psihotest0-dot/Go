@@ -24,8 +24,15 @@ import (
 // prompt, or (briefly) the gap between them until the next pass picks it up.
 const (
 	// summaryMinNewMessages is how many messages must wait outside the prompt
-	// and the summary before a new pass is started.
-	summaryMinNewMessages = 6
+	// and the summary before a new pass is started. One: the window is cut in steps
+	// (pruneHistorySteady), so messages leave it only at a cut, and what left it is in
+	// no other place until the summary has it (2026-12-13: with 6, a cut that dropped
+	// fewer left them out of sight until the next cut).
+	summaryMinNewMessages = 1
+	// gapMessageMinTokens and gapMessageMaxTokens bound one message of the gap: the
+	// messages that left the prompt and the summary does not have yet (withGap).
+	gapMessageMinTokens = 50
+	gapMessageMaxTokens = 300
 	// summaryTimeout bounds a single summarisation LLM call, including the wait
 	// for a free background slot.
 	summaryTimeout = 2 * time.Minute
@@ -86,8 +93,17 @@ func (s *summaryRuns) end(key string) {
 // message that goes into the prompt; everything before it is the summary's
 // business, regardless of how many messages the prompt reads.
 func (o *Orchestrator) rollingSummary(ctx context.Context, userID uuid.UUID, sessionID string, promptStart time.Time) string {
+	summary, _ := o.summaryAndGap(ctx, userID, sessionID, promptStart)
+	return summary
+}
+
+// summaryAndGap is rollingSummary that also gives the gap: the messages that have
+// left the prompt and are not in the summary yet (the pass that folds them in runs in
+// the background, so the turn of the cut and the next ones until it is done would not
+// see them at all).
+func (o *Orchestrator) summaryAndGap(ctx context.Context, userID uuid.UUID, sessionID string, promptStart time.Time) (string, []db.Message) {
 	if o.db == nil {
-		return ""
+		return "", nil
 	}
 
 	var summary string
@@ -100,11 +116,11 @@ func (o *Orchestrator) rollingSummary(ctx context.Context, userID uuid.UUID, ses
 	case !errors.Is(err, sql.ErrNoRows):
 		// The summary is an enhancement: the chat goes on without it.
 		slog.Error("failed to read the rolling summary", "err", err, "session_id", sessionID)
-		return ""
+		return "", nil
 	}
 
 	if promptStart.IsZero() {
-		return summary
+		return summary, nil
 	}
 
 	pending, err := o.db.Queries.GetMessagesToSummarize(ctx, db.GetMessagesToSummarizeParams{
@@ -116,22 +132,72 @@ func (o *Orchestrator) rollingSummary(ctx context.Context, userID uuid.UUID, ses
 	})
 	if err != nil {
 		slog.Error("failed to find messages to summarise", "err", err, "session_id", sessionID)
-		return summary
+		return summary, nil
 	}
 	if len(pending) < summaryMinNewMessages {
-		return summary
+		return summary, pending
 	}
 
 	key := summaryKey(userID, sessionID)
 	if !o.summaryRuns.begin(key) {
 		// A pass for this session is already running.
-		return summary
+		return summary, pending
 	}
 
 	o.summaryWG.Add(1)
 	go o.generateSummary(key, userID, sessionID, summary, pending) //nolint:gosec // G118: the summary outlives the request on purpose; summaryWG waits for it at shutdown
 
-	return summary
+	return summary, pending
+}
+
+// gapHeading opens the gap after the summary.
+const gapHeading = "Най-новите съобщения преди разговора по-долу (още не са в обобщението):"
+
+// withGap is the summary with the gap after it: the messages that left the prompt and
+// are not in the summary yet, oldest first, each shortened, all within roomTokens (the
+// room of the history the prompt does not use: a cut frees 40 % of it, and by the time
+// the window has grown back the summary has them). Live on 2026-12-13
+// (measurements\stm_2026-12-13): asked right after the cut, Lili did not know two facts
+// of the first message and said she had never been told them.
+func withGap(summary string, gap []db.Message, roomTokens int) string {
+	if len(gap) == 0 {
+		return summary
+	}
+	// Without room not even the heading fits, and nothing is added.
+	per := min(gapMessageMaxTokens, max(gapMessageMinTokens, roomTokens/len(gap)))
+	var b strings.Builder
+	b.WriteString(gapHeading)
+	used := estimateTokens(gapHeading)
+	added := 0
+	for _, m := range gap {
+		who := "Потребителят"
+		if m.Role == openai.ChatMessageRoleAssistant {
+			who = "Ти"
+		}
+		line := "\n" + who + ": " + truncateTokens(strings.Join(strings.Fields(m.Content), " "), per)
+		if used+estimateTokens(line) > roomTokens {
+			break
+		}
+		b.WriteString(line)
+		used += estimateTokens(line)
+		added++
+	}
+	if added == 0 {
+		return summary
+	}
+	if summary == "" {
+		return b.String()
+	}
+	return summary + "\n\n" + b.String()
+}
+
+// historyTokensOf is the estimated cost of the messages of the history.
+func historyTokensOf(history []openai.ChatCompletionMessage) int {
+	n := 0
+	for _, m := range history {
+		n += estimateTokens(m.Content)
+	}
+	return n
 }
 
 // WaitForSummaries waits until the rolling-summary passes started by chat turns have

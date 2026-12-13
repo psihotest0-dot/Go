@@ -214,7 +214,10 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	if !start.IsZero() {
 		o.windows.put(windowKey, start)
 	}
-	chatCtx.RollingSum = o.rollingSummary(ctx, userID, req.SessionID, chatCtx.windowStart(len(history)))
+	// What has left the window and the summary does not have yet goes after it, in the room
+	// the window does not use (summary.go, withGap).
+	summary, gap := o.summaryAndGap(ctx, userID, req.SessionID, chatCtx.windowStart(len(history)))
+	chatCtx.RollingSum = withGap(summary, gap, historyTokens-historyTokensOf(history))
 
 	// The memories and the summaries of the turn after the history, for the prompt cache
 	// (turn_context.go). The pruned history ends with the person's message as the full one does.

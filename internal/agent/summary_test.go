@@ -303,19 +303,152 @@ func TestRollingSummaryStartsOnePassPerSession(t *testing.T) {
 	assert.Equal(t, 1, e.model.calls())
 }
 
-func TestRollingSummaryWaitsForEnoughMessages(t *testing.T) {
+// Any message that has left the prompt starts a pass: the window is cut in steps, so
+// messages leave it only at a cut, and until the summary has them they are nowhere else.
+func TestRollingSummaryStartsForAnyMessageThatLeftThePrompt(t *testing.T) {
 	e := newSummaryEnv(t)
 	e.addMessages(t, e.userID, "sess", 0, 8)
 
-	// Five messages are outside the prompt: fewer than summaryMinNewMessages.
-	require.Equal(t, "", e.summarise("sess", e.at(5)))
+	// Nothing is outside the prompt: no pass.
+	require.Equal(t, "", e.summarise("sess", e.at(0)))
 	assert.Zero(t, e.model.calls())
 	_, ok := e.stored(t, e.userID, "sess")
 	assert.False(t, ok)
 
-	// One more leaves the prompt and the threshold is reached.
-	e.summarise("sess", e.at(6))
+	// One message has left it.
+	e.summarise("sess", e.at(1))
 	assert.Equal(t, 1, e.model.calls())
+	row, ok := e.stored(t, e.userID, "sess")
+	require.True(t, ok)
+	requireSameInstant(t, e.at(0), row.CoveredUntilAt, "covered until")
+}
+
+// The gap: the messages that left the prompt while the pass that folds them in is still
+// running are given next to the summary.
+func TestTheGapIsGivenUntilTheSummaryHasIt(t *testing.T) {
+	e := newSummaryEnv(t)
+	e.addMessages(t, e.userID, "sess", 0, 20)
+	gate := make(chan struct{})
+	e.model.setGate(gate)
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+		e.o.summaryWG.Wait()
+	})
+
+	summary, gap := e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
+
+	assert.Equal(t, "", summary)
+	require.Len(t, gap, 10, "#0-#9 left the prompt and the pass is still running")
+	require.Eventually(t, func() bool { return e.model.calls() == 1 }, 3*time.Second, time.Millisecond)
+	_, again := e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
+	assert.Len(t, again, 10, "the next turn, while the pass still runs, sees them too")
+	text := withGap(summary, gap, 1000)
+	assert.True(t, strings.HasPrefix(text, gapHeading), text)
+	assert.Contains(t, text, "\nПотребителят: съобщение [#0]")
+	assert.Contains(t, text, "\nТи: съобщение [#1]")
+	assert.Contains(t, text, "[#9]")
+	assert.NotContains(t, text, "[#10]")
+
+	close(gate)
+	e.o.summaryWG.Wait()
+	summary, gap = e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
+	assert.Equal(t, "резюме-текст", summary)
+	assert.Empty(t, gap, "the summary has them now")
+}
+
+// The whole turn: a long conversation without a summary yet - what left the window reaches
+// the model, after the history.
+func TestATurnSeesWhatLeftTheWindow(t *testing.T) {
+	e := newAttachmentEnv(t)
+	start := time.Now().Add(-time.Hour)
+	for i := range 30 {
+		role := "user"
+		if i%2 == 1 {
+			role = "assistant"
+		}
+		_, err := e.db.SqlDB.ExecContext(context.Background(),
+			`INSERT INTO messages (user_id, session_id, role, content, created_at) VALUES ($1, $2, $3, $4, $5)`,
+			e.userID, "gap1", role, fmt.Sprintf("стар-ред-%02d", i), start.Add(time.Duration(i)*time.Minute))
+		require.NoError(t, err)
+	}
+	model := answeringModel()
+	o := orchestratorWith(t, e, model)
+
+	liftChat(t, o, e, "gap1", "Какво ти казах в началото?")
+	o.summaryWG.Wait()
+
+	require.NotEmpty(t, model.Requests)
+	var all strings.Builder
+	for _, m := range model.Requests[0].Messages {
+		all.WriteString(m.Content + "\n")
+	}
+	prompt := all.String()
+	assert.Contains(t, prompt, gapHeading)
+	assert.Contains(t, prompt, "Потребителят: стар-ред-00", "the first message left the window but not the prompt")
+	assert.Contains(t, prompt, "Ти: стар-ред-01")
+}
+
+// The gap takes only the room the window leaves: with long messages it holds the oldest of
+// them, not all.
+func TestTheGapTakesOnlyTheRoomTheWindowLeaves(t *testing.T) {
+	e := newAttachmentEnv(t)
+	start := time.Now().Add(-time.Hour)
+	filler := strings.Repeat("я", 540)
+	for i := range 30 {
+		role := "user"
+		if i%2 == 1 {
+			role = "assistant"
+		}
+		_, err := e.db.SqlDB.ExecContext(context.Background(),
+			`INSERT INTO messages (user_id, session_id, role, content, created_at) VALUES ($1, $2, $3, $4, $5)`,
+			e.userID, "gap2", role, fmt.Sprintf("дълъг-ред-%02d %s", i, filler), start.Add(time.Duration(i)*time.Minute))
+		require.NoError(t, err)
+	}
+	model := answeringModel()
+	o := orchestratorWith(t, e, model)
+
+	liftChat(t, o, e, "gap2", "Какво ти казах в началото?")
+	o.summaryWG.Wait()
+
+	var all strings.Builder
+	for _, m := range model.Requests[0].Messages {
+		all.WriteString(m.Content + "\n")
+	}
+	prompt := all.String()
+	assert.Contains(t, prompt, "Потребителят: дълъг-ред-00")
+	assert.NotContains(t, prompt, "дълъг-ред-18", "no room for the whole gap")
+}
+
+func TestWithGapStaysInItsRoom(t *testing.T) {
+	long := strings.Repeat("дълго ", 400)
+	gap := []db.Message{{Role: "user", Content: "първо " + long}, {Role: "assistant", Content: "второ\n\n  ред"}, {Role: "user", Content: "трето"}}
+
+	assert.Equal(t, "резюме", withGap("резюме", nil, 1000), "no gap")
+	assert.Equal(t, "резюме", withGap("резюме", gap, 0), "no room")
+	assert.Equal(t, "резюме", withGap("резюме", gap, -5))
+	assert.Equal(t, "резюме", withGap("резюме", gap, 20), "not even the first message fits")
+
+	text := withGap("резюме", gap, 400)
+	assert.True(t, strings.HasPrefix(text, "резюме\n\n"+gapHeading), text)
+	assert.LessOrEqual(t, estimateTokens(strings.TrimPrefix(text, "резюме\n\n")), 400)
+	assert.Contains(t, text, "\nПотребителят: първо дълго")
+	assert.Contains(t, text, "\nТи: второ ред", "the lines and spaces of a message are folded")
+	assert.Contains(t, text, "\nПотребителят: трето")
+
+	one := withGap("", gap[:1], 100000)
+	assert.LessOrEqual(t, estimateTokens(one), estimateTokens(gapHeading+"\nПотребителят: ")+gapMessageMaxTokens, "a message is shortened even with room")
+
+	longs := []db.Message{{Role: "user", Content: "първо " + long}, {Role: "assistant", Content: "второ " + long}, {Role: "user", Content: "трето " + long}}
+	small := withGap("", longs, 150)
+	assert.True(t, strings.HasPrefix(small, gapHeading), small)
+	assert.Contains(t, small, "първо")
+	assert.Contains(t, small, "второ")
+	assert.NotContains(t, small, "трето", "what does not fit is left out")
+	assert.LessOrEqual(t, estimateTokens(small), 150)
 }
 
 func TestRollingSummaryWorksThroughABacklogOldestFirst(t *testing.T) {
