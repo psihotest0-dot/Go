@@ -145,7 +145,10 @@ func (o *Orchestrator) summaryAndGap(ctx context.Context, userID uuid.UUID, sess
 	}
 
 	o.summaryWG.Add(1)
-	go o.generateSummary(key, userID, sessionID, summary, pending) //nolint:gosec // G118: the summary outlives the request on purpose; summaryWG waits for it at shutdown
+	// The templates are taken here, on the turn's goroutine: the pass outlives the
+	// turn, and the global may be replaced by then (the tests put theirs back at the
+	// end of each test; the race detector caught a pass reading it after that).
+	go o.generateSummary(prompts.GlobalManager, key, userID, sessionID, summary, pending) //nolint:gosec // G118: the summary outlives the request on purpose; summaryWG waits for it at shutdown
 
 	return summary, pending
 }
@@ -221,7 +224,7 @@ func (o *Orchestrator) WaitForSummaries(timeout time.Duration) bool {
 // generateSummary folds the pending messages into the previous summary and
 // stores the result. It runs in a detached goroutine, so it must never panic and
 // must always clear the in-flight marker.
-func (o *Orchestrator) generateSummary(key string, userID uuid.UUID, sessionID, previous string, pending []db.Message) {
+func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key string, userID uuid.UUID, sessionID, previous string, pending []db.Message) {
 	defer o.summaryWG.Done()
 	defer o.summaryRuns.end(key)
 	defer func() {
@@ -233,7 +236,7 @@ func (o *Orchestrator) generateSummary(key string, userID uuid.UUID, sessionID, 
 	if len(pending) == 0 {
 		return
 	}
-	if prompts.GlobalManager == nil {
+	if templates == nil {
 		slog.Error("prompt manager not initialised, skipping rolling summary", "session_id", sessionID)
 		return
 	}
@@ -247,12 +250,12 @@ func (o *Orchestrator) generateSummary(key string, userID uuid.UUID, sessionID, 
 		return
 	}
 
-	summaryInstructions, err := prompts.GlobalManager.Render("rolling_summary.tmpl", nil)
+	summaryInstructions, err := templates.Render("rolling_summary.tmpl", nil)
 	if err != nil {
 		slog.Error("failed to render rolling summary prompt", "err", err)
 		return
 	}
-	summaryInput, err := prompts.GlobalManager.Render("rolling_summary_input.tmpl", map[string]interface{}{
+	summaryInput, err := templates.Render("rolling_summary_input.tmpl", map[string]interface{}{
 		"PreviousSummary": previous,
 		"MessagesText":    text,
 	})
