@@ -8,12 +8,14 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/api"
+	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -252,31 +254,37 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 		metrics.BooksLift.WithLabelValues(booksLiftNo).Inc()
 		return ""
 	}
-	var en, bg []retrieval.SearchResult
+	// The two searches and the sections of the books side by side (the user waits for them): the
+	// same work as one after the other, only sooner.
+	var (
+		en, bg       []retrieval.SearchResult
+		enErr, bgErr error
+		files        []db.IngestedFile
+		filesErr     error
+		wg           sync.WaitGroup
+	)
 	if d.EN != "" {
-		if en, err = o.retrieval.SearchRawChunks(ctx, userID, d.EN, booksLiftSearch); err != nil {
-			slog.WarnContext(ctx, "the books could not be searched for the message", "err", err)
-			metrics.BooksLift.WithLabelValues(booksLiftFailed).Inc()
-			return ""
-		}
+		wg.Go(func() { en, enErr = o.retrieval.SearchRawChunks(ctx, userID, d.EN, booksLiftSearch) })
 	}
 	if d.BG != "" {
-		if bg, err = o.retrieval.SearchRawChunks(ctx, userID, d.BG, booksLiftSearch); err != nil {
-			slog.WarnContext(ctx, "the books could not be searched for the message", "err", err)
-			metrics.BooksLift.WithLabelValues(booksLiftFailed).Inc()
-			return ""
-		}
+		wg.Go(func() { bg, bgErr = o.retrieval.SearchRawChunks(ctx, userID, d.BG, booksLiftSearch) })
+	}
+	if len(d.Sections) > 0 {
+		wg.Go(func() { files, filesErr = o.db.Queries.GetIngestedFiles(ctx, userID) })
+	}
+	wg.Wait()
+	if err := errors.Join(enErr, bgErr); err != nil {
+		slog.WarnContext(ctx, "the books could not be searched for the message", "err", err)
+		metrics.BooksLift.WithLabelValues(booksLiftFailed).Inc()
+		return ""
+	}
+	if filesErr != nil {
+		slog.WarnContext(ctx, "the sections of the books could not be read; any section", "err", filesErr)
+		d.Sections = nil
 	}
 	category := map[string]string{}
-	if len(d.Sections) > 0 {
-		files, err := o.db.Queries.GetIngestedFiles(ctx, userID)
-		if err != nil {
-			slog.WarnContext(ctx, "the sections of the books could not be read; any section", "err", err)
-			d.Sections = nil
-		}
-		for _, f := range files {
-			category[f.FileName] = f.Category
-		}
+	for _, f := range files {
+		category[f.FileName] = f.Category
 	}
 	passages := pickLiftPassages(en, bg, d.Sections, category)
 	if len(passages) == 0 {

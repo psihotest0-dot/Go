@@ -277,6 +277,26 @@ func TestTheBooksStayOutWhenTheyHaveNoPlace(t *testing.T) {
 	}
 }
 
+// A search that fails: the turn goes on without the books, the failure is counted.
+func TestAFailedSearchLeavesTheBooksOut(t *testing.T) {
+	for _, broken := range []string{"loneliness and sadness", "самота и тъга"} {
+		t.Run(broken, func(t *testing.T) {
+			e := liftEnv(t)
+			model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
+			model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
+			o := orchestratorWith(t, e, model).WithBooksLift()
+			o.retrieval = retrieval.NewRetrievalService(e.db, &onceBrokenEmbedder{query: broken})
+			before := liftCount(t, booksLiftFailed)
+
+			out := liftChat(t, o, e, "lift4", liftSad)
+
+			assert.Contains(t, out, "Тук съм.")
+			assert.NotContains(t, liftLastUser(t, model), booksLiftNote)
+			assert.Equal(t, before+1, liftCount(t, booksLiftFailed))
+		})
+	}
+}
+
 // His health: the passages of medicine come with the note that his doctor decides.
 func TestTheBooksOfHisHealthComeWithHisDoctor(t *testing.T) {
 	e := newAttachmentEnv(t)
