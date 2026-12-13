@@ -176,6 +176,10 @@ type Config struct {
 	// writes what she learns about herself; the entries go into her prompt. Off by default: without
 	// it no entry is written (the ones there are still shown and used).
 	DiaryEnabled bool
+	// BooksLiftEnabled (BOOKS_LIFT_ENABLED) lets the code put passages of the books next to a message
+	// they can lift - his mood, his health, a question of knowledge - when nothing else took it
+	// (P153, internal/agent/books_lift.go). Off by default: one more short call of the local model.
+	BooksLiftEnabled bool
 	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
 	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
 	// even though it is a library question; "deepseek" - the paid one (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
@@ -406,6 +410,7 @@ func Load() *Config {
 		PhotoOCREnabled:    boolEnv("PHOTO_OCR_ENABLED", false),
 		AnswerPlanEnabled:  boolEnv("ANSWER_PLAN_ENABLED", false),
 		DiaryEnabled:       boolEnv("DIARY_ENABLED", false),
+		BooksLiftEnabled:   boolEnv("BOOKS_LIFT_ENABLED", false),
 		ExplainLLM:         strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),

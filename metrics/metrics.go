@@ -418,6 +418,14 @@ var (
 		Help: "Messages about an earlier conversation by the result of the archive search (found, not_found, latest, empty, error).",
 	}, []string{"event"})
 
+	// BooksLift counts the messages the local model read for the books of the conversation (P153) by
+	// the result: added (passages next to the message), no (the books have no place), empty (nothing
+	// of the sections was found), error.
+	BooksLift = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "books_lift_total",
+		Help: "Messages read for the books of the conversation by result (added, no, empty, error).",
+	}, []string{"event"})
+
 	// Bills counts the bills read from documents by event: proposed, kept, reminder (a reminder of
 	// its due day was kept), declined, paid, same_file, unsupported, unread, no_text, not_a_bill,
 	// amount_missing, extract_failed, dropped_<date> (a date the model gave that the text does not hold).

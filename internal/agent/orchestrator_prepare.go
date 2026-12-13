@@ -193,6 +193,12 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// puts what it found next to the message (archive_recall.go, P107).
 		if note := o.archiveRecallNote(ctx, userID, req.Content); note != "" {
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
+		} else if o.booksLiftTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+			// His mood, his health, a question of knowledge no other road took: the code reads the message
+			// and puts what his books say next to it (books_lift.go, P153).
+			if note := o.booksLiftFor(ctx, userID, req.Content, earlierUserTexts(chatCtx.History), turn); note != "" {
+				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
+			}
 		}
 	} else if req.Mode != "" {
 		if _, required := o.modeTools(tools, req.Mode, turn); len(required) > 0 {

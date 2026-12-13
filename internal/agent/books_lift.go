@@ -1,0 +1,296 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/api"
+	"go-monolith/internal/retrieval"
+	"go-monolith/internal/textutil"
+	"go-monolith/metrics"
+)
+
+// The books lift the conversation (plan item P153; the owner on 2026-12-13: "the library should
+// raise her intellect - when I say I am melancholic and depressed she should use the books on
+// psychology and shape the answer by them", "about my sinusitis I had to make her look at the
+// books", and then "for all the sections: code, literature..."). Nothing searched the books for
+// such a message: the model searches only when asked, and the ideas of the books in the prompt
+// stopped at 0.14 (P85), because the nearest summary to a whole message was off the subject 18
+// times of 19.
+//
+// So the code does it, the way of the measurement (go-monolith-backups\measurements\p153_2026-12-13):
+//   - one short call of the local model reads the message (with his two messages before it) and
+//     says whether a book could add a real idea or fact, in which sections, and the subject in
+//     Bulgarian and in English. On the 418 real messages: yes for 12 of 12 he did not ask the books
+//     about, 23 of 24 questions of knowledge, a right section for 43 of 44; yes for 38 of the other
+//     371 (most of them are answered by other roads before this one); 0.36 s median.
+//   - the subject is searched, not the message: a passage that lifts the answer for 21 of 45
+//     labelled messages against 8 with the message itself; the sections add a little more (24).
+//   - the passages go next to the message with a note: answer him first, then one idea in her own
+//     words if one truly fits, nothing the passages do not say. They are the sources of the answer.
+//
+// It runs only where no other road took the message: no code answer, no forced tool, no
+// explanation, no file, no book of the conversation, no task, no light talk.
+
+const (
+	// booksLiftTimeout bounds the call that reads the message; a slower one is given up and the
+	// turn goes on without books.
+	booksLiftTimeout = 8 * time.Second
+	// booksLiftSearch is how many passages each of the two searches reads before the sections and
+	// the books thin them out.
+	booksLiftSearch = 20
+	// booksLiftPassages is how many passages go next to the message, at most booksLiftPerBook of a
+	// book.
+	booksLiftPassages = 3
+	booksLiftPerBook  = 2
+	// booksLiftPassageRunes cuts a passage; booksLiftEarlierRunes cuts his messages before.
+	booksLiftPassageRunes = 700
+	booksLiftEarlierRunes = 200
+	// booksLiftTopicRunes cuts a subject the model wrote.
+	booksLiftTopicRunes = 120
+)
+
+// booksLiftSections are the categories of the library (retrieval.CategoryManager) the model may name.
+var booksLiftSections = []string{"psychology", "medicine", "philosophy", "self_help", "programming", "economics", "literature", "history", "general"}
+
+// booksLiftPrompt is the prompt of the measurement (gate v2), word for word.
+var booksLiftPrompt = `You help an AI friend answer the owner's chat message. She has his library of books in these sections: ` + strings.Join(booksLiftSections, ", ") + `.
+Say yes ONLY when THIS message itself names a subject that a book could explain or shed light on: a feeling or a life problem of his, a health problem, a concept or a question of knowledge, a technology, money and investing, a work of literature, a period of history.
+Say no when the message is about using the assistant itself (files, links, downloads, saving, reminders, bills, her tools or abilities, "try again", "start", "did you manage?"), when it only continues a task or answers her question with a word or two, when it is a greeting, a thanks, a joke or his plans, news or weather.
+Examples (not from his chat):
+"Чувствам се самотен напоследък" -> {"books": true, "sections": ["psychology"], "bg": "самота и как да се справим", "en": "coping with loneliness"}
+"Имам болки в кръста от седмица" -> {"books": true, "sections": ["medicine"], "bg": "болки в кръста причини", "en": "lower back pain causes"}
+"Как работи garbage collector-ът в Go?" -> {"books": true, "sections": ["programming"], "bg": "garbage collector в Go", "en": "Go garbage collector"}
+"Мисля да вложа спестяванията си в злато" -> {"books": true, "sections": ["economics"], "bg": "инвестиране в злато", "en": "investing in gold"}
+"Опитай пак" -> {"books": false}
+"Запиши в един файл всичко за проекта" -> {"books": false}
+"Изтегли книгата от този линк" -> {"books": false}
+"Довечера ще гледам филм" -> {"books": false}
+"Какво знаеш за мен?" -> {"books": false}
+Answer with JSON only, the section names exactly as in the list.
+
+His two messages before (context only): %s
+His message: %s`
+
+// booksLiftNote opens the passages next to the message; booksLiftHealthNote is added when one of the
+// sections is medicine.
+const (
+	booksLiftNote       = "[Note for the answer, not from the user: below are passages from his own books that may fit this moment. First answer HIM - his words and how he feels. Then, only if a passage truly fits, weave in ONE idea from it, briefly and in your own words, the way a friend who has read the book would (you may name the book). No lecture, no list of advice, nothing the passages do not say; if none fits, leave the books out.]"
+	booksLiftHealthNote = "[About his health: no diagnosis and no treatment of your own - what his doctor finds decides.]"
+)
+
+// Events of metrics.BooksLift.
+const (
+	booksLiftNo     = "no"
+	booksLiftAdded  = "added"
+	booksLiftEmpty  = "empty"
+	booksLiftFailed = "error"
+)
+
+// booksLiftDecision is what the local model read in the message.
+type booksLiftDecision struct {
+	Books    bool     `json:"books"`
+	Sections []string `json:"sections"`
+	BG       string   `json:"bg"`
+	EN       string   `json:"en"`
+}
+
+func booksLiftSchema() json.RawMessage {
+	// No maxItems: a bounded array made the local model loop (the themes of the memories, 2026-11-22).
+	raw, _ := json.Marshal(map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"books":    map[string]any{"type": "boolean"},
+			"sections": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": booksLiftSections}},
+			"bg":       map[string]any{"type": "string", "maxLength": booksLiftTopicRunes},
+			"en":       map[string]any{"type": "string", "maxLength": booksLiftTopicRunes},
+		},
+		"required":             []string{"books", "sections", "bg", "en"},
+		"additionalProperties": false,
+	})
+	return raw
+}
+
+// WithBooksLift turns the books of the conversation on (BOOKS_LIFT_ENABLED).
+func (o *Orchestrator) WithBooksLift() *Orchestrator {
+	o.booksLift = true
+	return o
+}
+
+func init() {
+	for _, e := range []string{booksLiftNo, booksLiftAdded, booksLiftEmpty, booksLiftFailed} {
+		metrics.BooksLift.WithLabelValues(e)
+	}
+}
+
+// booksLiftTurn tells whether the books of the conversation may be looked for: they are on, and no
+// other road took the message - a file of the conversation, a task, a book of the conversation, an
+// explanation, more of a book, light talk, a tool the code forces.
+func (o *Orchestrator) booksLiftTurn(message string, tools []openai.Tool, hasFiles, task, hasBook bool, turn *turnState) bool {
+	if !o.booksLift || hasFiles || task || hasBook || turn.explaining() || turn.asksMoreOfBook() {
+		return false
+	}
+	message = strings.TrimSpace(withoutClosingNote(message))
+	return message != "" && !isLightTalk(message) && forcedFirstTool(tools, message) == ""
+}
+
+// earlierUserTexts are the person's two messages before the last one of history, oldest first.
+func earlierUserTexts(history []openai.ChatCompletionMessage) []string {
+	var out []string
+	skipped := false
+	for i := len(history) - 1; i >= 0 && len(out) < 2; i-- {
+		if history[i].Role != openai.ChatMessageRoleUser {
+			continue
+		}
+		if !skipped {
+			skipped = true
+			continue
+		}
+		out = append([]string{textutil.Fit(strings.TrimSpace(withoutClosingNote(history[i].Content)), booksLiftEarlierRunes)}, out...)
+	}
+	return out
+}
+
+// readForBooks asks the local model whether the books have a place in the answer to message.
+func (o *Orchestrator) readForBooks(ctx context.Context, message string, earlier []string) (booksLiftDecision, error) {
+	if o.llmClient == nil {
+		return booksLiftDecision{}, errors.New("no local model")
+	}
+	before := strings.Join(earlier, " | ")
+	if before == "" {
+		before = "-"
+	}
+	callCtx, cancel := context.WithTimeout(ctx, booksLiftTimeout)
+	defer cancel()
+	resp, err := o.llmClient.ChatWithJSONSchema(callCtx, openai.ChatCompletionRequest{
+		Messages: []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf(booksLiftPrompt, before, textutil.Fit(message, 1200))}},
+		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
+		MaxTokens:   120,
+		Temperature: 0.2,
+	}, booksLiftSchema())
+	if err != nil {
+		return booksLiftDecision{}, err
+	}
+	if len(resp.Choices) == 0 {
+		return booksLiftDecision{}, errors.New("the model gave no answer")
+	}
+	content := textutil.StripCodeFence(resp.Choices[0].Message.Content)
+	var d booksLiftDecision
+	if err := json.Unmarshal([]byte(content), &d); err != nil {
+		return booksLiftDecision{}, fmt.Errorf("the answer is not the JSON asked for (%d characters): %w", len(content), err)
+	}
+	d.Sections = slices.DeleteFunc(d.Sections, func(s string) bool { return !slices.Contains(booksLiftSections, s) })
+	d.BG = textutil.Fit(strings.TrimSpace(d.BG), booksLiftTopicRunes)
+	d.EN = textutil.Fit(strings.TrimSpace(d.EN), booksLiftTopicRunes)
+	return d, nil
+}
+
+// pickLiftPassages takes the passages of the two searches in turn (English first: the English
+// subject found the right passage where the Bulgarian did not, and a merge by rank let the passages
+// both found push it out), only of the sections (all when none is known), at most booksLiftPerBook
+// of a book, booksLiftPassages in all.
+func pickLiftPassages(en, bg []retrieval.SearchResult, sections []string, category map[string]string) []retrieval.SearchResult {
+	var out []retrieval.SearchResult
+	seen := map[uuid.UUID]bool{}
+	perBook := map[string]int{}
+	for i := 0; i < max(len(en), len(bg)) && len(out) < booksLiftPassages; i++ {
+		for _, list := range [][]retrieval.SearchResult{en, bg} {
+			if i >= len(list) || len(out) == booksLiftPassages {
+				continue
+			}
+			r := list[i]
+			if seen[r.ID] || perBook[r.FileName] == booksLiftPerBook {
+				continue
+			}
+			if len(sections) > 0 && !slices.Contains(sections, category[r.FileName]) {
+				continue
+			}
+			seen[r.ID] = true
+			perBook[r.FileName]++
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// booksLiftText is the note and the passages that go next to the message.
+func booksLiftText(passages []retrieval.SearchResult, health bool) string {
+	var b strings.Builder
+	b.WriteString(booksLiftNote)
+	if health {
+		b.WriteString("\n" + booksLiftHealthNote)
+	}
+	for i, p := range passages {
+		text := strings.ReplaceAll(p.Content, api.OCRMarker, "")
+		fmt.Fprintf(&b, "\n[%d] „%s“: %s", i+1, bookTitle(p.FileName), textutil.Fit(strings.Join(strings.Fields(text), " "), booksLiftPassageRunes))
+	}
+	return b.String()
+}
+
+// booksLiftFor is the note with the passages for message, or "" when the books have no place in the
+// answer, nothing fits, or something failed (the turn goes on without books). The passages become
+// sources of the turn.
+func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, message string, earlier []string, turn *turnState) string {
+	start := time.Now()
+	message = strings.TrimSpace(withoutClosingNote(message))
+	d, err := o.readForBooks(ctx, message, earlier)
+	if err != nil {
+		slog.WarnContext(ctx, "could not read whether the books fit the message; no books", "err", err)
+		metrics.BooksLift.WithLabelValues(booksLiftFailed).Inc()
+		return ""
+	}
+	if !d.Books || (d.EN == "" && d.BG == "") {
+		metrics.BooksLift.WithLabelValues(booksLiftNo).Inc()
+		return ""
+	}
+	var en, bg []retrieval.SearchResult
+	if d.EN != "" {
+		if en, err = o.retrieval.SearchRawChunks(ctx, userID, d.EN, booksLiftSearch); err != nil {
+			slog.WarnContext(ctx, "the books could not be searched for the message", "err", err)
+			metrics.BooksLift.WithLabelValues(booksLiftFailed).Inc()
+			return ""
+		}
+	}
+	if d.BG != "" {
+		if bg, err = o.retrieval.SearchRawChunks(ctx, userID, d.BG, booksLiftSearch); err != nil {
+			slog.WarnContext(ctx, "the books could not be searched for the message", "err", err)
+			metrics.BooksLift.WithLabelValues(booksLiftFailed).Inc()
+			return ""
+		}
+	}
+	category := map[string]string{}
+	if len(d.Sections) > 0 {
+		files, err := o.db.Queries.GetIngestedFiles(ctx, userID)
+		if err != nil {
+			slog.WarnContext(ctx, "the sections of the books could not be read; any section", "err", err)
+			d.Sections = nil
+		}
+		for _, f := range files {
+			category[f.FileName] = f.Category
+		}
+	}
+	passages := pickLiftPassages(en, bg, d.Sections, category)
+	if len(passages) == 0 {
+		metrics.BooksLift.WithLabelValues(booksLiftEmpty).Inc()
+		return ""
+	}
+	found := make([]api.SourceInfo, 0, len(passages))
+	for _, p := range passages {
+		found = append(found, passageSource(p))
+	}
+	turn.markExternal(sourceSearchDocuments)
+	turn.addSources(found)
+	metrics.BooksLift.WithLabelValues(booksLiftAdded).Inc()
+	slog.InfoContext(ctx, "passages of the books next to the message", "passages", len(passages),
+		"sections", d.Sections, "ms", time.Since(start).Milliseconds())
+	return booksLiftText(passages, slices.Contains(d.Sections, "medicine"))
+}

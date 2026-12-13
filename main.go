@@ -278,6 +278,10 @@ func run() error {
 	orchestrator.WithDistillationStatus(func(ctx context.Context, userID uuid.UUID, since time.Time) ([]jobs.DistillationFile, error) {
 		return jobs.DistillationProgress(ctx, database, userID, since)
 	})
+	if cfg.BooksLiftEnabled {
+		orchestrator.WithBooksLift()
+		logger.Info("the books lift the conversation: passages next to a message they fit (P153)")
+	}
 	if cfg.DiaryEnabled {
 		orchestrator.WithDiary()
 		logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")

@@ -1,0 +1,293 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	openai "github.com/sashabaranov/go-openai"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go-monolith/internal/api"
+	"go-monolith/internal/llm"
+	"go-monolith/internal/retrieval"
+)
+
+func liftResult(file, text string) retrieval.SearchResult {
+	return retrieval.SearchResult{ID: uuid.New(), FileName: file, Content: text}
+}
+
+func liftFiles(rs []retrieval.SearchResult) []string {
+	out := make([]string, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, r.FileName+":"+r.Content)
+	}
+	return out
+}
+
+// The passages of the two searches are taken in turn, the English first; one found by both comes
+// once; a book gives at most two; three in all.
+func TestPickLiftPassagesTakesTheSearchesInTurn(t *testing.T) {
+	shared := liftResult("b.pdf", "shared")
+	en := []retrieval.SearchResult{liftResult("a.pdf", "en1"), shared, liftResult("a.pdf", "en3")}
+	bg := []retrieval.SearchResult{shared, liftResult("c.pdf", "bg2")}
+
+	got := pickLiftPassages(en, bg, nil, nil)
+
+	assert.Equal(t, []string{"a.pdf:en1", "b.pdf:shared", "c.pdf:bg2"}, liftFiles(got))
+}
+
+func TestPickLiftPassagesKeepsTwoOfABook(t *testing.T) {
+	en := []retrieval.SearchResult{liftResult("a.pdf", "1"), liftResult("a.pdf", "2"), liftResult("a.pdf", "3"), liftResult("b.pdf", "4")}
+
+	got := pickLiftPassages(en, nil, nil, nil)
+
+	assert.Equal(t, []string{"a.pdf:1", "a.pdf:2", "b.pdf:4"}, liftFiles(got))
+}
+
+func TestPickLiftPassagesKeepsTheSections(t *testing.T) {
+	en := []retrieval.SearchResult{liftResult("novel.epub", "1"), liftResult("freud.pdf", "2")}
+	bg := []retrieval.SearchResult{liftResult("unknown.pdf", "3")}
+	category := map[string]string{"novel.epub": "literature", "freud.pdf": "psychology"}
+
+	got := pickLiftPassages(en, bg, []string{"psychology"}, category)
+
+	assert.Equal(t, []string{"freud.pdf:2"}, liftFiles(got), "a book of another section, or of none, is left out")
+	assert.Len(t, pickLiftPassages(en, bg, nil, category), 3, "without sections every book counts")
+	assert.Empty(t, pickLiftPassages(nil, nil, nil, nil))
+}
+
+// The two messages before the last, oldest first, without the notes of the server, cut.
+func TestEarlierUserTexts(t *testing.T) {
+	long := strings.Repeat("я", booksLiftEarlierRunes+50)
+	history := []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleUser, Content: "първо"},
+		{Role: openai.ChatMessageRoleAssistant, Content: "отговор"},
+		{Role: openai.ChatMessageRoleUser, Content: "второ" + closingNoteStatement},
+		{Role: openai.ChatMessageRoleAssistant, Content: "отговор"},
+		{Role: openai.ChatMessageRoleUser, Content: long},
+		{Role: openai.ChatMessageRoleAssistant, Content: "отговор"},
+		{Role: openai.ChatMessageRoleUser, Content: "сегашното"},
+	}
+
+	got := earlierUserTexts(history)
+
+	require.Len(t, got, 2)
+	assert.Equal(t, "второ", got[0])
+	assert.LessOrEqual(t, len([]rune(got[1])), booksLiftEarlierRunes+1)
+	assert.Empty(t, earlierUserTexts(history[:1]), "only the message itself")
+	assert.Equal(t, []string{"първо"}, earlierUserTexts(history[:3]))
+}
+
+func TestBooksLiftTextNamesTheBooks(t *testing.T) {
+	passages := []retrieval.SearchResult{liftResult("Freud_-_Dreams.pdf", "Dreams   are\n the royal road"+api.OCRMarker+" to the unconscious.")}
+
+	text := booksLiftText(passages, false)
+
+	assert.True(t, strings.HasPrefix(text, booksLiftNote))
+	assert.NotContains(t, text, booksLiftHealthNote)
+	assert.Contains(t, text, "\n[1] „"+bookTitle("Freud_-_Dreams.pdf")+"“: Dreams are the royal road to the unconscious.")
+	assert.NotContains(t, text, api.OCRMarker)
+	assert.Contains(t, booksLiftText(passages, true), "\n"+booksLiftHealthNote+"\n[1]", "health: no diagnosis of her own")
+}
+
+func TestBooksLiftTurnLeavesOtherRoadsAlone(t *testing.T) {
+	o := &Orchestrator{booksLift: true}
+	tools := o.turnTools()
+	_, turn := withTurn(context.Background(), "s", false)
+	sad := "Чувствам се самотен и тъжен напоследък, нищо не ми се прави"
+
+	assert.True(t, o.booksLiftTurn(sad, tools, false, false, false, turn))
+	assert.True(t, o.booksLiftTurn(sad+closingNoteStatement, tools, false, false, false, turn))
+	assert.False(t, (&Orchestrator{}).booksLiftTurn(sad, tools, false, false, false, turn), "off")
+	assert.False(t, o.booksLiftTurn(sad, tools, true, false, false, turn), "a file of the conversation")
+	assert.False(t, o.booksLiftTurn(sad, tools, false, true, false, turn), "a task")
+	assert.False(t, o.booksLiftTurn(sad, tools, false, false, true, turn), "a book of the conversation")
+	assert.False(t, o.booksLiftTurn("Здравей, как си?", tools, false, false, false, turn), "light talk")
+	assert.False(t, o.booksLiftTurn("  ", tools, false, false, false, turn))
+	assert.False(t, o.booksLiftTurn("Запомни, че скенерът ми е на 14 декември", tools, false, false, false, turn), "a forced tool")
+
+	_, explaining := withTurn(context.Background(), "s", false)
+	explaining.setExplain("стоицизъм")
+	assert.False(t, o.booksLiftTurn(sad, tools, false, false, false, explaining), "an explanation")
+	_, more := withTurn(context.Background(), "s", false)
+	more.setMore(moreNext)
+	assert.False(t, o.booksLiftTurn(sad, tools, false, false, false, more), "more of a book")
+}
+
+func TestTheHelpNamesTheBooksOfTheConversationOnlyWhenTheyAreOn(t *testing.T) {
+	assert.NotContains(t, (&Orchestrator{}).helpText(), "сама поглеждам в тях")
+	assert.Contains(t, (&Orchestrator{}).WithBooksLift().helpText(), "Без да питаш: когато пишеш как се чувстваш")
+}
+
+func liftModel(t *testing.T, d any) *llm.MockLLM {
+	t.Helper()
+	raw, err := json.Marshal(d)
+	require.NoError(t, err)
+	return &llm.MockLLM{Response: openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{Message: openai.ChatCompletionMessage{Content: string(raw)}}}}}
+}
+
+func TestReadForBooksKeepsOnlyKnownSections(t *testing.T) {
+	model := liftModel(t, map[string]any{"books": true, "sections": []string{"psychology", "astrology"}, "bg": "  самота  ", "en": "loneliness"})
+	o := &Orchestrator{llmClient: model}
+
+	d, err := o.readForBooks(context.Background(), "Чувствам се самотен", []string{"преди", "после"})
+
+	require.NoError(t, err)
+	assert.Equal(t, booksLiftDecision{Books: true, Sections: []string{"psychology"}, BG: "самота", EN: "loneliness"}, d)
+	prompt := model.LastRequest.Messages[0].Content
+	assert.Contains(t, prompt, "His two messages before (context only): преди | после\nHis message: Чувствам се самотен")
+	assert.NotNil(t, model.LastSchema)
+
+	_, err = o.readForBooks(context.Background(), "x", nil)
+	require.NoError(t, err)
+	assert.Contains(t, model.LastRequest.Messages[0].Content, "(context only): -\n", "no messages before")
+}
+
+func TestReadForBooksFails(t *testing.T) {
+	_, err := (&Orchestrator{}).readForBooks(context.Background(), "x", nil)
+	require.Error(t, err, "no model")
+
+	broken := &llm.MockLLM{Response: openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{Message: openai.ChatCompletionMessage{Content: "да"}}}}}
+	_, err = (&Orchestrator{llmClient: broken}).readForBooks(context.Background(), "x", nil)
+	require.Error(t, err, "not the JSON asked for")
+
+	_, err = (&Orchestrator{llmClient: &llm.MockLLM{}}).readForBooks(context.Background(), "x", nil)
+	require.Error(t, err, "no answer")
+}
+
+// liftChat sends an ordinary message and gives the body of the answer.
+func liftChat(t *testing.T, o *Orchestrator, e *attachmentEnv, session, message string) string {
+	t.Helper()
+	body, _ := json.Marshal(ChatRequest{SessionID: session, Content: message})
+	req := httptest.NewRequest(http.MethodPost, "/chat/stream", bytes.NewReader(body))
+	req = req.WithContext(context.WithValue(req.Context(), api.ParsedUserIDKey, e.userID))
+	rec := httptest.NewRecorder()
+	o.HandleStreamChat(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	return rec.Body.String()
+}
+
+func liftLastUser(t *testing.T, model *llm.MockLLM) string {
+	t.Helper()
+	require.NotEmpty(t, model.Requests, "the chat model was asked")
+	msgs := model.Requests[0].Messages
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == openai.ChatMessageRoleUser {
+			return msgs[i].Content
+		}
+	}
+	t.Fatal("no message of the person")
+	return ""
+}
+
+const liftSad = "Чувствам се самотен и тъжен напоследък, нищо не ми се прави"
+
+func liftEnv(t *testing.T) *attachmentEnv {
+	t.Helper()
+	e := newAttachmentEnv(t)
+	e.seedBook(t, "Freud.pdf", "psychology", "Loneliness and sadness ease when they are shared with someone who listens.")
+	e.seedBook(t, "Python Cookbook.pdf", "programming", "Use asyncio to run coroutines in an event loop.")
+	return e
+}
+
+// His mood, with the books on: the passages of the section go next to his message, the books are
+// the sources of the answer, the model is not forced to anything.
+func TestTheBooksLiftAMessageOfHisMood(t *testing.T) {
+	e := liftEnv(t)
+	model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
+	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
+	o := orchestratorWith(t, e, model).WithBooksLift()
+
+	out := liftChat(t, o, e, "lift1", liftSad)
+
+	assert.Contains(t, out, "Тук съм.")
+	note := liftLastUser(t, model)
+	assert.True(t, strings.HasPrefix(note, liftSad), note)
+	assert.Contains(t, note, booksLiftNote)
+	assert.Contains(t, note, "Loneliness and sadness ease")
+	assert.NotContains(t, note, "asyncio", "a book of another section")
+	assert.NotContains(t, note, booksLiftHealthNote)
+	assert.Contains(t, out, "Freud", "the book is a source of the answer")
+	assert.Nil(t, model.Requests[0].ToolChoice)
+}
+
+// liftCount is the counter of the books of the conversation for event.
+func liftCount(t *testing.T, event string) float64 {
+	t.Helper()
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	for _, f := range families {
+		if f.GetName() != "books_lift_total" {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "event" && l.GetValue() == event {
+					return m.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	t.Fatalf("no counter for %q", event)
+	return 0
+}
+
+func TestTheBooksStayOutWhenTheyHaveNoPlace(t *testing.T) {
+	for name, tc := range map[string]struct {
+		on       bool
+		decision any
+		event    string
+	}{
+		"off":               {false, booksLiftDecision{Books: true, Sections: []string{"psychology"}, EN: "loneliness"}, ""},
+		"the model says no": {true, booksLiftDecision{Books: false, Sections: []string{"psychology"}, EN: "loneliness", BG: "самота"}, booksLiftNo},
+		"no subject":        {true, booksLiftDecision{Books: true, Sections: []string{"psychology"}}, booksLiftNo},
+		"no book of it":     {true, booksLiftDecision{Books: true, Sections: []string{"history"}, EN: "loneliness", BG: "самота"}, booksLiftEmpty},
+		"a broken answer":   {true, "да", booksLiftFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := liftEnv(t)
+			model := liftModel(t, tc.decision)
+			model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
+			o := orchestratorWith(t, e, model)
+			if tc.on {
+				o.WithBooksLift()
+			}
+			var before float64
+			if tc.event != "" {
+				before = liftCount(t, tc.event)
+			}
+
+			out := liftChat(t, o, e, "lift2", liftSad)
+
+			assert.Contains(t, out, "Тук съм.", "the turn goes on")
+			assert.NotContains(t, liftLastUser(t, model), booksLiftNote)
+			assert.NotContains(t, out, "Freud")
+			if tc.event != "" {
+				assert.Equal(t, before+1, liftCount(t, tc.event), "counted as "+tc.event)
+			}
+		})
+	}
+}
+
+// His health: the passages of medicine come with the note that his doctor decides.
+func TestTheBooksOfHisHealthComeWithHisDoctor(t *testing.T) {
+	e := newAttachmentEnv(t)
+	e.seedBook(t, "MedlinePlus_S.md", "medicine", "Chronic sinusitis lasts more than 12 weeks.")
+	model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"medicine"}, BG: "хроничен синузит", EN: "chronic sinusitis"})
+	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Дръж се.")}
+	o := orchestratorWith(t, e, model).WithBooksLift()
+
+	liftChat(t, o, e, "lift3", "Докторът по УНГ мисли, че имам хроничен синузит, прати ме на скенер")
+
+	note := liftLastUser(t, model)
+	assert.Contains(t, note, booksLiftHealthNote)
+	assert.Contains(t, note, "Chronic sinusitis lasts more than 12 weeks.")
+}
