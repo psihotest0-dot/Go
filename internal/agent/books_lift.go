@@ -42,6 +42,17 @@ import (
 //
 // It runs only where no other road took the message: no code answer, no forced tool, no
 // explanation, no file, no book of the conversation, no task, no light talk.
+//
+// The idea comes as her own thought, with no book named (plan item P159; the owner on 2026-12-14,
+// after "Прочетох в „X“ на Y" in 16 answers of 26 one evening, often out of place: "it kills the
+// flirt"; the books show under the answer as sources, and "откъде знаеш?" names them). The model
+// does not see the titles, so it cannot name them; the note asks for no "I read" and no book.
+// Measured on the 28 messages of that evening with the same passages (measurements\p159_2026-12-14):
+// a title or an author in ~14 answers of 16 with the titles shown, 0 of 16 now, and no "I read"
+// either; allowing "чела съм" made "Срещала съм идеи за това как…" a new formula in 15 of 16.
+// The answers before it in the conversation that do name books still lead the model on: without
+// passages it wrote "Прочетох в „Умни пари“" from its own earlier answer; that stops as they
+// leave the history.
 
 const (
 	// booksLiftTimeout bounds the call that reads the message; a slower one is given up and the
@@ -86,7 +97,7 @@ His message: %s`
 // booksLiftNote opens the passages next to the message; booksLiftHealthNote is added when one of the
 // sections is medicine.
 const (
-	booksLiftNote       = "[Note for the answer, not from the user: below are passages from his own books that may fit this moment. First answer HIM - his words and how he feels. Then, only if a passage truly fits, weave in ONE idea from it, briefly and in your own words, the way a friend who has read the book would (you may name the book). No lecture, no list of advice, nothing the passages do not say; if none fits, leave the books out.]"
+	booksLiftNote       = "[Note for the answer, not from the user: below are passages from his own books that may fit this moment. First answer HIM - his words and how he feels. Then, only if a passage truly fits, weave in ONE idea from it, briefly, as your own thought in your own words: do not say that you read it and do not mention a book, a title or an author - he sees the books under your answer and can ask where it is from. No lecture, no list of advice, nothing the passages do not say; if none fits, leave the books out.]"
 	booksLiftHealthNote = "[About his health: no diagnosis and no treatment of your own - what his doctor finds decides.]"
 )
 
@@ -224,7 +235,8 @@ func pickLiftPassages(en, bg []retrieval.SearchResult, sections []string, catego
 	return out
 }
 
-// booksLiftText is the note and the passages that go next to the message.
+// booksLiftText is the note and the passages that go next to the message, without the titles of
+// their books (P159: the model cannot name what it does not see).
 func booksLiftText(passages []retrieval.SearchResult, health bool) string {
 	var b strings.Builder
 	b.WriteString(booksLiftNote)
@@ -233,7 +245,7 @@ func booksLiftText(passages []retrieval.SearchResult, health bool) string {
 	}
 	for i, p := range passages {
 		text := strings.ReplaceAll(p.Content, api.OCRMarker, "")
-		fmt.Fprintf(&b, "\n[%d] „%s“: %s", i+1, bookTitle(p.FileName), textutil.Fit(strings.Join(strings.Fields(text), " "), booksLiftPassageRunes))
+		fmt.Fprintf(&b, "\n[%d] %s", i+1, textutil.Fit(strings.Join(strings.Fields(text), " "), booksLiftPassageRunes))
 	}
 	return b.String()
 }

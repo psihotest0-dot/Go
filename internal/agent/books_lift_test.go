@@ -86,14 +86,18 @@ func TestEarlierUserTexts(t *testing.T) {
 	assert.Equal(t, []string{"първо"}, earlierUserTexts(history[:3]))
 }
 
-func TestBooksLiftTextNamesTheBooks(t *testing.T) {
+// P159: the model does not see the books' titles, so it cannot name them; the sources do.
+func TestBooksLiftTextHidesTheBooksTitles(t *testing.T) {
 	passages := []retrieval.SearchResult{liftResult("Freud_-_Dreams.pdf", "Dreams   are\n the royal road"+api.OCRMarker+" to the unconscious.")}
 
 	text := booksLiftText(passages, false)
 
 	assert.True(t, strings.HasPrefix(text, booksLiftNote))
 	assert.NotContains(t, text, booksLiftHealthNote)
-	assert.Contains(t, text, "\n[1] „"+bookTitle("Freud_-_Dreams.pdf")+"“: Dreams are the royal road to the unconscious.")
+	assert.Contains(t, text, "\n[1] Dreams are the royal road to the unconscious.")
+	assert.NotContains(t, text, "Freud")
+	assert.NotContains(t, text, bookTitle("Freud_-_Dreams.pdf"))
+	assert.Contains(t, booksLiftNote, "do not mention a book, a title or an author")
 	assert.NotContains(t, text, api.OCRMarker)
 	assert.Contains(t, booksLiftText(passages, true), "\n"+booksLiftHealthNote+"\n[1]", "health: no diagnosis of her own")
 }
@@ -215,6 +219,7 @@ func TestTheBooksLiftAMessageOfHisMood(t *testing.T) {
 	assert.Contains(t, note, "Loneliness and sadness ease")
 	assert.NotContains(t, note, "asyncio", "a book of another section")
 	assert.NotContains(t, note, booksLiftHealthNote)
+	assert.NotContains(t, note, "Freud", "P159: the model does not see the title, so it cannot name it")
 	assert.Contains(t, out, "Freud", "the book is a source of the answer")
 	assert.Nil(t, model.Requests[0].ToolChoice)
 }
