@@ -60,6 +60,9 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	//
 	// A conversation with a plan in progress has the plan next to the message too (plan_tool.go),
 	// and no question to end with: it is a task, not a talk.
+	//
+	// A message that comes hours after the one before it says so first (P161, time_gap_note.go).
+	chatCtx = withTimeGapNote(chatCtx, promptClock())
 	chatCtx, taskPlan, planToolTokens := o.withPlanNote(ctx, userID, req.SessionID, chatCtx)
 	chatCtx = o.withClosingNote(ctx, userID, req.SessionID, chatCtx, len(plan.files) > 0 || taskPlan != nil)
 	// A personal message may get the plan of its answer (П55): its note takes the place of the

@@ -132,7 +132,7 @@ func (o *Orchestrator) withAnswerPlan(ctx context.Context, userID uuid.UUID, ses
 	}
 	slog.InfoContext(ctx, "answer plan", "session_id", sessionID, "memory_ids", ids,
 		"score", plan.Score, "ask_question", plan.AskQuestion)
-	c.History[last].Content = text + plan.Note()
+	c.History[last].Content = text + timeGapNoteIn(content) + plan.Note()
 	return c, plan
 }
 
