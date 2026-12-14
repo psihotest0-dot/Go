@@ -17,7 +17,8 @@ import (
 // on as if no time had passed. When the person's message comes timeGapNoteAfter or more after
 // the message before it, the code says so next to it: when the one before was, how long ago, and
 // the time now to the minute (the prompt's date is only the hour: "около 20:00" for a show that
-// had started at 20:15, P161).
+// had started at 20:15, P161). With only "that moment is over" she dropped the old moment
+// altogether (live, 3 of 3); the owner wanted her to ask how it went, so the note allows that.
 //
 // Like the closing note it is added to the copy of the message that goes to the model and never
 // stored, and it stands after the history, so the cached start of the prompt does not change.
@@ -54,7 +55,8 @@ func timeGapNote(before, at, now time.Time) string {
 		ago = fmt.Sprintf("%d days ago", days)
 	}
 	return timeGapNoteStart + fmt.Sprintf("The message before this one was %s, %s; now it is %s. "+
-		"What was going on then is over unless the person says otherwise: do not carry on that moment as if it were still happening.]",
+		"What was going on then is over unless the person says otherwise: do not carry on that moment as if it were still happening. "+
+		"If something was going on or about to happen then, you may ask how it went or say you hope it went well.]",
 		when, ago, now.Format("Monday, 02.01.2006, 15:04"))
 }
 

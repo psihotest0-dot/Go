@@ -25,7 +25,8 @@ func TestAMessageTheDayAfterSaysWhenTheOneBeforeWas(t *testing.T) {
 	note := timeGapNote(gapAt(13, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5))
 	assert.Contains(t, note, "The message before this one was yesterday (Sunday) at 21:20, about 13 hours ago;")
 	assert.Contains(t, note, "now it is Monday, 14.12.2026, 10:05.")
-	assert.Contains(t, note, "do not carry on that moment as if it were still happening.]")
+	assert.Contains(t, note, "do not carry on that moment as if it were still happening.")
+	assert.Contains(t, note, "you may ask how it went or say you hope it went well.]")
 }
 
 func TestTheNoteNamesTheDayOrTheDateOfAnOlderMessage(t *testing.T) {
