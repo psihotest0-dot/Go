@@ -15,6 +15,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/api"
+	"go-monolith/internal/bookmap"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
@@ -53,6 +54,18 @@ import (
 // The answers before it in the conversation that do name books still lead the model on: without
 // passages it wrote "Прочетох в „Умни пари“" from its own earlier answer; that stops as they
 // leave the history.
+//
+// For his feelings and his life the ideas come from the library map, not from the passages (P159b;
+// the owner chose it on 2026-12-14). When every section the gate names is psychology, philosophy or
+// self-help, the code takes the three rules of the map nearest to the subject (a short idea a part
+// of a book gives: "приеми загубата на старата, наивна версия на себе си" for twenty lost years,
+// where the passages were a table of contents or an exam question). For facts - health, code,
+// money - the passages did better (the bones, sinusitis, stoicism), so they stay. Measured on 44
+// messages (not blind: passages ~14, map ~13, equal the rest; the map better for feelings), then on
+// 55 new ones blind: only 7 went to the map, map 3 / passages 2 / equal 2 - too few to tell; the
+// owner chose the map for these. Each rule comes with the passage of its book nearest to it: that
+// passage is the source the answer shows, so "откъде знаеш?" and "more of that book" keep working;
+// a rule with no passage of its book is not used, and with no rule left the passages are taken.
 
 const (
 	// booksLiftTimeout bounds the call that reads the message; a slower one is given up and the
@@ -74,6 +87,23 @@ const (
 
 // booksLiftSections are the categories of the library (retrieval.CategoryManager) the model may name.
 var booksLiftSections = []string{"psychology", "medicine", "philosophy", "self_help", "programming", "economics", "literature", "history", "general"}
+
+// booksLiftMapSections are the sections whose ideas come from the library map (P159b): a message
+// whose sections are all among them gets the rules of the map.
+var booksLiftMapSections = []string{"psychology", "philosophy", "self_help"}
+
+// booksLiftByMap tells whether the ideas for sections come from the map.
+func booksLiftByMap(sections []string) bool {
+	if len(sections) == 0 {
+		return false
+	}
+	for _, s := range sections {
+		if !slices.Contains(booksLiftMapSections, s) {
+			return false
+		}
+	}
+	return true
+}
 
 // booksLiftPrompt is the prompt of the measurement (gate v2), word for word.
 var booksLiftPrompt = `You help an AI friend answer the owner's chat message. She has his library of books in these sections: ` + strings.Join(booksLiftSections, ", ") + `.
@@ -99,6 +129,8 @@ His message: %s`
 const (
 	booksLiftNote       = "[Note for the answer, not from the user: below are passages from his own books that may fit this moment. First answer HIM - his words and how he feels. Then, only if a passage truly fits, weave in ONE idea from it, briefly, as your own thought in your own words: do not say that you read it and do not mention a book, a title or an author - he sees the books under your answer and can ask where it is from. No lecture, no list of advice, nothing the passages do not say; if none fits, leave the books out.]"
 	booksLiftHealthNote = "[About his health: no diagnosis and no treatment of your own - what his doctor finds decides.]"
+	// booksLiftMapNote opens the rules of the map: the same note, for ideas instead of passages.
+	booksLiftMapNote = "[Note for the answer, not from the user: below are ideas from his own books (short rules the books give) that may fit this moment. First answer HIM - his words and how he feels. Then, only if an idea truly fits, weave in ONE of them, briefly, as your own thought in your own words: do not say that you read it and do not mention a book, a title or an author - he sees the books under your answer and can ask where it is from. No lecture, no list of advice, nothing the ideas do not say; if none fits, leave the books out.]"
 )
 
 // Events of metrics.BooksLift.
@@ -107,6 +139,7 @@ const (
 	booksLiftAdded  = "added"
 	booksLiftEmpty  = "empty"
 	booksLiftFailed = "error"
+	booksLiftMap    = "map"
 )
 
 // booksLiftDecision is what the local model read in the message.
@@ -140,7 +173,7 @@ func (o *Orchestrator) WithBooksLift() *Orchestrator {
 }
 
 func init() {
-	for _, e := range []string{booksLiftNo, booksLiftAdded, booksLiftEmpty, booksLiftFailed} {
+	for _, e := range []string{booksLiftNo, booksLiftAdded, booksLiftEmpty, booksLiftFailed, booksLiftMap} {
 		metrics.BooksLift.WithLabelValues(e)
 	}
 }
@@ -266,6 +299,11 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 		metrics.BooksLift.WithLabelValues(booksLiftNo).Inc()
 		return ""
 	}
+	if booksLiftByMap(d.Sections) {
+		if note := o.booksLiftMapFor(ctx, userID, d, turn, start); note != "" {
+			return note
+		}
+	}
 	// The two searches and the sections of the books side by side (the user waits for them): the
 	// same work as one after the other, only sooner.
 	var (
@@ -313,4 +351,66 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 	slog.InfoContext(ctx, "passages of the books next to the message", "passages", len(passages),
 		"sections", d.Sections, "ms", time.Since(start).Milliseconds())
 	return booksLiftText(passages, slices.Contains(d.Sections, "medicine"))
+}
+
+// booksLiftMapFor is the note with the rules of the library map for the subject of d, or "" when
+// the map gives no rule with a passage of its book (then the passages are taken). The passage of
+// each rule's book nearest to the rule is a source of the turn.
+func (o *Orchestrator) booksLiftMapFor(ctx context.Context, userID uuid.UUID, d booksLiftDecision, turn *turnState, start time.Time) string {
+	var queries []string
+	for _, q := range []string{d.BG, d.EN} {
+		if q != "" {
+			queries = append(queries, q)
+		}
+	}
+	rules, err := o.retrieval.MapRules(ctx, userID, queries, d.Sections, booksLiftPassages)
+	if err != nil {
+		slog.WarnContext(ctx, "the library map could not be searched; the passages instead", "err", err)
+		return ""
+	}
+	evidence := make([][]retrieval.SearchResult, len(rules))
+	var wg sync.WaitGroup
+	for i, r := range rules {
+		wg.Go(func() {
+			found, err := o.retrieval.SearchFileChunks(ctx, userID, r.FileID, r.Text, 3)
+			if err != nil {
+				slog.WarnContext(ctx, "no passage for a rule of the map", "err", err)
+				return
+			}
+			evidence[i] = found
+		})
+	}
+	wg.Wait()
+	var kept []bookmap.Candidate
+	var found []api.SourceInfo
+	for i, r := range rules {
+		// Without the embedder SearchFileChunks searches the whole library: only a passage of the
+		// rule's own book is its source.
+		for _, p := range evidence[i] {
+			if p.FileName == r.FileName {
+				kept = append(kept, r)
+				found = append(found, passageSource(p))
+				break
+			}
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	turn.markExternal(sourceSearchDocuments)
+	turn.addSources(found)
+	metrics.BooksLift.WithLabelValues(booksLiftMap).Inc()
+	slog.InfoContext(ctx, "ideas of the library map next to the message", "rules", len(kept),
+		"sections", d.Sections, "ms", time.Since(start).Milliseconds())
+	return booksLiftMapText(kept)
+}
+
+// booksLiftMapText is the note and the rules that go next to the message, without their books.
+func booksLiftMapText(rules []bookmap.Candidate) string {
+	var b strings.Builder
+	b.WriteString(booksLiftMapNote)
+	for i, r := range rules {
+		fmt.Fprintf(&b, "\n[%d] %s", i+1, strings.Join(strings.Fields(r.Text), " "))
+	}
+	return b.String()
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/api"
+	"go-monolith/internal/bookmap"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/retrieval"
 )
@@ -315,4 +317,164 @@ func TestTheBooksOfHisHealthComeWithHisDoctor(t *testing.T) {
 	note := liftLastUser(t, model)
 	assert.Contains(t, note, booksLiftHealthNote)
 	assert.Contains(t, note, "Chronic sinusitis lasts more than 12 weeks.")
+}
+
+// P159b: the map only when every section of the message is one of his feelings and his life.
+func TestBooksLiftByMapOnlyForFeelingsAndLife(t *testing.T) {
+	assert.True(t, booksLiftByMap([]string{"psychology"}))
+	assert.True(t, booksLiftByMap([]string{"philosophy", "self_help"}))
+	assert.False(t, booksLiftByMap([]string{"psychology", "medicine"}), "his health takes the passages")
+	assert.False(t, booksLiftByMap([]string{"history"}))
+	assert.False(t, booksLiftByMap(nil))
+}
+
+func TestBooksLiftMapTextHidesTheBooks(t *testing.T) {
+	text := booksLiftMapText([]bookmap.Candidate{
+		{FileName: "Freud.pdf", Text: "Share  the\nsadness."},
+		{FileName: "Jung.pdf", Text: "Accept the shadow."},
+	})
+	assert.Equal(t, booksLiftMapNote+"\n[1] Share the sadness.\n[2] Accept the shadow.", text)
+}
+
+// liftMapRule puts a rule of kind kind into the map of the book.
+func liftMapRule(t *testing.T, e *attachmentEnv, fileID uuid.UUID, kind, text string) {
+	t.Helper()
+	require.NoError(t, bookmap.SavePart(context.Background(), e.db, &llm.MockEmbedder{}, fileID, e.userID, 1, []bookmap.Line{{Kind: kind, Text: text}}))
+}
+
+const liftRule = "Name the sadness aloud to someone you trust."
+
+// His mood, and his books have a map: the rule goes next to his message instead of the passages,
+// without its book; the nearest passage of the rule's book is the source of the answer.
+func TestTheMapLiftsAMessageOfHisMood(t *testing.T) {
+	e := newAttachmentEnv(t)
+	freud := e.seedBook(t, "Freud.pdf", "psychology", "Loneliness and sadness ease when they are shared with someone who listens.")
+	e.seedBook(t, "Python Cookbook.pdf", "programming", "Use asyncio to run coroutines in an event loop.")
+	liftMapRule(t, e, freud, "rule", liftRule)
+	model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
+	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
+	o := orchestratorWith(t, e, model).WithBooksLift()
+	before := liftCount(t, booksLiftMap)
+
+	out := liftChat(t, o, e, "liftmap1", liftSad)
+
+	note := liftLastUser(t, model)
+	assert.True(t, strings.HasPrefix(note, liftSad), note)
+	assert.Contains(t, note, booksLiftMapNote)
+	assert.Contains(t, note, "[1] "+liftRule)
+	assert.NotContains(t, note, booksLiftNote, "no passages next to the rules")
+	assert.NotContains(t, note, "Loneliness and sadness ease")
+	assert.NotContains(t, note, "Freud")
+	assert.Contains(t, out, "Freud", "the book of the rule is a source of the answer")
+	assert.Contains(t, out, "Loneliness and sadness ease", "its passage is the source, it lives on in the history")
+	assert.Equal(t, before+1, liftCount(t, booksLiftMap))
+}
+
+// The rules of the map: at most two of a book, no theme, no rule twice, n in all.
+func TestMapRulesTakesTwoOfABook(t *testing.T) {
+	e := newAttachmentEnv(t)
+	freud := e.seedBook(t, "Freud.pdf", "psychology", "x")
+	jung := e.seedBook(t, "Jung.pdf", "psychology", "y")
+	ctx := context.Background()
+	emb := &llm.MockEmbedder{}
+	require.NoError(t, bookmap.SavePart(ctx, e.db, emb, freud, e.userID, 1, []bookmap.Line{
+		{Kind: "rule", Text: "Love and work heal."}, {Kind: "rule", Text: "Dreams speak in pictures."},
+		{Kind: "rule", Text: "The ego is not master in its house."}, {Kind: "theme", Text: "The unconscious."},
+	}))
+	require.NoError(t, bookmap.SavePart(ctx, e.db, emb, freud, e.userID, 2, []bookmap.Line{{Kind: "rule", Text: "Dreams speak in pictures."}}))
+	require.NoError(t, bookmap.SavePart(ctx, e.db, emb, jung, e.userID, 1, []bookmap.Line{{Kind: "rule", Text: "Meet the shadow."}}))
+	adler := e.seedBook(t, "Adler.pdf", "psychology", "z")
+	require.NoError(t, bookmap.SavePart(ctx, e.db, emb, adler, e.userID, 1, []bookmap.Line{{Kind: "rule", Text: "Grief needs a kind witness."}}))
+	rank := e.seedBook(t, "Rank.pdf", "psychology", "w")
+	require.NoError(t, bookmap.SavePart(ctx, e.db, emb, rank, e.userID, 1, []bookmap.Line{{Kind: "rule", Text: "Grief needs a witness to heal."}}))
+	svc := retrieval.NewRetrievalService(e.db, emb)
+
+	rules, err := svc.MapRules(ctx, e.userID, []string{"loneliness", "самота"}, []string{"psychology"}, 10)
+
+	require.NoError(t, err)
+	books := map[string]int{}
+	texts := map[string]bool{}
+	for _, r := range rules {
+		books[r.FileName]++
+		assert.Equal(t, "rule", r.Kind)
+		assert.False(t, texts[r.Text], "a rule twice: "+r.Text)
+		texts[r.Text] = true
+	}
+	assert.Equal(t, 2, books["Freud.pdf"], "two of a book")
+	assert.Equal(t, 1, books["Jung.pdf"])
+	assert.Equal(t, 1, books["Adler.pdf"]+books["Rank.pdf"], "the same rule in other words once")
+	assert.Len(t, rules, 4)
+
+	rules, err = svc.MapRules(ctx, e.userID, []string{"loneliness"}, []string{"psychology"}, 1)
+	require.NoError(t, err)
+	assert.Len(t, rules, 1)
+
+	rules, err = svc.MapRules(ctx, e.userID, []string{"loneliness"}, []string{"programming"}, 3)
+	require.NoError(t, err)
+	assert.Empty(t, rules, "only the sections asked for")
+}
+
+// ruleBlindEmbedder cannot embed the query text: its search falls back to words, in the whole library.
+type ruleBlindEmbedder struct {
+	llm.MockEmbedder
+	text string
+}
+
+func (m *ruleBlindEmbedder) EmbedTexts(ctx context.Context, texts []string, isQuery bool) ([][]float32, error) {
+	if isQuery && len(texts) == 1 && texts[0] == m.text {
+		return nil, errors.New("embedder down")
+	}
+	return m.MockEmbedder.EmbedTexts(ctx, texts, isQuery)
+}
+
+// Without the embedder the passage of a rule is searched in the whole library: a passage of another
+// book is not the source of the rule, so a rule with none of its own book is left out.
+func TestARuleIsNotSourcedFromAnotherBook(t *testing.T) {
+	e := newAttachmentEnv(t)
+	e.seedBook(t, "Freud.pdf", "psychology", "Name the sadness aloud: someone you trust listens.")
+	jung := e.seedBook(t, "Jung.pdf", "psychology")
+	liftMapRule(t, e, jung, "rule", liftRule)
+	model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
+	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
+	o := orchestratorWith(t, e, model).WithBooksLift()
+	o.retrieval = retrieval.NewRetrievalService(e.db, &ruleBlindEmbedder{text: liftRule})
+
+	liftChat(t, o, e, "liftmap3", liftSad)
+
+	note := liftLastUser(t, model)
+	assert.NotContains(t, note, booksLiftMapNote)
+	assert.NotContains(t, note, "[1] "+liftRule)
+}
+
+// The map is not taken when it has nothing to give: his health among the sections, a map of themes
+// only, a rule of a book with no passage to show. The passages come instead.
+func TestThePassagesComeWhenTheMapHasNoPlace(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sections []string
+		kind     string
+		noText   bool
+	}{
+		"his health too":         {[]string{"psychology", "medicine"}, "rule", false},
+		"themes only":            {[]string{"psychology"}, "theme", false},
+		"a book with no passage": {[]string{"psychology"}, "rule", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newAttachmentEnv(t)
+			book := e.seedBook(t, "Freud.pdf", "psychology", "Loneliness and sadness ease when they are shared with someone who listens.")
+			if tc.noText {
+				book = e.seedBook(t, "Jung.pdf", "psychology")
+			}
+			liftMapRule(t, e, book, tc.kind, liftRule)
+			model := liftModel(t, booksLiftDecision{Books: true, Sections: tc.sections, BG: "самота и тъга", EN: "loneliness and sadness"})
+			model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
+			o := orchestratorWith(t, e, model).WithBooksLift()
+
+			liftChat(t, o, e, "liftmap2", liftSad)
+
+			note := liftLastUser(t, model)
+			assert.NotContains(t, note, booksLiftMapNote)
+			assert.NotContains(t, note, liftRule)
+			assert.Contains(t, note, "Loneliness and sadness ease")
+		})
+	}
 }
