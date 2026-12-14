@@ -61,6 +61,11 @@ var (
 	// "дълж" inside "продължи" made every "продължи" a question about the unpaid bills, answered by
 	// the code (the live check of 2026-11-28); "задълж" (obligations) is a word of its own.
 	billContext = regexp.MustCompile(`(?i)(?:сметк|фактур|платих|плащам|плащан|платил|плащал|харч|разход|(?:^|[^\p{L}])(?:за)?дълж|неплатен|изтегл|струваха|струва\s+ми|bills?\b|invoices?\b|spent|expenses)`)
+	// causeWords: "се дължи на…", "на какво се дължи", "дължат се" - "is due to", the cause of
+	// something, not money owed. "…започвам да се дразня. Незнам на какво се дължи" (about smoking)
+	// got "Нямаш неплатени сметки" from the code (P158, Telegram, 2026-12-13, 20:45). It is taken
+	// out before the words of the bills are looked for.
+	causeWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:се\s+дълж(?:и|ат|еше|аха|ал|ала|ало|али)|дълж(?:и|ат|еше|аха|ал|ала|ало|али)\s+се)(?:[^\p{L}]|$)`)
 	totalWords  = regexp.MustCompile(`(?i)(?:колко|сбор|общо|сума|сумата|how\s+much|total)`)
 	listWords   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:кои|какви|покажи|изреди|списък|list|which)(?:[^\p{L}]|$)`)
 	unpaidWords = regexp.MustCompile(`(?i)(?:неплатен|не\s+съм\s+(?:ги\s+|я\s+)?платил|не\s+са\s+платени|(?:^|[^\p{L}])(?:за)?дълж|чакат\s+плащане|unpaid|not\s+paid)`)
@@ -187,6 +192,7 @@ func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 	if m == "" || utf8.RuneCountInString(m) > questionMaxRunes {
 		return Question{}, false
 	}
+	m = causeWords.ReplaceAllString(m, " ")
 	if !billContext.MatchString(m) {
 		if repeatNoun.MatchString(m) && repeatAsk.MatchString(m) {
 			return Question{Ask: AskRepeat}, true

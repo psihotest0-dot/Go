@@ -169,6 +169,28 @@ func TestAWordWithTheStemOfOwingInsideItIsNoQuestionAboutTheBills(t *testing.T) 
 	}
 }
 
+// "Се дължи" is the cause of something, not money owed: the owner's message about smoking got
+// "Нямаш неплатени сметки" from the code (P158, Telegram, 2026-12-13, 20:45).
+func TestTheCauseOfSomethingIsNoQuestionAboutTheBills(t *testing.T) {
+	today := reminders.Day{Year: 2026, Month: 12, Day: 13}
+	for _, m := range []string{
+		"Офф 😑 почнал съм да пуша прекалено много ,направо започвам да се дразня .Незнам на какво се дължи",
+		"на какво се дължи това?",
+		"Мисля, че се дължи на умората",
+		"дължи се на стреса",
+		"на какво се дължат тези болки в гърба?",
+		"дължеше се на времето",
+	} {
+		_, ok := ReadQuestion(m, today)
+		assert.False(t, ok, m)
+	}
+	for _, m := range []string{"дължа ли нещо за ток?", "колко дължа?", "какво още дължа за наема"} {
+		q, ok := ReadQuestion(m, today)
+		assert.True(t, ok, m)
+		assert.Equal(t, AskUnpaid, q.Ask, m)
+	}
+}
+
 // "Запиши във файл бюджет.md: наем 550 евро на 1-во число…" is a note for a file, not a standing bill:
 // the live check of 2026-11-28 got "Виждам 3 сметки в едно съобщение" for it.
 func TestARequestForAFileIsNoStandingBill(t *testing.T) {
