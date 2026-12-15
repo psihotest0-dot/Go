@@ -139,9 +139,16 @@ if ($llmBase -match "^(https?://(localhost|127\.0\.0\.1):\d+)") {
     Write-Line "LLM_BASE_URL is not a local Lemonade: no model to load here."
 }
 
-# 3. The backend.
+# 3. The backend. The window "Lili backend" from the Startup folder may run already without the
+#    port: it waits for PostgreSQL or builds. A second one next to it could not take the port and
+#    started again and again (2026-12-14), so a window that runs is enough.
+$backendWindow = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '-File\s+"?[^"]*\\scripts\\run-backend\.ps1' } |
+    Select-Object -First 1
 if (Get-NetTCPConnection -LocalPort ([int]$ListenPort) -State Listen -ErrorAction SilentlyContinue) {
     Write-Line "The backend runs already (port $ListenPort)."
+} elseif ($backendWindow) {
+    Write-Line "The window ""Lili backend"" runs already (pid $($backendWindow.ProcessId)): it is waiting for PostgreSQL or building."
 } else {
     Write-Line "Starting the backend (window ""Lili backend"", minimized) ..."
     Start-Process powershell -WindowStyle Minimized -WorkingDirectory $repoRoot -ArgumentList @(

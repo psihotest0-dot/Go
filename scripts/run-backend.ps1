@@ -47,6 +47,32 @@ function Write-Line([string]$text) {
     Write-Host ("{0:HH:mm:ss}  {1}" -f (Get-Date), $text)
 }
 
+# One "Lili backend" window at a time. The port alone does not show one that is still waiting for
+# PostgreSQL: the Startup folder and the desktop shortcut "Lili" both started one, and the second
+# could not take the port and started again and again (2026-12-14). Windows frees the lock when the
+# window ends; up to 30 s are waited for it, so restart-backend.ps1 can start the new window while
+# the old one is still closing.
+$single = New-Object System.Threading.Mutex($false, "Local\LiliRunBackend")
+$owned = $false
+try {
+    $owned = $single.WaitOne([TimeSpan]::FromSeconds(30))
+} catch {
+    # The window that held it ended without letting go (closed with its X): it is free now.
+    $inner = $_.Exception
+    while ($inner -and -not ($inner -is [System.Threading.AbandonedMutexException])) {
+        $inner = $inner.InnerException
+    }
+    if (-not $inner) {
+        throw
+    }
+    $owned = $true
+}
+if (-not $owned) {
+    Write-Line "Another window ""Lili backend"" runs already (waiting for PostgreSQL, building or running). Not starting a second one."
+    Start-Sleep -Seconds 20
+    exit 0
+}
+
 $holder = Get-NetTCPConnection -LocalPort ([int]$ListenPort) -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($holder) {
     $process = Get-Process -Id $holder.OwningProcess -ErrorAction SilentlyContinue

@@ -8,7 +8,8 @@ Behind the power button of the Flet client, which asks first and then starts thi
 in its own window; it can be run by hand too, and then it does not ask. Each part is closed only if
 it runs, the gentle way first:
 - the backend: scripts\restart-backend.ps1 -StopOnly (Ctrl+C, the answer in progress ends cleanly;
-  run-backend.ps1 does not start it again after a clean stop);
+  run-backend.ps1 does not start it again after a clean stop); then any "Lili backend" window still
+  open is ended, also one that was still waiting for PostgreSQL (the one from the Startup folder);
 - Lemonade: every model is unloaded (POST /api/v1/unload), so the video memory is free, then
   LemonadeServer.exe is asked to close, and ended if it is still there after 10 s;
 - the Flet client: it closes itself after pressing the button; one still running after 20 s is ended;
@@ -90,6 +91,30 @@ function Wants([string]$part) {
     return -not ($Skip | Where-Object { $_ -ieq $part })
 }
 
+function Invoke-Taskkill {
+    # taskkill without /F writes an error for every process of that name without a window (VS Code's
+    # helpers, Lemonade with --silent). Under "Stop" Windows PowerShell 5.1 turns that line into an
+    # error that ended this script there (2026-12-15: VS Code and Docker were never reached), so it
+    # runs with "Continue" and its output is dropped; the Wait-Gone after it says what happened.
+    $ErrorActionPreference = "Continue"
+    & taskkill.exe @args 2>&1 | Out-Null
+}
+
+function Get-RunBackendWindow {
+    # The "Lili backend" windows (scripts\run-backend.ps1), also one that is still waiting for
+    # PostgreSQL or building, so nothing listens on the port yet.
+    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '-File\s+"?[^"]*\\scripts\\run-backend\.ps1' }
+}
+
+trap {
+    # An unexpected error: keep the window open, so it can be read.
+    Write-Host ""
+    Write-Host "ERROR: $_" -ForegroundColor Yellow
+    Read-Host "Press Enter to close this window"
+    exit 1
+}
+
 if ($DryRun) {
     Write-Line "Dry run: nothing is closed."
 }
@@ -105,7 +130,24 @@ if (Wants "Backend") {
             }
         }
     } else {
-        Write-Line "The backend does not run."
+        Write-Line "The backend does not listen on port $ListenPort."
+    }
+    # A "Lili backend" window left over: one waiting for PostgreSQL, a second one started next to the
+    # first, or the one whose backend was just stopped and that has not closed yet. The backend
+    # itself is stopped by now, so the window is only a loop and is ended.
+    $windows = @(Get-RunBackendWindow)
+    if ($windows.Count -gt 0 -and -not $DryRun) {
+        $deadline = (Get-Date).AddSeconds(5)
+        while (@(Get-RunBackendWindow).Count -gt 0 -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+        }
+        $windows = @(Get-RunBackendWindow)
+    }
+    foreach ($w in $windows) {
+        Write-Line "Closing the window ""Lili backend"" (pid $($w.ProcessId)) ..."
+        if (-not $DryRun) {
+            Stop-Process -Id $w.ProcessId -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -126,13 +168,13 @@ if (Wants "Lemonade") {
                     Write-Line "Unloading failed ($($_.Exception.Message)); closing Lemonade anyway."
                 }
             }
-            & taskkill.exe /IM LemonadeServer.exe 2>$null | Out-Null
+            Invoke-Taskkill /IM LemonadeServer.exe
             if (-not (Wait-Gone "LemonadeServer" 10)) {
-                & taskkill.exe /F /T /IM LemonadeServer.exe 2>$null | Out-Null
+                Invoke-Taskkill /F /T /IM LemonadeServer.exe
             }
             # A llama-server left behind would keep the model in the video memory.
             if (-not (Wait-Gone "llama-server" 5)) {
-                & taskkill.exe /F /IM llama-server.exe 2>$null | Out-Null
+                Invoke-Taskkill /F /IM llama-server.exe
             }
             if (-not (Wait-Gone "LemonadeServer" 5)) {
                 $problems.Add("Lemonade is still running: close it from its icon in the tray.")
@@ -168,7 +210,7 @@ if (Wants "Code") {
     if (Get-Process -Name "Code" -ErrorAction SilentlyContinue) {
         Write-Line "Closing VS Code ..."
         if (-not $DryRun) {
-            & taskkill.exe /IM Code.exe 2>$null | Out-Null
+            Invoke-Taskkill /IM Code.exe
             if (-not (Wait-Gone "Code" 30)) {
                 $problems.Add("VS Code is still open: it may be asking about unsaved files.")
             }
