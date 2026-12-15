@@ -60,36 +60,6 @@ var silentStreamTimeout = 8 * time.Second
 // errSilentStream is returned by streamOnce when the model went silent.
 var errSilentStream = errors.New("the model streamed nothing for too long")
 
-// leakedThinkingRunes is how much reasoning a completion with thinking off may stream before it
-// has written a word or a tool call; past it the completion is cut off (errLeakedThinking). With
-// thinking off an answer streams no reasoning at all (0 frames in every normal turn of the live
-// checks), but Gemma 4 sometimes opens a thought of its own anyway, in English, mostly in a round
-// that must call a tool: 2026-12-15, "Изкарай ми инфо за стоицизма от документите" thought for 65 s
-// to the token limit, the call of search_documents was cut off and the turn took 92 s; "Запиши във
-// файл пазар.txt…" thought for 30 s (measurements\ctx_2026-12-13, regress_memclaim_*). 200 runes
-// are ~2 s of it. A variable so a test can change it.
-var leakedThinkingRunes = 200
-
-// errLeakedThinking is returned by streamOnce when the model thought aloud with thinking off.
-var errLeakedThinking = errors.New("the model reasoned with thinking off")
-
-// asksNoThinking tells whether a request asks for no thinking. A request that does not say is left alone.
-func asksNoThinking(req openai.ChatCompletionRequest) bool {
-	on, set := req.ChatTemplateKwargs["enable_thinking"].(bool)
-	return set && !on
-}
-
-// withThinkingOn is the request with thinking on; the request of the caller is not changed.
-func withThinkingOn(req openai.ChatCompletionRequest) openai.ChatCompletionRequest {
-	retry := req
-	retry.ChatTemplateKwargs = make(map[string]any, len(req.ChatTemplateKwargs)+1)
-	for k, v := range req.ChatTemplateKwargs {
-		retry.ChatTemplateKwargs[k] = v
-	}
-	retry.ChatTemplateKwargs["enable_thinking"] = true
-	return retry
-}
-
 // deltaFunc receives streamed content and reasoning chunks. Returning an error
 // aborts the stream.
 type deltaFunc func(content, reasoning string) error
@@ -198,8 +168,6 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 	var toolCalls []openai.ToolCall
 	var usage *openai.Usage
 	var finishReason openai.FinishReason
-	// reasoned counts the reasoning before the first word or call, when thinking is off.
-	cutLeak, reasoned := asksNoThinking(req), 0
 
 	snapshot := func() streamResult {
 		return streamResult{
@@ -243,14 +211,6 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 		chunk := delta.Content
 		if chunk != "" {
 			content.WriteString(chunk)
-		}
-
-		if cutLeak && delta.ReasoningContent != "" && content.Len() == 0 && len(toolCalls) == 0 {
-			reasoned += utf8.RuneCountInString(delta.ReasoningContent)
-			if reasoned > leakedThinkingRunes {
-				// Closing the stream stops the generation in llama-server.
-				return snapshot(), errLeakedThinking
-			}
 		}
 
 		if onDelta != nil && (chunk != "" || delta.ReasoningContent != "") {
@@ -299,21 +259,6 @@ func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatComp
 			return result, err
 		}
 	}
-	// Thought aloud with thinking off (see leakedThinkingRunes): it does not come every time, so the
-	// same request is sent once more; when it comes again, the model is let think - with thinking on
-	// the template ends the thought properly (2026-11-13: 4-9 s). Nothing of the first stream but
-	// reasoning was sent, and the client does not show reasoning.
-	if errors.Is(err, errLeakedThinking) && ctx.Err() == nil {
-		slog.WarnContext(ctx, "the model thought aloud with thinking off; asking again", "reasoning_cap_runes", leakedThinkingRunes)
-		metrics.LLMLeakedThinking.WithLabelValues("retried").Inc()
-		result, err = o.streamOnce(ctx, req, tracked)
-		if errors.Is(err, errLeakedThinking) && ctx.Err() == nil {
-			slog.WarnContext(ctx, "the model thought aloud again; asking with thinking on")
-			metrics.LLMLeakedThinking.WithLabelValues("thinking_on").Inc()
-			req = withThinkingOn(req)
-			result, err = o.streamOnce(ctx, req, tracked)
-		}
-	}
 	if !errors.Is(err, errSilentStream) {
 		return result, err
 	}
@@ -335,7 +280,13 @@ func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatComp
 	slog.WarnContext(ctx, "the model went silent before it showed anything; asking again with thinking on",
 		"silent_after", silentStreamTimeout)
 	metrics.LLMSilentStreams.WithLabelValues("retried").Inc()
-	return o.streamOnce(ctx, withThinkingOn(req), onDelta)
+	retry := req
+	retry.ChatTemplateKwargs = make(map[string]any, len(req.ChatTemplateKwargs)+1)
+	for k, v := range req.ChatTemplateKwargs {
+		retry.ChatTemplateKwargs[k] = v
+	}
+	retry.ChatTemplateKwargs["enable_thinking"] = true
+	return o.streamOnce(ctx, retry, onDelta)
 }
 
 // mergeToolCallDeltas folds streamed tool call fragments into calls. Both the
