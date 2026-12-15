@@ -60,6 +60,45 @@ var silentStreamTimeout = 8 * time.Second
 // errSilentStream is returned by streamOnce when the model went silent.
 var errSilentStream = errors.New("the model streamed nothing for too long")
 
+// maxQueryArgsRunes bounds the arguments of a call of a tool that takes a query or a name, not a
+// text (queryTools). Gemma 4 sometimes repeats one word in them until the token limit: on
+// 2026-12-15 a forced search_documents wrote {"query":"стоицизъм стоицизъм …"}, 7989 runes in 65 s,
+// and the turn took 92 s live; 1 of 5 replays of the same request did it again, the other 4 called
+// with 43-74 runes in 0.5-2.4 s (measurements\silent_rescue_2026-12-15). Normal queries are under
+// 200 runes. A variable so a test can change it.
+var maxQueryArgsRunes = 600
+
+// queryTools are the tools whose arguments are a query, a name or a path. write_file, append_file,
+// create_memory and the plans take a text, and web_fetch a link that may be long: not here.
+var queryTools = map[string]bool{
+	searchDocumentsTool: true, listDocumentsTool: true, "search_memories": true, "search_knowledge_base": true,
+	"web_search": true, listFilesTool: true, readFileTool: true, readAttachmentTool: true,
+}
+
+// errRunawayCall is returned by streamOnce when the arguments of a query tool ran past maxQueryArgsRunes.
+var errRunawayCall = errors.New("the arguments of a tool call ran away")
+
+// runawayCall tells whether one of the calls is of a query tool with too long arguments.
+func runawayCall(calls []openai.ToolCall) bool {
+	for _, c := range calls {
+		if queryTools[c.Function.Name] && utf8.RuneCountInString(c.Function.Arguments) > maxQueryArgsRunes {
+			return true
+		}
+	}
+	return false
+}
+
+// withThinkingOn is the request with thinking on; the request of the caller is not changed.
+func withThinkingOn(req openai.ChatCompletionRequest) openai.ChatCompletionRequest {
+	retry := req
+	retry.ChatTemplateKwargs = make(map[string]any, len(req.ChatTemplateKwargs)+1)
+	for k, v := range req.ChatTemplateKwargs {
+		retry.ChatTemplateKwargs[k] = v
+	}
+	retry.ChatTemplateKwargs["enable_thinking"] = true
+	return retry
+}
+
 // deltaFunc receives streamed content and reasoning chunks. Returning an error
 // aborts the stream.
 type deltaFunc func(content, reasoning string) error
@@ -207,6 +246,10 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 
 		delta := resp.Choices[0].Delta
 		mergeToolCallDeltas(&toolCalls, delta.ToolCalls)
+		if len(delta.ToolCalls) > 0 && runawayCall(toolCalls) {
+			// Closing the stream stops the generation in llama-server.
+			return snapshot(), errRunawayCall
+		}
 
 		chunk := delta.Content
 		if chunk != "" {
@@ -259,6 +302,23 @@ func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatComp
 			return result, err
 		}
 	}
+	// A query that repeats one word (see maxQueryArgsRunes): the same request again, as it was - 4 of 5
+	// replays called normally in about a second; when it runs away again, with thinking on (5 of 5,
+	// 6-14 s). After a third the cut call is left to the usual handling of arguments that are not JSON.
+	if errors.Is(err, errRunawayCall) && ctx.Err() == nil && sanitizeAssistantText(result.content) == "" {
+		slog.WarnContext(ctx, "the arguments of a tool call ran away; asking again", "max_runes", maxQueryArgsRunes)
+		metrics.LLMRunawayCalls.WithLabelValues("retried").Inc()
+		result, err = o.streamOnce(ctx, req, tracked)
+		if errors.Is(err, errRunawayCall) && ctx.Err() == nil && sanitizeAssistantText(result.content) == "" {
+			slog.WarnContext(ctx, "the arguments of a tool call ran away again; asking with thinking on")
+			metrics.LLMRunawayCalls.WithLabelValues("thinking_on").Inc()
+			req = withThinkingOn(req)
+			result, err = o.streamOnce(ctx, req, tracked)
+		}
+	}
+	if errors.Is(err, errRunawayCall) {
+		return result, nil
+	}
 	if !errors.Is(err, errSilentStream) {
 		return result, err
 	}
@@ -280,13 +340,7 @@ func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatComp
 	slog.WarnContext(ctx, "the model went silent before it showed anything; asking again with thinking on",
 		"silent_after", silentStreamTimeout)
 	metrics.LLMSilentStreams.WithLabelValues("retried").Inc()
-	retry := req
-	retry.ChatTemplateKwargs = make(map[string]any, len(req.ChatTemplateKwargs)+1)
-	for k, v := range req.ChatTemplateKwargs {
-		retry.ChatTemplateKwargs[k] = v
-	}
-	retry.ChatTemplateKwargs["enable_thinking"] = true
-	return o.streamOnce(ctx, retry, onDelta)
+	return o.streamOnce(ctx, withThinkingOn(req), onDelta)
 }
 
 // mergeToolCallDeltas folds streamed tool call fragments into calls. Both the

@@ -54,6 +54,15 @@ var (
 		Help: "Chat completions whose stream sent a line that is not a JSON chunk, by outcome.",
 	}, []string{"outcome"}) // outcome: retried, failed
 
+	// LLMRunawayCalls counts chat completions cut off because the arguments of a query tool ran
+	// past their bound (2026-12-15: a forced search_documents repeated "стоицизъм" for 65 s).
+	// "retried" means the same request was sent once more, "thinking_on" that it ran away again and
+	// the request went with thinking on.
+	LLMRunawayCalls = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "llm_runaway_tool_calls_total",
+		Help: "Chat completions cut off because the arguments of a query tool ran away, by outcome.",
+	}, []string{"outcome"}) // outcome: retried, thinking_on
+
 	// Proposals counts the writes the model asked for that wait for the user.
 	// MemorySecretRejected counts the memories refused because their text holds a secret (P123):
 	// path is where the memory came from ("tool" for create_memory of the chat, "api" for the HTTP
