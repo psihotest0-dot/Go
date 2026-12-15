@@ -54,6 +54,15 @@ var (
 		Help: "Chat completions whose stream sent a line that is not a JSON chunk, by outcome.",
 	}, []string{"outcome"}) // outcome: retried, failed
 
+	// LLMLeakedThinking counts chat completions cut off because the model thought aloud with
+	// thinking off (2026-12-15: in a round that must call a tool, 65 s of English reasoning to the
+	// token limit and a cut-off call). "retried" means the same request was sent once more,
+	// "thinking_on" that it thought aloud again and the turn was asked with thinking on.
+	LLMLeakedThinking = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "llm_leaked_thinking_total",
+		Help: "Chat completions cut off because the model reasoned with thinking off, by outcome.",
+	}, []string{"outcome"}) // outcome: retried, thinking_on
+
 	// Proposals counts the writes the model asked for that wait for the user.
 	// MemorySecretRejected counts the memories refused because their text holds a secret (P123):
 	// path is where the memory came from ("tool" for create_memory of the chat, "api" for the HTTP
