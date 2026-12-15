@@ -34,6 +34,11 @@ const (
 	// conversationRecallSource marks a result of search_memories that comes from the
 	// conversation, not from a saved memory.
 	conversationRecallSource = "this conversation, said earlier"
+	// conversationRecallNote goes with a result that has lines of the conversation: the model
+	// called them "нашите спомени" and "напомних си" (2026-12-13). A sample sentence, because a
+	// rule alone moves a 12B model less (P48).
+	conversationRecallNote = "The results with the source \"" + conversationRecallSource + "\" are not saved memories: the user told you this earlier in this chat. " +
+		"If you say where you know it from, say that the user told you, e.g. „Каза ми го по-рано.“ - not that you remembered it, reminded yourself or found it in your memories."
 )
 
 // recallStopWords are frequent words of four letters or more that say nothing about a topic.

@@ -539,17 +539,24 @@ func (r *DefaultToolRegistry) executeSearchMemories(ctx context.Context, userID 
 	}
 	// What was said earlier in this conversation, outside the window: an empty search made
 	// the model deny a fact its own summary held (conversation_recall.go).
-	for _, line := range turnFrom(ctx).conversationRecall(query) {
+	recalled := turnFrom(ctx).conversationRecall(query)
+	for _, line := range recalled {
 		formattedResults = append(formattedResults, map[string]interface{}{
 			"content": line,
 			"source":  conversationRecallSource,
 		})
 	}
 
-	return map[string]interface{}{
+	result := map[string]interface{}{
 		"status":  "success",
 		"results": formattedResults,
-	}, nil
+	}
+	if len(recalled) > 0 {
+		// The source was said wrongly: "Намерих го в нашите спомени", "Напомних си за това"
+		// (the live check of 2026-12-13); the fact came from the conversation.
+		result["note"] = conversationRecallNote
+	}
+	return result, nil
 }
 
 const (

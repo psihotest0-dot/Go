@@ -142,11 +142,14 @@ func TestSearchMemoriesFindsWhatWasSaidInTheConversation(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, "- Ключовете за мазето са в синята кутия на шкафа.", rows[0]["content"])
 	assert.Equal(t, conversationRecallSource, rows[0]["source"])
+	// How to name the source: "нашите спомени" and "напомних си" were said (2026-12-13).
+	assert.Equal(t, conversationRecallNote, res.(map[string]interface{})["note"])
 	assert.Equal(t, `search_memories "ключове за мазето": 0 memories, 1 lines of this conversation`,
 		toolLogLine("search_memories", args, res, 100))
 
-	// Another topic: nothing of the conversation is added.
+	// Another topic: nothing of the conversation is added, and no note.
 	res, err = e.reg.ExecuteTool(ctx, "search_memories", map[string]interface{}{"query": "любим цвят"})
 	require.NoError(t, err)
 	assert.Empty(t, res.(map[string]interface{})["results"])
+	assert.NotContains(t, res.(map[string]interface{}), "note")
 }

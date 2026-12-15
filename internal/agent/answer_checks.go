@@ -141,6 +141,18 @@ var answerChecks = []answerCheck{
 		},
 	},
 	{
+		// "Запомних го" and nothing saved, where the turn could not be asked again with create_memory
+		// (memory_claim.go).
+		name: "memory_claim", op: "memory_claim", result: "corrected",
+		logMsg: "the answer says it remembered something and nothing was saved; a correction is added",
+		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
+			if unbackedMemoryClaim(f.content, f.userMessage, f.executed) {
+				return memoryClaimCorrection
+			}
+			return ""
+		},
+	},
+	{
 		// "Записах в базата", "ще те напомня седмица преди": the model keeps no bill and sets no
 		// reminder, the code does (bill_claim.go).
 		name: "bill_claim", op: "bill_claim", result: "corrected",

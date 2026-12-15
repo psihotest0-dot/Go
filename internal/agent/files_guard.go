@@ -295,6 +295,11 @@ func (o *Orchestrator) generateGuarded(
 	if err != nil {
 		return content, executed, err
 	}
+	// "Запомних го" and create_memory not called: asked again with it (memory_claim.go).
+	content, executed, err = o.retryUnbackedMemory(ctx, finalMessages, tools, content, executed, onDelta)
+	if err != nil {
+		return content, executed, err
+	}
 	userMessage := lastUserContent(finalMessages)
 	note := o.checkAnswer(ctx, answerFacts{
 		content: content, executed: executed, turn: turnFrom(ctx),
