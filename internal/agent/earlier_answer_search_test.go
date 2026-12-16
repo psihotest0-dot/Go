@@ -165,7 +165,7 @@ func TestATurnThatAsksForMoreGetsTheNewPassagesOfTheBook(t *testing.T) {
 		{textChunk("Пише още за времето.")},
 	}}
 	o := NewOrchestrator(e.db, retrieval.NewRetrievalService(e.db, &llm.MockEmbedder{}), model, e.reg)
-	_, err = o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: session, Content: "А какво още има в нея?"})
+	turn, err := o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: session, Content: "А какво още има в нея?"})
 	require.NoError(t, err)
 
 	stored := assistantMessages(t, e, session)
@@ -173,4 +173,6 @@ func TestATurnThatAsksForMoreGetsTheNewPassagesOfTheBook(t *testing.T) {
 	ids := chunkIDsOf(stored[len(stored)-1])
 	require.Len(t, ids, 4, "the four passages of the book the earlier answer did not use")
 	assert.ElementsMatch(t, aurelius[2:], ids)
+	// Telegram shows the book under the answer, which names none (P159).
+	assert.Equal(t, []string{"Марк Аврелий - Към себе си"}, turn.Books)
 }

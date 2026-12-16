@@ -80,6 +80,11 @@ var codeAnswers = []codeAnswer{
 	{"download_how", func(o *Orchestrator, _ context.Context, in codeAnswerInput) string {
 		return o.downloadAfterWebAnswer(in.message, in.history)
 	}},
+	// "От кои книги използва идеи?": the books of the whole conversation (whence_conversation.go).
+	// Before "whence": "откъде знаеш всичко това в разговора?" is about the conversation.
+	{"conversation_books", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
+		return o.conversationBooksAnswer(ctx, in.userID, in.sessionID, in.message)
+	}},
 	// "Откъде знаеш?": where the last answer came from, from its record (whence_answer.go, P122).
 	{"whence", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
 		return o.whenceAnswer(ctx, in.userID, in.message, in.last)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
@@ -94,6 +95,31 @@ func (o *Orchestrator) persistAssistantMessage(ctx context.Context, q *db.Querie
 // was written.
 func answerSources(turn *turnState, promptSources []api.SourceInfo) []api.SourceInfo {
 	return append(slices.Clone(promptSources), withoutKnownSources(promptSources, turn.foundSources())...)
+}
+
+// answerBookMax bounds the books under an answer in Telegram.
+const answerBookMax = 3
+
+// answerBooks are the books of an answer's sources (passages and summaries, not memories), each
+// once, in the order of the sources, at most answerBookMax.
+func answerBooks(sources []api.SourceInfo) []string {
+	var books []string
+	seen := map[string]bool{}
+	for _, s := range sources {
+		if s.SourceType == "memory" || strings.TrimSpace(s.FileName) == "" {
+			continue
+		}
+		title := bookTitle(s.FileName)
+		if seen[title] {
+			continue
+		}
+		seen[title] = true
+		books = append(books, title)
+		if len(books) == answerBookMax {
+			break
+		}
+	}
+	return books
 }
 
 // storeAnswer saves the finished answer. The user already has the text on

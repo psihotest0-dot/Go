@@ -597,7 +597,7 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 	}
 
 	if strings.TrimSpace(answer) != "" {
-		b.sendAnswer(chatID, withRemembered(answer, turn.Remembered))
+		b.sendAnswer(chatID, withBooks(withRemembered(answer, turn.Remembered), turn.Books))
 	}
 	if len(turn.Proposals) > 0 {
 		b.sendProposals(chatID, turn.Proposals)
@@ -1045,8 +1045,24 @@ func withRemembered(answer string, remembered []string) string {
 	if len(remembered) == 0 {
 		return answer
 	}
-	escaped := make([]string, len(remembered))
-	for i, m := range remembered {
+	return strings.TrimRight(answer, " \n\t") + "\n\n_Лили си спомни: " + strings.Join(literalMarks(remembered), "; ") + "_"
+}
+
+// withBooks adds under an answer the line "📚 …" in italics with the books it rested on: the
+// answer names no book (P159) and Telegram, unlike Flet, shows no sources. A title is a file name:
+// its Markdown marks are made literal.
+func withBooks(answer string, books []string) string {
+	if len(books) == 0 {
+		return answer
+	}
+	return strings.TrimRight(answer, " \n\t") + "\n\n📚 _" + strings.Join(literalMarks(books), " · ") + "_"
+}
+
+// literalMarks are the texts with their Markdown marks made literal, so that a star in one cannot
+// open a tag.
+func literalMarks(texts []string) []string {
+	escaped := make([]string, len(texts))
+	for i, m := range texts {
 		var sb strings.Builder
 		for _, r := range m {
 			if strings.ContainsRune(escapable, r) {
@@ -1056,5 +1072,5 @@ func withRemembered(answer string, remembered []string) string {
 		}
 		escaped[i] = sb.String()
 	}
-	return strings.TrimRight(answer, " \n\t") + "\n\n_Лили си спомни: " + strings.Join(escaped, "; ") + "_"
+	return escaped
 }

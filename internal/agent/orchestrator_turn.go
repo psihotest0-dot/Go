@@ -40,6 +40,8 @@ type turnResult struct {
 	// reasoning or the tool markup.
 	reply string
 	turn  *turnState
+	// books are the books the answer rested on (answerBooks), for Telegram, which shows no sources.
+	books []string
 }
 
 // turnRequestProblem is what is wrong with the request of a new turn, "" for nothing: the same
@@ -79,12 +81,14 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 	// take longer than the time of a write): a client that leaves right after the last piece of
 	// text must not stop the write.
 	var reply string
+	var books []string
 	keep := func(content string, toolCalls []openai.ToolCall) {
 		storeCtx, cancel := context.WithTimeout(context.Background(), persistTimeout)
 		defer cancel()
 		content, answerPlan := prep.turn.planReply(content)
 		reply = sanitizeAssistantText(content)
 		sources, toolLog := answerSources(prep.turn, prep.sources), prep.turn.storedToolLog()
+		books = answerBooks(sources)
 		if !run.regenerate {
 			o.storeAnswer(storeCtx, userID, req.SessionID, content, toolCalls, sources, toolLog, answerPlan)
 			return
@@ -123,7 +127,7 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 	if run.mirror {
 		o.mirrorReply(ctx, userID, req.SessionID, req.Content, reply, run.regenerate)
 	}
-	return turnResult{reply: reply, turn: prep.turn}, nil
+	return turnResult{reply: reply, turn: prep.turn, books: books}, nil
 }
 
 // startTurn is everything of a turn before the model is asked: the question is stored and the

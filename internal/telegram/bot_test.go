@@ -164,6 +164,8 @@ type fakeProcessor struct {
 	proposals []proposals.Proposal
 	// remembered are the memories a planned answer "used".
 	remembered []string
+	// books are the books the answer "rested on".
+	books []string
 	// onCall runs inside ProcessChatTurn and may block.
 	onCall func(ctx context.Context, userID uuid.UUID, req agent.ChatRequest)
 
@@ -181,7 +183,7 @@ func (p *fakeProcessor) ProcessChatTurn(ctx context.Context, userID uuid.UUID, r
 	if p.onCall != nil {
 		p.onCall(ctx, userID, req)
 	}
-	return agent.ChatTurn{Answer: p.answer, Proposals: p.proposals, Remembered: p.remembered}, p.err
+	return agent.ChatTurn{Answer: p.answer, Proposals: p.proposals, Remembered: p.remembered, Books: p.books}, p.err
 }
 
 // fakeDesk is the proposal desk: it holds the open proposals per user.

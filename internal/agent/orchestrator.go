@@ -401,6 +401,9 @@ type ChatTurn struct {
 	Proposals []proposals.Proposal
 	// Remembered are the memories a planned answer used (П55, step 2.5); nil for most turns.
 	Remembered []string
+	// Books are the books the answer rested on, the titles as "откъде знаеш?" gives them; nil for
+	// none. The answer names no book (P159) and Telegram shows no sources, so it shows these.
+	Books []string
 }
 
 // ProcessChat executes the chat pipeline without HTTP dependencies and returns
@@ -437,5 +440,5 @@ func (o *Orchestrator) ProcessChatTurn(ctx context.Context, userID uuid.UUID, re
 		}
 		return ChatTurn{}, err
 	}
-	return ChatTurn{Answer: res.reply, Proposals: res.turn.madeProposals(), Remembered: res.turn.remembered()}, nil
+	return ChatTurn{Answer: res.reply, Proposals: res.turn.madeProposals(), Remembered: res.turn.remembered(), Books: res.books}, nil
 }
