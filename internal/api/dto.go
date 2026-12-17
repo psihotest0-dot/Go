@@ -124,6 +124,8 @@ type MessageDTO struct {
 	// Remembered are the memories a planned answer used (RememberedMemories), for the line
 	// "Лили си спомни: …" under it; absent for every other message.
 	Remembered []string `json:"remembered,omitempty"`
+	// Rating is the 👍 (1) or 👎 (-1) the answer was given (P167); absent for none.
+	Rating int `json:"rating,omitempty"`
 }
 
 func toMessageDTO(m db.Message) MessageDTO {

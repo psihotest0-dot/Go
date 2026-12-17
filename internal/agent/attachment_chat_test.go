@@ -166,6 +166,32 @@ func TestABigFileIsListedAndReadWithTheTool(t *testing.T) {
 	assert.Less(t, estimateTokens(system), 9000, "the files did not blow the prompt up")
 }
 
+// P164: Telegram marks the message right after a document was attached there (ChatRequest.AfterUpload).
+// "обобщи го" then reads the big file first; the same words without the mark are left to the model.
+func TestTheMessageAfterAnUploadInTelegramReadsTheBigFileFirst(t *testing.T) {
+	e := newAttachmentEnv(t) // once: it moves the working directory
+	for i, after := range []bool{true, false} {
+		session := fmt.Sprintf("tg-7%d", i)
+		e.attach(t, e.userID, session, "отчет.txt", bigFile())
+		model := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+			{toolCallChunk(0, "call_1", readAttachmentTool, `{"name":"отчет.txt"}`)},
+			{textChunk("Отчетът изрежда обработчици.")},
+		}}
+		o := orchestratorWith(t, e, model)
+
+		_, err := o.ProcessChatTurn(context.Background(), e.userID, ChatRequest{SessionID: session, Content: "обобщи го", AfterUpload: after})
+
+		require.NoError(t, err)
+		require.NotEmpty(t, model.Requests)
+		if after {
+			assert.Equal(t, "required", model.Requests[0].ToolChoice)
+			assert.Equal(t, []string{readAttachmentTool}, toolNames(model.Requests[0].Tools))
+		} else {
+			assert.Nil(t, model.Requests[0].ToolChoice)
+		}
+	}
+}
+
 func TestWithoutFilesThereIsNoSectionAndOtherConversationsAreNotShown(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.attach(t, e.userID, "another-chat", "secret.py", "PASSWORD = 'x'\n")

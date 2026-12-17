@@ -57,6 +57,11 @@ type ChatRequest struct {
 	// Mode is the button the person chose for this message (turn_mode.go): "books", "web",
 	// "library", "files", "memory" or "style" - the turn must call a tool of it. Left out: none.
 	Mode string `json:"mode,omitempty"`
+	// AfterUpload is set by Telegram for the message that comes right after a document was
+	// attached there (P164): its caption, or "обобщи го" typed next. Such a message is about that
+	// file even without a word for one, and a file the prompt does not show is read first
+	// (attachment_force.go). Not part of the API.
+	AfterUpload bool `json:"-"`
 }
 
 type chatContext struct {

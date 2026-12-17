@@ -85,7 +85,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			hidden = append(hidden, f.Name)
 		}
 	}
-	turn.setHiddenAttachments(hidden)
+	turn.setHiddenAttachments(hidden, req.AfterUpload)
 	turn.setCodeLanguage(attachedCodeLanguage(attached))
 	turn.setAnswerPlan(answerPlan)
 	turn.setPlanEvents(req.PlanEvents)

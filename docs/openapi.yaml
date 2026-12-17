@@ -157,6 +157,43 @@ paths:
           $ref: '#/components/responses/MethodNotAllowed'
         '500':
           $ref: '#/components/responses/InternalError'
+  /messages/{id}/rating:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: The id of an answer (a message with the role `assistant`) of the user.
+      schema:
+        type: string
+        format: uuid
+    - $ref: '#/components/parameters/UserId'
+    put:
+      summary: Rate an answer with 👍 or 👎
+      description: >-
+        The thumbs under an answer (P167): data for the tone adapter (P162) - the good
+        answers to learn from, the bad ones to look at. One rating per answer, the last
+        wins; 0 takes it back. A regenerated or deleted answer takes its rating with it.
+        `GET /messages` gives each rated answer its `rating`. Telegram rates the same
+        answers with its own buttons.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateAnswerRequest'
+      responses:
+        '204':
+          description: Kept (or taken back)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /memories:
     post:
       summary: Create a new memory
@@ -2241,6 +2278,19 @@ components:
             `event: plan` frame of the stream).
           items:
             type: string
+        rating:
+          type: integer
+          enum: [1, -1]
+          description: >-
+            Only on a rated answer: 1 for 👍, -1 for 👎 (`PUT /messages/{id}/rating`).
+    RateAnswerRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: integer
+          enum: [1, -1, 0]
+          description: 1 - 👍, -1 - 👎, 0 - take the rating back.
     SourceInfo:
       type: object
       properties:

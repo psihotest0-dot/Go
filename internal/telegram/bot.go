@@ -21,6 +21,7 @@ import (
 
 	"go-monolith/internal/agent"
 	"go-monolith/internal/api"
+	"go-monolith/internal/db"
 	"go-monolith/internal/proposals"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -138,10 +139,23 @@ type Bot struct {
 	// slots is the global limit on concurrent chat turns.
 	slots chan struct{}
 
-	// bills reads a bill sent as a document or a picture (nil: the bills are off); download fetches
+	// bills reads a bill sent as a document or a picture (nil: the bills are off); docs attaches the
+	// text of any other document to the conversation (P164, upload.go; nil: off); download fetches
 	// the file of a message.
 	bills    billReader
+	docs     documentDesk
 	download func(ctx context.Context, fileID string) ([]byte, error)
+	// chatLog writes into the conversation what the bot did on its own (a document attached).
+	chatLog conversationLog
+	// ratings keeps the 👍/👎 under the answers (P167, rating.go; nil: no buttons).
+	ratings ratingStore
+
+	// uploads are the documents and pictures that wait for "сметка или документ?" (upload.go), and
+	// afterUpload when a chat last got a document attached: its next message is about that file.
+	uploadsMu   sync.Mutex
+	uploads     map[int64][]pendingUpload
+	afterUpload map[int64]time.Time
+	now         func() time.Time
 
 	// typingEvery is typingInterval; a field so that tests can shorten it.
 	typingEvery time.Duration
@@ -186,6 +200,9 @@ func newBot(s sender, processor chatProcessor, store userStore, desk proposalDes
 		typingEvery: typingInterval,
 		chatTails:   make(map[int64]<-chan struct{}),
 		lastPress:   make(map[int64]string),
+		uploads:     make(map[int64][]pendingUpload),
+		afterUpload: make(map[int64]time.Time),
+		now:         time.Now,
 
 		idReplies:     newThrottle(idReplyEvery, maxThrottledChats),
 		strangerLog:   newThrottle(strangerLogEvery, maxThrottledChats),
@@ -193,7 +210,7 @@ func newBot(s sender, processor chatProcessor, store userStore, desk proposalDes
 	}
 }
 
-func NewBot(token string, allowedChatIDs []int64, orch *agent.Orchestrator, pool *pgxpool.Pool, desk *proposals.Service, localOnly bool) (*Bot, error) {
+func NewBot(token string, allowedChatIDs []int64, orch *agent.Orchestrator, database *db.Database, desk *proposals.Service, localOnly bool) (*Bot, error) {
 	if token == "" {
 		return nil, fmt.Errorf("telegram token is empty")
 	}
@@ -203,10 +220,17 @@ func NewBot(token string, allowedChatIDs []int64, orch *agent.Orchestrator, pool
 		return nil, err
 	}
 
-	bot := newBot(api, orch, pgUserStore{pool: pool}, desk, allowedChatIDs)
+	bot := newBot(api, orch, pgUserStore{pool: database.Pool}, desk, allowedChatIDs)
 	bot.api = api
+	bot.chatLog = dbChatLog{q: database.Queries}
+	bot.ratings = database
 	if svc := orch.Bills(); svc != nil {
 		bot.bills = svc
+	}
+	if svc := orch.Attachments(); svc != nil {
+		bot.docs = svc
+	}
+	if bot.bills != nil || bot.docs != nil {
 		bot.download = func(ctx context.Context, fileID string) ([]byte, error) { return downloadFile(ctx, api, token, fileID) }
 	}
 	bot.usePaid = usePaidFor(localOnly)
@@ -251,7 +275,7 @@ const (
 // Run connects to Telegram and serves updates until ctx is cancelled. A failed
 // connection (network down, connection reset, ...) is retried with exponential
 // backoff instead of leaving the bot disabled until the next restart.
-func Run(ctx context.Context, token string, allowedChatIDs []int64, orch *agent.Orchestrator, pool *pgxpool.Pool, desk *proposals.Service, localOnly bool) {
+func Run(ctx context.Context, token string, allowedChatIDs []int64, orch *agent.Orchestrator, database *db.Database, desk *proposals.Service, localOnly bool) {
 	if len(allowedChatIDs) == 0 {
 		slog.Warn("TELEGRAM_ALLOWED_CHAT_IDS is empty: the bot answers nobody except /id, which prints the chat id to put there")
 	}
@@ -261,7 +285,7 @@ func Run(ctx context.Context, token string, allowedChatIDs []int64, orch *agent.
 
 	backoff := initialConnectBackoff
 	for {
-		bot, err := NewBot(token, allowedChatIDs, orch, pool, desk, localOnly)
+		bot, err := NewBot(token, allowedChatIDs, orch, database, desk, localOnly)
 		if err == nil {
 			// What is answered in the app to a conversation shared with this bot is repeated
 			// here; the repeat stops with the bot.
@@ -478,13 +502,18 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 		b.sendReply(chatID, "Мога да комуникирам само в лични чатове.")
 		return
 	}
-	// A bill: a PDF or a picture, when the bills are on (bill.go).
-	bill := b.bills != nil && (msg.Document != nil || len(msg.Photo) > 0)
-	if !bill && (msg.Voice != nil || msg.Audio != nil || len(msg.Photo) > 0 || msg.Document != nil) {
-		b.sendReply(chatID, "Засега разбирам само текст. Моля, качвай файлове през уеб приложението.")
+	// A document or a picture: a bill, or a document whose text is attached to the conversation
+	// (P164, upload.go).
+	upload := msg.Document != nil || len(msg.Photo) > 0
+	if msg.Voice != nil || msg.Audio != nil || msg.Video != nil || msg.VideoNote != nil {
+		b.sendReply(chatID, "Гласови съобщения и видео не разбирам — пиши ми с текст. Документи и снимки мога да прочета.")
 		return
 	}
-	if !bill && (msg.Sticker != nil || msg.Text == "") {
+	if upload && b.bills == nil && b.docs == nil {
+		b.sendReply(chatID, "Засега не мога да чета файлове тук. Моля, качвай ги през уеб приложението.")
+		return
+	}
+	if !upload && (msg.Sticker != nil || msg.Text == "") {
 		return
 	}
 
@@ -493,30 +522,22 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 		return
 	}
 
-	if err := agent.ValidateUserMessage(msg.Text); err != nil && !bill {
+	if err := agent.ValidateUserMessage(msg.Text); err != nil && !upload {
 		b.sendReply(chatID, "Съобщението е твърде дълго. Моля, изпрати по-кратко.")
 		return
 	}
 
-	userID, linked, err := b.store.LinkedUser(ctx, chatID)
-	if err != nil {
-		slog.Error("Failed to look up telegram user", slog.Any("error", err), slog.Int64("chat_id", chatID))
-		b.sendReply(chatID, "Възникна грешка при обработка на потребителя.")
+	userID, ok := b.userOf(ctx, chatID)
+	if !ok {
 		return
-	}
-	if !linked {
-		userID = b.generateDeterministicUUID(chatID)
-		if err := b.store.UpsertUser(ctx, userID); err != nil {
-			slog.Error("Failed to upsert telegram user", slog.Any("error", err), slog.Int64("chat_id", chatID))
-			b.sendReply(chatID, "Възникна грешка при обработка на потребителя.")
-			return
-		}
 	}
 
-	if bill {
-		b.handleBill(ctx, chatID, userID, msg)
+	if upload {
+		b.handleUpload(ctx, chatID, userID, msg)
 		return
 	}
+	// The message right after a document was attached is about it ("обобщи го").
+	afterUpload := b.takeAfterUpload(chatID)
 
 	switch command {
 	case "pending", "approve", "reject":
@@ -555,7 +576,33 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 		}
 		content, mode = args, m
 	}
+	b.answerTurn(ctx, chatID, userID, content, mode, afterUpload)
+}
 
+// userOf is the backend user of an allowed chat: the one it is linked to, else the user made for
+// the chat. A failure is told in the chat, and ok is false.
+func (b *Bot) userOf(ctx context.Context, chatID int64) (userID uuid.UUID, ok bool) {
+	userID, linked, err := b.store.LinkedUser(ctx, chatID)
+	if err != nil {
+		slog.Error("Failed to look up telegram user", slog.Any("error", err), slog.Int64("chat_id", chatID))
+		b.sendReply(chatID, "Възникна грешка при обработка на потребителя.")
+		return uuid.Nil, false
+	}
+	if !linked {
+		userID = b.generateDeterministicUUID(chatID)
+		if err := b.store.UpsertUser(ctx, userID); err != nil {
+			slog.Error("Failed to upsert telegram user", slog.Any("error", err), slog.Int64("chat_id", chatID))
+			b.sendReply(chatID, "Възникна грешка при обработка на потребителя.")
+			return uuid.Nil, false
+		}
+	}
+	return userID, true
+}
+
+// answerTurn runs one chat turn of the conversation and sends its answer, with 👍/👎 under it
+// (P167, rating.go) or "Да"/"Не" when it waits for a yes. afterUpload: the message came right
+// after a document was attached (ChatRequest.AfterUpload).
+func (b *Bot) answerTurn(ctx context.Context, chatID int64, userID uuid.UUID, content, mode string, afterUpload bool) {
 	if !b.acquireSlot(ctx) {
 		return
 	}
@@ -565,11 +612,14 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 	defer cancel()
 	stopTyping := b.keepTyping(turnCtx, chatID)
 	defer stopTyping()
+	session := api.TelegramSessionID(chatID)
+	before := b.newestAnswer(turnCtx, userID, session)
 	turn, err := b.processor.ProcessChatTurn(turnCtx, userID, agent.ChatRequest{
-		SessionID: api.TelegramSessionID(chatID),
-		Content:   content,
-		UsePaid:   b.usePaid,
-		Mode:      mode,
+		SessionID:   session,
+		Content:     content,
+		UsePaid:     b.usePaid,
+		Mode:        mode,
+		AfterUpload: afterUpload,
 	})
 	// Before anything is sent: a "typing" action that arrives after the reply
 	// would show the indicator for another five seconds with nothing coming.
@@ -597,7 +647,16 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 	}
 
 	if strings.TrimSpace(answer) != "" {
-		b.sendAnswer(chatID, withBooks(withRemembered(answer, turn.Remembered), turn.Books))
+		text := withBooks(withRemembered(answer, turn.Remembered), turn.Books)
+		markup := yesNoMarkup(text)
+		if markup == nil {
+			// The answer of this turn is the newest answer of the conversation that was not there
+			// before it: the turns of a conversation run one at a time.
+			if id := b.newestAnswer(ctx, userID, session); id != uuid.Nil && id != before {
+				markup = rateMarkup(id, 0)
+			}
+		}
+		b.sendAnswerWith(chatID, text, markup)
 	}
 	if len(turn.Proposals) > 0 {
 		b.sendProposals(chatID, turn.Proposals)
@@ -947,8 +1006,12 @@ func (b *Bot) Notify(ctx context.Context, userID uuid.UUID, sessionID, text stri
 // code, links), in pieces that each convert on their own (sendPiece). An answer that waits for a
 // yes has the buttons "Да" and "Не" under its last piece (buttons.go).
 func (b *Bot) sendAnswer(chatID int64, text string) {
+	b.sendAnswerWith(chatID, text, yesNoMarkup(text))
+}
+
+// sendAnswerWith is sendAnswer with the keyboard under the last piece given (nil: none).
+func (b *Bot) sendAnswerWith(chatID int64, text string, markup any) {
 	pieces := nonEmpty(splitReply(text, maxReplyUnits))
-	markup := yesNoMarkup(text)
 	for i, piece := range pieces {
 		if i == len(pieces)-1 {
 			b.sendPiece(chatID, piece, markup)

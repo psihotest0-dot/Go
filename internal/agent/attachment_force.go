@@ -64,14 +64,34 @@ func asksForNews(message string) bool {
 	return utf8.RuneCountInString(message) <= maxKnowledgeQuestionRunes && newsWords.MatchString(message)
 }
 
-// setHiddenAttachments records the attached files of the turn that the prompt does not show in full.
-func (t *turnState) setHiddenAttachments(names []string) {
+// setHiddenAttachments records the attached files of the turn that the prompt does not show in full,
+// and whether the message came right after an upload in Telegram (ChatRequest.AfterUpload).
+func (t *turnState) setHiddenAttachments(names []string, afterUpload bool) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.hiddenAttachments = names
+	t.afterUpload = afterUpload
+}
+
+// cameAfterUpload tells whether the message came right after a document was attached in Telegram.
+func (t *turnState) cameAfterUpload() bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.afterUpload
+}
+
+// asksRightAfterUpload: "обобщи го", "преведи го", the caption of the document - a message that comes
+// right after an upload in Telegram (P164) is about that file although it names none. A long
+// message is a new request, and a request to write a file goes to the file tools.
+func asksRightAfterUpload(message string) bool {
+	message = strings.TrimSpace(withoutClosingNote(message))
+	return message != "" && utf8.RuneCountInString(message) <= attachmentAskMaxRunes && !asksToWrite(message)
 }
 
 // hiddenAttachmentNames are the attached files of the turn that the prompt does not show in full.
@@ -85,8 +105,12 @@ func (t *turnState) hiddenAttachmentNames() []string {
 }
 
 // readsAttachmentFirst tells whether the first round must call read_attachment: the message is
-// about an attached file and some attached file is not shown in the prompt.
+// about an attached file (or came right after an upload in Telegram) and some attached file is not
+// shown in the prompt.
 func readsAttachmentFirst(t *turnState, message string) bool {
 	names := t.hiddenAttachmentNames()
-	return len(names) > 0 && asksAboutAttachment(message, names)
+	if len(names) == 0 {
+		return false
+	}
+	return asksAboutAttachment(message, names) || (t.cameAfterUpload() && asksRightAfterUpload(message))
 }

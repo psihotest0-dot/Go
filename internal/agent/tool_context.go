@@ -100,6 +100,9 @@ type turnState struct {
 	// hiddenAttachments are the attached files the prompt of the turn does not show in full: a
 	// message about them reads them first (attachment_force.go).
 	hiddenAttachments []string
+	// afterUpload: the message came right after a document was attached in Telegram (P164,
+	// ChatRequest.AfterUpload), so it is about that file.
+	afterUpload bool
 	// attachmentReads are the lines of the attached files read_attachment returned in this turn, and
 	// wholeFile is the attached file the note of the turn carries in parts (attachment_whole.go).
 	attachmentReads map[string]*attachmentRead

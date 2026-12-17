@@ -100,6 +100,22 @@ func (b *Bot) dispatchCallback(ctx context.Context, cq *tgbotapi.CallbackQuery) 
 	if cq.Message == nil || cq.Message.Chat == nil || !b.isAllowed(cq.Message.Chat.ID) {
 		return
 	}
+	// 👍/👎 (rating.go): kept at once, in a goroutine of its own (the database must not hold up the
+	// loop that reads the updates); it is no message of the person.
+	if m := callbackRating.FindStringSubmatch(cq.Data); m != nil {
+		b.wg.Add(1)
+		go func() {
+			defer b.wg.Done()
+			defer b.recoverTurn(cq.Message.Chat.ID)
+			b.pressRating(ctx, cq, m)
+		}()
+		return
+	}
+	// "Сметка" or "Документ" under an upload (upload.go).
+	if m := callbackUpload.FindStringSubmatch(cq.Data); m != nil {
+		b.pressUpload(ctx, cq, m)
+		return
+	}
 	b.request(tgbotapi.NewCallback(cq.ID, ""), cq.Message.Chat.ID)
 	text, left, ok := pressText(cq.Data, cq.Message.ReplyMarkup)
 	if !ok || !b.firstPress(cq.Message.Chat.ID, cq.Message.MessageID, cq.Data) {

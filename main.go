@@ -236,8 +236,13 @@ func run() error {
 	// shown in the prompt within a small budget and read in parts by the model.
 	// The paperclip also takes documents (PDF, DOCX, EPUB, a picture of text): their text is read
 	// as the library reads it and attached (P117).
-	attachmentService := attachments.NewService(database).WithDocuments(
-		ingest.NewManager(ingest.WithLimits(ingest.Limits{MaxInputBytes: attachments.MaxDocumentBytes})))
+	// A picture is read as a phone photo of a page first when PHOTO_OCR_ENABLED (the paperclip and
+	// the documents sent to Telegram, P164), as the pictures of bills are.
+	documentOptions := []ingest.Option{ingest.WithLimits(ingest.Limits{MaxInputBytes: attachments.MaxDocumentBytes})}
+	if cfg.PhotoOCREnabled {
+		documentOptions = append(documentOptions, ingest.WithPhotos())
+	}
+	attachmentService := attachments.NewService(database).WithDocuments(ingest.NewManager(documentOptions...))
 	toolRegistry := agent.NewDefaultToolRegistry(retrievalService, database, proposalService).WithAttachments(attachmentService)
 	orchestrator := agent.NewOrchestrator(database, retrievalService, llmClient, toolRegistry).WithAttachments(attachmentService)
 	distillationNotice.Set(orchestrator.NotifyPerson)
@@ -391,7 +396,7 @@ func run() error {
 		// telegram.Run returns after the turns it started have ended (waitForTurns): waiting for it
 		// is waiting for them.
 		loops.Go("the telegram bot", "it waits for a restart", func(ctx context.Context) {
-			telegram.Run(ctx, cfg.TelegramBotToken, cfg.TelegramAllowedChatIDs, orchestrator, database.Pool, proposalService, cfg.TelegramLLM == "local")
+			telegram.Run(ctx, cfg.TelegramBotToken, cfg.TelegramAllowedChatIDs, orchestrator, database, proposalService, cfg.TelegramLLM == "local")
 		})
 	}
 
@@ -416,6 +421,7 @@ func run() error {
 	apiService.RegisterDiaryRoutes(protectedMux)
 	apiService.RegisterSessionRoutes(protectedMux)
 	apiService.RegisterTaskPlanRoutes(protectedMux)
+	apiService.RegisterRatingRoutes(protectedMux)
 	attachmentService.RegisterRoutes(protectedMux)
 	if billService != nil {
 		billService.RegisterRoutes(protectedMux)

@@ -34,6 +34,19 @@ func WithLimits(l Limits) Option {
 	}
 }
 
+// WithPhotos reads a picture as a phone photo of a page first (ImageOCRExtractor.WithPhotoCleanup):
+// the paperclip and the documents sent to Telegram (P164) get photos from the phone. A picture
+// that is no such photo is read as before.
+func WithPhotos() Option {
+	return func(m *Manager) {
+		for i, ex := range m.extractors {
+			if img, ok := ex.(*ImageOCRExtractor); ok {
+				m.extractors[i] = img.WithPhotoCleanup()
+			}
+		}
+	}
+}
+
 func NewManager(opts ...Option) *Manager {
 	m := &Manager{
 		extractors: []Extractor{

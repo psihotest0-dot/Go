@@ -29,6 +29,29 @@ func stubManager(text string, opts ...Option) *Manager {
 	return m
 }
 
+// WithPhotos (P164): the pictures of the paperclip and of Telegram are read as phone photos of a
+// page first; the other readers stay as they were.
+func TestManagerWithPhotosReadsPicturesAsPhotos(t *testing.T) {
+	photos := func(m *Manager) (n int) {
+		for _, ex := range m.extractors {
+			if img, ok := ex.(*ImageOCRExtractor); ok && img.photo {
+				n++
+			}
+		}
+		return n
+	}
+	plain, withPhotos := NewManager(), NewManager(WithPhotos())
+	if photos(plain) != 0 {
+		t.Fatal("a manager without the option reads no picture as a photo")
+	}
+	if photos(withPhotos) != 1 {
+		t.Fatalf("WithPhotos: %d image readers read photos, want 1", photos(withPhotos))
+	}
+	if len(withPhotos.extractors) != len(plain.extractors) {
+		t.Fatal("WithPhotos changes the image reader only")
+	}
+}
+
 func TestManagerStripsNULAndInvalidUTF8(t *testing.T) {
 	// A NUL byte or a broken sequence makes the INSERT into PostgreSQL fail, and
 	// with it the whole file.

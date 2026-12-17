@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"strings"
 	"testing"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -54,7 +55,7 @@ func TestAMessageAboutAHiddenAttachmentReadsItFirst(t *testing.T) {
 	}}
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{result: map[string]any{"lines": "1: import asyncio"}})
 	ctx, turn := withTurn(t.Context(), "s", false)
-	turn.setHiddenAttachments([]string{"main.py"})
+	turn.setHiddenAttachments([]string{"main.py"}, false)
 	tools := append(o.turnTools(), attachmentToolDefinition())
 
 	content, executed, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "какво мислиш за този код"}}, tools, nil)
@@ -67,13 +68,43 @@ func TestAMessageAboutAHiddenAttachmentReadsItFirst(t *testing.T) {
 	assert.Equal(t, []string{readAttachmentTool}, toolNames(mock.Requests[0].Tools))
 }
 
+// P164: "обобщи го" right after a document was attached in Telegram names no file, and is about it: a
+// file the prompt does not show is read first. The same words in any other turn are left to the model.
+func TestTheMessageRightAfterAnUploadReadsTheFileFirst(t *testing.T) {
+	for _, after := range []bool{true, false} {
+		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+			{toolCallChunk(0, "call_1", readAttachmentTool, `{"name":"отчет.pdf"}`)},
+			{textChunk("Отчетът казва, че…")},
+		}}
+		o := newGroupOrchestrator(mock, &fakeToolRegistry{result: map[string]any{"lines": "1: Отчет"}})
+		ctx, turn := withTurn(t.Context(), "tg-42", false)
+		turn.setHiddenAttachments([]string{"отчет.pdf"}, after)
+
+		_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "обобщи го"}},
+			append(o.turnTools(), attachmentToolDefinition()), nil)
+
+		require.NoError(t, err)
+		require.NotEmpty(t, mock.Requests)
+		if after {
+			assert.Equal(t, "required", mock.Requests[0].ToolChoice)
+			assert.Equal(t, []string{readAttachmentTool}, toolNames(mock.Requests[0].Tools))
+		} else {
+			assert.Nil(t, mock.Requests[0].ToolChoice, "no upload just before: the model chooses")
+		}
+	}
+	// A request to write a file, or a long new request, is no question about the upload.
+	assert.False(t, asksRightAfterUpload("запиши в бележки.md резюмето"))
+	assert.False(t, asksRightAfterUpload(strings.Repeat("дума ", 80)))
+	assert.True(t, asksRightAfterUpload("преведи го на английски"))
+}
+
 // A file the prompt shows in full is not read again; with no attachment the model chooses.
 func TestAShownAttachmentIsLeftToTheModel(t *testing.T) {
 	for _, hidden := range [][]string{nil, {}} {
 		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk("Кодът е кратък и ясен.")}}}
 		o := newGroupOrchestrator(mock, &fakeToolRegistry{})
 		ctx, turn := withTurn(t.Context(), "s", false)
-		turn.setHiddenAttachments(hidden)
+		turn.setHiddenAttachments(hidden, false)
 		_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "какво мислиш за този код"}},
 			append(o.turnTools(), attachmentToolDefinition()), nil)
 		require.NoError(t, err)
@@ -149,7 +180,7 @@ func TestTheFileIsReadAndThenTheBooksAreSearched(t *testing.T) {
 	}}
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{result: map[string]any{"lines": "1: import asyncio"}})
 	ctx, turn := withTurn(t.Context(), "s", false)
-	turn.setHiddenAttachments([]string{"main.py"})
+	turn.setHiddenAttachments([]string{"main.py"}, false)
 	tools := append(o.turnTools(), attachmentToolDefinition())
 
 	_, executed, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser,

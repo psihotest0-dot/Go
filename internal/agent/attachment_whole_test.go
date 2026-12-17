@@ -201,7 +201,7 @@ func TestReadingsLeftWhenTheRoundsRanOutAreSaid(t *testing.T) {
 	}}
 	o := orchestratorWith(t, e, mock)
 	ctx, turn := e.turn("w5", false)
-	turn.setHiddenAttachments([]string{"analyze.go"})
+	turn.setHiddenAttachments([]string{"analyze.go"}, false)
 
 	answer, executed, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "къде е handler300 в този файл"}},
 		append(o.turnTools(), attachmentToolDefinition()), nil)

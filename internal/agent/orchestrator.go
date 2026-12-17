@@ -130,6 +130,10 @@ func (o *Orchestrator) WithAttachments(s *attachments.Service) *Orchestrator {
 	return o
 }
 
+// Attachments are the files attached to the conversations (nil: off); Telegram attaches the
+// documents sent to it there (P164).
+func (o *Orchestrator) Attachments() *attachments.Service { return o.attachments }
+
 // NewOrchestrator creates a new Orchestrator.
 func NewOrchestrator(database *db.Database, r *retrieval.RetrievalService, l llm.LLMClient, t ToolRegistry) *Orchestrator {
 	cfg := config.Load()

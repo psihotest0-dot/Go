@@ -31,7 +31,7 @@ func (b *Bot) handleBill(ctx context.Context, chatID int64, userID uuid.UUID, ms
 		fileID, name, size = msg.Document.FileID, msg.Document.FileName, msg.Document.FileSize
 		mime := strings.ToLower(msg.Document.MimeType)
 		if mime != "application/pdf" && !strings.HasPrefix(mime, "image/") && !strings.HasSuffix(strings.ToLower(name), ".pdf") {
-			b.sendReply(chatID, "Мога да чета като сметка PDF или снимка. Другите файлове — през уеб приложението.")
+			b.sendReply(chatID, "Мога да чета като сметка PDF или снимка. Ако е документ, прати го пак и избери „📄 Документ“.")
 			return
 		}
 	case len(msg.Photo) > 0:
@@ -78,5 +78,5 @@ func downloadFile(ctx context.Context, botAPI *tgbotapi.BotAPI, token, fileID st
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("telegram answered %d for the file", resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, bills.MaxFileBytes+1))
+	return io.ReadAll(io.LimitReader(resp.Body, maxTelegramFileBytes+1))
 }

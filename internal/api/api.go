@@ -252,9 +252,22 @@ func (a *API) GetMessagesHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// The 👍/👎 of the answers (P167). Without them the page is still right, only unrated.
+	var answerIDs []uuid.UUID
+	for _, m := range msgs {
+		if m.Role == "assistant" {
+			answerIDs = append(answerIDs, m.ID)
+		}
+	}
+	ratings, ratingErr := a.db.AnswerRatings(r.Context(), userID, answerIDs)
+	if ratingErr != nil {
+		slog.ErrorContext(r.Context(), "failed to read the ratings of the answers", slog.Any("error", ratingErr))
+	}
+
 	dtos := make([]MessageDTO, 0, len(msgs))
 	for _, m := range msgs {
 		dto := toMessageDTO(m)
+		dto.Rating = ratings[m.ID]
 		if m.SourceChunkIds.Valid {
 			var dbChunks []DBChunkInfo
 			if err := json.Unmarshal(m.SourceChunkIds.RawMessage, &dbChunks); err == nil {

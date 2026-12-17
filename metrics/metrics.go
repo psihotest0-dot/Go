@@ -241,6 +241,23 @@ var (
 		Help: "Answers given in the app that were repeated in the Telegram chat of the conversation, and texts of the server held for the bot.",
 	}, []string{"result"}) // result: sent, not_allowed, not_linked, failed, held, dropped, expired
 
+	// AnswerRatings counts the presses of 👍/👎 under an answer (P167): "up", "down", "cleared" (the
+	// chosen one pressed again), and where - "app" or "telegram".
+	AnswerRatings = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "answer_ratings_total",
+		Help: "Ratings given to answers with the thumbs under them.",
+	}, []string{"rating", "channel"}) // rating: up, down, cleared; channel: app, telegram
+
+	// TelegramUploads counts the documents and pictures sent to the bot (P164): "asked" (the
+	// question bill or document was put), "bill", "document" (the choice, or the only road that is
+	// on), "attached" (its text was attached to the conversation), "failed" (it was not: unread,
+	// too large, of a kind that cannot be read), "stale" (a button of an upload the bot no longer
+	// holds), "too_large" (over the 20 MB Telegram gives a bot).
+	TelegramUploads = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "telegram_uploads_total",
+		Help: "Documents and pictures sent to the Telegram bot, by what became of them.",
+	}, []string{"result"})
+
 	// WebToolRequests counts the paid web_search / web_fetch calls.
 	WebToolRequests = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "agent_web_tool_requests_total",

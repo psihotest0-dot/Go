@@ -553,7 +553,7 @@ func TestGroupAndMediaMessages(t *testing.T) {
 	assert.Zero(t, f.processor.calls.Load())
 	require.Len(t, f.sender.texts(), 2)
 	assert.Contains(t, f.sender.texts()[0], "лични чатове")
-	assert.Contains(t, f.sender.texts()[1], "само текст")
+	assert.Contains(t, f.sender.texts()[1], "Гласови съобщения")
 }
 
 // Two messages from one chat must not run side by side, otherwise their
