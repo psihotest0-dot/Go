@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const appointmentRemindersToAsk = `-- name: AppointmentRemindersToAsk :many
@@ -291,6 +292,57 @@ func (q *Queries) NoteFutureEvent(ctx context.Context, arg NoteFutureEventParams
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const notedFutureEventsOfMessages = `-- name: NotedFutureEventsOfMessages :many
+SELECT id, user_id, session_id, what, day, at_minute, heavy, source, message_id, reminder_id, status, created_at, asked_at FROM future_events
+WHERE user_id = $1 AND source = 'chat' AND status <> 'removed'
+  AND message_id = ANY($2::uuid[])
+ORDER BY id
+`
+
+type NotedFutureEventsOfMessagesParams struct {
+	UserID     uuid.UUID   `json:"user_id"`
+	MessageIds []uuid.UUID `json:"message_ids"`
+}
+
+// The events the chat noted from the given messages and the person did not take back, for the
+// line "📅 Запомних …" under their answers when the history is read again.
+func (q *Queries) NotedFutureEventsOfMessages(ctx context.Context, arg NotedFutureEventsOfMessagesParams) ([]FutureEvent, error) {
+	rows, err := q.db.QueryContext(ctx, notedFutureEventsOfMessages, arg.UserID, pq.Array(arg.MessageIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FutureEvent{}
+	for rows.Next() {
+		var i FutureEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.SessionID,
+			&i.What,
+			&i.Day,
+			&i.AtMinute,
+			&i.Heavy,
+			&i.Source,
+			&i.MessageID,
+			&i.ReminderID,
+			&i.Status,
+			&i.CreatedAt,
+			&i.AskedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pendingFutureEventsUpTo = `-- name: PendingFutureEventsUpTo :many

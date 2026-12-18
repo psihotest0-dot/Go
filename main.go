@@ -297,6 +297,7 @@ func run() error {
 	if cfg.FutureEventsEnabled {
 		futureStore = future.NewStore(database)
 		orchestrator.WithFuture(futureStore, future.NewReader(llmClient))
+		apiService.WithNotedLines(futureStore.NotedLines)
 		logger.Info("the memory of the future is on: events with a day are kept, and Lili asks how they went (P154)")
 	}
 	// The plan of a task (package taskplan): off unless TASK_PLAN_ENABLED. The server keeps the

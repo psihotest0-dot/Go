@@ -39,6 +39,14 @@ WHERE user_id = $1 AND session_id = $2 AND source = 'chat' AND status = 'pending
 ORDER BY created_at DESC, id DESC
 LIMIT 1;
 
+-- name: NotedFutureEventsOfMessages :many
+-- The events the chat noted from the given messages and the person did not take back, for the
+-- line "📅 Запомних …" under their answers when the history is read again.
+SELECT * FROM future_events
+WHERE user_id = $1 AND source = 'chat' AND status <> 'removed'
+  AND message_id = ANY(sqlc.arg(message_ids)::uuid[])
+ORDER BY id;
+
 -- name: RemoveFutureEvent :execrows
 UPDATE future_events SET status = 'removed'
 WHERE id = $1 AND user_id = $2 AND status = 'pending';

@@ -149,6 +149,25 @@ func (s *Store) RemoveLast(ctx context.Context, userID uuid.UUID, sessionID stri
 	return eventOf(r), n > 0, nil
 }
 
+// NotedLines are the lines "📅 Запомних …" of the events noted from those of messageIDs that told
+// one and were not taken back, by the id of the message, so that the history shows them again.
+func (s *Store) NotedLines(ctx context.Context, userID uuid.UUID, messageIDs []uuid.UUID) (map[uuid.UUID]string, error) {
+	out := map[uuid.UUID]string{}
+	if len(messageIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.d.Queries.NotedFutureEventsOfMessages(ctx, db.NotedFutureEventsOfMessagesParams{UserID: userID, MessageIds: messageIDs})
+	if err != nil {
+		return nil, fmt.Errorf("read the events of the messages: %w", err)
+	}
+	for _, r := range rows {
+		if r.MessageID.Valid {
+			out[r.MessageID.UUID] = NotedLine(eventOf(r))
+		}
+	}
+	return out, nil
+}
+
 func eventOf(r db.FutureEvent) Event {
 	e := Event{ID: r.ID, What: r.What, Day: reminders.DayFromUTC(r.Day), Heavy: r.Heavy, Session: r.SessionID}
 	if r.AtMinute.Valid {

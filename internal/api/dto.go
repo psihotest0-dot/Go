@@ -126,6 +126,9 @@ type MessageDTO struct {
 	Remembered []string `json:"remembered,omitempty"`
 	// Rating is the 👍 (1) or 👎 (-1) the answer was given (P167); absent for none.
 	Rating int `json:"rating,omitempty"`
+	// Noted is the line "📅 Запомних …" under the answer to a message that told an event of the
+	// future the code kept (P154) and the person did not take back; absent for every other message.
+	Noted string `json:"noted,omitempty"`
 }
 
 func toMessageDTO(m db.Message) MessageDTO {

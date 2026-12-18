@@ -2301,6 +2301,12 @@ components:
           enum: [1, -1]
           description: >-
             Only on a rated answer: 1 for 👍, -1 for 👎 (`PUT /messages/{id}/rating`).
+        noted:
+          type: string
+          description: >-
+            Only on the answer to a message that told an event of the person's
+            future the server kept and the person did not take back ("махни го"):
+            the line "📅 Запомних: …" the `event: noted` frame showed under it.
     RateAnswerRequest:
       type: object
       required: [rating]

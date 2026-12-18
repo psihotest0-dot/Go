@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,20 @@ type API struct {
 	embedder llm.Embedder
 	// uploadLimit is the upload size cap in bytes; zero means maxUploadBytes.
 	uploadLimit int64
+	// notedLines gives the lines "📅 Запомних …" of the events noted from the person's messages
+	// (P154, future.Store.NotedLines); nil while the memory of the future is off.
+	notedLines NotedLinesFunc
+}
+
+// NotedLinesFunc gives, by the id of a message of the person, the line "📅 Запомних …" of the
+// event noted from it.
+type NotedLinesFunc func(ctx context.Context, userID uuid.UUID, messageIDs []uuid.UUID) (map[uuid.UUID]string, error)
+
+// WithNotedLines lets the history show again the line "📅 Запомних …" under the answer to a
+// message that told an event of the future (P154).
+func (a *API) WithNotedLines(f NotedLinesFunc) *API {
+	a.notedLines = f
+	return a
 }
 
 func New(db *db.Database, embedder llm.Embedder) *API {
@@ -264,10 +279,13 @@ func (a *API) GetMessagesHandler(w http.ResponseWriter, r *http.Request) {
 		slog.ErrorContext(r.Context(), "failed to read the ratings of the answers", slog.Any("error", ratingErr))
 	}
 
+	noted := a.notedOfAnswers(r.Context(), userID, msgs)
+
 	dtos := make([]MessageDTO, 0, len(msgs))
 	for _, m := range msgs {
 		dto := toMessageDTO(m)
 		dto.Rating = ratings[m.ID]
+		dto.Noted = noted[m.ID]
 		if m.SourceChunkIds.Valid {
 			var dbChunks []DBChunkInfo
 			if err := json.Unmarshal(m.SourceChunkIds.RawMessage, &dbChunks); err == nil {
@@ -304,6 +322,41 @@ func (a *API) GetMessagesHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(dtos)
+}
+
+// notedOfAnswers gives the line "📅 Запомних …" to the answer that follows a message of the person
+// which told an event kept (P154), by the id of the answer, as the stream showed it under that
+// answer. msgs are oldest first. Without the events the page is still right, only without the
+// lines.
+func (a *API) notedOfAnswers(ctx context.Context, userID uuid.UUID, msgs []db.Message) map[uuid.UUID]string {
+	out := map[uuid.UUID]string{}
+	if a.notedLines == nil {
+		return out
+	}
+	var asked []uuid.UUID
+	for _, m := range msgs {
+		if m.Role == "user" {
+			asked = append(asked, m.ID)
+		}
+	}
+	lines, err := a.notedLines(ctx, userID, asked)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to read the events noted from the messages", slog.Any("error", err))
+		return out
+	}
+	line := ""
+	for _, m := range msgs {
+		switch m.Role {
+		case "user":
+			line = lines[m.ID]
+		case "assistant":
+			if line != "" {
+				out[m.ID] = line
+				line = ""
+			}
+		}
+	}
+	return out
 }
 
 func (a *API) CreateMemoryHandler(w http.ResponseWriter, r *http.Request) {
