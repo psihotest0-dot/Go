@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
@@ -42,6 +43,8 @@ type turnResult struct {
 	turn  *turnState
 	// books are the books the answer rested on (answerBooks), for Telegram, which shows no sources.
 	books []string
+	// noted is the line of an event of the future the message told and that was kept (P154).
+	noted string
 }
 
 // turnRequestProblem is what is wrong with the request of a new turn, "" for nothing: the same
@@ -82,6 +85,7 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 	// text must not stop the write.
 	var reply string
 	var books []string
+	var noted string
 	keep := func(content string, toolCalls []openai.ToolCall) {
 		storeCtx, cancel := context.WithTimeout(context.Background(), persistTimeout)
 		defer cancel()
@@ -91,6 +95,10 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 		books = answerBooks(sources)
 		if !run.regenerate {
 			o.storeAnswer(storeCtx, userID, req.SessionID, content, toolCalls, sources, toolLog, answerPlan)
+			// An event of the future the message told (P154): read after the answer, so the answer
+			// never waits for it; the line goes under it.
+			noted = o.noteFutureEvent(userID, req.SessionID, prep.userMessageID, req.Content, time.Now())
+			prep.turn.setNoted(noted)
 			return
 		}
 		// A model that only "thought" leaves nothing to show: the old answer stays rather than
@@ -127,7 +135,7 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 	if run.mirror {
 		o.mirrorReply(ctx, userID, req.SessionID, req.Content, reply, run.regenerate)
 	}
-	return turnResult{reply: reply, turn: prep.turn, books: books}, nil
+	return turnResult{reply: reply, turn: prep.turn, books: books, noted: noted}, nil
 }
 
 // startTurn is everything of a turn before the model is asked: the question is stored and the
@@ -148,6 +156,7 @@ func (o *Orchestrator) startTurn(ctx context.Context, userID uuid.UUID, run turn
 	if err != nil {
 		return prep, err
 	}
+	prep.userMessageID = msgID
 	// A reminder or a bill the code answered is kept in its own table: no memory is made of the
 	// message (a regenerated turn's message was handled when it was first answered).
 	if by := prep.turn.codeAnswerName(); msgID != uuid.Nil && notForMemory[by] {

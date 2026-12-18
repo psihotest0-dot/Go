@@ -49,6 +49,37 @@ func TestWhatTheCodeReadsInTheWords(t *testing.T) {
 	}
 }
 
+func TestADateAfterOtIsTheOneBeingLeft(t *testing.T) {
+	// 2026-12-08, 11:03: the owner moved the dentist, and the old date was proposed again.
+	now := at(2026, 12, 8, 11, 3)
+	msg := "промени напомнянето за зъболекаря от 11.01.2027 на 22.12.2026 в 9:00 часа"
+	r := Read(msg, now, berlin)
+	require.NotNil(t, r.Day)
+	assert.Equal(t, Day{2026, 12, 22}, *r.Day)
+	// The model read it the same wrong way; the code's day wins.
+	f := Fields{IsReminder: true, Text: "час за зъболекар", Date: "2027-01-11", Time: "09:00", TimeGiven: true, Repeat: "none"}
+	d, problem := Build(f, msg, now, berlin, 0)
+	require.Empty(t, problem)
+	assert.Equal(t, at(2026, 12, 22, 9, 0), d.Next)
+
+	// Written with the month: the same.
+	r = Read("премести го от 3 март на 10 март", now, berlin)
+	require.NotNil(t, r.Day)
+	assert.Equal(t, Day{2027, 3, 10}, *r.Day)
+	// One date after "от" is still the date ("от 18.01.2027 имам час" names the day of the hour).
+	r = Read("напомни ми, че от 18.01.2027 започвам работа", now, berlin)
+	require.NotNil(t, r.Day)
+	assert.Equal(t, Day{2027, 1, 18}, *r.Day)
+	// Two dates, none after "от": the first.
+	r = Read("на 14.12 съм на скенер, а на 20.12 на контролен", now, berlin)
+	require.NotNil(t, r.Day)
+	assert.Equal(t, Day{2026, 12, 14}, *r.Day)
+	// The order of the text, whichever way each date is written.
+	r = Read("на 14.12 съм на скенер, а на 20 декември на контролен", now, berlin)
+	require.NotNil(t, r.Day)
+	assert.Equal(t, Day{2026, 12, 14}, *r.Day)
+}
+
 func TestTheCodeCorrectsTheDayTheModelGotWrong(t *testing.T) {
 	now := at(2026, 11, 24, 20, 41)
 	// The model took "в петък" for Thursday.

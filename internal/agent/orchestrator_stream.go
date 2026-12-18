@@ -405,6 +405,10 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 	if frame := turnFrom(r.Context()).planFrame(); frame != "" {
 		out.send(frame)
 	}
+	// The event of the future the message told and that was kept (after beforeDone: it keeps it).
+	if frame := turnFrom(r.Context()).notedFrame(); frame != "" {
+		out.send(frame)
+	}
 
 	// An answer that waits for "да" or "не", for the buttons of the client (P137).
 	out.sayAwaitsYes(sanitizeAssistantText(turnFrom(r.Context()).withoutPlanMarksIfPlanned(assistantContent)))

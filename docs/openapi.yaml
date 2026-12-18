@@ -819,6 +819,13 @@ paths:
           for a line like "Лили си спомни: …" under the answer. The history
           keeps it as `remembered` on the message;
 
+        * `event: noted` - once, before the end, only when the request has
+          `noted_events` true and the message told an important event of the
+          person's future with its day that was kept (`FUTURE_EVENTS_ENABLED`,
+          P154): `{"noted": "📅 Запомних: скенер за синузит — понеделник, 14.12,
+          в 16:00. Ако не е така, кажи „махни го“."}`, a line for under the
+          answer. Not stored: the history does not keep it;
+
         * `event: replace` with `{"content": "..."}` - once, before the end,
           only when the request has `replace_events` true and the reply was
           asked again after its first answer had streamed (the answer said it
@@ -888,6 +895,12 @@ paths:
                   description: >-
                     Ask for `event: plan` with the memories a planned answer used. A client
                     that does not know the frame must not ask for it. Left out: false.
+                noted_events:
+                  type: boolean
+                  description: >-
+                    Ask for `event: noted` with the line of an event of the future the message
+                    told and that was kept (P154). A client that does not know the frame must
+                    not ask for it. Left out: false.
                 status_events:
                   type: boolean
                   description: >-
@@ -1002,6 +1015,11 @@ paths:
                 plan_events:
                   type: boolean
                   description: As for `/chat/stream`.
+                noted_events:
+                  type: boolean
+                  description: >-
+                    Taken as for `/chat/stream`; a regeneration keeps no new event (its
+                    message was read when it was first answered), so no `event: noted` comes.
                 status_events:
                   type: boolean
                   description: As for `/chat/stream`.

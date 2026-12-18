@@ -19,6 +19,7 @@ import (
 	"go-monolith/internal/bills"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
+	"go-monolith/internal/future"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/proposals"
 	"go-monolith/internal/retrieval"
@@ -100,6 +101,10 @@ type Orchestrator struct {
 	// booksLift: the code puts passages of the books next to a message they can lift (BOOKS_LIFT_ENABLED,
 	// books_lift.go, P153).
 	booksLift bool
+	// future keeps the events of the person's future and futureReader reads them in a message
+	// (P154, future_note.go); nil: off.
+	future       *future.Store
+	futureReader *future.Reader
 	// bot answers "какво прави ботът?" (bot_answer.go, Р4); nil: the model answers.
 	bot BotReporter
 	// reminders: the reminders of the chat (reminder_answer.go); nil means off.
@@ -256,6 +261,9 @@ type RegenerateRequest struct {
 	// PlanEvents is the same as in ChatRequest (P69: the client sent it and the contract
 	// promised it, but the regeneration dropped it).
 	PlanEvents bool `json:"plan_events,omitempty"`
+	// NotedEvents is taken as in ChatRequest; a regeneration keeps no new event (P154), so it
+	// sends no "event: noted".
+	NotedEvents bool `json:"noted_events,omitempty"`
 	// StatusEvents, ReplaceEvents and YesEvents are the same as in ChatRequest.
 	StatusEvents  bool `json:"status_events,omitempty"`
 	ReplaceEvents bool `json:"replace_events,omitempty"`
@@ -408,6 +416,9 @@ type ChatTurn struct {
 	// Books are the books the answer rested on, the titles as "откъде знаеш?" gives them; nil for
 	// none. The answer names no book (P159) and Telegram shows no sources, so it shows these.
 	Books []string
+	// Noted is the line "📅 Запомних: …" when the message told an event of the future that was
+	// kept (P154); "" for none.
+	Noted string
 }
 
 // ProcessChat executes the chat pipeline without HTTP dependencies and returns
@@ -444,5 +455,5 @@ func (o *Orchestrator) ProcessChatTurn(ctx context.Context, userID uuid.UUID, re
 		}
 		return ChatTurn{}, err
 	}
-	return ChatTurn{Answer: res.reply, Proposals: res.turn.madeProposals(), Remembered: res.turn.remembered(), Books: res.books}, nil
+	return ChatTurn{Answer: res.reply, Proposals: res.turn.madeProposals(), Remembered: res.turn.remembered(), Books: res.books, Noted: res.noted}, nil
 }

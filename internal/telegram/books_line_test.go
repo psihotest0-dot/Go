@@ -9,6 +9,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// An event of the future the message told (P154): its line comes last, in italics; the model's
+// words in it stay text.
+func TestTheNotedLineComesUnderTheAnswer(t *testing.T) {
+	assert.Equal(t, "Успех!", withNoted("Успех!", ""), "nothing kept, nothing added")
+	f := newFixture(42)
+	f.processor.answer = "Успех утре!"
+	f.processor.books = []string{"Откриване на психологията"}
+	f.processor.noted = "📅 Запомних: скенер *за* синузит — понеделник, 14.12, в 16:00. Ако не е така, кажи „махни го“."
+	f.bot.handleMessage(context.Background(), privateMessage(42, "утре съм на скенер"))
+	require.Len(t, f.sender.messages, 1)
+	sent := f.sender.messages[0].Text
+	assert.Contains(t, sent, "<i>📅 Запомних: скенер *за* синузит — понеделник, 14.12, в 16:00. Ако не е така, кажи „махни го“.</i>")
+	assert.Less(t, strings.Index(sent, "📚"), strings.Index(sent, "📅"), "the line of the event comes last")
+}
+
 // The books of an answer come under it in italics, after the remembered line; a title's Markdown
 // marks stay text.
 func TestTheBooksLineIsItalicAndItsTitlesStayText(t *testing.T) {

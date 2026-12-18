@@ -28,6 +28,7 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/db"
+	"go-monolith/internal/future"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/reminders"
 	"go-monolith/internal/taskplan"
@@ -68,6 +69,8 @@ type UnpaidBills func(ctx context.Context, userID uuid.UUID) ([]bills.Bill, erro
 type Service struct {
 	d      *db.Database
 	unpaid UnpaidBills
+	// future gives the events of the day the person told of (P154); nil: none in the digest.
+	future *future.Store
 	llm    llm.LLMClient
 	minute int
 	loc    *time.Location
@@ -78,6 +81,12 @@ type Service struct {
 // be nil: no bills in the digest, a plain opening.
 func New(d *db.Database, minute int, unpaid UnpaidBills, client llm.LLMClient) *Service {
 	return &Service{d: d, unpaid: unpaid, llm: client, minute: minute, loc: reminders.Location(), now: time.Now}
+}
+
+// WithFuture puts the events of the day the person told of in the chat in the digest (P154).
+func (s *Service) WithFuture(store *future.Store) *Service {
+	s.future = store
+	return s
 }
 
 // DefaultAt is the hour of the digest when DIGEST_AT is not set.
@@ -164,7 +173,7 @@ func (s *Service) sendTo(ctx context.Context, userID uuid.UUID, session string, 
 	}
 	metrics.Digests.WithLabelValues("sent").Inc()
 	slog.Info("the morning digest was sent", "day", today.String(), "bills", len(facts.Overdue)+len(facts.DueSoon),
-		"reminders", len(facts.Reminders), "tasks", len(facts.Tasks))
+		"reminders", len(facts.Reminders), "events", len(facts.Ahead), "tasks", len(facts.Tasks))
 	if notify != nil {
 		notify(ctx, userID, session, text)
 	}
@@ -184,6 +193,12 @@ type Reminder struct {
 	Text string `json:"text"`
 }
 
+// Ahead is an event of the day the person told of in the chat (P154).
+type Ahead struct {
+	At   string `json:"at,omitempty"`
+	What string `json:"what"`
+}
+
 // Task is a task the server walks.
 type Task struct {
 	Goal  string `json:"goal"`
@@ -197,12 +212,13 @@ type Facts struct {
 	Overdue   []Bill     `json:"overdue_bills,omitempty"`
 	DueSoon   []Bill     `json:"bills_due_soon,omitempty"`
 	Reminders []Reminder `json:"reminders_today,omitempty"`
+	Ahead     []Ahead    `json:"events_today,omitempty"`
 	Tasks     []Task     `json:"tasks_running,omitempty"`
 }
 
 // Empty tells whether the day has nothing to say.
 func (f Facts) Empty() bool {
-	return len(f.Overdue) == 0 && len(f.DueSoon) == 0 && len(f.Reminders) == 0 && len(f.Tasks) == 0
+	return len(f.Overdue) == 0 && len(f.DueSoon) == 0 && len(f.Reminders) == 0 && len(f.Ahead) == 0 && len(f.Tasks) == 0
 }
 
 // Facts reads the day of a person from the tables.
@@ -238,6 +254,20 @@ func (s *Service) Facts(ctx context.Context, userID uuid.UUID, today reminders.D
 			continue
 		}
 		f.Reminders = append(f.Reminders, Reminder{At: r.NextAt.In(s.loc).Format("15:04"), Text: textutil.Fit(strings.Join(strings.Fields(r.Text), " "), 120)})
+	}
+
+	if s.future != nil {
+		events, err := s.future.OfDay(ctx, userID, today)
+		if err != nil {
+			return f, fmt.Errorf("read the events of the day: %w", err)
+		}
+		for _, e := range events {
+			a := Ahead{What: textutil.Fit(e.What, 120)}
+			if e.Minute != nil {
+				a.At = fmt.Sprintf("%02d:%02d", *e.Minute/60, *e.Minute%60)
+			}
+			f.Ahead = append(f.Ahead, a)
+		}
 	}
 
 	plans, err := s.d.Queries.RunningTaskPlansOfUser(ctx, userID)
@@ -306,6 +336,20 @@ func Text(f Facts, opening string) string {
 				break
 			}
 			fmt.Fprintf(&b, "• %s — %s\n", r.At, r.Text)
+		}
+	}
+	if len(f.Ahead) > 0 {
+		b.WriteString("\nПредстои ти днес:\n")
+		for i, a := range f.Ahead {
+			if i == listed {
+				fmt.Fprintf(&b, "… и още %d\n", len(f.Ahead)-listed)
+				break
+			}
+			if a.At != "" {
+				fmt.Fprintf(&b, "• %s — %s\n", a.At, a.What)
+			} else {
+				fmt.Fprintf(&b, "• %s\n", a.What)
+			}
 		}
 	}
 	if len(f.Tasks) > 0 {

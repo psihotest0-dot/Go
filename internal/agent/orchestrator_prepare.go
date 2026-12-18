@@ -25,6 +25,8 @@ type preparedTurn struct {
 	tools    []openai.Tool
 	// sources are the passages the prompt itself contains, for the sources the client shows.
 	sources []api.SourceInfo
+	// userMessageID is the person's message stored for this turn; uuid.Nil for a regeneration.
+	userMessageID uuid.UUID
 }
 
 // prepareTurn builds the prompt of one turn: the files attached to the conversation, the
@@ -63,6 +65,8 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	//
 	// A message that comes hours after the one before it says so first (P161, time_gap_note.go).
 	chatCtx = withTimeGapNote(chatCtx, promptClock())
+	// An event he told of with its day has passed: Lili asks once how it went (P154, future_note.go).
+	chatCtx, askAbout := o.withFutureNote(ctx, userID, chatCtx, regenerate)
 	chatCtx, taskPlan, planToolTokens := o.withPlanNote(ctx, userID, req.SessionID, chatCtx)
 	chatCtx = o.withClosingNote(ctx, userID, req.SessionID, chatCtx, len(plan.files) > 0 || taskPlan != nil)
 	// A personal message may get the plan of its answer (П55): its note takes the place of the
@@ -125,6 +129,12 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		turn.setStatusAnswer(text)
 		turn.setCodeAnswer(name)
 	}
+	// The event is asked about only when the model answers; a message the code answers leaves it
+	// for the next one.
+	if askAbout != nil && turn.codeAnswerName() == "" {
+		o.markFutureAsked(ctx, userID, askAbout)
+	}
+	turn.setNotedEvents(req.NotedEvents)
 	if plan.hasText() {
 		turn.markExternal(sourceAttachments)
 	}

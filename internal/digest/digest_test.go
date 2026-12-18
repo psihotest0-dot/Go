@@ -15,6 +15,7 @@ import (
 	"go-monolith/internal/bills"
 	"go-monolith/internal/db"
 	"go-monolith/internal/dbtest"
+	"go-monolith/internal/future"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/reminders"
 )
@@ -194,6 +195,27 @@ func TestTheDigestIsSentOnceADay(t *testing.T) {
 	assert.Zero(t, e.pass(t), "the same morning again")
 	assert.Len(t, e.sent, 1)
 	assert.Len(t, e.storedDigests(t), 1)
+}
+
+// An event of the day he told of in the chat (P154): a day with only it is no empty day; the
+// events of other days and the ones let go are not named.
+func TestTheEventsOfTheDayAreInTheDigest(t *testing.T) {
+	e := newDigestEnv(t, at(14, 8, 31))
+	fs := future.NewStore(e.database)
+	e.svc.WithFuture(fs)
+	four := 16 * 60
+	note := func(what string, day int, minute *int) {
+		_, _, err := fs.Note(e.ctx, e.user, "tg-1", uuid.Nil, future.Event{What: what, Day: reminders.Day{Year: 2026, Month: time.December, Day: day}, Minute: minute})
+		require.NoError(t, err)
+	}
+	note("скенер за синузит", 14, &four)
+	note("сватбата на брат ми", 14, nil)
+	note("интервю", 15, &four)
+
+	require.Equal(t, 1, e.pass(t))
+	text := e.sent[0]
+	assert.Contains(t, text, "Предстои ти днес:\n• 16:00 — скенер за синузит\n• сватбата на брат ми")
+	assert.NotContains(t, text, "интервю", "an event of tomorrow")
 }
 
 // Before the hour nothing goes; long after it (a backend started in the afternoon) neither. A

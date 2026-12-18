@@ -40,6 +40,10 @@ type ChatRequest struct {
 	// an answer that used the person's memories (П55, step 2.5), for the line "Лили си спомни".
 	// A client that does not know the frame must not ask for it.
 	PlanEvents bool `json:"plan_events,omitempty"`
+	// NotedEvents asks for the frame "event: noted" (data: {"noted": "📅 Запомних: …"}) after the
+	// text of an answer whose message told an event of the future that was kept (P154). A client
+	// that does not know the frame must not ask for it.
+	NotedEvents bool `json:"noted_events,omitempty"`
 	// StatusEvents asks for the frames "event: status" (data: {"status": "Търся в книгите…"}):
 	// what the turn does while there is no text to show - a search, a page read, the parts of a
 	// long file (P101). A client that does not know the frame must not ask for it.

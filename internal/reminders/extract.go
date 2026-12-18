@@ -85,6 +85,10 @@ func extractSchema() json.RawMessage {
 	return raw
 }
 
+// DaysTable is the list of the days a prompt gives the model (daysTable), for the reading of the
+// events of the future (internal/future).
+func DaysTable(now time.Time, loc *time.Location) string { return daysTable(now, loc) }
+
 // daysTable is the list of the days the prompt gives: "днес — вторник, 2026-11-24".
 func daysTable(now time.Time, loc *time.Location) string {
 	today := DayOf(now, loc)

@@ -176,6 +176,11 @@ type Config struct {
 	// writes what she learns about herself; the entries go into her prompt. Off by default: without
 	// it no entry is written (the ones there are still shown and used).
 	DiaryEnabled bool
+	// FutureEventsEnabled (FUTURE_EVENTS_ENABLED) turns on the memory of the future (P154,
+	// internal/future): an important event with a day the person tells in the chat is kept, named in
+	// the morning digest on its day, and after it Lili asks once how it went (so too after a
+	// reminder of an appointment). Off by default: without it nothing is kept or asked.
+	FutureEventsEnabled bool
 	// BooksLiftEnabled (BOOKS_LIFT_ENABLED) lets the code put passages of the books next to a message
 	// they can lift - his mood, his health, a question of knowledge - when nothing else took it
 	// (P153, internal/agent/books_lift.go). Off by default: one more short call of the local model.
@@ -396,22 +401,23 @@ func Load() *Config {
 		LLMTopP:                floatEnv("LLM_TOP_P", 0.8, 0.01, 1),
 		LLMPresencePenalty:     floatEnv("LLM_PRESENCE_PENALTY", 0, 0, 2),
 
-		EmbedderURL:        os.Getenv("EMBEDDER_URL"),
-		EmbedderTimeout:    time.Duration(positiveIntEnv("EMBEDDER_TIMEOUT_SECONDS", int(DefaultEmbedderTimeout/time.Second))) * time.Second,
-		DatabaseURL:        dbURL,
-		TelegramBotToken:   os.Getenv("TELEGRAM_BOT_TOKEN"),
-		EnableAdaptiveSkip: adaptiveSkip,
-		EnableDistillation: distillation,
-		FilesDir:           filesDir(),
-		WaybackEnabled:     boolEnv("WAYBACK_ENABLED", false),
-		TaskPlanEnabled:    boolEnv("TASK_PLAN_ENABLED", false),
-		DigestEnabled:      boolEnv("DIGEST_ENABLED", false),
-		DigestAt:           strings.TrimSpace(os.Getenv("DIGEST_AT")),
-		PhotoOCREnabled:    boolEnv("PHOTO_OCR_ENABLED", false),
-		AnswerPlanEnabled:  boolEnv("ANSWER_PLAN_ENABLED", false),
-		DiaryEnabled:       boolEnv("DIARY_ENABLED", false),
-		BooksLiftEnabled:   boolEnv("BOOKS_LIFT_ENABLED", false),
-		ExplainLLM:         strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
+		EmbedderURL:         os.Getenv("EMBEDDER_URL"),
+		EmbedderTimeout:     time.Duration(positiveIntEnv("EMBEDDER_TIMEOUT_SECONDS", int(DefaultEmbedderTimeout/time.Second))) * time.Second,
+		DatabaseURL:         dbURL,
+		TelegramBotToken:    os.Getenv("TELEGRAM_BOT_TOKEN"),
+		EnableAdaptiveSkip:  adaptiveSkip,
+		EnableDistillation:  distillation,
+		FilesDir:            filesDir(),
+		WaybackEnabled:      boolEnv("WAYBACK_ENABLED", false),
+		TaskPlanEnabled:     boolEnv("TASK_PLAN_ENABLED", false),
+		DigestEnabled:       boolEnv("DIGEST_ENABLED", false),
+		DigestAt:            strings.TrimSpace(os.Getenv("DIGEST_AT")),
+		PhotoOCREnabled:     boolEnv("PHOTO_OCR_ENABLED", false),
+		AnswerPlanEnabled:   boolEnv("ANSWER_PLAN_ENABLED", false),
+		DiaryEnabled:        boolEnv("DIARY_ENABLED", false),
+		FutureEventsEnabled: boolEnv("FUTURE_EVENTS_ENABLED", false),
+		BooksLiftEnabled:    boolEnv("BOOKS_LIFT_ENABLED", false),
+		ExplainLLM:          strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),

@@ -43,6 +43,11 @@ type codeAnswer struct {
 // order is part of the rules: each one notes what it must come before. A turn with a button asks
 // none of them (turn_mode.go): the person asked for the road.
 var codeAnswers = []codeAnswer{
+	// "Махни го" right after "📅 Запомних …" (P154, future_note.go): the whole message is that, so
+	// it goes first.
+	{"future_remove", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
+		return o.futureRemoveAnswer(ctx, in.userID, in.sessionID, in.message)
+	}},
 	// "Закачи книгата …", "откачи книгата", "коя книга е закачена?" (session_book.go).
 	{"book_pin", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
 		return o.bookPinAnswer(ctx, in.userID, in.sessionID, in.message, in.history, in.earlier)

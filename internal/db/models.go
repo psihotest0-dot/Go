@@ -79,6 +79,22 @@ type EmbeddingCache struct {
 	LastAccessedAt time.Time       `json:"last_accessed_at"`
 }
 
+type FutureEvent struct {
+	ID         int64         `json:"id"`
+	UserID     uuid.UUID     `json:"user_id"`
+	SessionID  string        `json:"session_id"`
+	What       string        `json:"what"`
+	Day        time.Time     `json:"day"`
+	AtMinute   sql.NullInt32 `json:"at_minute"`
+	Heavy      bool          `json:"heavy"`
+	Source     string        `json:"source"`
+	MessageID  uuid.NullUUID `json:"message_id"`
+	ReminderID sql.NullInt64 `json:"reminder_id"`
+	Status     string        `json:"status"`
+	CreatedAt  time.Time     `json:"created_at"`
+	AskedAt    sql.NullTime  `json:"asked_at"`
+}
+
 type GlobalRule struct {
 	ID        int32     `json:"id"`
 	UserID    uuid.UUID `json:"user_id"`

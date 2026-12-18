@@ -60,10 +60,12 @@ func closingNoteFor(repliesBefore int64, userText string, hasFiles bool, every i
 // withoutClosingNote is the message without the closing note that withClosingNote added to
 // it. Whatever another note put after it stays.
 func withoutClosingNote(content string) string {
-	// The note about pictures (image_note.go) and the one about the time that has passed
-	// (time_gap_note.go) are not the person's either.
+	// The note about pictures (image_note.go), the one about the time that has passed
+	// (time_gap_note.go) and the one about an event that has passed (future_note.go) are not the
+	// person's either.
 	content = strings.Replace(content, "\n\n"+imageNote, "", 1)
 	content = withoutTimeGapNote(content)
+	content = withoutFutureNote(content)
 	for _, note := range []string{closingNoteQuestion, closingNoteStatement, closingNoteLightQuestion, closingNoteLight} {
 		if i := strings.LastIndex(content, note); i >= 0 {
 			return content[:i] + content[i+len(note):]
@@ -94,7 +96,7 @@ func (o *Orchestrator) withClosingNote(ctx context.Context, userID uuid.UUID, se
 		return c
 	}
 	// The person's words alone: the note about the time that has passed is not light talk.
-	note := closingNoteFor(replies, withoutTimeGapNote(c.History[last].Content), hasFiles, o.questionEvery)
+	note := closingNoteFor(replies, withoutFutureNote(withoutTimeGapNote(c.History[last].Content)), hasFiles, o.questionEvery)
 	if note == "" {
 		return c
 	}

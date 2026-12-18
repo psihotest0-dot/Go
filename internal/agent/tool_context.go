@@ -88,6 +88,10 @@ type turnState struct {
 	// planEvents says that the client asked for the frame "event: plan" (ChatRequest.PlanEvents).
 	storedPlan pqtype.NullRawMessage
 	planEvents bool
+	// notedEvents: the client asked for the frame "event: noted" (ChatRequest.NotedEvents); noted
+	// is its line, "" while no event was kept (P154).
+	notedEvents bool
+	noted       string
 	// userURLs are the addresses the person wrote in this conversation, by their key
 	// (urlKey): the only ones add_to_library may fetch.
 	userURLs map[string]string

@@ -2,6 +2,7 @@ package reminders
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -220,28 +221,78 @@ func Read(message string, now time.Time, loc *time.Location) Reading {
 	return r
 }
 
+// WrittenDate is the date the message writes out ("14 декември", "14.12"), read as Read reads it;
+// ok false when it writes none. The memory of the future (internal/future) takes it over "днес" and
+// "утре", which Read takes first: a message there tells a story, and on 2026-11-30 "…на 14
+// декември от 16:00 съм на скенер … това е за днес" was read as the scan of that same day.
+func WrittenDate(message string, now time.Time, loc *time.Location) (Day, bool) {
+	d, _, ok := readDate(strings.ToLower(message), DayOf(now, loc))
+	return d, ok
+}
+
+// writtenDate is a date as the words write it, with where it starts.
+type writtenDate struct {
+	at, day, month, year int
+}
+
+// leavingBefore: what comes before a date that is being left ("промени … от 11.01.2027 на …").
+var leavingBefore = regexp.MustCompile(`(?:^|[^\p{L}])от\s*$`)
+
 // readDate is a date written out: "25.11", "25.11.2026", "12 март", "12 март 2027"; withYear tells
 // that the year is written. A date without a year that has passed this year is the one of next year.
+//
+// When the words write more than one date, a date after "от" is the one being left: on 2026-12-08
+// "промени напомнянето … от 11.01.2027 на 22.12.2026 в 9:00" was proposed for 11.01.2027 again.
+// The first date not after "от" wins; with none, the first date.
 func readDate(lower string, today Day) (d Day, withYear bool, ok bool) {
-	var day, month, year int
-	if m := monthDate.FindStringSubmatch(lower); m != nil {
-		day, _ = strconv.Atoi(m[1])
-		month = int(monthOfName[m[2]])
-		if m[3] != "" {
-			year, _ = strconv.Atoi(m[3])
-		}
-	} else if m := dotDateNotClock(lower); m != nil {
-		day, _ = strconv.Atoi(m[1])
-		month, _ = strconv.Atoi(m[2])
-		if m[3] != "" {
-			year, _ = strconv.Atoi(m[3])
-			if year < 100 {
-				year += 2000
-			}
-		}
-	} else {
+	dates := writtenDates(lower)
+	if len(dates) == 0 {
 		return Day{}, false, false
 	}
+	pick := dates[0]
+	for _, w := range dates {
+		if !leavingBefore.MatchString(lower[:w.at]) {
+			pick = w
+			break
+		}
+	}
+	return dateOf(pick, today)
+}
+
+// writtenDates are the dates the words write ("12 март" and "25.11", not an hour after "в"), in
+// the order of the text.
+func writtenDates(lower string) []writtenDate {
+	var dates []writtenDate
+	for _, idx := range monthDate.FindAllStringSubmatchIndex(lower, -1) {
+		w := writtenDate{at: idx[2], month: int(monthOfName[lower[idx[4]:idx[5]]])}
+		w.day, _ = strconv.Atoi(lower[idx[2]:idx[3]])
+		if idx[6] >= 0 {
+			w.year, _ = strconv.Atoi(lower[idx[6]:idx[7]])
+		}
+		dates = append(dates, w)
+	}
+	for _, idx := range dotDate.FindAllStringSubmatchIndex(lower, -1) {
+		if clockBefore.MatchString(lower[:idx[2]]) {
+			continue
+		}
+		w := writtenDate{at: idx[2]}
+		w.day, _ = strconv.Atoi(lower[idx[2]:idx[3]])
+		w.month, _ = strconv.Atoi(lower[idx[4]:idx[5]])
+		if idx[6] >= 0 {
+			w.year, _ = strconv.Atoi(lower[idx[6]:idx[7]])
+			if w.year < 100 {
+				w.year += 2000
+			}
+		}
+		dates = append(dates, w)
+	}
+	slices.SortStableFunc(dates, func(a, b writtenDate) int { return a.at - b.at })
+	return dates
+}
+
+// dateOf is the day of a written date; ok false for a date that is no day ("31.02", "5.13").
+func dateOf(w writtenDate, today Day) (d Day, withYear bool, ok bool) {
+	day, month, year := w.day, w.month, w.year
 	if month < 1 || month > 12 || day < 1 {
 		return Day{}, false, false
 	}
@@ -261,20 +312,3 @@ func readDate(lower string, today Day) (d Day, withYear bool, ok bool) {
 
 // clockBefore: what comes before an hour ("в 9.05" is five past nine, "на 9.05" the 9th of May).
 var clockBefore = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:в|във|към|около|at)\s*$`)
-
-// dotDateNotClock is the first "25.11" of the text that is not an hour after "в".
-func dotDateNotClock(lower string) []string {
-	for _, idx := range dotDate.FindAllStringSubmatchIndex(lower, -1) {
-		if clockBefore.MatchString(lower[:idx[2]]) {
-			continue
-		}
-		m := make([]string, len(idx)/2)
-		for i := range m {
-			if idx[2*i] >= 0 {
-				m[i] = lower[idx[2*i]:idx[2*i+1]]
-			}
-		}
-		return m
-	}
-	return nil
-}

@@ -31,6 +31,7 @@ import (
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/digest"
+	"go-monolith/internal/future"
 	"go-monolith/internal/ingest"
 	"go-monolith/internal/jobs"
 	"go-monolith/internal/llm"
@@ -291,6 +292,13 @@ func run() error {
 		orchestrator.WithDiary()
 		logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")
 	}
+	// The memory of the future (P154, internal/future): off unless FUTURE_EVENTS_ENABLED.
+	var futureStore *future.Store
+	if cfg.FutureEventsEnabled {
+		futureStore = future.NewStore(database)
+		orchestrator.WithFuture(futureStore, future.NewReader(llmClient))
+		logger.Info("the memory of the future is on: events with a day are kept, and Lili asks how they went (P154)")
+	}
 	// The plan of a task (package taskplan): off unless TASK_PLAN_ENABLED. The server keeps the
 	// plan of a conversation and checks that a step is done before it is marked so.
 	if cfg.TaskPlanEnabled {
@@ -373,6 +381,9 @@ func run() error {
 				}
 			}
 			digestService := digest.New(database, minute, unpaid, llmClient)
+			if futureStore != nil {
+				digestService.WithFuture(futureStore)
+			}
 			loops.Go("the morning digest", "it waits for a restart", func(ctx context.Context) {
 				digestService.Run(ctx, orchestrator.NotifyOutside)
 			})

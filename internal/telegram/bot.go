@@ -647,7 +647,7 @@ func (b *Bot) answerTurn(ctx context.Context, chatID int64, userID uuid.UUID, co
 	}
 
 	if strings.TrimSpace(answer) != "" {
-		text := withBooks(withRemembered(answer, turn.Remembered), turn.Books)
+		text := withNoted(withBooks(withRemembered(answer, turn.Remembered), turn.Books), turn.Noted)
 		markup := yesNoMarkup(text)
 		if markup == nil {
 			// The answer of this turn is the newest answer of the conversation that was not there
@@ -1119,6 +1119,16 @@ func withBooks(answer string, books []string) string {
 		return answer
 	}
 	return strings.TrimRight(answer, " \n\t") + "\n\n📚 _" + strings.Join(literalMarks(books), " · ") + "_"
+}
+
+// withNoted adds under an answer the line "📅 Запомних: …" in italics when the message told an
+// event of the future that was kept (P154). What the event is called is the model's text: its
+// Markdown marks are made literal.
+func withNoted(answer, noted string) string {
+	if strings.TrimSpace(noted) == "" {
+		return answer
+	}
+	return strings.TrimRight(answer, " \n\t") + "\n\n_" + literalMarks([]string{noted})[0] + "_"
 }
 
 // literalMarks are the texts with their Markdown marks made literal, so that a star in one cannot
