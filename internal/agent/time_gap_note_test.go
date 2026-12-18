@@ -22,27 +22,57 @@ func gapAt(day, hour, minute int) time.Time {
 // P161: the owner wrote in Telegram the morning after an evening talk and Lili went on as if no
 // time had passed (2026-12-14).
 func TestAMessageTheDayAfterSaysWhenTheOneBeforeWas(t *testing.T) {
-	note := timeGapNote(gapAt(13, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5))
+	note := timeGapNote("Здрасти", gapAt(13, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5))
 	assert.Contains(t, note, "The message before this one was yesterday (Sunday) at 21:20, about 13 hours ago;")
 	assert.Contains(t, note, "now it is Monday, 14.12.2026, 10:05.")
 	assert.Contains(t, note, "do not carry on that moment as if it were still happening.")
 	assert.Contains(t, note, "you may ask how it went or say you hope it went well.]")
 }
 
+// A message with news of its own after a pause: the times alone. With "you may ask how it went"
+// Gemma answered the news as past ("Утре в 11 водя котката на ветеринар" -> "Надявам се, че всичко
+// е минало добре при ветеринара", 16 of 20, measured 2026-12-18).
+func TestNewsAfterAPauseGetsTheTimesAlone(t *testing.T) {
+	for _, news := range []string{
+		"Утре в 11 водя котката на ветеринар",
+		"Утре съм на зъболекар",
+		"Сложих пилето във фурната и отивам да се изкъпя",
+		"Довечера ще ходим с брат ми на мач",
+		"В петък пътувам за Варна",
+		"Ще си стопля вечеря",
+		"в 9 на зъболекар",
+	} {
+		note := timeGapNote(news, gapAt(13, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5))
+		assert.Equal(t, timeGapNoteStart+"The message before this one was yesterday (Sunday) at 21:20, about 13 hours ago; now it is Monday, 14.12.2026, 10:05.]", note, news)
+		assert.Equal(t, news, withoutTimeGapNote(news+note), "the note is found and taken out: %s", news)
+	}
+}
+
+// What only opens the talk after a pause keeps the whole note (the owner's wish of P161): light talk,
+// and a few words with no time or plan, as the owner's own first messages after a pause were.
+func TestAGreetingAfterAPauseMayBeAskedHowItWent(t *testing.T) {
+	for _, greeting := range []string{"Здрасти", "Как си мило", "Лили", "Ехо", "Оп ,добър вечер 🙂", "добро утро", "Скучно ми е",
+		"Здравей мила, как мина денят"} {
+		note := timeGapNote(greeting, gapAt(13, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5))
+		assert.Contains(t, note, "you may ask how it went or say you hope it went well.]", greeting)
+		assert.Equal(t, greeting, withoutTimeGapNote(greeting+note), greeting)
+	}
+}
+
 func TestTheNoteNamesTheDayOrTheDateOfAnOlderMessage(t *testing.T) {
-	assert.Contains(t, timeGapNote(gapAt(14, 9, 0), gapAt(14, 13, 30), gapAt(14, 13, 30)), "was earlier today at 09:00, about 5 hours ago;")
-	assert.Contains(t, timeGapNote(gapAt(11, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5)), "was on Friday, 11.12, at 21:20, 3 days ago;")
-	assert.Contains(t, timeGapNote(gapAt(1, 8, 0), gapAt(14, 10, 5), gapAt(14, 10, 5)), "was on 01.12.2026, at 08:00, 13 days ago;")
+	assert.Contains(t, timeGapNote("ехо", gapAt(14, 9, 0), gapAt(14, 13, 30), gapAt(14, 13, 30)), "was earlier today at 09:00, about 5 hours ago;")
+	assert.Contains(t, timeGapNote("ехо", gapAt(11, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5)), "was on Friday, 11.12, at 21:20, 3 days ago;")
+	assert.Contains(t, timeGapNote("ехо", gapAt(1, 8, 0), gapAt(14, 10, 5), gapAt(14, 10, 5)), "was on 01.12.2026, at 08:00, 13 days ago;")
 	// The time is counted in the location of now, whatever the database gave.
-	assert.Contains(t, timeGapNote(gapAt(13, 21, 20).UTC(), gapAt(14, 10, 5).UTC(), gapAt(14, 10, 5)), "yesterday (Sunday) at 21:20")
+	assert.Contains(t, timeGapNote("ехо", gapAt(13, 21, 20).UTC(), gapAt(14, 10, 5).UTC(), gapAt(14, 10, 5)), "yesterday (Sunday) at 21:20")
 }
 
 func TestNoNoteWithinAFewHours(t *testing.T) {
-	assert.Equal(t, "", timeGapNote(gapAt(14, 9, 0), gapAt(14, 11, 59), gapAt(14, 11, 59)))
-	assert.Equal(t, "", timeGapNote(gapAt(13, 23, 30), gapAt(14, 0, 10), gapAt(14, 0, 10)), "after midnight, but the same talk")
-	assert.Equal(t, "", timeGapNote(time.Time{}, gapAt(14, 10, 0), gapAt(14, 10, 0)))
+	assert.Equal(t, "", timeGapNote("ехо", gapAt(14, 9, 0), gapAt(14, 11, 59), gapAt(14, 11, 59)))
+	assert.Equal(t, "", timeGapNote("ехо", gapAt(13, 23, 30), gapAt(14, 0, 10), gapAt(14, 0, 10)), "after midnight, but the same talk")
+	assert.Equal(t, "", timeGapNote("ехо", time.Time{}, gapAt(14, 10, 0), gapAt(14, 10, 0)))
 	// A regeneration hours later of an answer to a message that came right after the one before.
-	assert.Equal(t, "", timeGapNote(gapAt(13, 21, 20), gapAt(13, 21, 25), gapAt(14, 10, 0)))
+	assert.Equal(t, "", timeGapNote("ехо", gapAt(13, 21, 20), gapAt(13, 21, 25), gapAt(14, 10, 0)))
 }
 
 func TestTheNoteGoesNextToThePersonsLastMessageOnly(t *testing.T) {
@@ -108,7 +138,7 @@ func TestTheModelIsToldThatTimeHasPassedAndTheNoteIsNeverStored(t *testing.T) {
 
 // The detectors read the person's words through withoutClosingNote: the note is not theirs.
 func TestTheNoteIsNotThePersonsWords(t *testing.T) {
-	note := timeGapNote(gapAt(13, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5))
+	note := timeGapNote("колко дължа за ток?", gapAt(13, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5))
 	assert.Equal(t, "колко дължа за ток?", withoutClosingNote("колко дължа за ток?"+note+closingNoteStatement))
 	assert.Equal(t, "колко дължа за ток?", withoutClosingNote("колко дължа за ток?"+note))
 	assert.Equal(t, note, timeGapNoteIn("колко дължа за ток?"+note+closingNoteStatement))
