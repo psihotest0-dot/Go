@@ -29,10 +29,11 @@ func TestAMessageTheDayAfterSaysWhenTheOneBeforeWas(t *testing.T) {
 	assert.Contains(t, note, "you may ask how it went or say you hope it went well.]")
 }
 
-// A message with news of its own after a pause: the times alone. With "you may ask how it went"
+// A message with news of its own after a pause: the time now alone. With "you may ask how it went"
 // Gemma answered the news as past ("Утре в 11 водя котката на ветеринар" -> "Надявам се, че всичко
-// е минало добре при ветеринара", 16 of 20, measured 2026-12-18).
-func TestNewsAfterAPauseGetsTheTimesAlone(t *testing.T) {
+// е минало добре при ветеринара", 16 of 20); with "the message before was yesterday" still 2-3 of
+// 20; with the time now alone 0 of 20 (measured 2026-12-18).
+func TestNewsAfterAPauseGetsTheTimeNowAlone(t *testing.T) {
 	for _, news := range []string{
 		"Утре в 11 водя котката на ветеринар",
 		"Утре съм на зъболекар",
@@ -43,7 +44,7 @@ func TestNewsAfterAPauseGetsTheTimesAlone(t *testing.T) {
 		"в 9 на зъболекар",
 	} {
 		note := timeGapNote(news, gapAt(13, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5))
-		assert.Equal(t, timeGapNoteStart+"The message before this one was yesterday (Sunday) at 21:20, about 13 hours ago; now it is Monday, 14.12.2026, 10:05.]", note, news)
+		assert.Equal(t, "\n\n[Note for the answer, not from the user: it is now Monday, 14.12.2026, 10:05.]", note, news)
 		assert.Equal(t, news, withoutTimeGapNote(news+note), "the note is found and taken out: %s", news)
 	}
 }
@@ -134,6 +135,35 @@ func TestTheModelIsToldThatTimeHasPassedAndTheNoteIsNeverStored(t *testing.T) {
 	require.NotEmpty(t, model.Requests)
 	next := model.Requests[0].Messages
 	assert.NotContains(t, next[len(next)-1].Content, timeGapNoteStart)
+	assert.NotContains(t, next[len(next)-1].Content, timeNowNoteStart)
+}
+
+// News the next morning, the whole way: the model is told the time now and nothing of the evening
+// before; the stored message stays his own words.
+func TestNewsTheDayAfterIsToldTheTimeNowAndNeverStored(t *testing.T) {
+	e := newAttachmentEnv(t)
+	model := answeringModel()
+	o := orchestratorWith(t, e, model)
+	storeTurnMessages(t, e, "tg-gap-news", [2]string{"user", "ще гледам филм"}, [2]string{"assistant", "Приятно гледане!"})
+	_, err := e.db.Pool.Exec(context.Background(),
+		"UPDATE messages SET created_at = created_at - interval '15 hours' WHERE user_id = $1 AND session_id = 'tg-gap-news'", e.userID)
+	require.NoError(t, err)
+
+	_, err = o.ProcessChat(context.Background(), e.userID, ChatRequest{SessionID: "tg-gap-news", Content: "Утре в 11 водя котката на ветеринар"})
+	require.NoError(t, err)
+
+	require.NotEmpty(t, model.Requests)
+	sent := model.Requests[0].Messages
+	last := sent[len(sent)-1].Content
+	assert.True(t, strings.HasPrefix(last, "Утре в 11 водя котката на ветеринар"+timeNowNoteStart), last)
+	assert.NotContains(t, last, "The message before this one")
+	assert.NotContains(t, last, "how it went")
+
+	stored, err := e.db.Queries.GetMessagesBySession(context.Background(), db.GetMessagesBySessionParams{UserID: e.userID, SessionID: "tg-gap-news", Limit: 50})
+	require.NoError(t, err)
+	for _, m := range stored {
+		assert.NotContains(t, m.Content, "it is now", "stored %s message", m.Role)
+	}
 }
 
 // The detectors read the person's words through withoutClosingNote: the note is not theirs.

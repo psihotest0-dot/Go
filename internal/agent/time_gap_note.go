@@ -24,8 +24,10 @@ import (
 // Only a greeting gets those two sentences ("that moment is over", "you may ask how it went"). A
 // message with news of its own read them as being about ITSELF: after a pause, "Утре в 11 водя
 // котката на ветеринар" was answered "Надявам се, че всичко е минало добре при ветеринара", 16 of
-// 20 made-up messages; with the times alone 2-3 of 20, with no note 0 of 20 (measured 2026-12-18,
-// go-monolith-backups\measurements\ahead_2026-12-18). Such a message gets the times alone.
+// 20 made-up messages; with both times ("the message before was yesterday at 21:20; now it is…")
+// still 2-3 of 20, with the time now alone 0 of 20, and yesterday's moment taken as still going on
+// 1 of 20 (measured 2026-12-18, go-monolith-backups\measurements\ahead_2026-12-18, runs 8-9). Such
+// a message gets the time now alone (timeNowNoteStart).
 //
 // Like the closing note it is added to the copy of the message that goes to the model and never
 // stored, and it stands after the history, so the cached start of the prompt does not change.
@@ -34,12 +36,18 @@ const timeGapNoteAfter = 3 * time.Hour
 // timeGapNoteStart opens the note; withoutClosingNote finds it by it.
 const timeGapNoteStart = "\n\n[Note for the answer, not from the user: time has passed. "
 
+// timeNowNoteStart opens the note of a message with news after a pause: the time now alone.
+const timeNowNoteStart = "\n\n[Note for the answer, not from the user: it is now "
+
 // timeGapNote is the note for message, written at at, after one written at before, answered at
 // now: "" when the two messages are less than timeGapNoteAfter apart (or a time is unknown).
 // The days are counted in now's location.
 func timeGapNote(message string, before, at, now time.Time) string {
 	if before.IsZero() || at.IsZero() || now.IsZero() || at.Sub(before) < timeGapNoteAfter {
 		return ""
+	}
+	if !isGreeting(message) {
+		return timeNowNoteStart + now.Format("Monday, 02.01.2006, 15:04") + ".]"
 	}
 	before = before.In(now.Location())
 	days := dayNumber(now) - dayNumber(before)
@@ -62,9 +70,6 @@ func timeGapNote(message string, before, at, now time.Time) string {
 		ago = fmt.Sprintf("%d days ago", days)
 	}
 	times := fmt.Sprintf("The message before this one was %s, %s; now it is %s.", when, ago, now.Format("Monday, 02.01.2006, 15:04"))
-	if !isGreeting(message) {
-		return timeGapNoteStart + times + "]"
-	}
 	return timeGapNoteStart + times + " " +
 		"What was going on then is over unless the person says otherwise: do not carry on that moment as if it were still happening. " +
 		"If something was going on or about to happen then, you may ask how it went or say you hope it went well.]"
@@ -95,7 +100,7 @@ func dayNumber(t time.Time) int {
 
 // timeGapNoteSpan is where the note timeGapNote added to content is, ok false when it has none.
 func timeGapNoteSpan(content string) (from, to int, ok bool) {
-	i := strings.LastIndex(content, timeGapNoteStart)
+	i := max(strings.LastIndex(content, timeGapNoteStart), strings.LastIndex(content, timeNowNoteStart))
 	if i < 0 {
 		return 0, 0, false
 	}
