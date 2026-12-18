@@ -101,6 +101,9 @@ type Orchestrator struct {
 	// booksLift: the code puts passages of the books next to a message they can lift (BOOKS_LIFT_ENABLED,
 	// books_lift.go, P153).
 	booksLift bool
+	// thinkAhead: a plan he tells gets the note "picture him a little later" when the local model says
+	// it is one (THINK_AHEAD_ENABLED, think_ahead.go, P157).
+	thinkAhead bool
 	// future keeps the events of the person's future and futureReader reads them in a message
 	// (P154, future_note.go); nil: off.
 	future       *future.Store

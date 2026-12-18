@@ -185,6 +185,10 @@ type Config struct {
 	// they can lift - his mood, his health, a question of knowledge - when nothing else took it
 	// (P153, internal/agent/books_lift.go). Off by default: one more short call of the local model.
 	BooksLiftEnabled bool
+	// ThinkAheadEnabled (THINK_AHEAD_ENABLED): a message that tells a plan of his gets a note to
+	// picture him a little later doing it (P157, internal/agent/think_ahead.go); the words pick the
+	// candidates and one short call of the local model says yes or no. Off by default.
+	ThinkAheadEnabled bool
 	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
 	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
 	// even though it is a library question; "deepseek" - the paid one (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
@@ -417,6 +421,7 @@ func Load() *Config {
 		DiaryEnabled:        boolEnv("DIARY_ENABLED", false),
 		FutureEventsEnabled: boolEnv("FUTURE_EVENTS_ENABLED", false),
 		BooksLiftEnabled:    boolEnv("BOOKS_LIFT_ENABLED", false),
+		ThinkAheadEnabled:   boolEnv("THINK_AHEAD_ENABLED", false),
 		ExplainLLM:          strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),

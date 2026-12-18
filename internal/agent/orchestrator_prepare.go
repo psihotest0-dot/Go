@@ -213,6 +213,13 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			}
 		}
+		// A plan he tells: the local model says whether it is one, and Lili pictures him doing it
+		// (think_ahead.go, P157). Never a complaint, a joke or going to sleep.
+		if o.thinkAheadTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+			if note := o.thinkAheadFor(ctx, req.Content); note != "" {
+				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
+			}
+		}
 	} else if req.Mode != "" {
 		if _, required := o.modeTools(tools, req.Mode, turn); len(required) > 0 {
 			turn.setMode(req.Mode)

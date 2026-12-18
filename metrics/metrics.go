@@ -452,6 +452,13 @@ var (
 		Help: "Messages read for the books of the conversation by result (added, no, empty, error).",
 	}, []string{"event"})
 
+	// ThinkAhead counts the plans the local model was asked about (P157) by its answer: yes (the note
+	// "picture him a little later" went next to the message), no, error.
+	ThinkAhead = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "think_ahead_total",
+		Help: "Messages whose words may tell a plan, by the local model's answer (yes, no, error).",
+	}, []string{"event"})
+
 	// RollingSummary counts the passes of the conversation's rolling summary by result: stored (the
 	// new points added), nothing_new (the model found nothing to keep; the messages count as read),
 	// cut (the answer hit its limit: not stored, the messages stay pending), empty, error,

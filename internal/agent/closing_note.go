@@ -66,6 +66,7 @@ func withoutClosingNote(content string) string {
 	content = strings.Replace(content, "\n\n"+imageNote, "", 1)
 	content = withoutTimeGapNote(content)
 	content = withoutFutureNote(content)
+	content = withoutThinkAheadNote(content)
 	for _, note := range []string{closingNoteQuestion, closingNoteStatement, closingNoteLightQuestion, closingNoteLight} {
 		if i := strings.LastIndex(content, note); i >= 0 {
 			return content[:i] + content[i+len(note):]

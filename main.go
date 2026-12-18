@@ -288,6 +288,10 @@ func run() error {
 		orchestrator.WithBooksLift()
 		logger.Info("the books lift the conversation: passages next to a message they fit (P153)")
 	}
+	if cfg.ThinkAheadEnabled {
+		orchestrator.WithThinkAhead()
+		logger.Info("Lili thinks ahead of a plan he tells (P157)")
+	}
 	if cfg.DiaryEnabled {
 		orchestrator.WithDiary()
 		logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")
