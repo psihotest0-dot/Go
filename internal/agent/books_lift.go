@@ -1,11 +1,13 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -83,7 +85,17 @@ const (
 	booksLiftEarlierRunes = 200
 	// booksLiftTopicRunes cuts a subject the model wrote.
 	booksLiftTopicRunes = 120
+	// booksLiftRerankTimeout bounds the reranking of the passages (P165): measured 224 ms median
+	// (351 ms max) for up to 40 passages; slower, the order of the search is kept.
+	booksLiftRerankTimeout = 2 * time.Second
+	// booksLiftRerankQueryRunes cuts his message as the query of the reranker, as measured.
+	booksLiftRerankQueryRunes = 1200
 )
+
+// passageReranker scores passages against a query (llm.Reranker).
+type passageReranker interface {
+	Rerank(ctx context.Context, query string, documents []string) ([]float64, error)
+}
 
 // booksLiftSections are the categories of the library (retrieval.CategoryManager) the model may name.
 var booksLiftSections = []string{"psychology", "medicine", "philosophy", "self_help", "programming", "economics", "literature", "history", "general"}
@@ -172,9 +184,29 @@ func (o *Orchestrator) WithBooksLift() *Orchestrator {
 	return o
 }
 
+// WithBooksLiftRerank lets a reranker choose the passages next to the message (P165,
+// BOOKS_LIFT_RERANK_MODEL). Measured on 2026-12-19 on 42 labelled messages, blind: a passage that
+// lifts the answer for 27 against 23 by the order of the search, messages with only passages off
+// the subject 5 against 6, 224 ms more. The query is his message, not the subject of the gate (that
+// gave 25), and each passage goes with the name of its book: without it a question "according to
+// Kishimi" lost its book in the test of search_documents. The rules of the map stay as they are.
+func (o *Orchestrator) WithBooksLiftRerank(r passageReranker) *Orchestrator {
+	o.booksRerank = r
+	return o
+}
+
+// Events of metrics.BooksLiftRerank.
+const (
+	booksRerankDone   = "reranked"
+	booksRerankFailed = "error"
+)
+
 func init() {
 	for _, e := range []string{booksLiftNo, booksLiftAdded, booksLiftEmpty, booksLiftFailed, booksLiftMap} {
 		metrics.BooksLift.WithLabelValues(e)
+	}
+	for _, e := range []string{booksRerankDone, booksRerankFailed} {
+		metrics.BooksLiftRerank.WithLabelValues(e)
 	}
 }
 
@@ -268,6 +300,84 @@ func pickLiftPassages(en, bg []retrieval.SearchResult, sections []string, catego
 	return out
 }
 
+// liftPool is every passage of the two searches a reranker may choose from: English first, each
+// once, only of the sections (all when none is known) - the candidates pickLiftPassages walks.
+func liftPool(en, bg []retrieval.SearchResult, sections []string, category map[string]string) []retrieval.SearchResult {
+	var out []retrieval.SearchResult
+	seen := map[uuid.UUID]bool{}
+	for _, list := range [][]retrieval.SearchResult{en, bg} {
+		for _, r := range list {
+			if seen[r.ID] || (len(sections) > 0 && !slices.Contains(sections, category[r.FileName])) {
+				continue
+			}
+			seen[r.ID] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// rerankDocument is a passage as the reranker reads it: the name of its book, then the passage.
+func rerankDocument(p retrieval.SearchResult) string {
+	book := strings.TrimSuffix(p.FileName, filepath.Ext(p.FileName))
+	return "Книга: " + book + "\n" + p.Content
+}
+
+// pickRanked takes the passages by score, highest first (the order of pool on a tie), at most
+// booksLiftPerBook of a book, booksLiftPassages in all.
+func pickRanked(pool []retrieval.SearchResult, scores []float64) []retrieval.SearchResult {
+	order := make([]int, len(pool))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(scores[b], scores[a]) })
+	var out []retrieval.SearchResult
+	perBook := map[string]int{}
+	for _, i := range order {
+		if len(out) == booksLiftPassages {
+			break
+		}
+		if perBook[pool[i].FileName] == booksLiftPerBook {
+			continue
+		}
+		perBook[pool[i].FileName]++
+		out = append(out, pool[i])
+	}
+	return out
+}
+
+// liftPassages are the passages next to the message: chosen by the reranker when there is one, by
+// the order of the two searches (pickLiftPassages) without it or when it fails or is slow - the
+// books never wait on it.
+func (o *Orchestrator) liftPassages(ctx context.Context, message string, en, bg []retrieval.SearchResult, sections []string, category map[string]string) []retrieval.SearchResult {
+	if o.booksRerank == nil {
+		return pickLiftPassages(en, bg, sections, category)
+	}
+	pool := liftPool(en, bg, sections, category)
+	if len(pool) == 0 {
+		return nil
+	}
+	docs := make([]string, len(pool))
+	for i, p := range pool {
+		docs[i] = rerankDocument(p)
+	}
+	rctx, cancel := context.WithTimeout(ctx, booksLiftRerankTimeout)
+	defer cancel()
+	start := time.Now()
+	scores, err := o.booksRerank.Rerank(rctx, textutil.Fit(message, booksLiftRerankQueryRunes), docs)
+	if err == nil && len(scores) != len(pool) {
+		err = fmt.Errorf("the reranker gave %d scores for %d passages", len(scores), len(pool))
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "the passages could not be reranked; the order of the search", "err", err)
+		metrics.BooksLiftRerank.WithLabelValues(booksRerankFailed).Inc()
+		return pickLiftPassages(en, bg, sections, category)
+	}
+	metrics.BooksLiftRerank.WithLabelValues(booksRerankDone).Inc()
+	slog.InfoContext(ctx, "the passages of the books reranked", "candidates", len(pool), "ms", time.Since(start).Milliseconds())
+	return pickRanked(pool, scores)
+}
+
 // booksLiftText is the note and the passages that go next to the message, without the titles of
 // their books (P159: the model cannot name what it does not see).
 func booksLiftText(passages []retrieval.SearchResult, health bool) string {
@@ -336,7 +446,7 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 	for _, f := range files {
 		category[f.FileName] = f.Category
 	}
-	passages := pickLiftPassages(en, bg, d.Sections, category)
+	passages := o.liftPassages(ctx, message, en, bg, d.Sections, category)
 	if len(passages) == 0 {
 		metrics.BooksLift.WithLabelValues(booksLiftEmpty).Inc()
 		return ""

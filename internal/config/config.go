@@ -185,6 +185,11 @@ type Config struct {
 	// they can lift - his mood, his health, a question of knowledge - when nothing else took it
 	// (P153, internal/agent/books_lift.go). Off by default: one more short call of the local model.
 	BooksLiftEnabled bool
+	// BooksLiftRerankModel (BOOKS_LIFT_RERANK_MODEL) is the reranking model on the local model's
+	// server that chooses those passages (P165; measured with bge-reranker-v2-m3-GGUF, which Lemonade
+	// must hold pinned: a load that fails there unloads the chat model too). Empty (the default): the
+	// order of the search, as before.
+	BooksLiftRerankModel string
 	// ThinkAheadEnabled (THINK_AHEAD_ENABLED): a message that tells a plan of his gets a note to
 	// picture him a little later doing it (P157, internal/agent/think_ahead.go); the words pick the
 	// candidates and one short call of the local model says yes or no. Off by default.
@@ -409,25 +414,26 @@ func Load() *Config {
 		LLMTopP:                floatEnv("LLM_TOP_P", 0.8, 0.01, 1),
 		LLMPresencePenalty:     floatEnv("LLM_PRESENCE_PENALTY", 0, 0, 2),
 
-		EmbedderURL:         os.Getenv("EMBEDDER_URL"),
-		EmbedderTimeout:     time.Duration(positiveIntEnv("EMBEDDER_TIMEOUT_SECONDS", int(DefaultEmbedderTimeout/time.Second))) * time.Second,
-		DatabaseURL:         dbURL,
-		TelegramBotToken:    os.Getenv("TELEGRAM_BOT_TOKEN"),
-		EnableAdaptiveSkip:  adaptiveSkip,
-		EnableDistillation:  distillation,
-		FilesDir:            filesDir(),
-		WaybackEnabled:      boolEnv("WAYBACK_ENABLED", false),
-		TaskPlanEnabled:     boolEnv("TASK_PLAN_ENABLED", false),
-		DigestEnabled:       boolEnv("DIGEST_ENABLED", false),
-		DigestAt:            strings.TrimSpace(os.Getenv("DIGEST_AT")),
-		PhotoOCREnabled:     boolEnv("PHOTO_OCR_ENABLED", false),
-		AnswerPlanEnabled:   boolEnv("ANSWER_PLAN_ENABLED", false),
-		DiaryEnabled:        boolEnv("DIARY_ENABLED", false),
-		FutureEventsEnabled: boolEnv("FUTURE_EVENTS_ENABLED", false),
-		BooksLiftEnabled:    boolEnv("BOOKS_LIFT_ENABLED", false),
-		ThinkAheadEnabled:   boolEnv("THINK_AHEAD_ENABLED", false),
-		RouteByModelEnabled: boolEnv("ROUTE_BY_MODEL_ENABLED", false),
-		ExplainLLM:          strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
+		EmbedderURL:          os.Getenv("EMBEDDER_URL"),
+		EmbedderTimeout:      time.Duration(positiveIntEnv("EMBEDDER_TIMEOUT_SECONDS", int(DefaultEmbedderTimeout/time.Second))) * time.Second,
+		DatabaseURL:          dbURL,
+		TelegramBotToken:     os.Getenv("TELEGRAM_BOT_TOKEN"),
+		EnableAdaptiveSkip:   adaptiveSkip,
+		EnableDistillation:   distillation,
+		FilesDir:             filesDir(),
+		WaybackEnabled:       boolEnv("WAYBACK_ENABLED", false),
+		TaskPlanEnabled:      boolEnv("TASK_PLAN_ENABLED", false),
+		DigestEnabled:        boolEnv("DIGEST_ENABLED", false),
+		DigestAt:             strings.TrimSpace(os.Getenv("DIGEST_AT")),
+		PhotoOCREnabled:      boolEnv("PHOTO_OCR_ENABLED", false),
+		AnswerPlanEnabled:    boolEnv("ANSWER_PLAN_ENABLED", false),
+		DiaryEnabled:         boolEnv("DIARY_ENABLED", false),
+		FutureEventsEnabled:  boolEnv("FUTURE_EVENTS_ENABLED", false),
+		BooksLiftEnabled:     boolEnv("BOOKS_LIFT_ENABLED", false),
+		BooksLiftRerankModel: strings.TrimSpace(os.Getenv("BOOKS_LIFT_RERANK_MODEL")),
+		ThinkAheadEnabled:    boolEnv("THINK_AHEAD_ENABLED", false),
+		RouteByModelEnabled:  boolEnv("ROUTE_BY_MODEL_ENABLED", false),
+		ExplainLLM:           strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),

@@ -287,6 +287,10 @@ func run() error {
 	if cfg.BooksLiftEnabled {
 		orchestrator.WithBooksLift()
 		logger.Info("the books lift the conversation: passages next to a message they fit (P153)")
+		if cfg.BooksLiftRerankModel != "" {
+			orchestrator.WithBooksLiftRerank(llm.NewReranker(cfg.LLMBaseURL, cfg.BooksLiftRerankModel))
+			logger.Info("a reranker chooses the passages of the books next to a message (P165)", "model", cfg.BooksLiftRerankModel)
+		}
 	}
 	if cfg.ThinkAheadEnabled {
 		orchestrator.WithThinkAhead()

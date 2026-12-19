@@ -101,6 +101,9 @@ type Orchestrator struct {
 	// booksLift: the code puts passages of the books next to a message they can lift (BOOKS_LIFT_ENABLED,
 	// books_lift.go, P153).
 	booksLift bool
+	// booksRerank chooses those passages when set (BOOKS_LIFT_RERANK_MODEL, books_lift.go, P165);
+	// nil: the order of the search.
+	booksRerank passageReranker
 	// thinkAhead: a plan he tells gets the note "picture him a little later" when the local model says
 	// it is one (THINK_AHEAD_ENABLED, think_ahead.go, P157).
 	thinkAhead bool
