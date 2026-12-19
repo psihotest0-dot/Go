@@ -77,6 +77,10 @@ type turnState struct {
 	// last tools (noteLastWords in runRounds): "в момента проверявам библиотеката" before a
 	// list_documents of the same turn was true when it was written (P152).
 	lastWords string
+	// routed is the first tool the local model chose for the message (route_by_model.go, P171);
+	// routedSet says that it chose at all - without it the words of forcedFirstTool decide.
+	routed    string
+	routedSet bool
 	// writesProposed counts the writes of a file the turn left for the person to confirm: the file is
 	// not written, but an answer that says so and asks to confirm says no false thing (files_tool.go).
 	writesProposed int

@@ -98,7 +98,7 @@ func (o *Orchestrator) routeToPaid(ctx context.Context, messages []openai.ChatCo
 	// they stay where the turn is. Nor is the stub of a plan (work on many items): the work stays on
 	// the local model, the owner's decision of 2026-11-21; on 2026-11-28 a forced stub sent such turns
 	// to the cloud. Only a look at the books or at the list of them is a question to the library.
-	if forced := forcedFirstTool(tools, lastUserContent(messages)); o.libraryPaid && (forced == searchDocumentsTool || forced == listDocumentsTool) {
+	if forced := firstToolOf(turnFrom(ctx), tools, lastUserContent(messages)); o.libraryPaid && (forced == searchDocumentsTool || forced == listDocumentsTool) {
 		return true, "library"
 	}
 	return false, "default"

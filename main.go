@@ -292,6 +292,10 @@ func run() error {
 		orchestrator.WithThinkAhead()
 		logger.Info("Lili thinks ahead of a plan he tells (P157)")
 	}
+	if cfg.RouteByModelEnabled {
+		orchestrator.WithRouteByModel()
+		logger.Info("the local model chooses the road of a question (P171)")
+	}
 	if cfg.DiaryEnabled {
 		orchestrator.WithDiary()
 		logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")

@@ -191,6 +191,12 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// books of its subject and gives them to the model next to the message (analyze.go).
 		chatCtx.History = o.analyse(ctx, userID, req.SessionID, req.Content, plan.files, false, turn, chatCtx.History)
 	} else if req.Mode == "" && turn.statusAnswerText() == "" {
+		// The local model chooses the road of a question (route_by_model.go, P171) before the roads
+		// that ask whether a tool is forced (the books lift, thinking ahead). Not with a file of the
+		// conversation, a task, a pinned book, an explanation or more of a book: they have their own.
+		if o.routeByModel && len(plan.files) == 0 && statusPlan == nil && !chatCtx.HasBook && !turn.explaining() && !turn.asksMoreOfBook() {
+			o.routeTurn(ctx, req.Content, chatCtx.LastAnswer, turn)
+		}
 		if len(plan.files) > 0 && asksToAnalyseByTheBooks(req.Content, attached) {
 			// "Как от всички книги ще го анализираш" with a file attached: the road of the button (P63,
 			// analyze_words.go). It forces nothing, so no plan either.

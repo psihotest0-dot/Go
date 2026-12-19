@@ -189,6 +189,10 @@ type Config struct {
 	// picture him a little later doing it (P157, internal/agent/think_ahead.go); the words pick the
 	// candidates and one short call of the local model says yes or no. Off by default.
 	ThinkAheadEnabled bool
+	// RouteByModelEnabled (ROUTE_BY_MODEL_ENABLED): the local model chooses where the first round of a
+	// question goes - the books, the internet, the list of the library or nowhere - and the broad
+	// words of forcedFirstTool step back (P171, internal/agent/route_by_model.go). Off by default.
+	RouteByModelEnabled bool
 	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
 	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
 	// even though it is a library question; "deepseek" - the paid one (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
@@ -422,6 +426,7 @@ func Load() *Config {
 		FutureEventsEnabled: boolEnv("FUTURE_EVENTS_ENABLED", false),
 		BooksLiftEnabled:    boolEnv("BOOKS_LIFT_ENABLED", false),
 		ThinkAheadEnabled:   boolEnv("THINK_AHEAD_ENABLED", false),
+		RouteByModelEnabled: boolEnv("ROUTE_BY_MODEL_ENABLED", false),
 		ExplainLLM:          strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),

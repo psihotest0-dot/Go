@@ -104,6 +104,10 @@ type Orchestrator struct {
 	// thinkAhead: a plan he tells gets the note "picture him a little later" when the local model says
 	// it is one (THINK_AHEAD_ENABLED, think_ahead.go, P157).
 	thinkAhead bool
+	// routeByModel: the local model chooses where the first round of a candidate message goes - the
+	// books, the internet, the list of the library or nowhere (ROUTE_BY_MODEL_ENABLED,
+	// route_by_model.go, P171).
+	routeByModel bool
 	// future keeps the events of the person's future and futureReader reads them in a message
 	// (P154, future_note.go); nil: off.
 	future       *future.Store

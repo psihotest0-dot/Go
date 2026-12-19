@@ -102,7 +102,7 @@ func (o *Orchestrator) thinkAheadTurn(message string, tools []openai.Tool, hasFi
 		return false
 	}
 	message = strings.TrimSpace(withoutClosingNote(message))
-	return !isLightTalk(message) && forcedFirstTool(tools, message) == "" && thinkAheadCandidate(message)
+	return !isLightTalk(message) && firstToolOf(turn, tools, message) == "" && thinkAheadCandidate(message)
 }
 
 // readPlan asks the local model whether message tells a plan to think ahead of.

@@ -459,6 +459,13 @@ var (
 		Help: "Messages whose words may tell a plan, by the local model's answer (yes, no, error).",
 	}, []string{"event"})
 
+	// RouteByModel counts the candidate messages the local model chose a road for (P171): books,
+	// web, library, none, or error (the words of the code decided).
+	RouteByModel = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "route_by_model_total",
+		Help: "Candidate messages by the road the local model chose (books, web, library, none, error).",
+	}, []string{"event"})
+
 	// RollingSummary counts the passes of the conversation's rolling summary by result: stored (the
 	// new points added), nothing_new (the model found nothing to keep; the messages count as read),
 	// cut (the answer hit its limit: not stored, the messages stay pending), empty, error,

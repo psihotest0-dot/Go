@@ -186,7 +186,7 @@ func (o *Orchestrator) booksLiftTurn(message string, tools []openai.Tool, hasFil
 		return false
 	}
 	message = strings.TrimSpace(withoutClosingNote(message))
-	return message != "" && !isLightTalk(message) && forcedFirstTool(tools, message) == ""
+	return message != "" && !isLightTalk(message) && firstToolOf(turn, tools, message) == ""
 }
 
 // earlierUserTexts are the person's two messages before the last one of history, oldest first.
