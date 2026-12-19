@@ -309,6 +309,16 @@ func TestLoadDiaryEnabled(t *testing.T) {
 	}
 }
 
+// The levels of the relationship (P163) change her tone: only when asked for.
+func TestLoadRelationLevelsEnabled(t *testing.T) {
+	for env, want := range map[string]bool{"": false, "true": true, "1": true, "false": false, "maybe": false} {
+		t.Setenv("RELATION_LEVELS_ENABLED", env)
+		if got := Load().RelationLevelsEnabled; got != want {
+			t.Fatalf("RELATION_LEVELS_ENABLED=%q: RelationLevelsEnabled = %v, want %v", env, got, want)
+		}
+	}
+}
+
 func TestLoadAutoMigrate(t *testing.T) {
 	tests := []struct {
 		name string

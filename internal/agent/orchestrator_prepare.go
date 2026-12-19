@@ -226,6 +226,13 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			}
 		}
+		// The level of the relationship (relation_level.go, P163): last, as it was measured; never on a
+		// turn the code sends to a tool.
+		if o.relationTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+			if note := o.relationNote(ctx, userID, req.SessionID, chatCtx); note != "" {
+				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
+			}
+		}
 	} else if req.Mode != "" {
 		if _, required := o.modeTools(tools, req.Mode, turn); len(required) > 0 {
 			turn.setMode(req.Mode)

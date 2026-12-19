@@ -466,6 +466,14 @@ var (
 		Help: "Messages whose words may tell a plan, by the local model's answer (yes, no, error).",
 	}, []string{"event"})
 
+	// RelationDays counts the days of the relationship the nightly job read (P163, jobs/relation_days.go)
+	// by what they held: warm (a compliment, something personal or a warm moment), cool, failed (the
+	// model failed; the day is read again), raised (the level went up one step after the day).
+	RelationDays = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "relation_days_total",
+		Help: "Days of the relationship read by the nightly job, by result (warm, cool, failed, raised).",
+	}, []string{"event"})
+
 	// RouteByModel counts the candidate messages the local model chose a road for (P171): books,
 	// web, library, none, or error (the words of the code decided).
 	RouteByModel = promauto.NewCounterVec(prometheus.CounterOpts{

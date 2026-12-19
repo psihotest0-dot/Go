@@ -198,6 +198,12 @@ type Config struct {
 	// question goes - the books, the internet, the list of the library or nowhere - and the broad
 	// words of forcedFirstTool step back (P171, internal/agent/route_by_model.go). Off by default.
 	RouteByModelEnabled bool
+	// RelationLevelsEnabled (RELATION_LEVELS_ENABLED): the levels of the relationship (P163). Every
+	// night the local model reads the person's messages of the day before (a compliment to her,
+	// something personal, a warm moment; jobs/relation_days.go) and the code raises the level one
+	// step after 7 days on it with 4 warm ones; a chat message no tool takes gets a note of the level
+	// (internal/agent/relation_level.go). Off by default: no day is read and no note is added.
+	RelationLevelsEnabled bool
 	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
 	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
 	// even though it is a library question; "deepseek" - the paid one (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
@@ -414,26 +420,27 @@ func Load() *Config {
 		LLMTopP:                floatEnv("LLM_TOP_P", 0.8, 0.01, 1),
 		LLMPresencePenalty:     floatEnv("LLM_PRESENCE_PENALTY", 0, 0, 2),
 
-		EmbedderURL:          os.Getenv("EMBEDDER_URL"),
-		EmbedderTimeout:      time.Duration(positiveIntEnv("EMBEDDER_TIMEOUT_SECONDS", int(DefaultEmbedderTimeout/time.Second))) * time.Second,
-		DatabaseURL:          dbURL,
-		TelegramBotToken:     os.Getenv("TELEGRAM_BOT_TOKEN"),
-		EnableAdaptiveSkip:   adaptiveSkip,
-		EnableDistillation:   distillation,
-		FilesDir:             filesDir(),
-		WaybackEnabled:       boolEnv("WAYBACK_ENABLED", false),
-		TaskPlanEnabled:      boolEnv("TASK_PLAN_ENABLED", false),
-		DigestEnabled:        boolEnv("DIGEST_ENABLED", false),
-		DigestAt:             strings.TrimSpace(os.Getenv("DIGEST_AT")),
-		PhotoOCREnabled:      boolEnv("PHOTO_OCR_ENABLED", false),
-		AnswerPlanEnabled:    boolEnv("ANSWER_PLAN_ENABLED", false),
-		DiaryEnabled:         boolEnv("DIARY_ENABLED", false),
-		FutureEventsEnabled:  boolEnv("FUTURE_EVENTS_ENABLED", false),
-		BooksLiftEnabled:     boolEnv("BOOKS_LIFT_ENABLED", false),
-		BooksLiftRerankModel: strings.TrimSpace(os.Getenv("BOOKS_LIFT_RERANK_MODEL")),
-		ThinkAheadEnabled:    boolEnv("THINK_AHEAD_ENABLED", false),
-		RouteByModelEnabled:  boolEnv("ROUTE_BY_MODEL_ENABLED", false),
-		ExplainLLM:           strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
+		EmbedderURL:           os.Getenv("EMBEDDER_URL"),
+		EmbedderTimeout:       time.Duration(positiveIntEnv("EMBEDDER_TIMEOUT_SECONDS", int(DefaultEmbedderTimeout/time.Second))) * time.Second,
+		DatabaseURL:           dbURL,
+		TelegramBotToken:      os.Getenv("TELEGRAM_BOT_TOKEN"),
+		EnableAdaptiveSkip:    adaptiveSkip,
+		EnableDistillation:    distillation,
+		FilesDir:              filesDir(),
+		WaybackEnabled:        boolEnv("WAYBACK_ENABLED", false),
+		TaskPlanEnabled:       boolEnv("TASK_PLAN_ENABLED", false),
+		DigestEnabled:         boolEnv("DIGEST_ENABLED", false),
+		DigestAt:              strings.TrimSpace(os.Getenv("DIGEST_AT")),
+		PhotoOCREnabled:       boolEnv("PHOTO_OCR_ENABLED", false),
+		AnswerPlanEnabled:     boolEnv("ANSWER_PLAN_ENABLED", false),
+		DiaryEnabled:          boolEnv("DIARY_ENABLED", false),
+		FutureEventsEnabled:   boolEnv("FUTURE_EVENTS_ENABLED", false),
+		BooksLiftEnabled:      boolEnv("BOOKS_LIFT_ENABLED", false),
+		BooksLiftRerankModel:  strings.TrimSpace(os.Getenv("BOOKS_LIFT_RERANK_MODEL")),
+		ThinkAheadEnabled:     boolEnv("THINK_AHEAD_ENABLED", false),
+		RouteByModelEnabled:   boolEnv("ROUTE_BY_MODEL_ENABLED", false),
+		RelationLevelsEnabled: boolEnv("RELATION_LEVELS_ENABLED", false),
+		ExplainLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),

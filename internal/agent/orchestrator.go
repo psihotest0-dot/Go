@@ -111,6 +111,9 @@ type Orchestrator struct {
 	// books, the internet, the list of the library or nowhere (ROUTE_BY_MODEL_ENABLED,
 	// route_by_model.go, P171).
 	routeByModel bool
+	// relationLevels: a chat message no tool takes gets a note of the level of the relationship
+	// (RELATION_LEVELS_ENABLED, relation_level.go, P163).
+	relationLevels bool
 	// future keeps the events of the person's future and futureReader reads them in a message
 	// (P154, future_note.go); nil: off.
 	future       *future.Store

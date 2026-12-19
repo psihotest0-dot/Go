@@ -21,6 +21,9 @@ type Options struct {
 	DistillationNotice *DistillationNotice
 	// Diary (DIARY_ENABLED) runs the job of Lili's diary (diary.go, P112).
 	Diary bool
+	// RelationLevels (RELATION_LEVELS_ENABLED) runs the nightly read of the days of the relationship
+	// (relation_days.go, P163).
+	RelationLevels bool
 }
 
 func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Database, llmClient llm.LLMClient, embedder llm.Embedder, catMgr *retrieval.CategoryManager, opts Options) (*river.Client[pgx.Tx], error) {
@@ -34,6 +37,7 @@ func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Databa
 	// still finishes; only the periodic insert follows the flag.
 	river.AddWorker(workers, NewMemoryThemesWorker(database, llmClient, embedder))
 	river.AddWorker(workers, NewDiaryWorker(database, llmClient))
+	river.AddWorker(workers, NewRelationDaysWorker(database, llmClient))
 
 	driver := riverpgxv5.New(pool)
 	riverClient, err := river.NewClient(driver, &river.Config{
@@ -88,6 +92,9 @@ func periodicJobs(opts Options) []*river.PeriodicJob {
 	}
 	if opts.Diary {
 		periodic = append(periodic, diaryJob())
+	}
+	if opts.RelationLevels {
+		periodic = append(periodic, relationDaysJob())
 	}
 	return periodic
 }

@@ -206,7 +206,7 @@ func run() error {
 	// orchestrator) is built after River starts, so it is set below.
 	distillationNotice := &jobs.DistillationNotice{}
 	riverClient, err := jobs.NewRiverClient(startupCtx, database.Pool, database, llmClient, embedder, catMgr,
-		jobs.Options{DistillationNotice: distillationNotice, Diary: cfg.DiaryEnabled})
+		jobs.Options{DistillationNotice: distillationNotice, Diary: cfg.DiaryEnabled, RelationLevels: cfg.RelationLevelsEnabled})
 	if err != nil {
 		return fmt.Errorf("failed to create river client: %w", err)
 	}
@@ -299,6 +299,10 @@ func run() error {
 	if cfg.RouteByModelEnabled {
 		orchestrator.WithRouteByModel()
 		logger.Info("the local model chooses the road of a question (P171)")
+	}
+	if cfg.RelationLevelsEnabled {
+		orchestrator.WithRelationLevels()
+		logger.Info("the levels of the relationship: the days are read at night, the level shows in a note (P163)")
 	}
 	if cfg.DiaryEnabled {
 		orchestrator.WithDiary()

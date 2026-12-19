@@ -67,6 +67,7 @@ func withoutClosingNote(content string) string {
 	content = withoutTimeGapNote(content)
 	content = withoutFutureNote(content)
 	content = withoutThinkAheadNote(content)
+	content = withoutRelationNote(content)
 	for _, note := range []string{closingNoteQuestion, closingNoteStatement, closingNoteLightQuestion, closingNoteLight} {
 		if i := strings.LastIndex(content, note); i >= 0 {
 			return content[:i] + content[i+len(note):]

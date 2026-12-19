@@ -1,0 +1,45 @@
+-- The levels of the relationship (P163, migration 54, jobs/relation_days.go, agent/relation_level.go).
+
+-- name: GetRelationLevel :one
+SELECT level, since FROM relation_levels WHERE user_id = $1;
+
+-- The first day read starts the person on level 1; an existing level is kept.
+-- name: EnsureRelationLevel :exec
+INSERT INTO relation_levels (user_id, level, since)
+VALUES ($1, 1, $2)
+ON CONFLICT (user_id) DO NOTHING;
+
+-- One step up, only from the level the code decided on (a second run does not raise twice).
+-- name: RaiseRelationLevel :execrows
+UPDATE relation_levels
+SET level = level + 1, since = sqlc.arg('since'), updated_at = now()
+WHERE user_id = sqlc.arg('user_id') AND level = sqlc.arg('from_level');
+
+-- The users with messages in [from, until) whose day has not been read (deleted conversations are not read).
+-- name: GetUsersWithRelationDayPending :many
+SELECT DISTINCT m.user_id
+FROM messages m
+WHERE m.role = 'user' AND m.session_id NOT LIKE 'deleted:%'
+  AND m.created_at >= sqlc.arg('from') AND m.created_at < sqlc.arg('until')
+  AND NOT EXISTS (
+      SELECT 1 FROM relation_days d WHERE d.user_id = m.user_id AND d.day = sqlc.arg('day')
+  );
+
+-- The person's messages of a day, the oldest first.
+-- name: GetRelationDayMessages :many
+SELECT content
+FROM messages
+WHERE user_id = $1 AND role = 'user' AND session_id NOT LIKE 'deleted:%'
+  AND created_at >= sqlc.arg('from') AND created_at < sqlc.arg('until')
+ORDER BY created_at ASC
+LIMIT sqlc.arg('max_rows');
+
+-- name: CreateRelationDay :execrows
+INSERT INTO relation_days (user_id, day, messages, compliment, personal, warm_moment)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (user_id, day) DO NOTHING;
+
+-- The warm days of the person from a day on.
+-- name: CountWarmRelationDays :one
+SELECT count(*) FROM relation_days
+WHERE user_id = $1 AND day >= $2 AND (compliment OR personal OR warm_moment);
