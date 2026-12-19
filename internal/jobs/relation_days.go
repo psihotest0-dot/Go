@@ -24,10 +24,11 @@ import (
 // The days of the relationship (P163, the owner on 2026-12-19): Lili's closeness to the person grows
 // by itself, slowly, from what the days held - never because the model decides it, and never because
 // he says "вече ме обичаш". Once a day, in the night, the local model reads the person's messages of
-// the day before and says whether it held a compliment to her, something personal he shared, or a
-// warm moment; the code keeps the answer (relation_days) and raises the level one step when he has
-// been on it for relationMinDays days and relationMinWarm of them were warm. A pause or a bad day
-// never lowers it. The level is used by agent/relation_level.go: a note next to the message.
+// the day before (and the days missed while the server was off) and says whether it held a
+// compliment to her, something personal he shared, or a warm moment; the code keeps the answer
+// (relation_days) and raises the level one step when he has been on it for relationMinDays days and
+// relationMinWarm of them were warm. A pause or a bad day never lowers it. The level is used by
+// agent/relation_level.go: a note next to the message.
 //
 // His words never leave the machine: the local model reads them in the background slot.
 
@@ -36,6 +37,8 @@ const (
 	relationInterval = 30 * time.Minute
 	// relationReadHour: the day before is read from this hour of the night on (the person's clock).
 	relationReadHour = 4
+	// relationCatchUpDays: a day missed while the server was off is read up to this many days back.
+	relationCatchUpDays = 7
 	// relationMinDays and relationMinWarm are the rule of a step up (the owner's decision).
 	relationMinDays = 7
 	relationMinWarm = 4
@@ -120,9 +123,9 @@ type relationDay struct {
 	from, until time.Time
 }
 
-// dayBefore is the day before the day of now, on the person's clock.
-func dayBefore(now time.Time, loc *time.Location) relationDay {
-	y, m, d := now.In(loc).AddDate(0, 0, -1).Date()
+// daysBack is the day n days before the day of now, on the person's clock.
+func daysBack(now time.Time, loc *time.Location, n int) relationDay {
+	y, m, d := now.In(loc).AddDate(0, 0, -n).Date()
 	from := time.Date(y, m, d, 0, 0, 0, 0, loc)
 	return relationDay{
 		date:  time.Date(y, m, d, 0, 0, 0, 0, time.UTC),
@@ -131,6 +134,13 @@ func dayBefore(now time.Time, loc *time.Location) relationDay {
 	}
 }
 
+// dayBefore is the day before the day of now, on the person's clock.
+func dayBefore(now time.Time, loc *time.Location) relationDay { return daysBack(now, loc, 1) }
+
+// Work reads the days not read yet, the oldest first: the day before (from relationReadHour on, when
+// the talk is over) and, when the server was off, the days it missed - up to relationCatchUpDays back
+// and never a day before the person's first day read, so that turning the levels on starts at level 1
+// and does not read the weeks before it (the owner's choice, 2026-12-19).
 func (w *RelationDaysWorker) Work(ctx context.Context, _ *river.Job[RelationDaysArgs]) error {
 	ctx = llm.WithBackground(ctx)
 	loc, err := time.LoadLocation(relationZone)
@@ -138,25 +148,45 @@ func (w *RelationDaysWorker) Work(ctx context.Context, _ *river.Job[RelationDays
 		return fmt.Errorf("relation days: the zone %s: %w", relationZone, err)
 	}
 	now := w.clock()
+	newest := 1
 	if now.In(loc).Hour() < relationReadHour {
-		return nil // the day before is read in the night, when the talk is over
+		newest = 2 // the day before is read in the night, when the talk is over
 	}
-	day := dayBefore(now, loc)
-	users, err := w.dbClient.Queries.GetUsersWithRelationDayPending(ctx, db.GetUsersWithRelationDayPendingParams{
-		From:  sql.NullTime{Time: day.from, Valid: true},
-		Until: sql.NullTime{Time: day.until, Valid: true},
-		Day:   day.date,
-	})
-	if err != nil {
-		return fmt.Errorf("relation days: the users with a day to read: %w", err)
-	}
-	for _, userID := range users {
-		if ctx.Err() != nil {
-			return nil
+	for back := relationCatchUpDays; back >= newest; back-- {
+		day := daysBack(now, loc, back)
+		users, err := w.dbClient.Queries.GetUsersWithRelationDayPending(ctx, db.GetUsersWithRelationDayPendingParams{
+			From:  sql.NullTime{Time: day.from, Valid: true},
+			Until: sql.NullTime{Time: day.until, Valid: true},
+			Day:   day.date,
+		})
+		if err != nil {
+			return fmt.Errorf("relation days: the users with a day to read: %w", err)
 		}
-		w.readDay(ctx, userID, day)
+		for _, userID := range users {
+			if ctx.Err() != nil {
+				return nil
+			}
+			if back > 1 && !w.startedBefore(ctx, userID, day) {
+				continue
+			}
+			w.readDay(ctx, userID, day)
+		}
 	}
 	return nil
+}
+
+// startedBefore tells whether the person's first day read is before day: only then is a missed day
+// caught up. A person with no day read yet starts with the day before.
+func (w *RelationDaysWorker) startedBefore(ctx context.Context, userID uuid.UUID, day relationDay) bool {
+	first, err := w.dbClient.Queries.GetFirstRelationDay(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false
+	}
+	if err != nil {
+		slog.Error("relation days: could not read the first day; no catching up", "user_id", userID, "error", err)
+		return false
+	}
+	return first.Before(day.date)
 }
 
 // relationSignals is what the local model found in a day.

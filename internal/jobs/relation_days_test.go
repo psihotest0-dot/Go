@@ -202,6 +202,40 @@ func TestAFailedDayIsReadAgain(t *testing.T) {
 	assert.Equal(t, 1, e.days(u))
 }
 
+// The server was off for days: the days it missed are read when it runs again, the oldest first -
+// but never a day before the first day read (turning the levels on starts at level 1) and never more
+// than relationCatchUpDays back.
+func TestTheDaysMissedWhileOffAreCaughtUp(t *testing.T) {
+	e := newRelationEnv(t)
+	u := e.user()
+	first := time.Date(2026, 12, 1, 0, 0, 0, 0, e.loc)
+	at := func(day int) time.Time { return time.Date(2026, 12, day, 12, 0, 0, 0, e.loc) }
+	e.message(u, "s", "user", "преди първия ден", time.Date(2026, 11, 29, 12, 0, 0, 0, e.loc))
+	e.message(u, "s", "user", "първият ден", at(1))
+	e.runAt(first, relationReadHour)
+	require.Len(t, e.llm.read, 1)
+	assert.Equal(t, "- първият ден", e.llm.read[0], "the first run reads the day before only")
+
+	// Off from the 2nd to the 5th: the 2nd, 3rd and 4th are read on the 6th at 02:00 (the 5th waits
+	// for 04:00, when the talk is over).
+	for day := 2; day <= 5; day++ {
+		e.message(u, "s", "user", "ден "+time.Date(2026, 12, day, 0, 0, 0, 0, time.UTC).Format("02"), at(day))
+	}
+	e.runAt(time.Date(2026, 12, 5, 0, 0, 0, 0, e.loc), 2)
+	assert.Equal(t, []string{"- първият ден", "- ден 02", "- ден 03", "- ден 04"}, e.llm.read)
+	e.runAt(time.Date(2026, 12, 5, 0, 0, 0, 0, e.loc), relationReadHour)
+	assert.Equal(t, "- ден 05", e.llm.read[len(e.llm.read)-1])
+	assert.Equal(t, 5, e.days(u), "the day before the first day is never read")
+
+	// Off for longer than a week: only the last relationCatchUpDays days are read.
+	for day := 6; day <= 16; day++ {
+		e.message(u, "s", "user", "късен ден", at(day))
+	}
+	before := len(e.llm.read)
+	e.runAt(time.Date(2026, 12, 16, 0, 0, 0, 0, e.loc), relationReadHour)
+	assert.Equal(t, 7, len(e.llm.read)-before, "a week back: the 10th to the 16th")
+}
+
 // Seven days on level 1 with four warm ones: level 2 from the day after; never down after cool days.
 func TestSevenDaysWithFourWarmRaiseTheLevelOneStep(t *testing.T) {
 	e := newRelationEnv(t)

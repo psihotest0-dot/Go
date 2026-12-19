@@ -34,6 +34,10 @@ WHERE user_id = $1 AND role = 'user' AND session_id NOT LIKE 'deleted:%'
 ORDER BY created_at ASC
 LIMIT sqlc.arg('max_rows');
 
+-- The first day of the person that was read: the days before it are never caught up.
+-- name: GetFirstRelationDay :one
+SELECT day FROM relation_days WHERE user_id = $1 ORDER BY day ASC LIMIT 1;
+
 -- name: CreateRelationDay :execrows
 INSERT INTO relation_days (user_id, day, messages, compliment, personal, warm_moment)
 VALUES ($1, $2, $3, $4, $5, $6)

@@ -78,6 +78,18 @@ func (q *Queries) EnsureRelationLevel(ctx context.Context, arg EnsureRelationLev
 	return err
 }
 
+const getFirstRelationDay = `-- name: GetFirstRelationDay :one
+SELECT day FROM relation_days WHERE user_id = $1 ORDER BY day ASC LIMIT 1
+`
+
+// The first day of the person that was read: the days before it are never caught up.
+func (q *Queries) GetFirstRelationDay(ctx context.Context, userID uuid.UUID) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, getFirstRelationDay, userID)
+	var day time.Time
+	err := row.Scan(&day)
+	return day, err
+}
+
 const getRelationDayMessages = `-- name: GetRelationDayMessages :many
 SELECT content
 FROM messages
