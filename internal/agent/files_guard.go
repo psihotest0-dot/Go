@@ -98,11 +98,16 @@ var (
 		`в\s+момента\s+(?:работя|обработвам|пиша|пренаписвам|извличам|преобразувам|записвам|подготвям|изготвям)|` +
 		`(?:още|все\s+още)\s+(?:обработвам|пиша|пренаписвам|извличам|преобразувам|записвам|подготвям)|` +
 		`(?:щом|когато|след\s+като)\s+(?:завърша|приключа|свърша|довърша)|` +
-		`(?:щом|когато|след\s+като)\s+(?:е|са|бъде|бъдат)\s+готов\p{L}*|` +
 		`i['’]m\s+(?:currently\s+)?(?:working\s+on|processing|in\s+the\s+process)|` +
 		`(?:when|once|as\s+soon\s+as)\s+i(?:['’]m|\s+am|\s+have)?\s+(?:done|finished)|` +
 		`i['’]ll\s+let\s+you\s+know\s+(?:when|once|as)` +
 		`)`)
+	// workReady: "щом са готови" - work said to end later; whose it is the sentence tells (waitsForHim).
+	workReady = regexp.MustCompile(`(?i)(?:щом|когато|след\s+като)\s+(?:е|са|бъде|бъдат)\s+готов\p{L}*`)
+	// waitsForHim: she waits for him - "Когато са готови, просто ми кажи", "Ще изчакам да ми кажеш,
+	// когато са готови за анализ" (the owner's Flet, 2026-11-30, 20:22 and 21:07: his files were being
+	// uploaded, and both answers got "не работя на заден план" for nothing).
+	waitsForHim = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:из|по)?чакам|кажи|кажеш|пишеш|напишеш|съобщиш|let\s+me\s+know|tell\s+me)(?:[^\p{L}]|$)`)
 	// workStartsNow: "ще започна веднага", "започвам сега" - a promise to start. After the
 	// answer is over it is a promise of work no one does, but "ще го запиша веднага щом ми
 	// кажеш името" is a condition and not one (promisesWork looks at what follows).
@@ -161,6 +166,11 @@ func promisesWork(answer string) bool {
 	}
 	if workInProgress.MatchString(answer) {
 		return true
+	}
+	for _, sentence := range sentenceEnd.Split(answer, -1) {
+		if workReady.MatchString(sentence) && !waitsForHim.MatchString(sentence) {
+			return true
+		}
 	}
 	// "Ще започна веднага. Искаш ли да продължа?" hands the turn back to the user.
 	if strings.HasSuffix(answer, "?") {

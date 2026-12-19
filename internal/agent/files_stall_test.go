@@ -30,6 +30,8 @@ func TestPromisesWork(t *testing.T) {
 		"I'm working on it right now.",
 		"I'll start right away. Once I'm done I'll tell you.",
 		"I'll let you know when it is ready.",
+		"Щом са готови файловете, ще ти пиша.",
+		"Ще ги подготвя. Когато са готови, ще ти кажа.",
 	}
 	for _, a := range promises {
 		assert.True(t, promisesWork(a), a)
@@ -46,6 +48,9 @@ func TestPromisesWork(t *testing.T) {
 		"Ще те попитам нещо, когато си готов.",                                                             // about the user
 		"Окей, ще се чуем довечера.",                                                                       // small talk
 		"Файлът е готов: `a.md` съдържа три реда.",                                                         // done
+		// She waits for his files (the owner's Flet, 2026-11-30, 20:22 and 21:07).
+		"Разбирам, ще изчакам спокойно да се качат. Когато са готови, просто ми кажи и ще ги разгледаме заедно.",
+		"След като качят новите данни, ще можем да ги съпоставим. Ще изчакам да ми кажеш, когато са готови за анализ.",
 		strings.Repeat("Дълъг отговор, който върши работата с думи. ", 60) + "Когато завърша, ще ти кажа.", // a long answer has done its work
 	}
 	for _, a := range notPromises {
