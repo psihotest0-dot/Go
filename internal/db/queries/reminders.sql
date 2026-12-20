@@ -71,10 +71,15 @@ SELECT * FROM reminders r
 WHERE r.user_id = $1 AND r.status = 'cancelled' AND r.next_at > sqlc.arg(now)::timestamptz
   AND r.updated_at >= sqlc.arg(since)::timestamptz
   AND NOT EXISTS (SELECT 1 FROM reminders n WHERE n.replaces_id = r.id)
+  -- nor the reminder of a bill paid: nothing is left to pay (review 2026-12-19, #32)
+  AND NOT EXISTS (SELECT 1 FROM bills b WHERE b.reminder_id = r.id AND b.paid_date IS NOT NULL)
 ORDER BY r.updated_at DESC, r.id DESC
 LIMIT 20;
 
 -- name: RestoreReminder :execrows
--- A reminder taken away is active again, while its time has not come.
-UPDATE reminders SET status = 'active', updated_at = now()
-WHERE id = $1 AND user_id = $2 AND status = 'cancelled' AND next_at > sqlc.arg(now)::timestamptz;
+-- A reminder taken away is active again, while its time has not come; never one another reminder
+-- took the place of, nor the reminder of a bill paid, as RestorableReminders (review 2026-12-19, #32).
+UPDATE reminders AS r SET status = 'active', updated_at = now()
+WHERE r.id = $1 AND r.user_id = $2 AND r.status = 'cancelled' AND r.next_at > sqlc.arg(now)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM reminders n WHERE n.replaces_id = r.id)
+  AND NOT EXISTS (SELECT 1 FROM bills b WHERE b.reminder_id = r.id AND b.paid_date IS NOT NULL);

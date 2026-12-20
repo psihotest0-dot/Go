@@ -54,22 +54,32 @@ func TestTheLevelLeavesTheRoadsOfTheToolsAlone(t *testing.T) {
 	tools := o.turnTools()
 	_, turn := withTurn(context.Background(), "s", false)
 
-	assert.True(t, o.relationTurn("Здравей мило", tools, false, false, false, turn), "light talk gets it")
-	assert.True(t, o.relationTurn("Днес ми беше тежко на работа", tools, false, false, false, turn))
-	assert.False(t, (&Orchestrator{}).relationTurn("Здравей мило", tools, false, false, false, turn), "off")
-	assert.False(t, o.relationTurn("Здравей мило", tools, true, false, false, turn), "a file of the conversation")
-	assert.False(t, o.relationTurn("Здравей мило", tools, false, true, false, turn), "a task")
-	assert.False(t, o.relationTurn("Здравей мило", tools, false, false, true, turn), "a book of the conversation")
-	assert.False(t, o.relationTurn("Какви книги имам", tools, false, false, false, turn), "the list of the library")
-	assert.False(t, o.relationTurn("Запомни, че утре съм на зъболекар", tools, false, false, false, turn), "a forced tool")
-	assert.False(t, o.relationTurn("Потърси в интернет кога е мачът", tools, false, false, false, turn), "the internet")
+	assert.True(t, o.relationTurn("Здравей мило", nil, tools, false, false, false, turn), "light talk gets it")
+	assert.True(t, o.relationTurn("Днес ми беше тежко на работа", nil, tools, false, false, false, turn))
+	assert.False(t, (&Orchestrator{}).relationTurn("Здравей мило", nil, tools, false, false, false, turn), "off")
+	assert.False(t, o.relationTurn("Здравей мило", nil, tools, true, false, false, turn), "a file of the conversation")
+	assert.False(t, o.relationTurn("Здравей мило", nil, tools, false, true, false, turn), "a task")
+	assert.False(t, o.relationTurn("Здравей мило", nil, tools, false, false, true, turn), "a book of the conversation")
+	assert.False(t, o.relationTurn("Какви книги имам", nil, tools, false, false, false, turn), "the list of the library")
+	assert.False(t, o.relationTurn("Запомни, че утре съм на зъболекар", nil, tools, false, false, false, turn), "a forced tool")
+	assert.False(t, o.relationTurn("Потърси в интернет кога е мачът", nil, tools, false, false, false, turn), "the internet")
+
+	// The roads that look at the answer before (review 2026-12-19, #24).
+	assert.False(t, o.relationTurn("Изброй всички", matchesHistory("Изброй всички"), tools, false, false, false, turn), "the whole list from the internet")
+	offer := []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleUser, Content: "как се отглеждат домати?"},
+		{Role: openai.ChatMessageRoleAssistant, Content: "В книгите няма. Ако искаш, мога да потърся в интернет."},
+		{Role: openai.ChatMessageRoleUser, Content: "да"},
+	}
+	assert.False(t, o.relationTurn("да", offer, tools, false, false, false, turn), "a yes to the internet")
+	assert.True(t, o.relationTurn("да", offer[2:], tools, false, false, false, turn), "a yes with no offer before it")
 
 	_, explaining := withTurn(context.Background(), "s", false)
 	explaining.setExplain("стоицизъм")
-	assert.False(t, o.relationTurn("Здравей мило", tools, false, false, false, explaining), "an explanation")
+	assert.False(t, o.relationTurn("Здравей мило", nil, tools, false, false, false, explaining), "an explanation")
 	_, more := withTurn(context.Background(), "s", false)
 	more.setMore(moreNext)
-	assert.False(t, o.relationTurn("Здравей мило", tools, false, false, false, more), "more of a book")
+	assert.False(t, o.relationTurn("Здравей мило", nil, tools, false, false, false, more), "more of a book")
 }
 
 // setRelationLevel puts the person on level.

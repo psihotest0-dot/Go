@@ -132,7 +132,9 @@ func (o *Orchestrator) withAnswerPlan(ctx context.Context, userID uuid.UUID, ses
 	}
 	slog.InfoContext(ctx, "answer plan", "session_id", sessionID, "memory_ids", ids,
 		"score", plan.Score, "ask_question", plan.AskQuestion)
-	c.History[last].Content = text + timeGapNoteIn(content) + plan.Note()
+	// The note about an event that has passed stays: the event is kept as asked after this turn
+	// (review 2026-12-19, #21).
+	c.History[last].Content = text + timeGapNoteIn(content) + futureNoteIn(content) + plan.Note()
 	return c, plan
 }
 

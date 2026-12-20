@@ -75,8 +75,11 @@ func claimsBackgroundWork(answer string) bool {
 	if answer == "" || utf8.RuneCountInString(answer) > maxStallAnswerRunes {
 		return false
 	}
-	for _, s := range sentenceEnd.Split(answer, -1) {
-		// sentenceEnd takes the "?" away, so a question is seen by its words.
+	for _, raw := range sentenceWithEnd.FindAllString(answer, -1) {
+		s := strings.TrimRight(raw, ".!?\n")
+		// A question to the person - "Как върви книгата, която четеш сега?" - says no work of hers
+		// goes on (review 2026-12-19, #22); an offer is seen by its words too.
+		question := strings.ContainsRune(raw[len(s):], '?')
 		if backgroundOffer.MatchString(s) {
 			continue
 		}
@@ -87,7 +90,7 @@ func claimsBackgroundWork(answer string) bool {
 		case able:
 		case startedWork.MatchString(s), willWork.MatchString(s) && whileAway.MatchString(s):
 			return true
-		case backgroundMarker.MatchString(s) && backgroundVerb.MatchString(s) && backgroundObject.MatchString(s) &&
+		case !question && backgroundMarker.MatchString(s) && backgroundVerb.MatchString(s) && backgroundObject.MatchString(s) &&
 			!backgroundCondition.MatchString(s) && !backgroundDenial.MatchString(s):
 			return true
 		case tellLaterVerb.MatchString(s) && tellLaterWhen.MatchString(s):

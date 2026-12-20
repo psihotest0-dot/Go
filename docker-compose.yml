@@ -30,7 +30,7 @@ services:
       - CUDA_VISIBLE_DEVICES=-1
 
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     restart: unless-stopped
     mem_limit: 1g          # steady ~50 MB
     memswap_limit: 1g
@@ -78,7 +78,7 @@ services:
   # does not need it.
   grafana:
     profiles: ["tools"]
-    image: grafana/grafana:13.2.7
+    image: grafana/grafana:13.2.8
     restart: unless-stopped
     mem_limit: 1536m       # steady ~430 MB, peak 1.1 GB at start (provisioning)
     memswap_limit: 1536m

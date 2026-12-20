@@ -57,7 +57,9 @@ var (
 
 // claimsToRemember tells whether an answer says it has remembered or saved something, or will
 // remember it now. Meant for a turn that did not call create_memory. A plain filter: a false alarm
-// costs one more request to the model, which then saves a fact or says it did not.
+// costs one more request to the model, and that request must call create_memory, so it saves a
+// fact (review 2026-12-19, #23). A fact kept already is merged by the memory job; the words are
+// narrow so that such alarms stay rare.
 func claimsToRemember(answer string) bool {
 	answer = strings.TrimSpace(answer)
 	offer := strings.HasSuffix(answer, "?")

@@ -426,6 +426,8 @@ SELECT id, user_id, session_id, text, repeat, first_date, at_minute, status, nex
 WHERE r.user_id = $1 AND r.status = 'cancelled' AND r.next_at > $2::timestamptz
   AND r.updated_at >= $3::timestamptz
   AND NOT EXISTS (SELECT 1 FROM reminders n WHERE n.replaces_id = r.id)
+  -- nor the reminder of a bill paid: nothing is left to pay (review 2026-12-19, #32)
+  AND NOT EXISTS (SELECT 1 FROM bills b WHERE b.reminder_id = r.id AND b.paid_date IS NOT NULL)
 ORDER BY r.updated_at DESC, r.id DESC
 LIMIT 20
 `
@@ -479,8 +481,10 @@ func (q *Queries) RestorableReminders(ctx context.Context, arg RestorableReminde
 }
 
 const restoreReminder = `-- name: RestoreReminder :execrows
-UPDATE reminders SET status = 'active', updated_at = now()
-WHERE id = $1 AND user_id = $2 AND status = 'cancelled' AND next_at > $3::timestamptz
+UPDATE reminders AS r SET status = 'active', updated_at = now()
+WHERE r.id = $1 AND r.user_id = $2 AND r.status = 'cancelled' AND r.next_at > $3::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM reminders n WHERE n.replaces_id = r.id)
+  AND NOT EXISTS (SELECT 1 FROM bills b WHERE b.reminder_id = r.id AND b.paid_date IS NOT NULL)
 `
 
 type RestoreReminderParams struct {
@@ -489,7 +493,8 @@ type RestoreReminderParams struct {
 	Now    time.Time `json:"now"`
 }
 
-// A reminder taken away is active again, while its time has not come.
+// A reminder taken away is active again, while its time has not come; never one another reminder
+// took the place of, nor the reminder of a bill paid, as RestorableReminders (review 2026-12-19, #32).
 func (q *Queries) RestoreReminder(ctx context.Context, arg RestoreReminderParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, restoreReminder, arg.ID, arg.UserID, arg.Now)
 	if err != nil {

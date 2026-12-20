@@ -2,6 +2,7 @@ package digest
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -195,6 +196,68 @@ func TestTheDigestIsSentOnceADay(t *testing.T) {
 	assert.Zero(t, e.pass(t), "the same morning again")
 	assert.Len(t, e.sent, 1)
 	assert.Len(t, e.storedDigests(t), 1)
+}
+
+// stoppingLLM is a model whose call is cut by the backend stopping: it cancels the pass and fails.
+type stoppingLLM struct {
+	llm.MockLLM
+	stop context.CancelFunc
+}
+
+func (s *stoppingLLM) Chat(ctx context.Context, _ openai.ChatCompletionRequest) (openai.ChatCompletionResponse, error) {
+	s.stop()
+	<-ctx.Done()
+	return openai.ChatCompletionResponse{}, ctx.Err()
+}
+
+// The backend stops while the opening is written: the digest is not written, and its claim is
+// given back, so the next pass after the restart sends it (review 2026-12-19, #29).
+func TestADigestCutByAStopIsSentAfterTheRestart(t *testing.T) {
+	e := newDigestEnv(t, at(12, 8, 31))
+	e.unpaid = []bills.Bill{{Kind: "electricity", Cents: 8420, Currency: "EUR", DueDate: func() *time.Time {
+		t := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+		return &t
+	}()}}
+	ctx, stop := context.WithCancel(e.ctx)
+	defer stop()
+	e.svc.llm = &stoppingLLM{stop: stop}
+	n, err := e.svc.Pass(ctx, e.notify)
+	assert.Error(t, err)
+	assert.Zero(t, n)
+	assert.Empty(t, e.storedDigests(t))
+
+	e.svc.llm = e.model
+	require.Equal(t, 1, e.pass(t), "after the restart")
+	assert.Len(t, e.storedDigests(t), 1)
+}
+
+// A person whose day cannot be read does not keep the next one from their digest (review
+// 2026-12-19, #30). The broken person sorts first.
+func TestABrokenDayOfOnePersonKeepsNoOtherFromTheirDigest(t *testing.T) {
+	e := newDigestEnv(t, at(12, 8, 31))
+	e.unpaid = []bills.Bill{{Kind: "electricity", Cents: 8420, Currency: "EUR", DueDate: func() *time.Time {
+		t := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+		return &t
+	}()}}
+	broken := uuid.MustParse("00000000-0000-4000-8000-0000000000d1")
+	_, err := e.database.SqlDB.ExecContext(e.ctx, `INSERT INTO users (id) VALUES ($1)`, broken)
+	require.NoError(t, err)
+	t.Cleanup(func() { dbtest.DeleteUser(t, e.database.Pool, broken) })
+	_, err = e.database.SqlDB.ExecContext(e.ctx, `INSERT INTO telegram_users (telegram_chat_id, user_id) VALUES ($1, $2)`,
+		time.Now().UnixNano()%1_000_000_000+1, broken)
+	require.NoError(t, err)
+	good := e.svc.unpaid
+	e.svc.unpaid = func(ctx context.Context, userID uuid.UUID) ([]bills.Bill, error) {
+		if userID == broken {
+			return nil, errors.New("a bad row")
+		}
+		return good(ctx, userID)
+	}
+
+	n, err := e.svc.Pass(e.ctx, e.notify)
+	assert.ErrorContains(t, err, "a bad row")
+	assert.Equal(t, 1, n)
+	assert.Len(t, e.sent, 1)
 }
 
 // An event of the day he told of in the chat (P154): a day with only it is no empty day; the

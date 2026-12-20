@@ -50,6 +50,8 @@ const (
 	openingMaxRunes = 300
 	// openingTimeout bounds the call of the model; the plain opening is used after it.
 	openingTimeout = 60 * time.Second
+	// unclaimTimeout bounds giving the claim of a digest back after its write failed.
+	unclaimTimeout = 5 * time.Second
 )
 
 // SentLog starts the record (messages.tool_log) of a digest in its conversation: a message the
@@ -132,17 +134,21 @@ func (s *Service) Pass(ctx context.Context, notify Notifier) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("read the people with a Telegram chat: %w", err)
 	}
+	// A person whose day cannot be read keeps nobody after them from their digest (review
+	// 2026-12-19, #30): the errors are told together at the end.
 	sent := 0
+	var errs []error
 	for _, u := range users {
 		ok, err := s.sendTo(ctx, u.UserID, api.TelegramSessionID(u.TelegramChatID), today, now, notify)
 		if err != nil {
-			return sent, err
+			errs = append(errs, fmt.Errorf("user %s: %w", u.UserID, err))
+			continue
 		}
 		if ok {
 			sent++
 		}
 	}
-	return sent, nil
+	return sent, errors.Join(errs...)
 }
 
 // sendTo sends the digest of one person; false when the day is empty or was sent already.
@@ -168,7 +174,14 @@ func (s *Service) sendTo(ctx context.Context, userID uuid.UUID, session string, 
 		SourceChunkIds: pqtype.NullRawMessage{RawMessage: []byte("[]"), Valid: true},
 		ToolLog:        sql.NullString{String: SentLog + today.String(), Valid: true},
 	}); err != nil {
-		_ = s.d.Queries.UnclaimMorningDigest(ctx, db.UnclaimMorningDigestParams{UserID: userID, Day: today.UTC()})
+		// The claim is given back even when the write failed because the backend is stopping (ctx
+		// is cancelled): else the digest of the day is lost (review 2026-12-19, #29).
+		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), unclaimTimeout)
+		defer cancel()
+		if uerr := s.d.Queries.UnclaimMorningDigest(undo, db.UnclaimMorningDigestParams{UserID: userID, Day: today.UTC()}); uerr != nil {
+			slog.ErrorContext(ctx, "the digest was not written and its claim could not be given back; no digest today",
+				"day", today.String(), "error", uerr)
+		}
 		return false, fmt.Errorf("write the digest: %w", err)
 	}
 	metrics.Digests.WithLabelValues("sent").Inc()

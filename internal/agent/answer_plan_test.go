@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	pgvector "github.com/pgvector/pgvector-go"
@@ -22,7 +23,9 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
+	"go-monolith/internal/future"
 	"go-monolith/internal/llm"
+	"go-monolith/internal/reminders"
 )
 
 // planEmbedder is the embedder of the planner in these tests: the personal examples on one axis,
@@ -121,6 +124,26 @@ func TestAPersonalMessageGetsThePlanInPlaceOfTheClosingNote(t *testing.T) {
 	require.NotNil(t, plan)
 	require.Len(t, plan.Memories, 1)
 	assert.Equal(t, memID, plan.Memories[0].ID)
+}
+
+// The plan builds the message again: the note about an event that has passed stays in it, since
+// the event is kept as asked after the turn (review 2026-12-19, #21).
+func TestAPlannedTurnKeepsTheNoteOfAPastEvent(t *testing.T) {
+	e, o, _ := plannedEnv(t, answeringModel())
+	ctx := context.Background()
+	store := future.NewStore(e.db)
+	o.WithFuture(store, future.NewReader(readerSaying(`{}`)))
+	yesterday := reminders.DayOf(time.Now(), store.Location()).AddDays(-1)
+	_, _, err := store.Note(ctx, e.userID, "ap-21", uuid.Nil, future.Event{What: "интервю за работа", Day: yesterday})
+	require.NoError(t, err)
+	storeReplies(t, e, "ap-21", 0, tiredMessage)
+
+	prep, err := o.prepareTurn(ctx, e.userID, ChatRequest{SessionID: "ap-21", Content: tiredMessage}, false)
+	require.NoError(t, err)
+	require.NotNil(t, prep.turn.answerPlan(), "the plan was applied")
+	last := lastMessage(t, prep)
+	assert.Contains(t, last, "[1] "+sofaMemory)
+	assert.Contains(t, last, "„интервю за работа“", "the event is asked about in this turn")
 }
 
 func TestAMessageThatIsNotPersonalKeepsTheClosingNote(t *testing.T) {

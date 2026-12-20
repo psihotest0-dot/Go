@@ -469,12 +469,14 @@ func (s *Service) turnBillReminder(ctx context.Context, tx *sql.Tx, userID uuid.
 	var at *time.Time
 	switch {
 	case days < 0:
+		// The bill keeps its link to the reminder taken away: brought back ("върни напомнянето"), it is
+		// the bill's still, and turning it off or on again reaches it, with no second one (review
+		// 2026-12-19, #32). remindsNow asks whether it is active.
 		if keep.Valid && s.reminders != nil {
 			if _, err := s.reminders.WithTx(tx).Cancel(ctx, userID, keep.Int64); err != nil {
 				return nil, err
 			}
 		}
-		keep = sql.NullInt64{}
 	case s.reminders != nil:
 		active := false
 		if keep.Valid {

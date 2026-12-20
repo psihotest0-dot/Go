@@ -112,6 +112,41 @@ func TestAChangedReminderKeepsItsBill(t *testing.T) {
 	var reminderID int64
 	require.NoError(t, database.SqlDB.QueryRowContext(ctx, `SELECT reminder_id FROM bills WHERE id = $1`, bill).Scan(&reminderID))
 	assert.Equal(t, changed.ID, reminderID)
+
+	// The reminder it took the place of does not come back next to it (review 2026-12-19, #32).
+	ok, err := store.Restore(ctx, userID, old.ID, made)
+	require.NoError(t, err)
+	assert.False(t, ok, "its time has not come; only the change keeps it")
+}
+
+// The reminder of a bill paid is not brought back: nothing is left to pay (review 2026-12-19, #32).
+// A reminder taken away with no bill paid still is.
+func TestTheReminderOfABillPaidDoesNotComeBack(t *testing.T) {
+	database, store, userID := newRunnerEnv(t)
+	ctx := context.Background()
+	made := at(2026, 11, 24, 20, 41)
+	paid := keep(t, store, userID, "app-chat", Draft{Text: "Плати тока до 20.12", Rule: Rule{First: Day{2026, 12, 20}, Minute: 9 * 60}}, made)
+	other := keep(t, store, userID, "app-chat", Draft{Text: "Зъболекар", Rule: Rule{First: Day{2026, 12, 21}, Minute: 9 * 60}}, made)
+	_, err := database.SqlDB.ExecContext(ctx, `INSERT INTO bills (user_id, session_id, issuer, kind, amount_cents, payment, repeat,
+		file_name, file_hash, status, reminder_id, paid_date) VALUES ($1, 'app-chat', 'Ток', 'electricity', 5000, 'transfer', 'once', 'b.pdf', 'h1', 'kept', $2, '2026-11-24')`,
+		userID, paid.ID)
+	require.NoError(t, err)
+	for _, id := range []int64{paid.ID, other.ID} {
+		ok, err := store.Cancel(ctx, userID, id)
+		require.NoError(t, err)
+		require.True(t, ok)
+	}
+
+	removed, err := store.Restorable(ctx, userID, made, made.Add(-24*time.Hour))
+	require.NoError(t, err)
+	require.Len(t, removed, 1)
+	assert.Equal(t, other.ID, removed[0].ID)
+	ok, err := store.Restore(ctx, userID, paid.ID, made)
+	require.NoError(t, err)
+	assert.False(t, ok, "the bill is paid")
+	ok, err = store.Restore(ctx, userID, other.ID, made)
+	require.NoError(t, err)
+	assert.True(t, ok)
 }
 
 func (r *recorder) count() int {

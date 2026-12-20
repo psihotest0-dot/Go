@@ -100,6 +100,29 @@ func TestTheReminderOfAKeptBillIsTurnedOffAndOnByTheCode(t *testing.T) {
 	assert.Len(t, e.activeReminders(t), 2)
 }
 
+// A reminder of a bill turned off and brought back ("върни напомнянето", the list of the ones taken
+// away) is the bill's still: turned off again, it goes (review 2026-12-19, #32).
+func TestABillReminderBroughtBackIsTheBillsStill(t *testing.T) {
+	e := newBillEnv(t)
+	keptBillsForEdit(t, e)
+	ctx := context.Background()
+	assert.Contains(t, e.say(t, "махни напомнянето за Alpenblick"), bills.EditHead)
+	assert.Contains(t, e.say(t, "да"), "Махнах напомнянето ✅")
+	removed, err := e.store.Restorable(ctx, e.userID, time.Now(), time.Now().Add(-time.Hour))
+	require.NoError(t, err)
+	require.Len(t, removed, 1)
+	ok, err := e.store.Restore(ctx, e.userID, removed[0].ID, time.Now())
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Len(t, e.activeReminders(t), 2)
+
+	assert.Contains(t, e.say(t, "махни напомнянето за Alpenblick"), bills.EditHead, "the bill has its reminder")
+	assert.Contains(t, e.say(t, "да"), "Махнах напомнянето ✅")
+	active := e.activeReminders(t)
+	require.Len(t, active, 1)
+	assert.NotContains(t, active[0].Text, "Alpenblick")
+}
+
 // A bill named by its kind in another form ("наема", the kind is "наем") is found.
 func TestABillIsNamedByItsKind(t *testing.T) {
 	e := newBillEnv(t)

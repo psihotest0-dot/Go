@@ -71,13 +71,16 @@ func relationNoteFor(level int, repliesBefore int64) string {
 
 // relationTurn tells whether the message may get the note of the level: it is on, no other road took
 // it (a file, a task, a book of the conversation, an explanation, more of a book) and the code sends
-// it to no tool. Light talk gets it: a greeting is where the tone shows most.
-func (o *Orchestrator) relationTurn(message string, tools []openai.Tool, hasFiles, task, hasBook bool, turn *turnState) bool {
+// it to no tool. Light talk gets it: a greeting is where the tone shows most. The roads that look
+// at the answer before the message are tools too: "Изброй всички" after an answer from the
+// internet, "да" to "Да потърся ли в интернет?" (review 2026-12-19, #24).
+func (o *Orchestrator) relationTurn(message string, history []openai.ChatCompletionMessage, tools []openai.Tool, hasFiles, task, hasBook bool, turn *turnState) bool {
 	if !o.relationLevels || hasFiles || task || hasBook || turn.explaining() || turn.asksMoreOfBook() {
 		return false
 	}
 	message = strings.TrimSpace(withoutClosingNote(message))
-	return message != "" && firstToolOf(turn, tools, message) == ""
+	return message != "" && firstToolOf(turn, tools, message) == "" &&
+		!searchesWebAgain(tools, history) && !yesToWebOffer(tools, history)
 }
 
 // relationNote is the note of the person's level for the last message of c, or "" (level 1, no level
