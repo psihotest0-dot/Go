@@ -154,7 +154,84 @@ func TestMahniGoAfterAnotherAnswerLeavesTheEvent(t *testing.T) {
 	turn, err = o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-1", Content: "изтрий го"})
 	require.NoError(t, err)
 	assert.NotContains(t, turn.Answer, "Махнах го")
+	assert.NotContains(t, turn.Answer, futureRemoveAskHead, "the answer was about a file")
 	assert.Equal(t, "pending", e.status(t, "интервю за работа"))
+}
+
+// mahniGoAfterSmallTalk notes the event, then an answer of the model speaks of it, then "махни го":
+// the live check of 2026-12-20, where the model said "Разбрах те, изтривам го" with nothing removed.
+// It returns the answer to "махни го".
+func mahniGoAfterSmallTalk(t *testing.T, e *futureEnv, o *Orchestrator, model *llm.MockLLM) string {
+	t.Helper()
+	ctx := context.Background()
+	turn, err := o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-1", Content: "утре имам интервю за работа"})
+	require.NoError(t, err)
+	require.NotEmpty(t, turn.Noted)
+	_, err = o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-1", Content: "А ти как си днес?"})
+	require.NoError(t, err)
+	asked := len(model.Requests)
+	turn, err = o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-1", Content: "махни го"})
+	require.NoError(t, err)
+	assert.Len(t, model.Requests, asked, "the code answers, not the model")
+	assert.Equal(t, "pending", e.status(t, "интервю за работа"), "nothing goes before the yes")
+	return turn.Answer
+}
+
+func smallTalkModel() *llm.MockLLM {
+	return &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{textChunk("Успех!")},
+		{textChunk("Днес съм чудесно. Мислих как ще се почувстваш, след като приключиш с интервюто утре.")},
+	}}
+}
+
+func TestMahniGoUnderAnAnswerAboutTheEventAsksFirst(t *testing.T) {
+	e := newFutureEnv(t)
+	model := smallTalkModel()
+	o := e.orchestrator(model, readerSaying(`{"is_event":true,"what":"интервю за работа","date":"","time":"","heavy":false}`))
+	answer := mahniGoAfterSmallTalk(t, e, o, model)
+	assert.Contains(t, answer, futureRemoveAskHead+"интервю за работа“ (")
+	assert.NotContains(t, answer, "Махнах го")
+
+	turn, err := o.ProcessChatTurn(context.Background(), e.userID, ChatRequest{SessionID: "tg-1", Content: "да"})
+	require.NoError(t, err)
+	assert.Contains(t, turn.Answer, "Махнах го — няма да питам за „интервю за работа“")
+	assert.Equal(t, "removed", e.status(t, "интервю за работа"))
+}
+
+func TestANoToTheQuestionKeepsTheEvent(t *testing.T) {
+	e := newFutureEnv(t)
+	model := smallTalkModel()
+	o := e.orchestrator(model, readerSaying(`{"is_event":true,"what":"интервю за работа","date":"","time":"","heavy":false}`))
+	require.Contains(t, mahniGoAfterSmallTalk(t, e, o, model), futureRemoveAskHead)
+
+	turn, err := o.ProcessChatTurn(context.Background(), e.userID, ChatRequest{SessionID: "tg-1", Content: "не"})
+	require.NoError(t, err)
+	assert.Contains(t, turn.Answer, "остава")
+	assert.Equal(t, "pending", e.status(t, "интервю за работа"))
+}
+
+// A yes to the question when the event shown is gone (asked about meanwhile): nothing else goes.
+func TestAYesToTheQuestionOfAnEventGoneRemovesNothing(t *testing.T) {
+	e := newFutureEnv(t)
+	model := smallTalkModel()
+	o := e.orchestrator(model, readerSaying(`{"is_event":true,"what":"интервю за работа","date":"","time":"","heavy":false}`))
+	require.Contains(t, mahniGoAfterSmallTalk(t, e, o, model), futureRemoveAskHead)
+	_, err := e.db.SqlDB.ExecContext(context.Background(), `UPDATE future_events SET status = 'asked' WHERE user_id = $1`, e.userID)
+	require.NoError(t, err)
+
+	turn, err := o.ProcessChatTurn(context.Background(), e.userID, ChatRequest{SessionID: "tg-1", Content: "да"})
+	require.NoError(t, err)
+	assert.Contains(t, turn.Answer, "вече го нямаше")
+	assert.Equal(t, "asked", e.status(t, "интервю за работа"))
+}
+
+func TestTheQuestionIsReadBack(t *testing.T) {
+	what, when, ok := futureRemoveQuestion(futureRemoveAskHead + "час (при) зъболекаря“ (понеделник, 21.12, в 10:00), което запомних преди малко? Кажи „да“ или „не“.")
+	require.True(t, ok)
+	assert.Equal(t, "час (при) зъболекаря", what)
+	assert.Equal(t, "понеделник, 21.12, в 10:00", when)
+	_, _, ok = futureRemoveQuestion("Махнах го — няма да питам за „интервю“ (понеделник, 21.12).")
+	assert.False(t, ok)
 }
 
 // lastPersonMessage is the last message of the person in a request, with the notes next to it.

@@ -135,6 +135,17 @@ func (s *Store) AskedSince(ctx context.Context, userID uuid.UUID, since time.Tim
 // RemoveLast lets go the last event noted in the conversation since since ("махни го" right after
 // the line under the answer); ok false when there is none.
 func (s *Store) RemoveLast(ctx context.Context, userID uuid.UUID, sessionID string, since time.Time) (Event, bool, error) {
+	e, ok, err := s.LastNoted(ctx, userID, sessionID, since)
+	if err != nil || !ok {
+		return Event{}, false, err
+	}
+	removed, err := s.Remove(ctx, userID, e.ID)
+	return e, removed, err
+}
+
+// LastNoted is the last event noted in the conversation since since that is still to be asked
+// about; ok false when there is none.
+func (s *Store) LastNoted(ctx context.Context, userID uuid.UUID, sessionID string, since time.Time) (Event, bool, error) {
 	r, err := s.d.Queries.LastNotedFutureEvent(ctx, db.LastNotedFutureEventParams{UserID: userID, SessionID: sessionID, Since: since})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Event{}, false, nil
@@ -142,11 +153,13 @@ func (s *Store) RemoveLast(ctx context.Context, userID uuid.UUID, sessionID stri
 	if err != nil {
 		return Event{}, false, err
 	}
-	n, err := s.d.Queries.RemoveFutureEvent(ctx, db.RemoveFutureEventParams{ID: r.ID, UserID: userID})
-	if err != nil {
-		return Event{}, false, err
-	}
-	return eventOf(r), n > 0, nil
+	return eventOf(r), true, nil
+}
+
+// Remove lets the event go; false when it was asked about or let go already.
+func (s *Store) Remove(ctx context.Context, userID uuid.UUID, id int64) (bool, error) {
+	n, err := s.d.Queries.RemoveFutureEvent(ctx, db.RemoveFutureEventParams{ID: id, UserID: userID})
+	return n > 0, err
 }
 
 // NotedLines are the lines "📅 Запомних …" of the events noted from those of messageIDs that told

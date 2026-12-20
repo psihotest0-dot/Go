@@ -53,7 +53,25 @@ var (
 	// yearlyWords: the words of a date of every year; a date with its year and none of them is a
 	// date of one year (P118: "на 18.01.2027 … час за ветеринар" was read as every year).
 	yearlyWords = regexp.MustCompile(`(?i)(?:всяка\s+година|ежегодно|годишно|рожден\p{L}*\s+ден|имен\p{L}*\s+ден|годишнин\p{L}*|every\s+year|yearly|annual\p{L}*|birthday|anniversary)`)
+
+	// howOftenWords: the message speaks of how often - "всеки ден", "всяка седмица", "ежемесечно",
+	// "само веднъж", "без повторение".
+	howOftenWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:всеки|всяка|всяко|ежедневн\p{L}*|ежеседмичн\p{L}*|ежемесечн\p{L}*|ежегодн\p{L}*|дневно|седмично|месечно|годишно|еднократн\p{L}*|веднъж|повтар\p{L}*|повторени\p{L}*|daily|weekly|monthly|yearly|every|once)(?:[^\p{L}]|$)`)
 )
+
+// KeepRepeat keeps the repeat of the reminder a change or a correction is of, and adds no sending a
+// day before, when the message says nothing of how often: the model reads the whole request again
+// and made "промени 2 — в 10:30" of a reminder of one day every year with a day before (the live
+// check of 2026-12-20). A message that names a repeat ("всеки ден", "рожден ден") keeps the model's.
+func KeepRepeat(f Fields, message string, old Rule) Fields {
+	lower := strings.ToLower(message)
+	if howOftenWords.MatchString(lower) || yearlyWords.MatchString(lower) {
+		return f
+	}
+	f.Repeat = old.Repeat
+	f.DayBefore = false
+	return f
+}
 
 var numberWords = map[string]int{"един": 1, "една": 1, "два": 2, "две": 2, "три": 3, "четири": 4, "пет": 5, "шест": 6, "седем": 7, "десет": 10}
 

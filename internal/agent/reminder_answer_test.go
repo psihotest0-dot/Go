@@ -412,6 +412,64 @@ func TestAReminderIsChangedAfterTheYes(t *testing.T) {
 	assert.Empty(t, e.chat.Requests, "the chat model was not asked")
 }
 
+// The live check of 2026-12-20: "промени 2 — в 10:30" of a reminder of one day, and the reader made it
+// every year with a day before. A change that says nothing of how often keeps the repeat; one that
+// names it takes it.
+func TestAChangeOfTheTimeKeepsTheRepeat(t *testing.T) {
+	e := newReminderEnv(t)
+	e.keep(t, reminders.Fields{IsReminder: true, Text: "да платя наема", Date: "2027-01-19", Time: "10:00", TimeGiven: true, Repeat: "none"},
+		"напомни ми на 19.01.2027 в 10:00 да платя наема")
+	e.say(t, "какви напомняния имам?")
+
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "да платя наема", Date: "2027-01-19", Time: "10:30", TimeGiven: true, Repeat: "yearly", DayBefore: true})
+	out := e.say(t, "промени 1 — в 10:30")
+	assert.Contains(t, out, "🗓 ново: вторник, 19.01.2027, в 10:30")
+	assert.NotContains(t, out, "всяка година")
+	assert.NotContains(t, out, "ден преди")
+	e.say(t, "не")
+	e.say(t, "какви напомняния имам?")
+
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "да платя наема", Date: "2027-01-19", Time: "10:30", TimeGiven: true, Repeat: "monthly"})
+	out = e.say(t, "промени 1 — всеки месец в 10:30")
+	assert.Contains(t, out, "всеки месец", "the message names the repeat")
+}
+
+// The live check of 2026-12-20: "Искам да променя напомняне" went to the model, which said
+// "Промених" with nothing changed; "промени напомнянето" got "Не намерих такова напомняне". A
+// request that names no reminder gets the choice of all of them.
+func TestAChangeThatNamesNoReminderGetsTheChoice(t *testing.T) {
+	e := newReminderEnv(t)
+	e.keep(t, reminders.Fields{IsReminder: true, Text: "час при зъболекаря", Date: "2027-01-18", Time: "09:00", TimeGiven: true, Repeat: "none"},
+		"напомни ми на 18.01.2027 в 9:00 за час при зъболекаря")
+	e.keep(t, reminders.Fields{IsReminder: true, Text: "да платя наема", Date: "2027-01-19", Time: "10:00", TimeGiven: true, Repeat: "none"},
+		"напомни ми на 19.01.2027 в 10:00 да платя наема")
+
+	// A reminder named that is not there is still said so.
+	assert.Contains(t, e.say(t, "промени напомнянето за фризьора"), "Не намерих такова напомняне")
+
+	for _, m := range []string{"Искам да променя напомняне", "промени напомнянето", "можеш ли да смениш едно напомняне?"} {
+		out := e.say(t, m)
+		assert.Contains(t, out, reminderChangeHead, m)
+		assert.Contains(t, out, "„час при зъболекаря“", m)
+		assert.Contains(t, out, "„да платя наема“", m)
+	}
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "да платя наема", Date: "2027-01-19", Time: "10:30", TimeGiven: true, Repeat: "none"})
+	out := e.say(t, "промени 2 — в 10:30")
+	assert.Contains(t, out, "🗓 ново: вторник, 19.01.2027, в 10:30")
+	assert.Empty(t, e.chat.Requests, "the chat model was never asked")
+}
+
+func TestKeepRepeatOnlyWhenTheMessageSaysNoneOfHowOften(t *testing.T) {
+	read := reminders.Fields{IsReminder: true, Repeat: "yearly", DayBefore: true}
+	once := reminders.Rule{Repeat: reminders.Once}
+	kept := reminders.KeepRepeat(read, "промени 2 — в 10:30", once)
+	assert.Equal(t, reminders.Once, kept.Repeat)
+	assert.False(t, kept.DayBefore)
+	for _, m := range []string{"промени го — всяка година", "смени го — рожден ден е", "нека е всеки ден в 8", "само веднъж"} {
+		assert.Equal(t, read, reminders.KeepRepeat(read, m, once), m)
+	}
+}
+
 func TestAChangeByNumberOnlyAfterAList(t *testing.T) {
 	list := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleAssistant, Content: reminderChangeHead + " Кажи го с номера му:\n1. …"}}
 	other := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleAssistant, Content: "Ето текста на файла."}}

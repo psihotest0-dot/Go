@@ -130,6 +130,11 @@ var codeAnswers = []codeAnswer{
 	{"reminder", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
 		return o.reminderAnswer(ctx, in.userID, in.sessionID, in.message, in.history, false)
 	}},
+	// "Махни го" under an answer that speaks of an event noted a few turns before: the code asks
+	// whether it goes (future_note.go). After the bills and the reminders, whose "махни …" is theirs.
+	{"future_remove_ask", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
+		return o.futureRemoveAsk(ctx, in.userID, in.sessionID, in.message, in.last)
+	}},
 	// A name no book has, after "Коя книга да закача?" (session_book.go).
 	{"pin_not_found", func(o *Orchestrator, _ context.Context, in codeAnswerInput) string {
 		return o.pinNameNotFound(in.message, in.history)
