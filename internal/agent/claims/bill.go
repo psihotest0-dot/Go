@@ -1,4 +1,4 @@
-package agent
+package claims
 
 import (
 	"regexp"
@@ -12,7 +12,8 @@ import (
 // (code_answer_bill.go, code_answer_reminder.go). The day before it promised "Ще ти напомням за тях" with no
 // reminders at all. Such an answer gets a line under it that says so and how to do it.
 
-const billClaimCorrection = "⚠️ Поправка: в този отговор нищо не е записано — нито сметка, нито напомняне. Тях ги записва кодът след „да“ на " +
+// BillCorrection goes under such an answer.
+const BillCorrection = "⚠️ Поправка: в този отговор нищо не е записано — нито сметка, нито напомняне. Тях ги записва кодът след „да“ на " +
 	"неговото предложение: за напомняне напиши „напомни ми на … да …“, за сметка — качи я пак или „запиши, че всеки месец на … плащам … € на …“."
 
 var (
@@ -37,10 +38,10 @@ var (
 	billClaimOffer = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ако|искаш\s+ли|желаеш\s+ли|if)(?:[^\p{L}]|$)`)
 )
 
-// claimsABillOrReminder tells whether an answer of the model says a bill or a reminder was kept or
+// BillOrReminder tells whether an answer of the model says a bill or a reminder was kept or
 // changed, or that a reminder will come; toolCalled widens nothing, it narrows: the words of a done
 // change count only in a turn without a tool. A plain filter: a false alarm is a line under the answer.
-func claimsABillOrReminder(answer string, toolCalled bool) bool {
+func BillOrReminder(answer string, toolCalled bool) bool {
 	for _, sentence := range sentenceEnd.Split(strings.TrimSpace(answer), -1) {
 		if billClaimOffer.MatchString(sentence) {
 			continue

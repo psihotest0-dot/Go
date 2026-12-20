@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/userfiles"
 	"go-monolith/metrics"
@@ -131,11 +132,11 @@ func statusRequestIndex(history []openai.ChatCompletionMessage, at []time.Time) 
 // aboutFiles tells whether the work the question asks about is work on the files: the request
 // asks to write or names a file, or an answer after it speaks of a file or promised work.
 func aboutFiles(history []openai.ChatCompletionMessage, request int) bool {
-	if text := history[request].Content; asksToWrite(text) || fileMention.MatchString(text) {
+	if text := history[request].Content; asksToWrite(text) || claims.MentionsFile(text) {
 		return true
 	}
 	for _, m := range history[request+1 : len(history)-1] {
-		if m.Role == openai.ChatMessageRoleAssistant && (fileMention.MatchString(m.Content) || promisesWork(m.Content)) {
+		if m.Role == openai.ChatMessageRoleAssistant && (claims.MentionsFile(m.Content) || claims.PromisesWork(m.Content)) {
 			return true
 		}
 	}

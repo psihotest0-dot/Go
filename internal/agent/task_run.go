@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/taskrun"
 	"go-monolith/metrics"
@@ -82,7 +83,7 @@ func (o *Orchestrator) WithTaskRun(plans *taskplan.Store, runner taskRunWaker) *
 
 // taskRunKind is the recipe a message asks for over many documents: "" when it asks for none.
 func taskRunKind(message string) string {
-	if !asksForManySteps(message) || !(fileMention.MatchString(message) || asksToSave(message)) {
+	if !asksForManySteps(message) || !(claims.MentionsFile(message) || asksToSave(message)) {
 		return ""
 	}
 	switch {
@@ -113,7 +114,7 @@ func wholeOneDocument(message string) bool {
 		return false
 	}
 	return wholeWords.MatchString(message) && oneDocumentNoun.MatchString(message) && notesWords.MatchString(message) &&
-		(fileMention.MatchString(message) || asksToSave(message))
+		(claims.MentionsFile(message) || asksToSave(message))
 }
 
 // shortReply is the message trimmed, when it is short enough to be a yes, a no or a stop.

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/llm"
 )
 
@@ -47,9 +48,9 @@ func TestClaimsToRemember(t *testing.T) {
 		"Търсих в паметта си и в документите, но не намерих нищо за ключовете.":           false,
 		"Ако имаш конкретна сума, която искаш да запомня, просто ми кажи и ще го запиша.": false,
 	} {
-		assert.Equal(t, want, claimsToRemember(answer), answer)
+		assert.Equal(t, want, claims.ToRemember(answer), answer)
 	}
-	assert.False(t, claimsToRemember("Ще го запиша вместо в паметта си във файл."), "the memory is what it is not put into")
+	assert.False(t, claims.ToRemember("Ще го запиша вместо в паметта си във файл."), "the memory is what it is not put into")
 }
 
 // A turn asked again already (here: it said it had searched the library) is not asked a third time:
@@ -68,7 +69,7 @@ func TestAClaimToRememberAfterAnotherRetryIsOnlyCorrected(t *testing.T) {
 
 	assert.Len(t, mock.Requests, 3, "no third run")
 	assert.Equal(t, []string{searchDocumentsTool}, toolCallNames(executed))
-	assert.Equal(t, second+"\n\n"+memoryClaimCorrection, content)
+	assert.Equal(t, second+"\n\n"+claims.MemoryCorrection, content)
 }
 
 func TestUnbackedMemoryClaim(t *testing.T) {
@@ -118,7 +119,7 @@ func TestAClaimToRememberWithoutTheToolIsCorrected(t *testing.T) {
 
 	require.Len(t, mock.Requests, 1, "no retry")
 	assert.Empty(t, executed)
-	assert.Equal(t, realParkingClaim+"\n\n"+memoryClaimCorrection, content)
+	assert.Equal(t, realParkingClaim+"\n\n"+claims.MemoryCorrection, content)
 	assert.Equal(t, content, streamed)
 }
 

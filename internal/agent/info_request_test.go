@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/llm"
 )
 
@@ -87,15 +88,15 @@ func TestAsksForDataOn(t *testing.T) {
 
 func TestClaimsTheTexts(t *testing.T) {
 	for _, c := range realInformationTurns {
-		assert.True(t, claimsTheTexts(c.answer), c.answer)
-		assert.Equal(t, lookupPlace(""), lookupClaim(c.answer, c.message), "no verb of a look: the old check missed it")
+		assert.True(t, claims.TheTexts(c.answer), c.answer)
+		assert.Equal(t, claims.Place(""), lookupClaim(c.answer, c.message), "no verb of a look: the old check missed it")
 	}
 	for _, a := range []string{
 		"Според документите ти Норвегия има дълга брегова линия.",
 		"In the documents of your library Norway is described as a coastal country.",
 		"В „Factbook_europe.md“ пише, че столицата е Осло.",
 	} {
-		assert.True(t, claimsTheTexts(a), a)
+		assert.True(t, claims.TheTexts(a), a)
 	}
 	for _, a := range []string{
 		"Ако искаш, ще ти кажа какво пише в документите за това.",                  // an offer
@@ -108,7 +109,7 @@ func TestClaimsTheTexts(t *testing.T) {
 		"Германия е в Централна Европа.",
 		strings.Repeat("Дълъг отговор с думи. ", 50) + "В документите има още.", // only the opening counts
 	} {
-		assert.False(t, claimsTheTexts(a), a)
+		assert.False(t, claims.TheTexts(a), a)
 	}
 }
 
@@ -127,7 +128,7 @@ func TestAnAnswerFromTheDocumentsWithoutASearchIsAskedAgainWithTheBooks(t *testi
 
 	assert.Equal(t, "Според „Factbook_europe.md“ България е в Югоизточна Европа.", content)
 	assert.Equal(t, []string{searchDocumentsTool}, toolCallNames(executed))
-	assert.Equal(t, c.answer+lookupPlaces[lookupLibrary].notice+content, streamed)
+	assert.Equal(t, c.answer+lookupPlaces[claims.InLibrary].notice+content, streamed)
 	require.Len(t, mock.Requests, 3)
 	assert.Equal(t, "required", mock.Requests[1].ToolChoice)
 }

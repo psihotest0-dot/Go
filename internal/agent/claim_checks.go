@@ -9,6 +9,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/metrics"
 )
 
@@ -57,7 +58,7 @@ var answerChecks = []answerCheck{
 		name: "claim", fileTools: true, op: "claim", result: "corrected",
 		logMsg: "the answer claims a change of the files that did not happen; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
-			return unbackedFileClaim(f.content, f.turn.writeBacked(f.content), f.userNamedFile && len(f.executed) == 0)
+			return claims.FileChange(f.content, f.turn.writeBacked(f.content), f.userNamedFile && len(f.executed) == 0)
 		},
 	},
 	{
@@ -66,8 +67,8 @@ var answerChecks = []answerCheck{
 		logMsg: "the answer promises work for later and no tool was called; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
 			// While the server walks a task of the conversation, work does go on (task_run.go).
-			if len(f.executed) == 0 && (promisesWork(f.content) || promisesFile(f.content)) && !f.turn.taskRunningNow() {
-				return stallCorrection
+			if len(f.executed) == 0 && (claims.PromisesWork(f.content) || claims.PromisesFile(f.content)) && !f.turn.taskRunningNow() {
+				return claims.StallCorrection
 			}
 			return ""
 		},
@@ -89,14 +90,14 @@ var answerChecks = []answerCheck{
 			if strings.TrimSpace(words) == "" {
 				words = f.content
 			}
-			if !promisesWork(words) && !promisesFile(words) && !claimsBackgroundWork(words) {
+			if !claims.PromisesWork(words) && !claims.PromisesFile(words) && !claims.BackgroundWork(words) {
 				return ""
 			}
 			// The library may be processed for hours: only words about it are let be then.
-			if backgroundObject.MatchString(words) && o.libraryBusy(ctx) {
+			if claims.AboutTheLibrary(words) && o.libraryBusy(ctx) {
 				return ""
 			}
-			return backgroundCorrection
+			return claims.BackgroundCorrection
 		},
 	},
 	{
@@ -105,8 +106,8 @@ var answerChecks = []answerCheck{
 		name: "ignored", fileTools: true, op: "stall", result: "corrected",
 		logMsg: "the message asked for a file change and the answer did nothing about it; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
-			if len(f.executed) == 0 && !asksForStatus(f.userMessage) && asksToWrite(f.userMessage) && leavesTheWork(f.content) {
-				return writeCorrection
+			if len(f.executed) == 0 && !asksForStatus(f.userMessage) && asksToWrite(f.userMessage) && claims.LeavesTheWork(f.content) {
+				return claims.WriteCorrection
 			}
 			return ""
 		},
@@ -117,7 +118,7 @@ var answerChecks = []answerCheck{
 		logMsg: "the answer to a question about the work says it is done and no file was changed; a correction is added",
 		note: func(ctx context.Context, o *Orchestrator, f answerFacts) string {
 			if o.statusClaimUnbacked(ctx, f.turn, f.userMessage, f.content, len(f.executed) > 0) {
-				return statusCorrection
+				return claims.StatusCorrection
 			}
 			return ""
 		},
@@ -127,8 +128,8 @@ var answerChecks = []answerCheck{
 		name: "remove_claim", op: "remove_claim", result: "corrected",
 		logMsg: "the answer says it removes something and no tool removes anything; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
-			if asksToRemoveIt(f.userMessage) && claimsToRemove(f.content) {
-				return removeClaimCorrection
+			if asksToRemoveIt(f.userMessage) && claims.ToRemove(f.content) {
+				return claims.RemoveCorrection
 			}
 			return ""
 		},
@@ -142,10 +143,10 @@ var answerChecks = []answerCheck{
 			if len(f.executed) == 0 {
 				switch lookupClaim(f.content, f.userMessage) {
 				case "":
-				case lookupAdd:
-					return addCorrection
+				case claims.IntoLibrary:
+					return claims.AddCorrection
 				default:
-					return lookupCorrection
+					return claims.LookupCorrection
 				}
 			}
 			return ""
@@ -158,29 +159,29 @@ var answerChecks = []answerCheck{
 		logMsg: "the answer says it remembered something and nothing was saved; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
 			if unbackedMemoryClaim(f.content, f.userMessage, f.executed) {
-				return memoryClaimCorrection
+				return claims.MemoryCorrection
 			}
 			return ""
 		},
 	},
 	{
 		// "Записах в базата", "ще те напомня седмица преди": the model keeps no bill and sets no
-		// reminder, the code does (claim_bill.go).
+		// reminder, the code does (claims/bill.go).
 		name: "bill_claim", op: "bill_claim", result: "corrected",
 		logMsg: "the answer says a bill or a reminder was kept, and the model keeps neither; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
-			if claimsABillOrReminder(f.content, len(f.executed) > 0) {
-				return billClaimCorrection
+			if claims.BillOrReminder(f.content, len(f.executed) > 0) {
+				return claims.BillCorrection
 			}
 			return ""
 		},
 	},
 	{
-		// "Днес е неделя" on a Saturday (claim_weekday.go).
+		// "Днес е неделя" on a Saturday (claims/weekday.go).
 		name: "weekday", op: "weekday", result: "corrected",
 		logMsg: "the answer names another day of the week as today; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
-			return wrongWeekday(f.content, time.Now())
+			return claims.WrongWeekday(f.content, time.Now())
 		},
 	},
 	{

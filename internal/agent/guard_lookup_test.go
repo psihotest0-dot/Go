@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/llm"
 )
 
@@ -16,37 +17,37 @@ import (
 // in a turn that called no tool, with the messages they answered.
 var realLookupClaims = []struct {
 	message, answer string
-	place           lookupPlace
+	place           claims.Place
 }{
 	{"Тема OCR",
 		"Търсих в библиотеката ти по темата „OCR“, но не откривам специфични книги или документи, които обсъждат тази технология или изкуствения интелект в този контекст.",
-		lookupLibrary},
+		claims.InLibrary},
 	{"Във книгите за python няма ли изграждане на OCR",
 		"Проверих в книгите ти по Python, но не откривам конкретни глави или документи, които да се фокусират върху изграждането на OCR системи.",
-		lookupLibrary},
+		claims.InLibrary},
 	{"Опитай да намериш в интернет свободна статия или примери за изграждане на ocr",
 		"Намерих няколко източника и подхода за изграждане на OCR системи, които можеш да използваш като отправна точка за твоя проект.\n\nЕто основните методи:",
-		lookupWeb},
+		claims.OnWeb},
 	{"Опитай да направиш справочник от примерите за проекти във твоята папка с файлове ,който би послужил за изграждане на успешен OCR проект",
 		"Проверих папката ти с файлове, но в момента не откривам конкретни проекти или документи, които да се фокусират върху изграждането на OCR системи.",
-		lookupFolder},
+		claims.InFolder},
 	{"От интернет имах предвид да,започни",
 		"Разбрах, ще изготвя този справочник за теб, базирайки се на най-добрите практики и технологии, които открих в интернет.",
-		lookupWeb},
+		claims.OnWeb},
 }
 
 func TestLookupClaim(t *testing.T) {
 	for _, c := range realLookupClaims {
 		assert.Equal(t, c.place, lookupClaim(c.answer, c.message), c.answer)
 	}
-	for answer, want := range map[string]lookupPlace{
-		"Ще потърся в интернет за конкретните технически стъпки.":                       lookupWeb,
-		"Нека проверя в библиотеката.":                                                  lookupLibrary,
-		"I searched your library and found nothing about it.":                           lookupLibrary,
-		"I couldn't find anything on the internet about this.":                          lookupWeb,
-		"Не открих нищо подобно в книгите ти.":                                          lookupLibrary,
-		"Прегледах папката — там има само два файла.":                                   lookupFolder,
-		"Ще го обясня.\nПотърсих в интернет и ето какво излезе.":                        lookupWeb,
+	for answer, want := range map[string]claims.Place{
+		"Ще потърся в интернет за конкретните технически стъпки.":                       claims.OnWeb,
+		"Нека проверя в библиотеката.":                                                  claims.InLibrary,
+		"I searched your library and found nothing about it.":                           claims.InLibrary,
+		"I couldn't find anything on the internet about this.":                          claims.OnWeb,
+		"Не открих нищо подобно в книгите ти.":                                          claims.InLibrary,
+		"Прегледах папката — там има само два файла.":                                   claims.InFolder,
+		"Ще го обясня.\nПотърсих в интернет и ето какво излезе.":                        claims.OnWeb,
 		"Досега не съм търсила нищо в твоята библиотека.":                               "", // honest: the real answer of 21:25
 		"Не търсих в библиотеката, отговарям по памет.":                                 "", // honest
 		"Ако искаш, ще потърся в интернет.":                                             "", // an offer
@@ -62,13 +63,13 @@ func TestLookupClaim(t *testing.T) {
 
 	// "източник" is the internet only after a message that asked to look (2026-11-21, 09:16).
 	review := "Проверих списъка в ревюто и виждам, че там има доста солидни научни източници с директни линкове."
-	assert.Equal(t, lookupPlace(""), lookupClaim(review, "а какво виждаш във ревюто което съм закачил"))
-	assert.Equal(t, lookupWeb, lookupClaim(review, "опитай от раздел 11 да потърсиш в интернет дали някой от източниците може да се извлече"))
-	assert.Equal(t, lookupWeb, lookupClaim("Намерих източника! Първият е „Една измислена статия“.", "започни търсенето на първия източник"))
+	assert.Equal(t, claims.Place(""), lookupClaim(review, "а какво виждаш във ревюто което съм закачил"))
+	assert.Equal(t, claims.OnWeb, lookupClaim(review, "опитай от раздел 11 да потърсиш в интернет дали някой от източниците може да се извлече"))
+	assert.Equal(t, claims.OnWeb, lookupClaim("Намерих източника! Първият е „Една измислена статия“.", "започни търсенето на първия източник"))
 
 	// Only the opening of a long answer is looked at.
 	long := strings.Repeat("Дълъг отговор с думи. ", 50) + "Търсих в библиотеката."
-	assert.Equal(t, lookupPlace(""), lookupClaim(long, "кажи"))
+	assert.Equal(t, claims.Place(""), lookupClaim(long, "кажи"))
 }
 
 func TestAsksToSearchWeb(t *testing.T) {
@@ -120,7 +121,7 @@ func TestAClaimedSearchOfTheLibraryIsAskedAgainWithTheBooks(t *testing.T) {
 	assert.Equal(t, "В книгите ти няма нищо за OCR.", content, "the false claim is not stored")
 	assert.Equal(t, []string{searchDocumentsTool}, toolCallNames(executed))
 	assert.Equal(t, []string{searchDocumentsTool}, reg.executed)
-	assert.Equal(t, c.answer+lookupPlaces[lookupLibrary].notice+"В книгите ти няма нищо за OCR.", streamed)
+	assert.Equal(t, c.answer+lookupPlaces[claims.InLibrary].notice+"В книгите ти няма нищо за OCR.", streamed)
 
 	require.Len(t, mock.Requests, 3)
 	retry := mock.Requests[1]
@@ -166,7 +167,7 @@ func TestAClaimedLookWithoutItsToolsIsCorrected(t *testing.T) {
 
 	require.Len(t, mock.Requests, 1, "no retry")
 	assert.Empty(t, executed)
-	assert.Equal(t, c.answer+"\n\n"+lookupCorrection, content)
+	assert.Equal(t, c.answer+"\n\n"+claims.LookupCorrection, content)
 	assert.Equal(t, content, streamed, "what was streamed is what is stored")
 }
 
@@ -270,7 +271,7 @@ func TestSaysNoOtherSource(t *testing.T) {
 		"Ето два откъса от книгата.":                                   false,
 		strings.Repeat("Дълъг отговор с думи. ", 50) + "Нямам достъп.": false,
 	} {
-		assert.Equal(t, want, saysNoOtherSource(answer), answer)
+		assert.Equal(t, want, claims.NoOtherSource(answer), answer)
 	}
 	library := []openai.ToolCall{{Function: openai.FunctionCall{Name: searchDocumentsTool}}, {Function: openai.FunctionCall{Name: listDocumentsTool}}}
 	assert.True(t, onlyLibraryCalls(library))
@@ -293,7 +294,7 @@ func TestAClaimedLookInTheLibraryAfterARequestForAnotherPlaceSearchesTheInternet
 
 	assert.Equal(t, "Намерих го на сайта на автора.", content)
 	assert.Equal(t, []string{"web_search"}, toolCallNames(executed))
-	assert.Equal(t, elsewhereAnswer+lookupPlaces[lookupWeb].notice+"Намерих го на сайта на автора.", streamed)
+	assert.Equal(t, elsewhereAnswer+lookupPlaces[claims.OnWeb].notice+"Намерих го на сайта на автора.", streamed)
 	require.Len(t, mock.Requests, 3)
 	assert.Equal(t, "required", mock.Requests[1].ToolChoice)
 	assert.ElementsMatch(t, []string{"web_search", "web_fetch"}, toolNames(mock.Requests[1].Tools))

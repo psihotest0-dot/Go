@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/api"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/taskrun"
@@ -45,7 +46,7 @@ var (
 // for a file, says nothing of the added documents, and names the links or holds them.
 func linkTaskKind(message string) (kind string, named bool) {
 	bare := strings.TrimSpace(urlPattern.ReplaceAllString(message, " "))
-	if !asksForManySteps(bare) || !(fileMention.MatchString(bare) || asksToSave(bare)) || addedWord.MatchString(bare) {
+	if !asksForManySteps(bare) || !(claims.MentionsFile(bare) || asksToSave(bare)) || addedWord.MatchString(bare) {
 		return "", false
 	}
 	if !linkTaskNoun.MatchString(bare) && !pageLink.MatchString(message) {

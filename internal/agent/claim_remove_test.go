@@ -2,13 +2,13 @@ package agent
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/llm"
 )
 
@@ -23,29 +23,8 @@ func TestTheWordsThatAskToRemoveIt(t *testing.T) {
 	// The note does not make the message one about a file.
 	noted := "махни го\n\n" + removeNothingNote
 	assert.False(t, asksToRemoveFile(noted))
-	assert.False(t, fileMention.MatchString(noted))
+	assert.False(t, claims.MentionsFile(noted))
 	assert.Equal(t, "махни го", withoutClosingNote(noted))
-}
-
-func TestAClaimToRemove(t *testing.T) {
-	for _, a := range []string{
-		"Разбрах те, изтривам го веднага.",
-		"Разбрах те, махам го веднага. И поне да не те разсейва.",
-		"Готово, изтрих го.",
-		"Кажи ми кой е и веднага ще го изтрия.",
-		"Махнах го.",
-	} {
-		assert.True(t, claimsToRemove(a), a)
-	}
-	for _, a := range []string{
-		"Нямам инструмент, който трие — не го изтрих. Какво имаш предвид?",
-		"Искаш ли да го изтрия?",
-		"Кажи ми само какво точно искаш да махна.",
-		"Не мога да изтрия нищо, но мога да напиша текста отново.",
-		"Махнах го. " + strings.Repeat("Ето текста отново, без него. ", 20),
-	} {
-		assert.False(t, claimsToRemove(a), a)
-	}
 }
 
 // "Махни го" with no event noted: the model is told it removes nothing, and its "изтривам го" gets
@@ -57,7 +36,7 @@ func TestMahniGoWithNothingToRemove(t *testing.T) {
 	turn, err := o.ProcessChatTurn(context.Background(), e.userID, ChatRequest{SessionID: "tg-1", Content: "махни го"})
 	require.NoError(t, err)
 	assert.Contains(t, turn.Answer, "Разбрах те, изтривам го веднага.")
-	assert.Contains(t, turn.Answer, removeClaimCorrection)
+	assert.Contains(t, turn.Answer, claims.RemoveCorrection)
 	assert.Contains(t, lastPersonMessage(model.Requests[0]), removeNothingNote)
 
 	var stored string

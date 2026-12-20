@@ -10,6 +10,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/metrics"
 )
 
@@ -34,12 +35,6 @@ const (
 	removalNote = "[Note for the assistant, not written by the user: you have no tool that deletes, renames or moves a file, and nothing was changed. " +
 		"Say so plainly, in the user's language, and do not claim you did it. The user can delete the notes you saved in the tab «Файлове на Лили» (the bin icon) and the books in the tab «Файлове».]"
 
-	// removalCorrection and writeCorrection go under an answer that claims what did not happen.
-	removalCorrection = "⚠️ Поправка: нямам инструмент за изтриване или преименуване на файлове и нищо не е изтрито. " +
-		"Можеш да го направиш сам от таба „Файлове на Лили“ (кошчето)."
-	writeCorrection = "⚠️ Поправка: в това съобщение нищо не е записано и не е добавено във файл — не е извикан инструмент за файлове. " +
-		"Кажи ми пак какво да направя."
-
 	// retryNote is added to the message of the user, for the model only, when its answer
 	// claimed a write that no tool made and the turn is asked again (retryUnbacked).
 	retryNote = "[Note for the assistant, not written by the user: your first answer to this message said that a file was written, " +
@@ -57,13 +52,6 @@ const (
 		"Do what the user asked now with the file tools (append_file adds to a file that exists, write_file makes a new one; " +
 		"list_files shows what is there), then say in one or two sentences what the tools did.]"
 	stallNotice = "\n\n⚠️ Обещах го, но нищо не беше направено — правя го сега.\n\n"
-	// stallCorrection goes under an answer that still promises work for later or says it
-	// is going on, after no tool was called. Nothing happens between two messages.
-	stallCorrection = "⚠️ Поправка: не работя на заден план — нищо не се прави между съобщенията ми и в този отговор не е направено нищо. " +
-		"Кажи ми какво да направя и го правя в самия отговор."
-	// maxStallAnswerRunes: a long answer has done its work in words; a stray phrase in it is
-	// not a promise.
-	maxStallAnswerRunes = 1500
 
 	maxRemovalQuestionRunes = 400
 )
@@ -75,49 +63,11 @@ var (
 	// removalObject: a file, a folder, a note, or a name with an extension of the file tools.
 	removalObject = regexp.MustCompile(`(?i)(?:файл|папк|бележк|\.(?:txt|md|csv|json|ya?ml|log)(?:[^\p{L}]|$)|(?:^|[^\p{L}])(?:files?|folder|notes?)(?:[^\p{L}]|$))`)
 
-	// removalClaim: the assistant says it deleted, removed or renamed something.
-	removalClaim = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:изтрих|премахнах|преименувах|унищожих|deleted|removed)(?:[^\p{L}]|$)`)
-	// writeClaim: it says it wrote or added something.
-	// "създадох" and the rest were added on 2026-11-20: asked to "create the file first",
-	// the model answered "Създадох файла …" with no call in 8 of 8 replays of the real chat.
-	// Such a word counts only in an answer about a file (unbackedFileClaim).
-	writeClaim = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:записах|запазих|съхраних|добавих|прехвърлих|създадох|направих|подготвих|изготвих|пренаписах|презаписах|обнових|замених|замянах|saved|wrote|created)(?:[^\p{L}]|$)`)
 	// appendVerb: the message asks to add to something ("добави", "допиши", "append", "add");
 	// createVerb: it says it is a new file. See asksToAppend.
 	appendVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:добав|допиш|дописв|допълн|прибав|append|add(?:[^\p{L}]|$))`)
 	createVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:създа|нов\p{L}*\s+файл|new\s+file|create|make\s+a\s+file)`)
-	// fileMention: the sentence is about a file.
-	fileMention = regexp.MustCompile(`(?i)(?:файл|папк|\.(?:txt|md|csv|json|ya?ml|log)(?:[^\p{L}]|$)|(?:^|[^\p{L}])(?:file|folder)(?:[^\p{L}]|$))`)
 
-	// workInProgress: the assistant says that it is working on something now, or that it
-	// will tell when it is done. No tool was called, so nothing is going on: nothing runs
-	// between two messages. First person only - "в процес на" alone is also how a text says
-	// that a city is being rebuilt.
-	workInProgress = regexp.MustCompile(`(?i)(?:` +
-		`(?:съм|сме)\s+в\s+процес\s+на|` +
-		`в\s+момента\s+(?:работя|обработвам|пиша|пренаписвам|извличам|преобразувам|записвам|подготвям|изготвям)|` +
-		`(?:още|все\s+още)\s+(?:обработвам|пиша|пренаписвам|извличам|преобразувам|записвам|подготвям)|` +
-		`(?:щом|когато|след\s+като)\s+(?:завърша|приключа|свърша|довърша)|` +
-		`i['’]m\s+(?:currently\s+)?(?:working\s+on|processing|in\s+the\s+process)|` +
-		`(?:when|once|as\s+soon\s+as)\s+i(?:['’]m|\s+am|\s+have)?\s+(?:done|finished)|` +
-		`i['’]ll\s+let\s+you\s+know\s+(?:when|once|as)` +
-		`)`)
-	// workReady: "щом са готови" - work said to end later; whose it is the sentence tells (waitsForHim).
-	workReady = regexp.MustCompile(`(?i)(?:щом|когато|след\s+като)\s+(?:е|са|бъде|бъдат)\s+готов\p{L}*`)
-	// waitsForHim: she waits for him - "Когато са готови, просто ми кажи", "Ще изчакам да ми кажеш,
-	// когато са готови за анализ" (the owner's Flet, 2026-11-30, 20:22 and 21:07: his files were being
-	// uploaded, and both answers got "не работя на заден план" for nothing).
-	waitsForHim = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:из|по)?чакам|кажи|кажеш|пишеш|напишеш|съобщиш|let\s+me\s+know|tell\s+me)(?:[^\p{L}]|$)`)
-	// workStartsNow: "ще започна веднага", "започвам сега" - a promise to start. After the
-	// answer is over it is a promise of work no one does, but "ще го запиша веднага щом ми
-	// кажеш името" is a condition and not one (promisesWork looks at what follows).
-	workStartsNow = regexp.MustCompile(`(?i)(?:` +
-		`ще\s+(?:започна|го\s+направя|го\s+запиша|го\s+запазя|се\s+заема|продължа|пренапиша|запиша)\s+(?:веднага|сега|незабавно)|` +
-		`започвам\s+(?:веднага|сега|незабавно)|` +
-		`i['’]ll\s+(?:start|begin|do\s+it|get\s+started)\s+(?:right\s+away|now|immediately)` +
-		`)`)
-	// afterCondition: what follows "веднага" when it is the start of a condition.
-	afterCondition = regexp.MustCompile(`(?i)^\s+(?:щом|след|като|когато|ако|as\s+soon|once|when|after)`)
 	// statusQuestion: the message asks how far the work is ("успя ли?"). Asking the turn
 	// again with the file tools would not answer it; the answer must be honest.
 	statusQuestion = regexp.MustCompile(`(?i)(?:успя\s+ли|успяла\s+ли|успя\p{L}*\s+ли|готов\p{L}*\s+ли|готово\s+ли|свърши\s+ли|приключи\s+ли|как\s+върви|докъде\s+(?:стигна|си|сме)|` +
@@ -130,11 +80,6 @@ var (
 	// (2026-11-15, 19:42), "запазих го в телефона", "имам запазен час" (2026-12-05) (P134). "записах"
 	// and "записан" are not here: saveVerb never takes them ("запис", not "запиш").
 	ownSaveWord = regexp.MustCompile(`(?i)^(?:запиша|запазя|съхраня|допиша|запазих|съхраних|запазен\p{L}*|съхранен\p{L}*)$`)
-	// refusal: the assistant says it cannot, or has nothing to do it with.
-	refusal = regexp.MustCompile(`(?i)(?:не\s+мога|нямам|не\s+разполагам|не\s+е\s+възможно|не\s+съм\s+в\s+състояние|i\s+can['’]?t|cannot|i\s+don['’]?t\s+have|unable\s+to)`)
-	// asksTheUser: the answer asks for what it needs ("кажи ми името на файла") without a
-	// question mark.
-	asksTheUser = regexp.MustCompile(`(?i)(?:кажи\s+ми|кажете\s+ми|дай\s+ми|уточни|посочи|избери|изпрати\s+ми|прати\s+ми|напиши\s+ми|tell\s+me|let\s+me\s+know|please\s+(?:specify|provide|send))`)
 )
 
 // asksToRemoveFile tells whether a message asks to delete, rename or move a file. A plain
@@ -151,59 +96,6 @@ func asksToRemoveFile(message string) bool {
 // filter: when the message also speaks of creating or of a new file it is not one.
 func asksToAppend(message string) bool {
 	return appendVerb.MatchString(message) && !createVerb.MatchString(message)
-}
-
-// promisesWork tells whether an answer promises work for later or says that it is going
-// on - "Ще започна веднага да пренаписвам файла… Когато завърша, ще ти кажа.", "В момента
-// съм в процес на преобразуване" (the real answers of 2026-11-20, 19:01 and 19:06) - and
-// is not an answer that asks the user something it needs. Meant to be called for an answer
-// after which no tool was called: then nothing is going on, and nothing will. A plain
-// filter: a false alarm costs one more request to the model, or a line under the answer.
-func promisesWork(answer string) bool {
-	answer = strings.TrimSpace(answer)
-	if answer == "" || utf8.RuneCountInString(answer) > maxStallAnswerRunes {
-		return false
-	}
-	if workInProgress.MatchString(answer) {
-		return true
-	}
-	for _, sentence := range sentenceEnd.Split(answer, -1) {
-		if workReady.MatchString(sentence) && !waitsForHim.MatchString(sentence) {
-			return true
-		}
-	}
-	// "Ще започна веднага. Искаш ли да продължа?" hands the turn back to the user.
-	if strings.HasSuffix(answer, "?") {
-		return false
-	}
-	for _, at := range workStartsNow.FindAllStringIndex(answer, -1) {
-		if !afterCondition.MatchString(answer[at[1]:]) {
-			return true
-		}
-	}
-	return false
-}
-
-// fileWillVerb: "ще създам", "ще го запиша", "ще изготвя" - a file promised for later.
-var fileWillVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+(?:(?:го|я|ги|ти|те)\s+)?(?:създам|запиша|запазя|изготвя|подготвя|направя|напиша|съставя|сложа|добавя|допиша|оформя)(?:[^\p{L}]|$)`)
-
-// promisesFile tells whether an answer promises a file for later: "Ще създам този файл в папката ти
-// като `OCR_Project_Guide.md`…" (the owner's Telegram, 2026-11-24, 21:35) closed an outline of the
-// file in the chat, and no tool was called; promisesWork wants "веднага" or "в момента" and missed
-// it. The verb and the file are in one sentence, which is not a condition or a question, and the
-// answer does not hand the turn back with a question. Meant for an answer after which no tool was
-// called. A plain filter: a false alarm costs one more request to the model, with the file tools.
-func promisesFile(answer string) bool {
-	answer = strings.TrimSpace(answer)
-	if answer == "" || strings.HasSuffix(answer, "?") {
-		return false
-	}
-	for _, sentence := range sentenceEnd.Split(answer, -1) {
-		if fileWillVerb.MatchString(sentence) && fileMention.MatchString(sentence) && !lookupCondition.MatchString(sentence) {
-			return true
-		}
-	}
-	return false
 }
 
 // asksForStatus tells whether a message asks how far some work is.
@@ -223,44 +115,7 @@ func asksToSave(message string) bool {
 // asksToWrite tells whether a message asks for a change of a file: to keep something, or to
 // add to or make a file it names.
 func asksToWrite(message string) bool {
-	return asksToSave(message) || (fileMention.MatchString(message) && (appendVerb.MatchString(message) || createVerb.MatchString(message)))
-}
-
-// leavesTheWork tells whether an answer to a request to write, given after no tool was
-// called, does neither of the honest things: asks the user for what it needs, or says it
-// cannot. What is left is talk about what the assistant will do. The real answers of
-// 2026-11-20, 8 replays of one turn (one with a call): "ще презапиша файла…", "ще започна
-// работа по … веднага", "ще обновя файла…", "мога да започна с първия блок веднага" - six
-// wordings of one promise, so the promise itself is not looked for, its absence of a
-// question is.
-func leavesTheWork(answer string) bool {
-	answer = strings.TrimSpace(answer)
-	if answer == "" || utf8.RuneCountInString(answer) > maxStallAnswerRunes {
-		return false
-	}
-	return !strings.Contains(answer, "?") && !refusal.MatchString(answer) && !asksTheUser.MatchString(answer)
-}
-
-// unbackedFileClaim returns the correction to show under an answer that says a file was
-// written, added to or removed when it was not, or "" when there is nothing to correct.
-// wrote tells that a file tool wrote or added something in this turn. A removal is never
-// backed: no tool does it.
-//
-// The answer is about a file when it names one, or when askedAboutFile: the message named
-// a file and the turn called no tool at all. "Записах го веднага." to "добави във същия
-// файл …" names nothing (1 of 4 in the acceptance run of P52, 2026-11-16), and without a
-// tool call it cannot be a memory the model saved either.
-func unbackedFileClaim(answer string, wrote, askedAboutFile bool) string {
-	if !askedAboutFile && !fileMention.MatchString(answer) {
-		return ""
-	}
-	switch {
-	case removalClaim.MatchString(answer):
-		return removalCorrection
-	case !wrote && writeClaim.MatchString(answer):
-		return writeCorrection
-	}
-	return ""
+	return asksToSave(message) || (claims.MentionsFile(message) && (appendVerb.MatchString(message) || createVerb.MatchString(message)))
 }
 
 // hasFileGroup tells whether the file tools are on offer in this orchestrator.
@@ -317,7 +172,7 @@ func (o *Orchestrator) generateGuarded(
 	userMessage := lastUserContent(finalMessages)
 	note := o.checkAnswer(ctx, answerFacts{
 		content: content, executed: executed, turn: turnFrom(ctx),
-		userMessage: userMessage, userNamedFile: fileMention.MatchString(userMessage),
+		userMessage: userMessage, userNamedFile: claims.MentionsFile(userMessage),
 	})
 	// The model was told which links were refused, and in the real runs it wrote that all of
 	// them were added over a link it had changed (plan item P53): the line is not left to it.
@@ -367,19 +222,19 @@ func (o *Orchestrator) generateChecked(
 	}
 	turn := turnFrom(ctx)
 	userMessage := lastUserContent(finalMessages)
-	userNamedFile := fileMention.MatchString(userMessage)
+	userNamedFile := claims.MentionsFile(userMessage)
 	// stalled: the answer promises work for later or says it is going on, and no tool of
 	// any kind was called in the turn. ignored: the message asked for a change of a file, no
-	// tool of any kind was called, and the answer neither asks nor refuses (leavesTheWork).
-	stalled := len(executed) == 0 && (promisesWork(content) || promisesFile(content))
-	ignored := len(executed) == 0 && !asksForStatus(userMessage) && asksToWrite(userMessage) && leavesTheWork(content)
+	// tool of any kind was called, and the answer neither asks nor refuses (claims.LeavesTheWork).
+	stalled := len(executed) == 0 && (claims.PromisesWork(content) || claims.PromisesFile(content))
+	ignored := len(executed) == 0 && !asksForStatus(userMessage) && asksToWrite(userMessage) && claims.LeavesTheWork(content)
 
 	var retry *fileRetry
 	switch {
-	case unbackedFileClaim(content, turn.writeBacked(content), userNamedFile && len(executed) == 0) == writeCorrection && !usedFileTools(executed):
+	case claims.FileChange(content, turn.writeBacked(content), userNamedFile && len(executed) == 0) == claims.WriteCorrection && !usedFileTools(executed):
 		retry = &writeRetry
 	case ignored, stalled && !asksForStatus(userMessage) &&
-		(userNamedFile || fileMention.MatchString(content) || asksToSave(userMessage)):
+		(userNamedFile || claims.MentionsFile(content) || asksToSave(userMessage)):
 		retry = &stallRetry
 	}
 	if retry == nil {

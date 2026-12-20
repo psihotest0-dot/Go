@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/api"
 	"go-monolith/internal/reminders"
 	"go-monolith/internal/textutil"
@@ -117,7 +118,7 @@ func asksForReminderAt(message string, now time.Time, loc *time.Location) bool {
 	}
 	// "напомняне" or a birthday asks for a reminder only with a day or an hour, and not in a
 	// request about a file ("запиши в бележки.md: напомняне за тока").
-	if (reminderWords.MatchString(message) || eventWords.MatchString(message)) && !fileMention.MatchString(message) {
+	if (reminderWords.MatchString(message) || eventWords.MatchString(message)) && !claims.MentionsFile(message) {
 		r := reminders.Read(message, now, loc)
 		return r.Day != nil || r.FromNow > 0 || (r.Minute != nil && reminderWords.MatchString(message))
 	}
@@ -489,7 +490,7 @@ const attachedTextMaxRunes = 2000
 // attachedTextToRemind is the text read from an upload, when the message asks to make a reminder of
 // "it" and the last answer is the code's, which attached that text; ok is false otherwise.
 func (o *Orchestrator) attachedTextToRemind(ctx context.Context, userID uuid.UUID, session, message string, history []openai.ChatCompletionMessage, now time.Time) (string, bool) {
-	if o.attachments == nil || utf8.RuneCountInString(message) > correctionMaxRunes || !remindOfItWords.MatchString(message) || fileMention.MatchString(message) {
+	if o.attachments == nil || utf8.RuneCountInString(message) > correctionMaxRunes || !remindOfItWords.MatchString(message) || claims.MentionsFile(message) {
 		return "", false
 	}
 	if r := reminders.Read(message, now, reminders.Location()); r.Day != nil || r.FromNow > 0 {

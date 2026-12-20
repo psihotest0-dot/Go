@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/api"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/userfiles"
@@ -124,7 +125,7 @@ func TestASuccessClaimToAStatusQuestionWithNoChangedFileIsCorrected(t *testing.T
 
 		content, mock := askStatus(t, reg, answer, "успя ли ?")
 
-		assert.Equal(t, answer+"\n\n"+statusCorrection, content, answer)
+		assert.Equal(t, answer+"\n\n"+claims.StatusCorrection, content, answer)
 		assert.Len(t, mock.Requests, 1, "no retry: there is nothing to retry")
 		assert.Equal(t, 1, reg.asked)
 	}
@@ -154,8 +155,8 @@ func TestAnAnswerThatIsNotAClaimOfSuccessIsLeftAlone(t *testing.T) {
 // "В процес на" is the promise, not the claim: its own correction.
 func TestAPromiseToAStatusQuestionKeepsItsOwnCorrection(t *testing.T) {
 	content, _ := askStatus(t, &statusRegistry{changed: false}, "В момента съм в процес на преобразуване на файла.", "успя ли ?")
-	assert.Contains(t, content, stallCorrection)
-	assert.NotContains(t, content, statusCorrection)
+	assert.Contains(t, content, claims.StallCorrection)
+	assert.NotContains(t, content, claims.StatusCorrection)
 }
 
 func TestAStatusQuestionAboutNoFileIsNotChecked(t *testing.T) {
@@ -227,7 +228,7 @@ func TestARefusalFollowedByAClaimIsStillCheckedAgainstTheFolder(t *testing.T) {
 		"Нямам достъп до целия текст, но започнах файла с каквото знам.",
 	} {
 		content, _ := askStatus(t, &statusRegistry{changed: false}, answer, "успя ли ?")
-		assert.Equal(t, answer+"\n\n"+statusCorrection, content, answer)
+		assert.Equal(t, answer+"\n\n"+claims.StatusCorrection, content, answer)
 	}
 
 	// the same refusals without a claim are left alone
@@ -240,11 +241,3 @@ func TestARefusalFollowedByAClaimIsStillCheckedAgainstTheFolder(t *testing.T) {
 	}
 }
 
-func TestDoneVerb(t *testing.T) {
-	for _, s := range []string{"успях", "Преструктурирах файла", "аз обнових го", "направих го.", "започнах да чета"} {
-		assert.True(t, doneVerb.MatchString(s), s)
-	}
-	for _, s := range []string{"не мога", "ще го направя", "файлът е готов", "то е", "ах!", "мях"} {
-		assert.False(t, doneVerb.MatchString(s), s)
-	}
-}

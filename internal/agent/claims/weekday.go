@@ -1,4 +1,4 @@
-package agent
+package claims
 
 import (
 	"fmt"
@@ -25,9 +25,9 @@ var weekdayOfWord = map[string]time.Weekday{
 	"friday": time.Friday, "saturday": time.Saturday, "sunday": time.Sunday,
 }
 
-// wrongWeekday is the line under an answer that says today is another day of the week than it is at
+// WrongWeekday is the line under an answer that says today is another day of the week than it is at
 // now on the person's clock, "" when it says none or the right one.
-func wrongWeekday(answer string, now time.Time) string {
+func WrongWeekday(answer string, now time.Time) string {
 	m := todayIsWords.FindStringSubmatch(answer)
 	if m == nil {
 		return ""

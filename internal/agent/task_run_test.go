@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
@@ -273,7 +274,7 @@ func TestWhileATaskRunsSayingThatWorkGoesOnIsNoStall(t *testing.T) {
 	require.NotNil(t, stall.note)
 	_, turn := withTurn(context.Background(), "s", false)
 	facts := answerFacts{content: "В момента работя по файловете, когато свърша ще ти кажа.", turn: turn}
-	assert.Equal(t, stallCorrection, stall.note(context.Background(), nil, facts), "without a task it is a promise no one keeps")
+	assert.Equal(t, claims.StallCorrection, stall.note(context.Background(), nil, facts), "without a task it is a promise no one keeps")
 	turn.markTaskRunning()
 	assert.Empty(t, stall.note(context.Background(), nil, facts), "with a task of the server it is true")
 }

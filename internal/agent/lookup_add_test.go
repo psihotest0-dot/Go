@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/llm"
 )
 
@@ -21,7 +22,7 @@ func TestAClaimOfAnAddToTheLibrary(t *testing.T) {
 		"Добавих тези източници към библиотеката ти, за да мога да се позова на тях по-нататък.",
 		"Ще ги сваля в библиотеката ти и ще ти кажа как са кръстени.",
 	} {
-		assert.Equal(t, lookupAdd, lookupClaim(answer, sourcesMessage), answer)
+		assert.Equal(t, claims.IntoLibrary, lookupClaim(answer, sourcesMessage), answer)
 	}
 	for _, answer := range []string{
 		"Ако искаш, ще ги добавя в библиотеката ти.",             // an offer with a condition
@@ -30,7 +31,7 @@ func TestAClaimOfAnAddToTheLibrary(t *testing.T) {
 		"Добавих бележка във файла.",                             // no library
 		"Интересни източници за нощния дрейф на акциите.",        // no claim at all
 	} {
-		assert.NotEqual(t, lookupAdd, lookupClaim(answer, sourcesMessage), answer)
+		assert.NotEqual(t, claims.IntoLibrary, lookupClaim(answer, sourcesMessage), answer)
 	}
 }
 
@@ -53,7 +54,7 @@ func TestAClaimedAddIsAskedAgainWithTheLibraryTool(t *testing.T) {
 
 	assert.Equal(t, "Добавих 2603.pdf; чака обработка.", content)
 	assert.Equal(t, []string{addToLibraryTool}, toolCallNames(executed))
-	assert.Equal(t, claim+lookupPlaces[lookupAdd].notice+"Добавих 2603.pdf; чака обработка.", streamed)
+	assert.Equal(t, claim+lookupPlaces[claims.IntoLibrary].notice+"Добавих 2603.pdf; чака обработка.", streamed)
 	require.Len(t, mock.Requests, 3)
 	retry := mock.Requests[1]
 	assert.Equal(t, "required", retry.ToolChoice)
@@ -72,5 +73,5 @@ func TestAClaimedAddWithoutTheToolIsCorrected(t *testing.T) {
 
 	require.Len(t, mock.Requests, 1, "no retry")
 	assert.Empty(t, executed)
-	assert.Equal(t, claim+"\n\n"+addCorrection, content)
+	assert.Equal(t, claim+"\n\n"+claims.AddCorrection, content)
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/api"
 	"go-monolith/internal/jobs"
 	"go-monolith/internal/llm"
@@ -41,7 +42,7 @@ var realBackgroundClaims = []string{
 
 func TestClaimsBackgroundWork(t *testing.T) {
 	for _, a := range realBackgroundClaims {
-		assert.True(t, claimsBackgroundWork(a), a)
+		assert.True(t, claims.BackgroundWork(a), a)
 	}
 	for _, a := range []string{
 		"",
@@ -67,7 +68,7 @@ func TestClaimsBackgroundWork(t *testing.T) {
 		"Тъй като в момента библиотеката ти е празна, няма какво да обработвам още. Ще бъда готова да продължим с нашия нов таск веднага щото се събудиш.",
 		"В момента не работя по библиотеката ти — нищо не се обработва между съобщенията ми.",
 	} {
-		assert.False(t, claimsBackgroundWork(a), a)
+		assert.False(t, claims.BackgroundWork(a), a)
 	}
 }
 
@@ -96,14 +97,14 @@ func TestTheCheckOfWorkSaidToGoOn(t *testing.T) {
 				return files, err
 			})
 	}
-	library := realBackgroundClaims[2] // "кодът работи активно върху библиотеката", no promisesWork in it
+	library := realBackgroundClaims[2] // "кодът работи активно върху библиотеката", no claims.PromisesWork in it
 	process := "В момента обработвам файловете ти. Ще ти кажа как върви."
 
 	// no call: P53 has the promise in its words; the rest is the new check
-	assert.Equal(t, backgroundCorrection, reading(idle, nil).checkAnswer(ctx, answerFacts{content: library, turn: turn, userMessage: "Не, недей"}))
+	assert.Equal(t, claims.BackgroundCorrection, reading(idle, nil).checkAnswer(ctx, answerFacts{content: library, turn: turn, userMessage: "Не, недей"}))
 	// a look and the same words: the retry of 17:07 that called list_files
-	assert.Equal(t, backgroundCorrection, reading(idle, nil).checkAnswer(ctx, answerFacts{content: process, executed: looked, turn: turn, userMessage: "Здравей"}))
-	assert.Equal(t, backgroundCorrection, reading(idle, nil).checkAnswer(ctx, answerFacts{content: realStall, executed: looked, turn: turn, userMessage: "запиши го"}),
+	assert.Equal(t, claims.BackgroundCorrection, reading(idle, nil).checkAnswer(ctx, answerFacts{content: process, executed: looked, turn: turn, userMessage: "Здравей"}))
+	assert.Equal(t, claims.BackgroundCorrection, reading(idle, nil).checkAnswer(ctx, answerFacts{content: realStall, executed: looked, turn: turn, userMessage: "запиши го"}),
 		"a promise of P53 after a look is no more true")
 	// work was done in the turn
 	assert.Empty(t, reading(idle, nil).checkAnswer(ctx, answerFacts{content: process, executed: wrote, turn: turn, userMessage: "Здравей"}))
@@ -111,7 +112,7 @@ func TestTheCheckOfWorkSaidToGoOn(t *testing.T) {
 	assert.Empty(t, reading(busy, nil).checkAnswer(ctx, answerFacts{content: library, turn: turn, userMessage: "Не, недей"}))
 	assert.Empty(t, reading(nil, errors.New("down")).checkAnswer(ctx, answerFacts{content: library, turn: turn, userMessage: "Не, недей"}), "unknown counts as busy")
 	// but a file promised after a look is corrected while the library is busy
-	assert.Equal(t, backgroundCorrection, reading(busy, nil).checkAnswer(ctx, answerFacts{
+	assert.Equal(t, claims.BackgroundCorrection, reading(busy, nil).checkAnswer(ctx, answerFacts{
 		content: "Ще създам този файл в папката ти като `notes.md`.", executed: looked, turn: turn, userMessage: "направи бележки"}))
 	// a task of the conversation is walked by the server
 	running := &turnState{}
@@ -144,7 +145,7 @@ func TestARetryThatOnlyLookedAndStillClaimsTheWorkIsCorrected(t *testing.T) {
 		}
 		return names
 	}())
-	assert.Equal(t, again+"\n\n"+backgroundCorrection, content)
+	assert.Equal(t, again+"\n\n"+claims.BackgroundCorrection, content)
 }
 
 // The live check of 17:40: "Ще започна веднага с изброяването на книгите" was written before the
@@ -165,5 +166,5 @@ func TestOnlyTheWordsAfterTheLastToolsAreChecked(t *testing.T) {
 		return content
 	}
 	assert.NotContains(t, run("Виждам, че библиотеката ти е празна, така че няма какво да обработя."), "⚠️")
-	assert.True(t, strings.HasSuffix(run("В момента обработвам файловете ти. Ще ти кажа как върви."), backgroundCorrection))
+	assert.True(t, strings.HasSuffix(run("В момента обработвам файловете ти. Ще ти кажа как върви."), claims.BackgroundCorrection))
 }

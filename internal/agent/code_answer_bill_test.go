@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
@@ -952,7 +953,7 @@ func TestAClaimedReminderIsCorrected(t *testing.T) {
 	content, _, err := o.generateResponse(context.Background(),
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Една седмица по рано"}}, toolDefinitions(), nil)
 	require.NoError(t, err)
-	assert.Equal(t, claim+"\n\n"+billClaimCorrection, content)
+	assert.Equal(t, claim+"\n\n"+claims.BillCorrection, content)
 
 	for answer, want := range map[string]bool{
 		"Записах в базата, че наемът за квартира се изтегля автоматично.": true,
@@ -979,7 +980,7 @@ func TestAClaimedReminderIsCorrected(t *testing.T) {
 		"Ако искаш, ще променя напомнянето.":                                                                                 false,
 		"Напомнянето е полезно нещо.":                                                                                        false,
 	} {
-		assert.Equal(t, want, claimsABillOrReminder(answer, false), answer)
+		assert.Equal(t, want, claims.BillOrReminder(answer, false), answer)
 	}
 	// Through the turn: "Добавих наема…" with no tool called gets the line.
 	const added = "Добавих наема от 640 евро към списъка ти с активните сметки."
@@ -988,11 +989,11 @@ func TestAClaimedReminderIsCorrected(t *testing.T) {
 	content, _, err = o.generateResponse(context.Background(),
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "да добави я"}}, toolDefinitions(), nil)
 	require.NoError(t, err)
-	assert.Equal(t, added+"\n\n"+billClaimCorrection, content)
+	assert.Equal(t, added+"\n\n"+claims.BillCorrection, content)
 
 	// With a tool called, "добавих … в списъка" may be true of a file.
-	assert.False(t, claimsABillOrReminder("Добавих реда в списъка във файла бележки.md.", true))
-	assert.True(t, claimsABillOrReminder("Записах в базата сметката.", true), "the plain claims count either way")
+	assert.False(t, claims.BillOrReminder("Добавих реда в списъка във файла бележки.md.", true))
+	assert.True(t, claims.BillOrReminder("Записах в базата сметката.", true), "the plain claims count either way")
 }
 
 // 2026-11-25, 17:54-17:55: the request lacked the amount and the next message was "14 евро"; the

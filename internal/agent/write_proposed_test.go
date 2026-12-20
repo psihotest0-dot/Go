@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go-monolith/internal/agent/claims"
 )
 
 // The live check of 2026-11-28: the model read the two files of the folder and called write_file, which
@@ -22,7 +24,7 @@ func TestAWriteLeftForConfirmationIsNoFalseClaim(t *testing.T) {
 	const answer = "Подготвих кратко резюме на двата файла в нов файл „резюмета.md“. Можеш да го потвърдиш, за да го запиша окончателно."
 
 	_, turn := withTurn(context.Background(), "s", false)
-	assert.Equal(t, writeCorrection, claim.note(context.Background(), nil, answerFacts{content: answer, turn: turn}),
+	assert.Equal(t, claims.WriteCorrection, claim.note(context.Background(), nil, answerFacts{content: answer, turn: turn}),
 		"with nothing written and nothing proposed it is a false claim")
 
 	turn.markWriteProposed()

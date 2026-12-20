@@ -7,6 +7,8 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
+
+	"go-monolith/internal/agent/claims"
 )
 
 // extractionAnswer is a long answer that hands over an "extraction" of a source.
@@ -48,11 +50,11 @@ func TestTheFirstCheckThatFindsTheAnswerWrongIsTheOnlyLineUnderIt(t *testing.T) 
 	// A claimed write that is also an "extraction": the claim is the line, not both.
 	answer := extractionAnswer("Записах всичко във файла notes.md.")
 	note := withFiles.checkAnswer(ctx, answerFacts{content: answer, turn: turn, userMessage: "запиши го във файла notes.md", userNamedFile: true})
-	assert.Equal(t, writeCorrection, note)
+	assert.Equal(t, claims.WriteCorrection, note)
 
 	// Without the file tools the checks of the files are not asked; the extraction still is.
 	note = (&Orchestrator{}).checkAnswer(ctx, answerFacts{content: answer, turn: turn, userMessage: "запиши го във файла notes.md", userNamedFile: true})
-	assert.Equal(t, extractionNotice, note)
+	assert.Equal(t, claims.ExtractionNotice, note)
 
 	// An extraction after a tool opened the source is not one.
 	opened := []openai.ToolCall{{Function: openai.FunctionCall{Name: "web_fetch"}}}
@@ -60,7 +62,7 @@ func TestTheFirstCheckThatFindsTheAnswerWrongIsTheOnlyLineUnderIt(t *testing.T) 
 
 	// A promise for later with no tool, with the file tools on.
 	note = withFiles.checkAnswer(ctx, answerFacts{content: "Ще започна веднага да пренаписвам файла. Когато завърша, ще ти кажа.", turn: turn, userMessage: "пренапиши файла"})
-	assert.Equal(t, stallCorrection, note)
+	assert.Equal(t, claims.StallCorrection, note)
 
 	// A plain answer passes them all.
 	assert.Empty(t, withFiles.checkAnswer(ctx, answerFacts{content: "Добре, разбрах те.", turn: turn, userMessage: "как си"}))

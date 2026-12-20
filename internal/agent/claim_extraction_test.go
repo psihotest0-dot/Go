@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/llm"
 )
 
@@ -38,11 +39,11 @@ func TestDeliversExtraction(t *testing.T) {
 		"a heading with the number":  summary(headedOpening, 6),
 		"\"извлекох\" and a list":    summary(doneOpening, 6),
 		"English marks":              summary("Source 2 — **Key points:**", 6),
-		"exactly the minimum lines":  summary(strings.Repeat("Още контекст за обема. ", 30)+"\n\n**Ключови точки:**", minExtractionLines),
+		"exactly the minimum lines":  summary(strings.Repeat("Още контекст за обема. ", 30)+"\n\n**Ключови точки:**", 4), // minExtractionLines of claims/extraction.go
 		"a numbered source heading":  summary("### Източник 2: Друго проучване\nТекст.", 6),
 		"the mark in the middle too": summary("Ето.", 3) + "\n**Основно откритие:** нещо важно\n* още един ред с текст\n" + strings.Repeat("Още текст за обема. ", 60),
 	} {
-		assert.True(t, deliversExtraction(answer), name)
+		assert.True(t, claims.DeliversExtraction(answer), name)
 	}
 }
 
@@ -59,7 +60,7 @@ func TestTalkAboutAnExtractionIsNotOne(t *testing.T) {
 		"a refusal that says why":     "Не мога да запиша цялото проучване: текстът е твърде голям за един отговор и би изискал преписване на огромно количество подробности, които биха затруднили четенето му. " + strings.Repeat("Мога да направя резюме по части. ", 25),
 		"a long list of library docs": summary("В библиотеката ти има няколко източника, свързани с икономика:", 8),
 	} {
-		assert.False(t, deliversExtraction(answer), name)
+		assert.False(t, claims.DeliversExtraction(answer), name)
 	}
 }
 
@@ -80,8 +81,8 @@ func TestUnbackedExtraction(t *testing.T) {
 	fetch := []openai.ToolCall{{Function: openai.FunctionCall{Name: sourceWebFetch}}}
 	search := []openai.ToolCall{{Function: openai.FunctionCall{Name: sourceWebSearch}}}
 
-	assert.Equal(t, extractionNotice, unbackedExtraction(answer, nil, false), "no tool at all")
-	assert.Equal(t, extractionNotice, unbackedExtraction(answer, search, false), "a search is not the paper")
+	assert.Equal(t, claims.ExtractionNotice, unbackedExtraction(answer, nil, false), "no tool at all")
+	assert.Equal(t, claims.ExtractionNotice, unbackedExtraction(answer, search, false), "a search is not the paper")
 	assert.Empty(t, unbackedExtraction(answer, fetch, false), "the page was opened")
 	assert.Empty(t, unbackedExtraction(answer, nil, true), "another correction is already under the answer")
 	assert.Empty(t, unbackedExtraction("Кратък отговор.", nil, false))
@@ -101,7 +102,7 @@ func TestTheNoteGoesUnderAnExtractionNothingOpened(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, executed)
-	assert.Equal(t, answer+"\n\n"+extractionNotice, content)
+	assert.Equal(t, answer+"\n\n"+claims.ExtractionNotice, content)
 	assert.Equal(t, content, streamed.String(), "the client sees the same")
 	assert.Len(t, mock.Requests, 1, "nothing is asked again")
 }
@@ -136,6 +137,6 @@ func TestNoSecondLineUnderAnAnswerThatHasACorrection(t *testing.T) {
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "запиши го във файла source.md"}}, o.turnTools(), nil)
 
 	require.NoError(t, err)
-	assert.NotContains(t, content, extractionNotice)
+	assert.NotContains(t, content, claims.ExtractionNotice)
 	assert.Equal(t, 1, strings.Count(content, "⚠️"), "one line about one answer")
 }

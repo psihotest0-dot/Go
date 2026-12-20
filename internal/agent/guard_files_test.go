@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/llm"
 )
 
@@ -45,36 +46,6 @@ func TestAsksToRemoveAFile(t *testing.T) {
 	}
 
 	assert.False(t, asksToRemoveFile("изтрий файла "+strings.Repeat("и още много думи ", 40)), "a long message is a story or a task")
-}
-
-func TestAClaimOfAChangeThatDidNotHappen(t *testing.T) {
-	tests := []struct {
-		name   string
-		answer string
-		wrote  bool
-		want   string
-		asked  bool
-	}{
-		{"a removal, the real answer", "Разбрах, изтрих файла `mood_log.txt` от папката ти. Тъй като е тест, няма проблем.", false, removalCorrection, false},
-		{"a removal is never backed, even after a write", "Записах го и изтрих стария файл бележки.md.", true, removalCorrection, false},
-		{"a write the real answer claimed", "Записах го в `mood_log.txt`. Това е много силно допълнение.", false, writeCorrection, false},
-		{"a write again", "Записвам го отново в `mood_log.txt`. Запазих: „не се предавам“.", false, writeCorrection, false},
-		{"a write that was really made", "Записах го в `mood_log.txt`.", true, "", false},
-		{"a memory, not a file", "Записах го в паметта си.", false, "", false},
-		{"a book, not a file", "Добавих книгата в списъка за четене.", false, "", false},
-		{"no claim", "Файлът `mood_log.txt` съдържа един ред.", false, "", false},
-		{"a plan to write, not a claim", "Ще го запиша във файла веднага щом ми кажеш името.", false, "", false},
-		{"English", "I saved it to notes.txt for you.", false, writeCorrection, false},
-		{"English removal", "I deleted the file notes.txt.", false, removalCorrection, false},
-		{"empty", "", false, "", false},
-		{"no file named, but the message was about one and no tool ran", "Записах го веднага. Тази малка доза оптимизъм помага.", false, writeCorrection, true},
-		{"the same words to a message about no file", "Записах го веднага. Тази малка доза оптимизъм помага.", false, "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, unbackedFileClaim(tt.answer, tt.wrote, tt.asked))
-		})
-	}
 }
 
 func TestTheNoteIsOnTheRequestToTheModelAndNowhereElse(t *testing.T) {
@@ -122,9 +93,9 @@ func TestAnAnswerThatClaimsARemovalGetsACorrectionUnderIt(t *testing.T) {
 		func(delta, _ string) error { streamed.WriteString(delta); return nil })
 
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(content, removalCorrection), content)
+	assert.True(t, strings.HasSuffix(content, claims.RemovalCorrection), content)
 	assert.True(t, strings.HasPrefix(content, "Разбрах, изтрих файла"), "the answer itself stays")
-	assert.Contains(t, streamed.String(), removalCorrection, "the client sees the correction as part of the stream")
+	assert.Contains(t, streamed.String(), claims.RemovalCorrection, "the client sees the correction as part of the stream")
 	assert.Equal(t, content, streamed.String()+"", "what was streamed is what is stored")
 }
 
@@ -139,7 +110,7 @@ func TestAWriteClaimWithoutAWriteIsCorrected(t *testing.T) {
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "добави във същия файл"}}, o.turnTools(), nil)
 
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(content, writeCorrection), content)
+	assert.True(t, strings.HasSuffix(content, claims.WriteCorrection), content)
 }
 
 func TestAWriteClaimAfterARealWriteIsLeftAlone(t *testing.T) {
@@ -196,7 +167,7 @@ func TestAProposalIsNotAWriteForTheGuard(t *testing.T) {
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Запиши наново plan.md"}}, o.turnTools(), nil)
 
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(content, writeCorrection), "the file was not written; it waits for the user: %s", content)
+	assert.True(t, strings.HasSuffix(content, claims.WriteCorrection), "the file was not written; it waits for the user: %s", content)
 	assert.Equal(t, "стар", e.fileText(t, store, "plan.md"))
 }
 
@@ -314,7 +285,7 @@ func TestARetryThatStillWritesNothingIsCorrected(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, mock.Requests, 2, "one retry, no more")
-	assert.Equal(t, "Записах го пак в `mood_log.txt`.\n\n"+writeCorrection, content)
+	assert.Equal(t, "Записах го пак в `mood_log.txt`.\n\n"+claims.WriteCorrection, content)
 }
 
 // After the web the retry does not offer read_file, as no round of such a turn does.
@@ -347,7 +318,7 @@ func TestARemovalClaimIsNotRetried(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, mock.Requests, 1, "no tool deletes: a retry cannot make the claim true")
-	assert.True(t, strings.HasSuffix(content, removalCorrection), content)
+	assert.True(t, strings.HasSuffix(content, claims.RemovalCorrection), content)
 }
 
 func TestAnHonestAnswerIsNotRetried(t *testing.T) {
@@ -383,7 +354,7 @@ func TestAClaimThatNamesNoFileIsRetriedWhenTheMessageNamedOne(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, mock.Requests, 2, "asked again with the file tools")
 	assert.Equal(t, "required", mock.Requests[1].ToolChoice)
-	assert.True(t, strings.HasSuffix(content, writeCorrection), content)
+	assert.True(t, strings.HasSuffix(content, claims.WriteCorrection), content)
 }
 
 func TestAClaimAfterAnotherToolIsNotTakenForAFile(t *testing.T) {

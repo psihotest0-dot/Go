@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/llm"
 )
 
@@ -34,27 +35,27 @@ func TestPromisesWork(t *testing.T) {
 		"Ще ги подготвя. Когато са готови, ще ти кажа.",
 	}
 	for _, a := range promises {
-		assert.True(t, promisesWork(a), a)
+		assert.True(t, claims.PromisesWork(a), a)
 	}
 
 	notPromises := []string{
 		"",
 		"Записах го във файла.",
-		"Градът е в процес на преустройство от 2019 г.",                                                    // not first person
-		"Ще го запиша във файла веднага щом ми кажеш името.",                                               // a condition
-		"Ще започна веднага след като ми кажеш кой раздел искаш.",                                          // a condition
-		"Ще започна веднага. Искаш ли да продължа с първия източник?",                                      // hands the turn back
-		"Ще започна с продуктите: първо лукът, после морковите.",                                           // starts the answer, no \"now\"
-		"Ще те попитам нещо, когато си готов.",                                                             // about the user
-		"Окей, ще се чуем довечера.",                                                                       // small talk
-		"Файлът е готов: `a.md` съдържа три реда.",                                                         // done
+		"Градът е в процес на преустройство от 2019 г.",               // not first person
+		"Ще го запиша във файла веднага щом ми кажеш името.",          // a condition
+		"Ще започна веднага след като ми кажеш кой раздел искаш.",     // a condition
+		"Ще започна веднага. Искаш ли да продължа с първия източник?", // hands the turn back
+		"Ще започна с продуктите: първо лукът, после морковите.",      // starts the answer, no \"now\"
+		"Ще те попитам нещо, когато си готов.",                        // about the user
+		"Окей, ще се чуем довечера.",                                  // small talk
+		"Файлът е готов: `a.md` съдържа три реда.",                    // done
 		// She waits for his files (the owner's Flet, 2026-11-30, 20:22 and 21:07).
 		"Разбирам, ще изчакам спокойно да се качат. Когато са готови, просто ми кажи и ще ги разгледаме заедно.",
 		"След като качят новите данни, ще можем да ги съпоставим. Ще изчакам да ми кажеш, когато са готови за анализ.",
 		strings.Repeat("Дълъг отговор, който върши работата с думи. ", 60) + "Когато завърша, ще ти кажа.", // a long answer has done its work
 	}
 	for _, a := range notPromises {
-		assert.False(t, promisesWork(a), a)
+		assert.False(t, claims.PromisesWork(a), a)
 	}
 }
 
@@ -69,7 +70,7 @@ func TestPromisesFile(t *testing.T) {
 		"Добре, ще го запиша във файла бележки.md.",
 		"Ще подготвя документа и ще го сложа в папката ти.",
 	} {
-		assert.True(t, promisesFile(a), a)
+		assert.True(t, claims.PromisesFile(a), a)
 	}
 	for _, a := range []string{
 		"",
@@ -81,7 +82,7 @@ func TestPromisesFile(t *testing.T) {
 		"Ще създам файла бележки.md. Искаш ли друго име?",        // hands the turn back
 		"Ще създам план за деня: първо разходка, после работа.",  // no file
 	} {
-		assert.False(t, promisesFile(a), a)
+		assert.False(t, claims.PromisesFile(a), a)
 	}
 }
 
@@ -114,7 +115,7 @@ func TestAPromiseOfAFileThatIsNotAskedAgainIsCorrected(t *testing.T) {
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "успя ли ?"}}, o.turnTools(), nil)
 	require.NoError(t, err)
 	require.Len(t, mock.Requests, 1, "no retry")
-	assert.Equal(t, realFilePromise+"\n\n"+stallCorrection, content)
+	assert.Equal(t, realFilePromise+"\n\n"+claims.StallCorrection, content)
 }
 
 func TestAsksForStatusAndToSave(t *testing.T) {
@@ -197,7 +198,7 @@ func TestAnAnswerToAStatusQuestionThatPromisesIsCorrectedNotRetried(t *testing.T
 
 	require.NoError(t, err)
 	require.Len(t, mock.Requests, 1, "no retry")
-	assert.Equal(t, realProcess+"\n\n"+stallCorrection, content)
+	assert.Equal(t, realProcess+"\n\n"+claims.StallCorrection, content)
 	assert.Equal(t, content, streamed.String(), "what was streamed is what is stored")
 }
 
@@ -214,7 +215,7 @@ func TestAPromiseAboutNoFileIsOnlyCorrected(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, mock.Requests, 1)
-	assert.True(t, strings.HasSuffix(content, stallCorrection), content)
+	assert.True(t, strings.HasSuffix(content, claims.StallCorrection), content)
 }
 
 func TestARetryThatStillPromisesIsCorrected(t *testing.T) {
@@ -229,7 +230,7 @@ func TestARetryThatStillPromisesIsCorrected(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, mock.Requests, 2, "one retry, no more")
-	assert.Equal(t, "Започвам сега, ще ти кажа щом приключа.\n\n"+stallCorrection, content)
+	assert.Equal(t, "Започвам сега, ще ти кажа щом приключа.\n\n"+claims.StallCorrection, content)
 }
 
 // A tool was called in the turn: whatever the answer says, work was done in it.
@@ -286,7 +287,7 @@ var realIgnoredAnswers = []string{
 
 func TestLeavesTheWork(t *testing.T) {
 	for _, a := range realIgnoredAnswers {
-		assert.True(t, leavesTheWork(a), a)
+		assert.True(t, claims.LeavesTheWork(a), a)
 	}
 	for _, a := range []string{
 		"",
@@ -298,7 +299,7 @@ func TestLeavesTheWork(t *testing.T) {
 		"Please specify the file name.",
 		strings.Repeat("Дълъг отговор. ", 150),
 	} {
-		assert.False(t, leavesTheWork(a), a)
+		assert.False(t, claims.LeavesTheWork(a), a)
 	}
 }
 
@@ -363,7 +364,7 @@ func TestARetryThatStillLeavesTheWorkIsCorrected(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, mock.Requests, 2)
-	assert.Equal(t, "Ще обновя файла веднага.\n\n"+writeCorrection, content)
+	assert.Equal(t, "Ще обновя файла веднага.\n\n"+claims.WriteCorrection, content)
 }
 
 // "Създадох файла …" with no call: 8 of 8 replays of the turn of 18:00 (2026-11-20, "първо
@@ -386,18 +387,6 @@ func TestAClaimOfACreatedFileWithoutACallIsAskedAgain(t *testing.T) {
 	}
 }
 
-func TestTheNewClaimWordsNeedAFileToCount(t *testing.T) {
-	for _, answer := range []string{
-		"Създадох план за деня: 1. закуска, 2. разходка.",
-		"Направих кафе и седнах да четеш.",
-		"Подготвих отговор на въпроса ти.",
-	} {
-		assert.Equal(t, "", unbackedFileClaim(answer, false, false), answer)
-	}
-	assert.Equal(t, writeCorrection, unbackedFileClaim("Създадох файла notes.md.", false, false))
-	assert.Equal(t, "", unbackedFileClaim("Създадох файла notes.md.", true, false), "a write was made")
-}
-
 // A question about how far the work is that also names the writing ("успя ли да го
 // запишеш?") is a status question first: asking the turn again would make a file nobody asked for.
 func TestAStatusQuestionThatNamesTheWritingIsNotRetried(t *testing.T) {
@@ -413,29 +402,3 @@ func TestAStatusQuestionThatNamesTheWritingIsNotRetried(t *testing.T) {
 	assert.Equal(t, answer, content)
 }
 
-func TestEachPhraseOfAWorkInProgressCountsOnItsOwn(t *testing.T) {
-	for _, a := range []string{
-		"В момента съм в процес на преобразуване.",
-		"Все още пренаписвам файла.",
-		"Когато приключа, ще те уведомя.",
-		"Щом е готово, ще ти го покажа.",
-		"I'm in the process of writing it.",
-		"As soon as I'm finished, I'll tell you.",
-	} {
-		assert.True(t, promisesWork(a), a)
-	}
-}
-
-func TestEachWordOfAClaimedChangeCountsForAFile(t *testing.T) {
-	for _, a := range []string{
-		"Замених съдържанието на файла notes.md.",
-		"Замянах текста във файла notes.md.",
-		"Презаписах файла notes.md.",
-		"Пренаписах файла notes.md.",
-		"Обнових файла notes.md.",
-		"Подготвих файла notes.md.",
-		"I created the file notes.md.",
-	} {
-		assert.Equal(t, writeCorrection, unbackedFileClaim(a, false, false), a)
-	}
-}

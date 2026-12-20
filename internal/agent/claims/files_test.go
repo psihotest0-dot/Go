@@ -1,0 +1,76 @@
+package claims
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestAClaimOfAChangeThatDidNotHappen(t *testing.T) {
+	tests := []struct {
+		name   string
+		answer string
+		wrote  bool
+		want   string
+		asked  bool
+	}{
+		{"a removal, the real answer", "Разбрах, изтрих файла `mood_log.txt` от папката ти. Тъй като е тест, няма проблем.", false, RemovalCorrection, false},
+		{"a removal is never backed, even after a write", "Записах го и изтрих стария файл бележки.md.", true, RemovalCorrection, false},
+		{"a write the real answer claimed", "Записах го в `mood_log.txt`. Това е много силно допълнение.", false, WriteCorrection, false},
+		{"a write again", "Записвам го отново в `mood_log.txt`. Запазих: „не се предавам“.", false, WriteCorrection, false},
+		{"a write that was really made", "Записах го в `mood_log.txt`.", true, "", false},
+		{"a memory, not a file", "Записах го в паметта си.", false, "", false},
+		{"a book, not a file", "Добавих книгата в списъка за четене.", false, "", false},
+		{"no claim", "Файлът `mood_log.txt` съдържа един ред.", false, "", false},
+		{"a plan to write, not a claim", "Ще го запиша във файла веднага щом ми кажеш името.", false, "", false},
+		{"English", "I saved it to notes.txt for you.", false, WriteCorrection, false},
+		{"English removal", "I deleted the file notes.txt.", false, RemovalCorrection, false},
+		{"empty", "", false, "", false},
+		{"no file named, but the message was about one and no tool ran", "Записах го веднага. Тази малка доза оптимизъм помага.", false, WriteCorrection, true},
+		{"the same words to a message about no file", "Записах го веднага. Тази малка доза оптимизъм помага.", false, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, FileChange(tt.answer, tt.wrote, tt.asked))
+		})
+	}
+}
+
+func TestEachPhraseOfAWorkInProgressCountsOnItsOwn(t *testing.T) {
+	for _, a := range []string{
+		"В момента съм в процес на преобразуване.",
+		"Все още пренаписвам файла.",
+		"Когато приключа, ще те уведомя.",
+		"Щом е готово, ще ти го покажа.",
+		"I'm in the process of writing it.",
+		"As soon as I'm finished, I'll tell you.",
+	} {
+		assert.True(t, PromisesWork(a), a)
+	}
+}
+
+func TestEachWordOfAClaimedChangeCountsForAFile(t *testing.T) {
+	for _, a := range []string{
+		"Замених съдържанието на файла notes.md.",
+		"Замянах текста във файла notes.md.",
+		"Презаписах файла notes.md.",
+		"Пренаписах файла notes.md.",
+		"Обнових файла notes.md.",
+		"Подготвих файла notes.md.",
+		"I created the file notes.md.",
+	} {
+		assert.Equal(t, WriteCorrection, FileChange(a, false, false), a)
+	}
+}
+
+func TestTheNewClaimWordsNeedAFileToCount(t *testing.T) {
+	for _, answer := range []string{
+		"Създадох план за деня: 1. закуска, 2. разходка.",
+		"Направих кафе и седнах да четеш.",
+		"Подготвих отговор на въпроса ти.",
+	} {
+		assert.Equal(t, "", FileChange(answer, false, false), answer)
+	}
+	assert.Equal(t, WriteCorrection, FileChange("Създадох файла notes.md.", false, false))
+	assert.Equal(t, "", FileChange("Създадох файла notes.md.", true, false), "a write was made")
+}
