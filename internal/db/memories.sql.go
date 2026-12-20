@@ -530,8 +530,9 @@ func (q *Queries) GetMemoryVectors(ctx context.Context, arg GetMemoryVectorsPara
 	return items, nil
 }
 
-const getRaisableMemory = `-- name: GetRaisableMemory :one
-SELECT id, content, COALESCE(metadata->>'value', '')::text AS value
+const getRaisableMemories = `-- name: GetRaisableMemories :many
+SELECT id, content, COALESCE(metadata->>'value', '')::text AS value,
+       COALESCE(metadata->'themes', '[]'::jsonb)::text AS themes
 FROM memories
 WHERE user_id = $1
   AND status = 'active'
@@ -543,29 +544,52 @@ WHERE user_id = $1
   AND COALESCE(metadata->>'value', '') <> ''
   AND (raised_at IS NULL OR raised_at < $3::timestamptz)
 ORDER BY raised_at NULLS FIRST, created_at, id
-LIMIT 1
+LIMIT 20
 `
 
-type GetRaisableMemoryParams struct {
+type GetRaisableMemoriesParams struct {
 	UserID       uuid.UUID `json:"user_id"`
 	MaxWeight    int16     `json:"max_weight"`
 	RaisedBefore time.Time `json:"raised_before"`
 }
 
-type GetRaisableMemoryRow struct {
+type GetRaisableMemoriesRow struct {
 	ID      uuid.UUID `json:"id"`
 	Content string    `json:"content"`
 	Value   string    `json:"value"`
+	Themes  string    `json:"themes"`
 }
 
 // P155: the light things of his she may raise herself: an active memory of an interest or a hobby
 // (the fact keys of the nightly facts), weighed light and not painful, not raised since he last
-// spoke of it, and not raised in the last cooldown. The one raised longest ago comes first.
-func (q *Queries) GetRaisableMemory(ctx context.Context, arg GetRaisableMemoryParams) (GetRaisableMemoryRow, error) {
-	row := q.db.QueryRowContext(ctx, getRaisableMemory, arg.UserID, arg.MaxWeight, arg.RaisedBefore)
-	var i GetRaisableMemoryRow
-	err := row.Scan(&i.ID, &i.Content, &i.Value)
-	return i, err
+// spoke of it, and not raised in the last cooldown. The one raised longest ago comes first; its
+// themes (memory_themes.go) are words that may bring it to mind.
+func (q *Queries) GetRaisableMemories(ctx context.Context, arg GetRaisableMemoriesParams) ([]GetRaisableMemoriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, getRaisableMemories, arg.UserID, arg.MaxWeight, arg.RaisedBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetRaisableMemoriesRow{}
+	for rows.Next() {
+		var i GetRaisableMemoriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Content,
+			&i.Value,
+			&i.Themes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getTopMemories = `-- name: GetTopMemories :many

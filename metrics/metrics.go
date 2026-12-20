@@ -376,11 +376,12 @@ var (
 	}, []string{"result"})
 
 	// MemoryRaise counts what happened to the light things of his she may raise herself (P155):
-	// noted (the note went with his message and the memory waits until he mentions it), reopened (he
-	// mentioned it, she may raise it again), failed (a read or write failed; nothing was noted).
+	// noted (the note went with his message and the memory waits until he mentions it), judged_no
+	// (his words touched a memory, the local model said a friend would not mention it now), reopened
+	// (he mentioned it, she may raise it again), failed (a read, write or the yes/no failed; no note).
 	MemoryRaise = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "memory_raise_total",
-		Help: "Light memories she was told to raise, by result (noted, reopened, failed).",
+		Help: "Light memories she was told to raise, by result (noted, judged_no, reopened, failed).",
 	}, []string{"result"})
 
 	// LiliDiary counts the messages of the person the diary job (P112, jobs.DiaryWorker) looked at,

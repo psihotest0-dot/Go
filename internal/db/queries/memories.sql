@@ -173,9 +173,11 @@ WHERE id = sqlc.arg('id') AND user_id = sqlc.arg('user_id')
 
 -- P155: the light things of his she may raise herself: an active memory of an interest or a hobby
 -- (the fact keys of the nightly facts), weighed light and not painful, not raised since he last
--- spoke of it, and not raised in the last cooldown. The one raised longest ago comes first.
--- name: GetRaisableMemory :one
-SELECT id, content, COALESCE(metadata->>'value', '')::text AS value
+-- spoke of it, and not raised in the last cooldown. The one raised longest ago comes first; its
+-- themes (memory_themes.go) are words that may bring it to mind.
+-- name: GetRaisableMemories :many
+SELECT id, content, COALESCE(metadata->>'value', '')::text AS value,
+       COALESCE(metadata->'themes', '[]'::jsonb)::text AS themes
 FROM memories
 WHERE user_id = sqlc.arg('user_id')
   AND status = 'active'
@@ -187,7 +189,7 @@ WHERE user_id = sqlc.arg('user_id')
   AND COALESCE(metadata->>'value', '') <> ''
   AND (raised_at IS NULL OR raised_at < sqlc.arg('raised_before')::timestamptz)
 ORDER BY raised_at NULLS FIRST, created_at, id
-LIMIT 1;
+LIMIT 20;
 
 -- P155: when she was last told to raise a thing of his, of any memory; the epoch when never.
 -- name: GetLastMemoryRaise :one

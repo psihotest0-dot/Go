@@ -234,10 +234,11 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			}
 		}
-		// A light thing of his she raises herself, at most once a day, in a message that opens a talk
-		// (note_raise.go, P155): after the books and thinking ahead, as it was measured. A
-		// regeneration gets none: the thing was kept as raised by the answer it replaces.
-		if !regenerate && raiseMoment(chatCtx) &&
+		// A light thing of his she links to, at most once a day, when his words touch it and the
+		// local model says a friend would mention it now (note_raise.go, P155): after the books and
+		// thinking ahead. A regeneration gets none: the thing was kept as raised by the answer it
+		// replaces.
+		if !regenerate &&
 			o.raiseTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
 			if note := o.raiseNoteFor(ctx, userID, req.Content, promptClock()); note != "" {
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)

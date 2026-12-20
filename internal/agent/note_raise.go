@@ -2,7 +2,7 @@ package agent
 
 import (
 	"context"
-	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -14,6 +14,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
 
@@ -23,6 +24,9 @@ import (
 // to the next. Heavy and warm memories get no such note: measured in run 3 of
 // go-monolith-backups\measurements\p155_2026-12-20 (the heavy ones came out as ticks, "Мислех за
 // теб и за…", the warm ones inverted or parroted his sentence); the light ones passed, on the edge.
+// When: at first a talk's first message or one after a pause; since run 6 (the owner's choice,
+// 2026-12-20) when his words touch the memory and the local model says a friend would mention it -
+// the memory's own words alone were useful 3 times of 18, with the yes/no 3 of 3 and no false one.
 
 // WithMemoryRaise turns the raising of light memories on (MEMORY_RAISE_ENABLED).
 func (o *Orchestrator) WithMemoryRaise() *Orchestrator {
@@ -42,23 +46,104 @@ const (
 // raiseNoteStart opens the note; withoutClosingNote finds it by it.
 const raiseNoteStart = "\n\n[Note for the answer, not from the user: one of his things that you remember: „"
 
-// raiseForms are the ways she comes back to it, one a day in turn: with the same form every time
-// the answers became a tick ("успя ли да…" 4 of 14, run "light"); in turn the light ones passed.
-var raiseForms = []string{
-	"with one short question",
-	"with one light, playful remark",
-	"with one short sentence of your own - no question",
-	"by linking it to something in what he wrote now, or else with one short remark",
+// raiseNote is the note of run 6Б for memory (natural 10-11 of 12; the owner kept it without the
+// sentence "do not assume he did it", 2026-12-20: in real life that happens often).
+func raiseNote(memory string) string {
+	memory = strings.NewReplacer("[", "(", "]", ")", "„", "", "“", "").Replace(strings.Join(strings.Fields(memory), " "))
+	return raiseNoteStart + strings.TrimSuffix(memory, ".") + "“. What he wrote now touches it. First answer what he wrote now. " +
+		"Then link it to that thing once, in one short sentence or light question, in your own words, as a friend who remembers. " +
+		"Do not start with how you thought of him or that you saw or remembered it. No advice, do not press. " +
+		"Never say you were reminded or that you keep notes.]"
 }
 
-// raiseNote is the note of run 3 for memory, with the form of day.
-func raiseNote(memory string, day int) string {
-	memory = strings.NewReplacer("[", "(", "]", ")", "„", "", "“", "").Replace(strings.Join(strings.Fields(memory), " "))
-	form := raiseForms[((day%len(raiseForms))+len(raiseForms))%len(raiseForms)]
-	return raiseNoteStart + strings.TrimSuffix(memory, ".") + "“. First answer what he wrote now. Then, if it fits the moment, come back to it once " +
-		form + ", in your own words, as a friend who remembers. Do not open it with how you thought of him. " +
-		"No advice, no judgement and do not press; if he does not want to talk about it, let it go. " +
-		"Never say you were reminded or that you keep notes.]"
+// raiseSkipWords are the words the nightly facts write every memory with ("Ивайло се интересува
+// от…"): they say nothing of the thing, as the measurement found (run 5).
+var raiseSkipWords = map[string]bool{"интересува": true, "обича": true, "харесва": true, "занимава": true, "използва": true, "предпочита": true}
+
+// raiseCue is a light memory of his and the stems of its words that may bring it to mind: its themes
+// and the words of its text, without its value (a message that names the value already speaks of
+// it), the words written with a capital (his name, the subject at the start) and raiseSkipWords.
+type raiseCue struct {
+	id      uuid.UUID
+	content string
+	value   []string // the stems of its value
+	words   []string // the stems that bring it to mind
+}
+
+// raiseCueOf is the cue of the memory m.
+func raiseCueOf(m db.GetRaisableMemoriesRow) raiseCue {
+	c := raiseCue{id: m.ID, content: m.Content, value: raiseStems(m.Value)}
+	var themes []string
+	if err := json.Unmarshal([]byte(m.Themes), &themes); err != nil {
+		themes = nil
+	}
+	words := raiseWords(strings.Join(themes, " "))
+	for _, w := range strings.Fields(m.Content) {
+		if r, _ := utf8.DecodeRuneInString(w); unicode.IsUpper(r) {
+			continue
+		}
+		words = append(words, raiseWords(w)...)
+	}
+	for _, w := range words {
+		if raiseSkipWords[w] || mentionsAny(w, c.value) {
+			continue
+		}
+		c.words = append(c.words, raiseStems(w)...)
+	}
+	return c
+}
+
+// raiseJudgeSystem is judge v2 of run 6 (real history 3 of 3 useful, 0 of 13 random, 42 of 42 the
+// same twice; synthetic negatives 1 of 12): words alike are not enough, the model says whether a
+// friend could mention the thing now.
+const raiseJudgeSystem = "You read one message a man wrote to a friend, and one thing the friend knows about him. " +
+	"Answer yes only when the message is about his own free time or his own activity in the same area as that thing " +
+	"(for example he plays or will play a computer game, looks at or buys art, codes or builds something of his own for fun), " +
+	"so that a friend could naturally mention that thing now. Answer no when the words only look alike " +
+	"(a TV game show, 'interesting', 'personal', a work project, a figure of speech), when he already names that very thing, " +
+	"or when he is sad, ill or busy with a task. Answer only with the JSON. " +
+	"He must be the one doing it himself, for his own pleasure. A show he watches on TV, even a game show, is never a game he plays. " +
+	"His work, his trading bot and other tasks are not a hobby."
+
+var raiseJudgeSchema = json.RawMessage(`{"type":"object","properties":{"fits":{"type":"boolean"}},"required":["fits"],"additionalProperties":false}`)
+
+// raiseJudgeTimeout bounds the yes/no; it took 0.43 s in the measurement.
+const raiseJudgeTimeout = 10 * time.Second
+
+// raiseFits asks the model whether message touches the thing memory, so that a friend could
+// mention it now. An error is no answer.
+func (o *Orchestrator) raiseFits(ctx context.Context, memory, message string) (bool, error) {
+	if o.llmClient == nil {
+		return false, errors.New("no model")
+	}
+	callCtx, cancel := context.WithTimeout(ctx, raiseJudgeTimeout)
+	defer cancel()
+	resp, err := o.llmClient.ChatWithJSONSchema(callCtx, openai.ChatCompletionRequest{
+		Messages: []openai.ChatCompletionMessage{
+			{Role: openai.ChatMessageRoleSystem, Content: raiseJudgeSystem},
+			{Role: openai.ChatMessageRoleUser, Content: "Thing: " + memory + "\nHis message: " + textutil.Fit(message, 1200)},
+		},
+		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
+		MaxTokens:          20,
+		Temperature:        0,
+		ChatTemplateKwargs: map[string]any{"enable_thinking": false},
+	}, raiseJudgeSchema)
+	if err != nil {
+		return false, err
+	}
+	if len(resp.Choices) == 0 {
+		return false, errors.New("no choice")
+	}
+	var out struct {
+		Fits *bool `json:"fits"`
+	}
+	if err := json.Unmarshal([]byte(textutil.StripCodeFence(resp.Choices[0].Message.Content)), &out); err != nil {
+		return false, err
+	}
+	if out.Fits == nil {
+		return false, errors.New("no fits")
+	}
+	return *out.Fits, nil
 }
 
 // raiseNoteSpan is where the note is in content, ok false when it has none.
@@ -117,20 +202,6 @@ func mentionsAny(text string, stems []string) bool {
 	return false
 }
 
-// raiseMoment tells whether the last message of c opens a talk: the first of a conversation, or the
-// first after a pause of timeGapNoteAfter, as in the measurement.
-func raiseMoment(c chatContext) bool {
-	last := len(c.History) - 1
-	if last < 0 || c.History[last].Role != openai.ChatMessageRoleUser || len(c.HistoryAt) != len(c.History) {
-		return false
-	}
-	if last == 0 {
-		return true
-	}
-	at, before := c.HistoryAt[last], c.HistoryAt[last-1]
-	return !at.IsZero() && !before.IsZero() && at.Sub(before) >= timeGapNoteAfter
-}
-
 // raiseTurn tells whether a light thing of his may be raised next to message: a talk no tool, file,
 // task or book takes (as the notes of the relationship), and not a sad or angry message.
 func (o *Orchestrator) raiseTurn(message string, history []openai.ChatCompletionMessage, tools []openai.Tool, hasFiles, task, hasBook bool, turn *turnState) bool {
@@ -142,11 +213,29 @@ func (o *Orchestrator) raiseTurn(message string, history []openai.ChatCompletion
 		!searchesWebAgain(tools, history) && !yesToWebOffer(tools, history)
 }
 
-// raiseNoteFor is the note of a light thing of his for message at now, "" for none: at most one a
-// day, the one raised longest ago (or never), and none when message already speaks of it. The
-// memory is kept as raised at once - the note goes only into a turn the model answers - and waits
-// until he mentions it (reopenRaised). A failure is only logged: no note.
+// raiseCueFor is the first light memory (raised longest ago, or never) whose words his message
+// touches, ok false for none: a message that names the value of a memory already speaks of it, so
+// that memory is passed by.
+func raiseCueFor(memories []db.GetRaisableMemoriesRow, message string) (raiseCue, bool) {
+	for _, m := range memories {
+		c := raiseCueOf(m)
+		if mentionsAny(message, c.value) {
+			continue
+		}
+		if mentionsAny(message, c.words) {
+			return c, true
+		}
+	}
+	return raiseCue{}, false
+}
+
+// raiseNoteFor is the note of a light thing of his for message at now, "" for none (run 6 of the
+// measurement, the owner chose it over "at the start or after a pause", 2026-12-20): at most one a
+// day; the words of message touch a light memory; the local model says a friend could mention it
+// now. The memory is kept as raised at once - the note goes only into a turn the model answers -
+// and waits until he mentions it (reopenRaised). A failure is only logged: no note.
 func (o *Orchestrator) raiseNoteFor(ctx context.Context, userID uuid.UUID, message string, now time.Time) string {
+	message = strings.TrimSpace(withoutClosingNote(message))
 	lastRaise, err := o.db.Queries.GetLastMemoryRaise(ctx, userID)
 	if err != nil {
 		slog.WarnContext(ctx, "could not read when a memory was last raised; no note", "err", err)
@@ -156,28 +245,37 @@ func (o *Orchestrator) raiseNoteFor(ctx context.Context, userID uuid.UUID, messa
 	if personDay(lastRaise).Equal(personDay(now)) {
 		return ""
 	}
-	m, err := o.db.Queries.GetRaisableMemory(ctx, db.GetRaisableMemoryParams{
+	memories, err := o.db.Queries.GetRaisableMemories(ctx, db.GetRaisableMemoriesParams{
 		UserID: userID, MaxWeight: raiseMaxWeight, RaisedBefore: now.Add(-raiseCooldown),
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return ""
-	}
 	if err != nil {
-		slog.WarnContext(ctx, "could not read a light memory to raise; no note", "err", err)
+		slog.WarnContext(ctx, "could not read the light memories to raise; no note", "err", err)
 		metrics.MemoryRaise.WithLabelValues("failed").Inc()
 		return ""
 	}
-	if mentionsAny(withoutClosingNote(message), raiseStems(m.Value)) {
+	c, ok := raiseCueFor(memories, message)
+	if !ok {
 		return ""
 	}
-	if err := o.db.Queries.MarkMemoryRaised(ctx, db.MarkMemoryRaisedParams{RaisedAt: now, ID: m.ID, UserID: userID}); err != nil {
-		slog.WarnContext(ctx, "could not keep a memory as raised; no note, so that it never loops", "memory_id", m.ID, "err", err)
+	start := time.Now()
+	fits, err := o.raiseFits(ctx, c.content, message)
+	if err != nil {
+		slog.WarnContext(ctx, "could not ask whether his message touches a thing of his; no note", "memory_id", c.id, "err", err)
+		metrics.MemoryRaise.WithLabelValues("failed").Inc()
+		return ""
+	}
+	if !fits {
+		metrics.MemoryRaise.WithLabelValues("judged_no").Inc()
+		return ""
+	}
+	if err := o.db.Queries.MarkMemoryRaised(ctx, db.MarkMemoryRaisedParams{RaisedAt: now, ID: c.id, UserID: userID}); err != nil {
+		slog.WarnContext(ctx, "could not keep a memory as raised; no note, so that it never loops", "memory_id", c.id, "err", err)
 		metrics.MemoryRaise.WithLabelValues("failed").Inc()
 		return ""
 	}
 	metrics.MemoryRaise.WithLabelValues("noted").Inc()
-	slog.InfoContext(ctx, "Lili raises a light thing of his (P155)", "memory_id", m.ID)
-	return raiseNote(m.Content, dayNumber(personDay(now)))
+	slog.InfoContext(ctx, "Lili links his message to a light thing of his (P155)", "memory_id", c.id, "ms", time.Since(start).Milliseconds())
+	return raiseNote(c.content)
 }
 
 // reopenRaised lets her raise again a thing she raised once he mentions it himself: a word of his
