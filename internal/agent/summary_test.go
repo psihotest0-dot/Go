@@ -613,25 +613,59 @@ func foldOr(fold string, finish openai.FinishReason) func(string) (string, opena
 // TestACutPassIsNotStored: on 2026-12-13 the live summaries of long conversations ended
 // mid-word - the rewrite hit its answer limit on every pass and was stored as covering
 // the messages, so nothing new got in any more.
-func TestACutPassIsNotStored(t *testing.T) {
+//
+// A cut answer of many messages is asked again at once for half of them: sent again whole, the same
+// dense messages were cut on every turn and the summary never moved on (review 2026-12-19, #6).
+func TestACutPassIsAskedAgainForHalfOfTheMessages(t *testing.T) {
 	e := newSummaryEnv(t)
 	e.addMessages(t, e.userID, "sess", 0, 20)
+	first := true
 	e.model.setRespond(func(string) (string, openai.FinishReason) {
-		return "отрязано по сре", openai.FinishReasonLength
+		if first {
+			first = false
+			return "- точка\n- отрязано по сре", openai.FinishReasonLength
+		}
+		return "- половината", openai.FinishReasonStop
 	})
 
 	e.summarise("sess", e.at(10))
 
-	_, ok := e.stored(t, e.userID, "sess")
-	assert.False(t, ok, "a cut answer is not stored")
-
-	e.model.setRespond(nil)
-	e.summarise("sess", e.at(10))
 	require.Equal(t, 2, e.model.calls())
-	assert.Contains(t, e.model.prompt(1), "[#0]", "the messages stay pending and the next pass reads them again")
+	assert.Contains(t, e.model.prompt(0), "[#9]", "the first try reads all ten")
+	assert.Contains(t, e.model.prompt(1), "[#4]")
+	assert.NotContains(t, e.model.prompt(1), "[#5]", "the second reads the older half")
 	row, ok := e.stored(t, e.userID, "sess")
 	require.True(t, ok)
-	assert.Equal(t, "резюме-текст", row.Summary)
+	assert.Equal(t, "- половината", row.Summary, "nothing of the cut answer is stored")
+	requireSameInstant(t, e.at(4), row.CoveredUntilAt, "only the half it read is covered")
+
+	// The next pass goes on from there.
+	e.model.setRespond(nil)
+	e.summarise("sess", e.at(10))
+	assert.Contains(t, e.model.prompt(2), "[#5]")
+	row, ok = e.stored(t, e.userID, "sess")
+	require.True(t, ok)
+	requireSameInstant(t, e.at(9), row.CoveredUntilAt, "covered until")
+}
+
+// Of one message whose points never fit, the whole points are kept and the summary moves on.
+func TestOneMessageCutKeepsItsWholePoints(t *testing.T) {
+	e := newSummaryEnv(t)
+	e.addMessages(t, e.userID, "sess", 0, 20)
+	e.model.setRespond(func(string) (string, openai.FinishReason) {
+		return "- цяла точка\n- отрязано по сре", openai.FinishReasonLength
+	})
+
+	e.summarise("sess", e.at(10))
+
+	assert.Equal(t, 4, e.model.calls(), "10, 5, 2, 1 messages - and not a pass on every turn")
+	row, ok := e.stored(t, e.userID, "sess")
+	require.True(t, ok)
+	assert.Equal(t, "- цяла точка", row.Summary)
+	requireSameInstant(t, e.at(0), row.CoveredUntilAt, "covered until")
+
+	assert.Equal(t, "един ред", withoutCutLine("един ред"))
+	assert.Equal(t, "а\nб", withoutCutLine("а\nб\nв по сре"))
 }
 
 func TestNothingNewKeepsTheSummaryAndMovesOn(t *testing.T) {

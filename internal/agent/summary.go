@@ -252,38 +252,54 @@ func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key s
 	for i, m := range pending {
 		lines[i] = openai.ChatCompletionMessage{Role: m.Role, Content: m.Content}
 	}
-	text, included := summaryInputText(lines)
-	if included == 0 {
-		return
-	}
-
 	summaryInstructions, err := templates.Render("rolling_summary.tmpl", nil)
 	if err != nil {
 		slog.Error("failed to render rolling summary prompt", "err", err)
 		return
 	}
-	summaryInput, err := templates.Render("rolling_summary_input.tmpl", map[string]interface{}{
-		"PreviousSummary": previous,
-		"MessagesText":    text,
-	})
-	if err != nil {
-		slog.Error("failed to render rolling summary input", "err", err)
-		return
-	}
 
-	answer, finish, err := o.summaryCall(summaryInstructions, summaryInput)
-	if err != nil {
-		metrics.RollingSummary.WithLabelValues(summaryError).Inc()
-		slog.Error("failed to generate rolling summary", "err", err, "session_id", sessionID)
-		return
-	}
-	if finish == openai.FinishReasonLength {
-		// A cut answer would be stored as if it covered the messages, and what it lost
-		// would be lost for good (2026-12-13: the old full rewrite hit its limit on every
-		// pass of a long conversation and froze). They stay pending and are tried again.
+	// A cut answer would be stored as if it covered the messages, and what it lost would be
+	// lost for good (2026-12-13: the old full rewrite hit its limit on every pass of a long
+	// conversation and froze). Sent again as it was, the same messages give the same cut
+	// answer on every turn and the summary never moves on (review 2026-12-19, #6): the pass is
+	// asked again at once for half of them, the oldest, until the answer fits. Of one message
+	// whose points do not fit, the whole points are kept: they are all that can be had.
+	var answer string
+	var included int
+	for n := len(lines); ; {
+		var text string
+		text, included = summaryInputText(lines[:n])
+		if included == 0 {
+			return
+		}
+		summaryInput, err := templates.Render("rolling_summary_input.tmpl", map[string]interface{}{
+			"PreviousSummary": previous,
+			"MessagesText":    text,
+		})
+		if err != nil {
+			slog.Error("failed to render rolling summary input", "err", err)
+			return
+		}
+		var finish openai.FinishReason
+		answer, finish, err = o.summaryCall(summaryInstructions, summaryInput)
+		if err != nil {
+			metrics.RollingSummary.WithLabelValues(summaryError).Inc()
+			slog.Error("failed to generate rolling summary", "err", err, "session_id", sessionID)
+			return
+		}
+		if finish != openai.FinishReasonLength {
+			break
+		}
 		metrics.RollingSummary.WithLabelValues(summaryCut).Inc()
-		slog.Warn("rolling summary pass was cut by its answer limit; the messages stay pending", "session_id", sessionID)
-		return
+		if included > 1 {
+			slog.Warn("rolling summary pass was cut by its answer limit; asked again for half of the messages",
+				"session_id", sessionID, "messages", included, "next", included/2)
+			n = included / 2
+			continue
+		}
+		answer = withoutCutLine(answer)
+		slog.Warn("rolling summary of one message was cut by its answer limit; its whole points are kept", "session_id", sessionID)
+		break
 	}
 	answer = sanitizeAssistantText(answer)
 	if answer == "" {
@@ -359,6 +375,16 @@ func (o *Orchestrator) summaryCall(instructions, input string) (string, openai.F
 		return "", "", errors.New("the response contained no choices")
 	}
 	return resp.Choices[0].Message.Content, resp.Choices[0].FinishReason, nil
+}
+
+// withoutCutLine is a cut answer without its last line, which the limit cut mid-way; a single
+// line is all there is and stays.
+func withoutCutLine(answer string) string {
+	answer = strings.TrimRight(answer, " \n")
+	if i := strings.LastIndex(answer, "\n"); i > 0 {
+		return answer[:i]
+	}
+	return answer
 }
 
 // summaryPoints are the lines of a summary or of a pass's answer, without the empty ones
