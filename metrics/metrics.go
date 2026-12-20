@@ -367,6 +367,22 @@ var (
 		Help: "Memories the theme job looked at, by result (themed, empty, changed, failed).",
 	}, []string{"result"})
 
+	// MemoryEmotion counts the memories the weight job (P155, jobs.MemoryEmotionWorker) looked at,
+	// by result: weighed, changed (the text changed or the memory went meanwhile), failed (the next
+	// run tries again).
+	MemoryEmotion = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "memory_emotion_total",
+		Help: "Memories the weight job looked at, by result (weighed, changed, failed).",
+	}, []string{"result"})
+
+	// MemoryRaise counts what happened to the light things of his she may raise herself (P155):
+	// noted (the note went with his message and the memory waits until he mentions it), reopened (he
+	// mentioned it, she may raise it again), failed (a read or write failed; nothing was noted).
+	MemoryRaise = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "memory_raise_total",
+		Help: "Light memories she was told to raise, by result (noted, reopened, failed).",
+	}, []string{"result"})
+
 	// LiliDiary counts the messages of the person the diary job (P112, jobs.DiaryWorker) looked at,
 	// by result: written (an entry stored), not_a_moment (the judge: no praise or correction),
 	// nothing (the writer found nothing for her diary), invalid (the entry broke a rule of the

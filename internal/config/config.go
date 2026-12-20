@@ -220,6 +220,16 @@ type Config struct {
 	// упреците") lets a day he hurt her show in her thoughts, in one gentle reproach and in a step
 	// down of the level; "нулирай връзката" starts it all again. Off by default.
 	RelationThoughtsEnabled bool
+	// MemoryEmotionEnabled (MEMORY_EMOTION_ENABLED): a periodic job asks the local model how
+	// emotionally strong each memory is for him (1-10) and its tone (P155, jobs/memory_emotion.go);
+	// the weight takes part in which memories come into the profile and the search. Off by default:
+	// no memory is weighed and the order stays by importance alone.
+	MemoryEmotionEnabled bool
+	// MemoryRaiseEnabled (MEMORY_RAISE_ENABLED, only with MEMORY_EMOTION_ENABLED): she raises a light
+	// thing of his herself - an interest or a hobby, weighed light - in the first chat message after a
+	// pause, at most once a day, and that one not again until he mentions it (P155,
+	// internal/agent/note_raise.go). Off by default.
+	MemoryRaiseEnabled bool
 	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
 	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
 	// even though it is a library question; "deepseek" - the paid one (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
@@ -487,6 +497,9 @@ func Load() *Config {
 		RelationLevelsEnabled: boolEnv("RELATION_LEVELS_ENABLED", false),
 		RelationThoughtsEnabled: boolEnv("RELATION_LEVELS_ENABLED", false) &&
 			boolEnv("RELATION_THOUGHTS_ENABLED", false),
+		MemoryEmotionEnabled: boolEnv("MEMORY_EMOTION_ENABLED", false),
+		MemoryRaiseEnabled: boolEnv("MEMORY_EMOTION_ENABLED", false) &&
+			boolEnv("MEMORY_RAISE_ENABLED", false),
 		ExplainLLM: strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),

@@ -20,7 +20,7 @@ import (
 const createMemory = `-- name: CreateMemory :one
 INSERT INTO memories (user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at
+RETURNING id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open
 `
 
 type CreateMemoryParams struct {
@@ -62,6 +62,11 @@ func (q *Queries) CreateMemory(ctx context.Context, arg CreateMemoryParams) (Mem
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastUsedAt,
+		&i.EmotionWeight,
+		&i.EmotionTone,
+		&i.EmotionHash,
+		&i.RaisedAt,
+		&i.RaiseOpen,
 	)
 	return i, err
 }
@@ -84,7 +89,7 @@ func (q *Queries) DeleteMemory(ctx context.Context, arg DeleteMemoryParams) (int
 }
 
 const getAllMemoriesForReembedding = `-- name: GetAllMemoriesForReembedding :many
-SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at FROM memories
+SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open FROM memories
 WHERE (created_at, id) > ($1::TIMESTAMP WITH TIME ZONE, $2::UUID)
   AND content != ''
   AND (embedding_model != $3 OR embedding_model IS NULL)
@@ -127,6 +132,11 @@ func (q *Queries) GetAllMemoriesForReembedding(ctx context.Context, arg GetAllMe
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LastUsedAt,
+			&i.EmotionWeight,
+			&i.EmotionTone,
+			&i.EmotionHash,
+			&i.RaisedAt,
+			&i.RaiseOpen,
 		); err != nil {
 			return nil, err
 		}
@@ -141,8 +151,58 @@ func (q *Queries) GetAllMemoriesForReembedding(ctx context.Context, arg GetAllMe
 	return items, nil
 }
 
+const getClosedRaisedMemories = `-- name: GetClosedRaisedMemories :many
+SELECT id, content, COALESCE(metadata->>'value', '')::text AS value
+FROM memories
+WHERE user_id = $1 AND NOT raise_open
+ORDER BY raised_at DESC
+LIMIT 50
+`
+
+type GetClosedRaisedMemoriesRow struct {
+	ID      uuid.UUID `json:"id"`
+	Content string    `json:"content"`
+	Value   string    `json:"value"`
+}
+
+// P155: the things she raised that wait for him to mention them again.
+func (q *Queries) GetClosedRaisedMemories(ctx context.Context, userID uuid.UUID) ([]GetClosedRaisedMemoriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, getClosedRaisedMemories, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetClosedRaisedMemoriesRow{}
+	for rows.Next() {
+		var i GetClosedRaisedMemoriesRow
+		if err := rows.Scan(&i.ID, &i.Content, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getLastMemoryRaise = `-- name: GetLastMemoryRaise :one
+SELECT COALESCE(MAX(raised_at), 'epoch'::timestamptz)::timestamptz AS raised_at FROM memories WHERE user_id = $1
+`
+
+// P155: when she was last told to raise a thing of his, of any memory; the epoch when never.
+func (q *Queries) GetLastMemoryRaise(ctx context.Context, userID uuid.UUID) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, getLastMemoryRaise, userID)
+	var raised_at time.Time
+	err := row.Scan(&raised_at)
+	return raised_at, err
+}
+
 const getLiveMemoriesByFactKey = `-- name: GetLiveMemoriesByFactKey :many
-SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at FROM memories
+SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open FROM memories
 WHERE user_id = $1
   AND status IN ('active', 'candidate')
   AND metadata->>'fact_key' = $2::text
@@ -179,6 +239,11 @@ func (q *Queries) GetLiveMemoriesByFactKey(ctx context.Context, arg GetLiveMemor
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LastUsedAt,
+			&i.EmotionWeight,
+			&i.EmotionTone,
+			&i.EmotionHash,
+			&i.RaisedAt,
+			&i.RaiseOpen,
 		); err != nil {
 			return nil, err
 		}
@@ -194,7 +259,7 @@ func (q *Queries) GetLiveMemoriesByFactKey(ctx context.Context, arg GetLiveMemor
 }
 
 const getMemories = `-- name: GetMemories :many
-SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at FROM memories
+SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open FROM memories
 WHERE user_id = $1
   AND ($2::text IS NULL OR status = $2::text)
 ORDER BY created_at DESC
@@ -228,6 +293,61 @@ func (q *Queries) GetMemories(ctx context.Context, arg GetMemoriesParams) ([]Mem
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LastUsedAt,
+			&i.EmotionWeight,
+			&i.EmotionTone,
+			&i.EmotionHash,
+			&i.RaisedAt,
+			&i.RaiseOpen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getMemoriesWithoutEmotion = `-- name: GetMemoriesWithoutEmotion :many
+SELECT m.id, m.user_id, m.content, m.content_hash, COALESCE(msg.content, '')::text AS source_text
+FROM memories m
+LEFT JOIN messages msg ON msg.id = m.source_message_id AND msg.user_id = m.user_id
+WHERE m.status IN ('active', 'candidate')
+  AND m.content <> ''
+  AND (m.emotion_hash IS NULL OR m.emotion_hash <> m.content_hash)
+ORDER BY m.created_at, m.id
+LIMIT $1
+`
+
+type GetMemoriesWithoutEmotionRow struct {
+	ID          uuid.UUID `json:"id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Content     string    `json:"content"`
+	ContentHash string    `json:"content_hash"`
+	SourceText  string    `json:"source_text"`
+}
+
+// P155: the memories whose emotional weight is missing or was given for another text, oldest first.
+// The message he wrote when the memory was saved goes with it: the weight is HIS, not the fact's.
+func (q *Queries) GetMemoriesWithoutEmotion(ctx context.Context, limit int32) ([]GetMemoriesWithoutEmotionRow, error) {
+	rows, err := q.db.QueryContext(ctx, getMemoriesWithoutEmotion, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetMemoriesWithoutEmotionRow{}
+	for rows.Next() {
+		var i GetMemoriesWithoutEmotionRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Content,
+			&i.ContentHash,
+			&i.SourceText,
 		); err != nil {
 			return nil, err
 		}
@@ -292,7 +412,7 @@ func (q *Queries) GetMemoriesWithoutThemes(ctx context.Context, limit int32) ([]
 }
 
 const getMemoryByHash = `-- name: GetMemoryByHash :one
-SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at FROM memories WHERE user_id = $1 AND content_hash = $2
+SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open FROM memories WHERE user_id = $1 AND content_hash = $2
 `
 
 type GetMemoryByHashParams struct {
@@ -317,12 +437,17 @@ func (q *Queries) GetMemoryByHash(ctx context.Context, arg GetMemoryByHashParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastUsedAt,
+		&i.EmotionWeight,
+		&i.EmotionTone,
+		&i.EmotionHash,
+		&i.RaisedAt,
+		&i.RaiseOpen,
 	)
 	return i, err
 }
 
 const getMemoryByID = `-- name: GetMemoryByID :one
-SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at FROM memories WHERE id = $1 AND user_id = $2
+SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open FROM memories WHERE id = $1 AND user_id = $2
 `
 
 type GetMemoryByIDParams struct {
@@ -347,6 +472,11 @@ func (q *Queries) GetMemoryByID(ctx context.Context, arg GetMemoryByIDParams) (M
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastUsedAt,
+		&i.EmotionWeight,
+		&i.EmotionTone,
+		&i.EmotionHash,
+		&i.RaisedAt,
+		&i.RaiseOpen,
 	)
 	return i, err
 }
@@ -400,10 +530,48 @@ func (q *Queries) GetMemoryVectors(ctx context.Context, arg GetMemoryVectorsPara
 	return items, nil
 }
 
+const getRaisableMemory = `-- name: GetRaisableMemory :one
+SELECT id, content, COALESCE(metadata->>'value', '')::text AS value
+FROM memories
+WHERE user_id = $1
+  AND status = 'active'
+  AND raise_open
+  AND emotion_weight IS NOT NULL AND emotion_weight <= $2::smallint
+  AND emotion_hash = content_hash
+  AND emotion_tone <> 'painful'
+  AND (metadata->>'fact_key' LIKE 'interest%' OR metadata->>'fact_key' LIKE 'hobb%')
+  AND COALESCE(metadata->>'value', '') <> ''
+  AND (raised_at IS NULL OR raised_at < $3::timestamptz)
+ORDER BY raised_at NULLS FIRST, created_at, id
+LIMIT 1
+`
+
+type GetRaisableMemoryParams struct {
+	UserID       uuid.UUID `json:"user_id"`
+	MaxWeight    int16     `json:"max_weight"`
+	RaisedBefore time.Time `json:"raised_before"`
+}
+
+type GetRaisableMemoryRow struct {
+	ID      uuid.UUID `json:"id"`
+	Content string    `json:"content"`
+	Value   string    `json:"value"`
+}
+
+// P155: the light things of his she may raise herself: an active memory of an interest or a hobby
+// (the fact keys of the nightly facts), weighed light and not painful, not raised since he last
+// spoke of it, and not raised in the last cooldown. The one raised longest ago comes first.
+func (q *Queries) GetRaisableMemory(ctx context.Context, arg GetRaisableMemoryParams) (GetRaisableMemoryRow, error) {
+	row := q.db.QueryRowContext(ctx, getRaisableMemory, arg.UserID, arg.MaxWeight, arg.RaisedBefore)
+	var i GetRaisableMemoryRow
+	err := row.Scan(&i.ID, &i.Content, &i.Value)
+	return i, err
+}
+
 const getTopMemories = `-- name: GetTopMemories :many
-SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at FROM memories
+SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open FROM memories
 WHERE user_id = $1 AND status IN ('active', 'candidate')
-ORDER BY importance DESC, last_used_at DESC NULLS LAST
+ORDER BY GREATEST(importance, COALESCE(emotion_weight, 0)) DESC, last_used_at DESC NULLS LAST
 LIMIT $2
 `
 
@@ -435,6 +603,11 @@ func (q *Queries) GetTopMemories(ctx context.Context, arg GetTopMemoriesParams) 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LastUsedAt,
+			&i.EmotionWeight,
+			&i.EmotionTone,
+			&i.EmotionHash,
+			&i.RaisedAt,
+			&i.RaiseOpen,
 		); err != nil {
 			return nil, err
 		}
@@ -447,6 +620,37 @@ func (q *Queries) GetTopMemories(ctx context.Context, arg GetTopMemoriesParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const markMemoryRaised = `-- name: MarkMemoryRaised :exec
+UPDATE memories SET raised_at = $1::timestamptz, raise_open = false
+WHERE id = $2 AND user_id = $3
+`
+
+type MarkMemoryRaisedParams struct {
+	RaisedAt time.Time `json:"raised_at"`
+	ID       uuid.UUID `json:"id"`
+	UserID   uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) MarkMemoryRaised(ctx context.Context, arg MarkMemoryRaisedParams) error {
+	_, err := q.db.ExecContext(ctx, markMemoryRaised, arg.RaisedAt, arg.ID, arg.UserID)
+	return err
+}
+
+const reopenMemoryRaise = `-- name: ReopenMemoryRaise :exec
+UPDATE memories SET raise_open = true
+WHERE id = $1 AND user_id = $2
+`
+
+type ReopenMemoryRaiseParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) ReopenMemoryRaise(ctx context.Context, arg ReopenMemoryRaiseParams) error {
+	_, err := q.db.ExecContext(ctx, reopenMemoryRaise, arg.ID, arg.UserID)
+	return err
 }
 
 const searchHybridMemories = `-- name: SearchHybridMemories :many
@@ -475,7 +679,7 @@ SELECT m.id, m.content,
         GREATEST(
             COALESCE(1.0 - vs.distance, 0.0),
             COALESCE(ts.sim_score, 0.0)
-        ) + 0.01 * (COALESCE(m.importance, 5)::FLOAT8 / 10.0)
+        ) + 0.01 * (GREATEST(COALESCE(m.importance, 5), COALESCE(m.emotion_weight, 0))::FLOAT8 / 10.0)
     AS FLOAT8) as score
 FROM memories m
 LEFT JOIN vector_search vs ON m.id = vs.id
@@ -572,6 +776,40 @@ func (q *Queries) SearchTextMemories(ctx context.Context, arg SearchTextMemories
 	return items, nil
 }
 
+const setMemoryEmotion = `-- name: SetMemoryEmotion :execrows
+UPDATE memories
+SET emotion_weight = $1::smallint,
+    emotion_tone = $2::text,
+    emotion_hash = content_hash
+WHERE id = $3 AND user_id = $4
+  AND content_hash = $5
+`
+
+type SetMemoryEmotionParams struct {
+	EmotionWeight int16     `json:"emotion_weight"`
+	EmotionTone   string    `json:"emotion_tone"`
+	ID            uuid.UUID `json:"id"`
+	UserID        uuid.UUID `json:"user_id"`
+	ContentHash   string    `json:"content_hash"`
+}
+
+// Stores the weight and tone of a memory. Nothing is written when the text changed (or the memory
+// went) after the job read it: the next run takes the new text. updated_at stays: the weight is the
+// server's, not a change by the person.
+func (q *Queries) SetMemoryEmotion(ctx context.Context, arg SetMemoryEmotionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setMemoryEmotion,
+		arg.EmotionWeight,
+		arg.EmotionTone,
+		arg.ID,
+		arg.UserID,
+		arg.ContentHash,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setMemoryStatus = `-- name: SetMemoryStatus :exec
 UPDATE memories
 SET status = $3, updated_at = NOW()
@@ -638,7 +876,7 @@ SET content = COALESCE($3, content),
     content_hash = COALESCE($9, content_hash),
     updated_at = NOW()
 WHERE id = $1 AND user_id = $2
-RETURNING id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at
+RETURNING id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open
 `
 
 type UpdateMemoryParams struct {
@@ -680,6 +918,11 @@ func (q *Queries) UpdateMemory(ctx context.Context, arg UpdateMemoryParams) (Mem
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastUsedAt,
+		&i.EmotionWeight,
+		&i.EmotionTone,
+		&i.EmotionHash,
+		&i.RaisedAt,
+		&i.RaiseOpen,
 	)
 	return i, err
 }

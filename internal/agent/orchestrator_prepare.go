@@ -135,6 +135,14 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		o.markFutureAsked(ctx, userID, askAbout)
 	}
 	turn.setNotedEvents(req.NotedEvents)
+	// A thing she raised that he mentions himself may be raised again (note_raise.go, P155).
+	if !regenerate {
+		lastAnswer := ""
+		if chatCtx.LastAnswer != nil {
+			lastAnswer = chatCtx.LastAnswer.Content
+		}
+		o.reopenRaised(ctx, userID, req.Content, lastAnswer)
+	}
 	if plan.hasText() {
 		turn.markExternal(sourceAttachments)
 	}
@@ -223,6 +231,15 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// (think_ahead.go, P157). Never a complaint, a joke or going to sleep.
 		if o.thinkAheadTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
 			if note := o.thinkAheadFor(ctx, req.Content); note != "" {
+				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
+			}
+		}
+		// A light thing of his she raises herself, at most once a day, in a message that opens a talk
+		// (note_raise.go, P155): after the books and thinking ahead, as it was measured. A
+		// regeneration gets none: the thing was kept as raised by the answer it replaces.
+		if !regenerate && raiseMoment(chatCtx) &&
+			o.raiseTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+			if note := o.raiseNoteFor(ctx, userID, req.Content, promptClock()); note != "" {
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			}
 		}

@@ -70,6 +70,7 @@ func withoutClosingNote(content string) string {
 	content = withoutFutureNote(content)
 	content = withoutThinkAheadNote(content)
 	content = withoutRelationNote(content)
+	content = withoutRaiseNote(content)
 	// The old lines of the archive and the passages of the books are not the person's words either.
 	content = withoutArchiveNote(content)
 	content = withoutBooksLiftNote(content)

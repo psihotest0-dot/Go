@@ -31,6 +31,8 @@ type Options struct {
 	// CloudOCR (DEEPSEEK_OCR_ENABLED with "library" in DEEPSEEK_OCR_PLACES) reads the pictures and the
 	// scanned pages of the library in the cloud too (P172); nil: Tesseract alone.
 	CloudOCR *ingest.CloudReading
+	// MemoryEmotion (MEMORY_EMOTION_ENABLED) weighs the memories (memory_emotion.go, P155).
+	MemoryEmotion bool
 }
 
 func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Database, llmClient llm.LLMClient, embedder llm.Embedder, catMgr *retrieval.CategoryManager, opts Options) (*river.Client[pgx.Tx], error) {
@@ -43,6 +45,7 @@ func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Databa
 	// The worker is always there, so that a job left in the queue when the flag was turned off
 	// still finishes; only the periodic insert follows the flag.
 	river.AddWorker(workers, NewMemoryThemesWorker(database, llmClient, embedder))
+	river.AddWorker(workers, NewMemoryEmotionWorker(database, llmClient))
 	river.AddWorker(workers, NewDiaryWorker(database, llmClient))
 	river.AddWorker(workers, NewRelationDaysWorker(database, llmClient).WithThoughts(opts.RelationThoughts))
 
@@ -102,6 +105,9 @@ func periodicJobs(opts Options) []*river.PeriodicJob {
 	}
 	if opts.RelationLevels {
 		periodic = append(periodic, relationDaysJob())
+	}
+	if opts.MemoryEmotion {
+		periodic = append(periodic, memoryEmotionJob())
 	}
 	return periodic
 }

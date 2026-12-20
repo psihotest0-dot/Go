@@ -233,8 +233,8 @@ func run() error {
 	distillationNotice := &jobs.DistillationNotice{}
 	riverClient, err := jobs.NewRiverClient(startupCtx, database.Pool, database, llmClient, embedder, catMgr,
 		jobs.Options{DistillationNotice: distillationNotice, Diary: cfg.DiaryEnabled, RelationLevels: cfg.RelationLevelsEnabled,
-			RelationThoughts: cfg.RelationThoughtsEnabled,
-			CloudOCR:         cloudOCR.For(ingest.PlaceLibrary)})
+			RelationThoughts: cfg.RelationThoughtsEnabled, MemoryEmotion: cfg.MemoryEmotionEnabled,
+			CloudOCR: cloudOCR.For(ingest.PlaceLibrary)})
 	if err != nil {
 		return fmt.Errorf("failed to create river client: %w", err)
 	}
@@ -336,6 +336,13 @@ func run() error {
 	if cfg.RelationThoughtsEnabled {
 		orchestrator.WithRelationThoughts()
 		logger.Info("her thoughts about him: written at night, they show in a note; reproaches by the person's switch (P163)")
+	}
+	if cfg.MemoryEmotionEnabled {
+		logger.Info("the memories are weighed: the weight takes part in which come into the profile (P155)")
+	}
+	if cfg.MemoryRaiseEnabled {
+		orchestrator.WithMemoryRaise()
+		logger.Info("Lili raises a light thing of his herself, once, until he mentions it (P155)")
 	}
 	if cfg.DiaryEnabled {
 		orchestrator.WithDiary()

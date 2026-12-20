@@ -148,6 +148,11 @@ type Memory struct {
 	CreatedAt       sql.NullTime          `json:"created_at"`
 	UpdatedAt       sql.NullTime          `json:"updated_at"`
 	LastUsedAt      sql.NullTime          `json:"last_used_at"`
+	EmotionWeight   sql.NullInt16         `json:"emotion_weight"`
+	EmotionTone     sql.NullString        `json:"emotion_tone"`
+	EmotionHash     sql.NullString        `json:"emotion_hash"`
+	RaisedAt        sql.NullTime          `json:"raised_at"`
+	RaiseOpen       bool                  `json:"raise_open"`
 }
 
 type Message struct {

@@ -1,7 +1,7 @@
 -- name: GetTopMemories :many
 SELECT * FROM memories
 WHERE user_id = sqlc.arg('user_id') AND status IN ('active', 'candidate')
-ORDER BY importance DESC, last_used_at DESC NULLS LAST
+ORDER BY GREATEST(importance, COALESCE(emotion_weight, 0)) DESC, last_used_at DESC NULLS LAST
 LIMIT sqlc.arg('limit');
 
 -- name: CreateMemory :one
@@ -60,7 +60,7 @@ SELECT m.id, m.content,
         GREATEST(
             COALESCE(1.0 - vs.distance, 0.0),
             COALESCE(ts.sim_score, 0.0)
-        ) + 0.01 * (COALESCE(m.importance, 5)::FLOAT8 / 10.0)
+        ) + 0.01 * (GREATEST(COALESCE(m.importance, 5), COALESCE(m.emotion_weight, 0))::FLOAT8 / 10.0)
     AS FLOAT8) as score
 FROM memories m
 LEFT JOIN vector_search vs ON m.id = vs.id
@@ -147,3 +147,64 @@ SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{themes}', sqlc.arg('
 WHERE id = sqlc.arg('id') AND user_id = sqlc.arg('user_id')
   AND content_hash = sqlc.arg('content_hash')
   AND metadata->'themes' IS NULL;
+
+-- P155: the memories whose emotional weight is missing or was given for another text, oldest first.
+-- The message he wrote when the memory was saved goes with it: the weight is HIS, not the fact's.
+-- name: GetMemoriesWithoutEmotion :many
+SELECT m.id, m.user_id, m.content, m.content_hash, COALESCE(msg.content, '')::text AS source_text
+FROM memories m
+LEFT JOIN messages msg ON msg.id = m.source_message_id AND msg.user_id = m.user_id
+WHERE m.status IN ('active', 'candidate')
+  AND m.content <> ''
+  AND (m.emotion_hash IS NULL OR m.emotion_hash <> m.content_hash)
+ORDER BY m.created_at, m.id
+LIMIT sqlc.arg('limit');
+
+-- Stores the weight and tone of a memory. Nothing is written when the text changed (or the memory
+-- went) after the job read it: the next run takes the new text. updated_at stays: the weight is the
+-- server's, not a change by the person.
+-- name: SetMemoryEmotion :execrows
+UPDATE memories
+SET emotion_weight = sqlc.arg('emotion_weight')::smallint,
+    emotion_tone = sqlc.arg('emotion_tone')::text,
+    emotion_hash = content_hash
+WHERE id = sqlc.arg('id') AND user_id = sqlc.arg('user_id')
+  AND content_hash = sqlc.arg('content_hash');
+
+-- P155: the light things of his she may raise herself: an active memory of an interest or a hobby
+-- (the fact keys of the nightly facts), weighed light and not painful, not raised since he last
+-- spoke of it, and not raised in the last cooldown. The one raised longest ago comes first.
+-- name: GetRaisableMemory :one
+SELECT id, content, COALESCE(metadata->>'value', '')::text AS value
+FROM memories
+WHERE user_id = sqlc.arg('user_id')
+  AND status = 'active'
+  AND raise_open
+  AND emotion_weight IS NOT NULL AND emotion_weight <= sqlc.arg('max_weight')::smallint
+  AND emotion_hash = content_hash
+  AND emotion_tone <> 'painful'
+  AND (metadata->>'fact_key' LIKE 'interest%' OR metadata->>'fact_key' LIKE 'hobb%')
+  AND COALESCE(metadata->>'value', '') <> ''
+  AND (raised_at IS NULL OR raised_at < sqlc.arg('raised_before')::timestamptz)
+ORDER BY raised_at NULLS FIRST, created_at, id
+LIMIT 1;
+
+-- P155: when she was last told to raise a thing of his, of any memory; the epoch when never.
+-- name: GetLastMemoryRaise :one
+SELECT COALESCE(MAX(raised_at), 'epoch'::timestamptz)::timestamptz AS raised_at FROM memories WHERE user_id = sqlc.arg('user_id');
+
+-- name: MarkMemoryRaised :exec
+UPDATE memories SET raised_at = sqlc.arg('raised_at')::timestamptz, raise_open = false
+WHERE id = sqlc.arg('id') AND user_id = sqlc.arg('user_id');
+
+-- P155: the things she raised that wait for him to mention them again.
+-- name: GetClosedRaisedMemories :many
+SELECT id, content, COALESCE(metadata->>'value', '')::text AS value
+FROM memories
+WHERE user_id = sqlc.arg('user_id') AND NOT raise_open
+ORDER BY raised_at DESC
+LIMIT 50;
+
+-- name: ReopenMemoryRaise :exec
+UPDATE memories SET raise_open = true
+WHERE id = sqlc.arg('id') AND user_id = sqlc.arg('user_id');

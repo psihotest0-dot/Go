@@ -117,6 +117,9 @@ type Orchestrator struct {
 	// relationThoughts: her thoughts about him and the reproaches by the person's switch
 	// (RELATION_THOUGHTS_ENABLED, relation_thoughts.go, P163).
 	relationThoughts bool
+	// memoryRaise: she raises a light thing of his herself, once, until he mentions it
+	// (MEMORY_RAISE_ENABLED, note_raise.go, P155).
+	memoryRaise bool
 	// future keeps the events of the person's future and futureReader reads them in a message
 	// (P154, note_future.go); nil: off.
 	future       *future.Store
