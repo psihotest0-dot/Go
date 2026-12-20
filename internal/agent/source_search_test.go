@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/scholar"
 	"go-monolith/internal/taskrun"
 )
 
@@ -248,7 +249,7 @@ func TestTheSourcesOfAListAreFoundAndProposed(t *testing.T) {
 }
 
 func TestTheCatalogueTakesTheWorkOfTheReferenceAndItsFreeCopies(t *testing.T) {
-	works := []scholarWork{
+	works := []scholar.Work{
 		{Title: "Maxed Out?", Year: 2014, Surnames: []string{"Crandall"}, PDFs: []string{"https://x.example/maxed.pdf"}},
 		{Title: "Day Trading for a Living?", Year: 2019, Surnames: []string{"Chague", "De-Losso", "Giovannetti"}, Open: true},
 		{Title: "Day trading for a living? Fernando", Year: 2019, Surnames: []string{"Chague", "De-Losso"},
@@ -265,19 +266,19 @@ func TestTheCatalogueTakesTheWorkOfTheReferenceAndItsFreeCopies(t *testing.T) {
 	assert.Equal(t, scholarFind{}, scholarPDFs(works, other), "the same title by another author is another work")
 
 	cederburg := reference{Title: "On the Performance of Volatility-Managed Portfolios", Text: "Cederburg, O'Doherty, Wang, Yan"}
-	f = scholarPDFs([]scholarWork{{Title: "On the performance of volatility-managed portfolios", Year: 2020,
+	f = scholarPDFs([]scholar.Work{{Title: "On the performance of volatility-managed portfolios", Year: 2020,
 		Surnames: []string{"Cederburg", "O’Doherty", "Wang"}}}, cederburg)
 	assert.Equal(t, "On the performance of volatility-managed portfolios", f.Title, "the work is known")
 	assert.Empty(t, f.PDFs, "but it has no free copy")
 	assert.False(t, f.Open, "and none anywhere")
 
 	george := reference{Text: "George, Hwang (2004) за 52-седмичния връх", Year: "2004"}
-	f = scholarPDFs([]scholarWork{
+	f = scholarPDFs([]scholar.Work{
 		{Title: "Inverse modeling using multi-block PLS", Year: 2004, Surnames: []string{"Hwang", "Stephanopoulos"}},
 		{Title: "The 52‐Week High and Momentum Investing", Year: 2004, Surnames: []string{"GEORGE", "Hwang"}},
 	}, george)
 	assert.Equal(t, "The 52‐Week High and Momentum Investing", f.Title, "names only: all of them, and the year")
-	f = scholarPDFs([]scholarWork{{Title: "The 52‐Week High and Momentum Investing", Year: 2009, Surnames: []string{"George", "Hwang"}}}, george)
+	f = scholarPDFs([]scholar.Work{{Title: "The 52‐Week High and Momentum Investing", Year: 2009, Surnames: []string{"George", "Hwang"}}}, george)
 	assert.Empty(t, f.Title, "another year is another work")
 }
 

@@ -115,7 +115,7 @@ func TestWebFetchWithoutACopySaysWhyThePageWasNotRead(t *testing.T) {
 
 // A page with no text is the same in its copy; a page that was read is not looked for; off, nothing changes.
 func TestWebFetchAsksTheArchiveOnlyWhenItCanHelp(t *testing.T) {
-	r, web, pages, ctx, _ := archiveWebEnv(t, errPageEmpty)
+	r, web, pages, ctx, _ := archiveWebEnv(t, webfetch.ErrPageEmpty)
 	web.handler = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }
 	_, err := r.executeWebFetch(ctx, map[string]interface{}{"url": "https://example.org/js"})
 	require.Error(t, err)
@@ -243,32 +243,6 @@ func TestAddToLibraryWithoutTheArchiveIsAsBefore(t *testing.T) {
 	assert.Equal(t, addRefused, rows[0].Status)
 	assert.Empty(t, f.asked)
 	assert.NotContains(t, turn.libraryReport(), "архива")
-}
-
-// The local fetcher of web_fetch reads the copy through the archive of its fetcher.
-func TestTheLocalFetcherReadsTheTextOfACopy(t *testing.T) {
-	doc := &webfetch.Document{Name: "a.html", Kind: webfetch.KindHTML, Body: strings.NewReader("<p>x</p>"),
-		Final: "https://web.archive.org/web/20260716080910id_/https://example.org/a", Archived: copyDay}
-	f := &localPageFetcher{docs: &archiveDocs{doc: doc}, html: fakeExtractor{text: strings.Repeat(pageText, 5)}}
-	title, text, final, at, err := f.ArchivedText(t.Context(), "https://example.org/a")
-	require.NoError(t, err)
-	assert.Equal(t, "a", title)
-	assert.Equal(t, strings.TrimSpace(strings.Repeat(pageText, 5)), text)
-	assert.Equal(t, doc.Final, final)
-	assert.Equal(t, copyDay, at)
-
-	_, _, _, _, err = (&localPageFetcher{docs: fakeDocs{doc: doc}}).ArchivedText(t.Context(), "https://example.org/a")
-	assert.ErrorIs(t, err, errNoArchive)
-}
-
-type archiveDocs struct{ doc *webfetch.Document }
-
-func (a *archiveDocs) Fetch(context.Context, string) (*webfetch.Document, error) {
-	return nil, &webfetch.Error{Reason: webfetch.ReasonNotFound}
-}
-
-func (a *archiveDocs) Archived(context.Context, string) (*webfetch.Document, error) {
-	return a.doc, nil
 }
 
 func TestTheArchiveReport(t *testing.T) {

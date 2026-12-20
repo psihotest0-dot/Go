@@ -3,14 +3,8 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
-	"path"
-	"strings"
-	"time"
-	"unicode/utf8"
 
-	"go-monolith/internal/ingest"
 	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
@@ -30,107 +24,22 @@ import (
 // callWebTool), so the record of the tools, the budgets and the checks of what was read see no
 // difference; "fetched": "local" says who fetched it.
 
-const (
-	// webFetchMaxBytes is the largest document read for a conversation (a PDF; a page is cut
-	// at the limit of the fetcher, 8 MB).
-	webFetchMaxBytes int64 = 20 << 20
-	// webFetchTimeout bounds the whole local fetch: the request, the body and the text.
-	webFetchTimeout = 30 * time.Second
-	// webFetchMaxRunes bounds the text web_fetch gives the model; the budget of the tool results
-	// cuts it again, to what the turn has room for. save_page keeps the whole text.
-	webFetchMaxRunes = 200_000
-	// webFetchMinRunes: a page with less text than this is taken as empty (a page made by
-	// JavaScript, a refusal page), and the paid fetch is tried.
-	webFetchMinRunes = 200
-	// webFetchUserAgent is how the local fetch names itself.
-	webFetchUserAgent = "go-monolith-assistant/1.0 (a person's own assistant, reading a page for them)"
-)
+// webFetchMaxRunes bounds the text web_fetch gives the model; the budget of the tool results cuts
+// it again, to what the turn has room for. save_page keeps the whole text.
+const webFetchMaxRunes = 200_000
 
-// pageFetcher takes the text of a page or a PDF from this machine (localPageFetcher).
+// pageFetcher takes the text of a page or a PDF from this machine (webfetch.PageReader).
 type pageFetcher interface {
 	FetchText(ctx context.Context, rawURL string) (title, text, final string, err error)
-}
-
-// localPageFetcher is the fetcher of web_fetch on this machine.
-type localPageFetcher struct {
-	docs documentFetcher
-	html ingest.Extractor
-	pdf  ingest.Extractor
-	// files read the other files a page may give (P61): EPUB, DOCX, TXT.
-	files map[webfetch.Kind]ingest.Extractor
 }
 
 // NewLocalPageFetcher is the local fetcher of web_fetch: any page with text is taken (not only an
 // article, as for the library), with the same checks of the address as web_fetch.
 func NewLocalPageFetcher() pageFetcher {
-	return &localPageFetcher{
-		docs: webfetch.New(webfetch.Options{
-			MaxBytes:     webFetchMaxBytes,
-			MinPageRunes: 1,
-			UserAgent:    webFetchUserAgent,
-			CheckURL: func(raw string) error {
-				_, err := validateFetchURL(raw)
-				return err
-			},
-		}),
-		html: ingest.NewHTMLExtractor(),
-		pdf:  ingest.NewPDFExtractor().WithoutOCR(),
-		files: map[webfetch.Kind]ingest.Extractor{
-			webfetch.KindEPUB: ingest.NewEPUBExtractor(),
-			webfetch.KindDOCX: ingest.NewDOCXExtractor(),
-			webfetch.KindTXT:  ingest.NewTextExtractor(),
-		},
-	}
-}
-
-// errPageEmpty is a page that has (almost) no text.
-var errPageEmpty = errors.New("the page has almost no text")
-
-func (f *localPageFetcher) FetchText(ctx context.Context, rawURL string) (string, string, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, webFetchTimeout)
-	defer cancel()
-	doc, err := f.docs.Fetch(ctx, rawURL)
-	if err != nil {
-		return "", "", "", err
-	}
-	defer doc.Close()
-	title, text, err := f.textOf(ctx, doc)
-	if err != nil {
-		return "", "", "", err
-	}
-	return title, text, doc.Final, nil
-}
-
-// textOf is the title and the text of a downloaded document.
-func (f *localPageFetcher) textOf(ctx context.Context, doc *webfetch.Document) (string, string, error) {
-	var extractor ingest.Extractor
-	switch doc.Kind {
-	case webfetch.KindPDF:
-		extractor = f.pdf
-	case webfetch.KindHTML:
-		extractor = f.html
-	default:
-		extractor = f.files[doc.Kind]
-	}
-	if extractor == nil {
-		return "", "", &webfetch.Error{Reason: webfetch.ReasonUnsupported, Detail: "a " + string(doc.Kind) + " file is not read here"}
-	}
-	text, err := extractor.Extract(ctx, doc.Body)
-	if err != nil {
-		if errors.Is(err, webfetch.ErrTooLarge) {
-			return "", "", &webfetch.Error{Reason: webfetch.ReasonTooLarge, Detail: fmt.Sprintf("the document is larger than %d MB", webFetchMaxBytes>>20)}
-		}
-		return "", "", fmt.Errorf("%w: %v", errPageEmpty, err)
-	}
-	text = strings.TrimSpace(text)
-	if utf8.RuneCountInString(text) < webFetchMinRunes {
-		return "", "", errPageEmpty
-	}
-	title := doc.Title
-	if title == "" {
-		title = strings.TrimSuffix(doc.Name, path.Ext(doc.Name))
-	}
-	return title, text, nil
+	return webfetch.NewPageReader(func(raw string) error {
+		_, err := validateFetchURL(raw)
+		return err
+	})
 }
 
 // localFailure is the reason a local fetch gave nothing, as a word for the log, the counters and
@@ -140,7 +49,7 @@ func localFailure(err error) string {
 	switch {
 	case errors.As(err, &fe):
 		return string(fe.Reason)
-	case errors.Is(err, errPageEmpty):
+	case errors.Is(err, webfetch.ErrPageEmpty):
 		return "empty"
 	case errors.Is(err, context.DeadlineExceeded):
 		return string(webfetch.ReasonTimeout)

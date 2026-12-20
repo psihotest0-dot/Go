@@ -3,18 +3,14 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"go-monolith/internal/ingest"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
 )
@@ -127,7 +123,7 @@ func TestWebFetchReasonsOfTheLocalFetch(t *testing.T) {
 		err  error
 		want string
 	}{
-		{errPageEmpty, "no text that could be read"},
+		{webfetch.ErrPageEmpty, "no text that could be read"},
 		{context.DeadlineExceeded, "did not answer in time"},
 		{&webfetch.Error{Reason: webfetch.ReasonNotFound}, "does not exist"},
 		{errors.New("something else"), "could not be read"},
@@ -165,142 +161,13 @@ func TestWebFetchRefusesALocalAddressBeforeFetching(t *testing.T) {
 	assert.Zero(t, web.hits.Load())
 }
 
-// The real local fetcher on a server of the test: the text of a page, its title, the reasons.
-func TestTheLocalFetcherTakesTheTextOfAPage(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/article", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "<!doctype html><html><head><meta charset=utf-8><title>Overnight returns</title></head><body><script>var x = 1;</script><p>"+
-			strings.Repeat(pageText, 4)+"</p></body></html>")
-	})
-	mux.HandleFunc("/empty", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "<!doctype html><html><head><title>App</title></head><body><div id=root></div><noscript>Enable JavaScript</noscript></body></html>")
-	})
-	mux.HandleFunc("/blocked", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
-	var agent string
-	mux.HandleFunc("/agent", func(w http.ResponseWriter, r *http.Request) {
-		agent = r.Header.Get("User-Agent")
-		_, _ = io.WriteString(w, "<html><body><p>"+strings.Repeat(pageText, 4)+"</p></body></html>")
-	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	f := &localPageFetcher{
-		docs: webfetch.New(webfetch.Options{MinPageRunes: 1, UserAgent: webFetchUserAgent, AllowPrivate: true, Timeout: 5 * time.Second}),
-		html: ingest.NewHTMLExtractor(),
-		pdf:  ingest.NewPDFExtractor().WithoutOCR(),
-	}
-
-	title, text, final, err := f.FetchText(t.Context(), srv.URL+"/article")
-	require.NoError(t, err)
-	assert.Equal(t, "Overnight returns", title)
-	assert.Contains(t, text, "Overnight returns reverse intraday returns")
-	assert.NotContains(t, text, "var x", "the scripts are not text")
-	assert.Equal(t, srv.URL+"/article", final)
-
-	_, _, _, err = f.FetchText(t.Context(), srv.URL+"/empty")
-	assert.ErrorIs(t, err, errPageEmpty, "a page made by JavaScript has nothing to read")
-
-	_, _, _, err = f.FetchText(t.Context(), srv.URL+"/blocked")
-	var fe *webfetch.Error
-	require.ErrorAs(t, err, &fe)
-	assert.Equal(t, webfetch.ReasonBlocked, fe.Reason)
-
-	_, _, _, err = f.FetchText(t.Context(), srv.URL+"/agent")
-	require.NoError(t, err)
-	assert.Equal(t, webFetchUserAgent, agent, "the fetch says what it is")
-}
-
-// The fetcher keeps the whole text (save_page writes all of it); what web_fetch gives the model
-// is cut, and the budget of the turn cuts it again.
-func TestTheLocalFetcherKeepsTheWholeTextAndWebFetchCutsIt(t *testing.T) {
-	long := strings.Repeat("дума ", webFetchMaxRunes/4)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "<html><body><p>"+long+"</p></body></html>")
-	}))
-	t.Cleanup(srv.Close)
-	f := &localPageFetcher{
-		docs: webfetch.New(webfetch.Options{MinPageRunes: 1, AllowPrivate: true}),
-		html: ingest.NewHTMLExtractor(),
-		pdf:  ingest.NewPDFExtractor().WithoutOCR(),
-	}
-	_, text, _, err := f.FetchText(t.Context(), srv.URL)
-	require.NoError(t, err)
-	assert.Greater(t, len([]rune(text)), webFetchMaxRunes, "all of the page")
-
+// What web_fetch gives the model is cut (the reader keeps the whole text: webfetch's
+// TestThePageReaderKeepsTheWholeText), and the budget of the turn cuts it again.
+func TestWebFetchCutsTheTextForTheModel(t *testing.T) {
+	text := strings.Repeat("дума ", webFetchMaxRunes/4)
 	r, _, ctx, _ := localWebEnv(t, &fakePages{title: "T", text: text})
 	res, err := r.executeWebFetch(ctx, map[string]interface{}{"url": "https://example.org/long"})
 	require.NoError(t, err)
 	_, page := pageResult(t, res)
 	assert.Equal(t, webFetchMaxRunes, len([]rune(page["content"].(string))), "the model gets the start")
-}
-
-// fakeDocs gives one document; fakeExtractor gives one text, or one error.
-type fakeDocs struct{ doc *webfetch.Document }
-
-func (f fakeDocs) Fetch(context.Context, string) (*webfetch.Document, error) { return f.doc, nil }
-
-type fakeExtractor struct {
-	text string
-	err  error
-}
-
-func (fakeExtractor) Name() string                                         { return "fake" }
-func (fakeExtractor) Supports(string, string) bool                         { return true }
-func (f fakeExtractor) Extract(context.Context, io.Reader) (string, error) { return f.text, f.err }
-
-// A PDF goes to the extractor of PDFs, a page to the one of HTML; a PDF without a page has no
-// title but its name.
-func TestTheLocalFetcherReadsAPDFAsAPDF(t *testing.T) {
-	f := &localPageFetcher{
-		docs: fakeDocs{&webfetch.Document{Name: "w16601.pdf", Kind: webfetch.KindPDF, Body: strings.NewReader("%PDF")}},
-		html: fakeExtractor{text: "the text of a page " + strings.Repeat(pageText, 3)},
-		pdf:  fakeExtractor{text: "the text of a PDF " + strings.Repeat(pageText, 3)},
-	}
-	title, text, _, err := f.FetchText(t.Context(), "https://example.org/w16601.pdf")
-	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(text, "the text of a PDF"), text)
-	assert.Equal(t, "w16601", title)
-
-	f.docs = fakeDocs{&webfetch.Document{Name: "page.html", Title: "A page", Kind: webfetch.KindHTML, Body: strings.NewReader("<p>")}}
-	title, text, _, err = f.FetchText(t.Context(), "https://example.org/page")
-	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(text, "the text of a page"), text)
-	assert.Equal(t, "A page", title)
-}
-
-// The EPUB a book page gives (P61) goes to the extractor of EPUBs; the real fetcher has one.
-func TestTheLocalFetcherReadsTheEPUBOfABookPage(t *testing.T) {
-	f := &localPageFetcher{
-		docs:  fakeDocs{&webfetch.Document{Name: "Стаено зло.epub", Kind: webfetch.KindEPUB, Body: strings.NewReader("PK")}},
-		html:  fakeExtractor{text: "the text of a page " + strings.Repeat(pageText, 3)},
-		files: map[webfetch.Kind]ingest.Extractor{webfetch.KindEPUB: fakeExtractor{text: "the text of a book " + strings.Repeat(pageText, 3)}},
-	}
-	title, text, _, err := f.FetchText(t.Context(), "https://chitanka.info/book/12100-staeno-zlo")
-	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(text, "the text of a book"), text)
-	assert.Equal(t, "Стаено зло", title)
-
-	f.files = nil
-	_, _, _, err = f.FetchText(t.Context(), "https://chitanka.info/book/12100-staeno-zlo")
-	var fe *webfetch.Error
-	require.ErrorAs(t, err, &fe, "a kind without an extractor is not read as a page")
-	assert.Equal(t, webfetch.ReasonUnsupported, fe.Reason)
-
-	real := NewLocalPageFetcher().(*localPageFetcher)
-	for _, k := range []webfetch.Kind{webfetch.KindEPUB, webfetch.KindDOCX, webfetch.KindTXT} {
-		assert.NotNil(t, real.files[k], k)
-	}
-}
-
-// A PDF that passes the limit while it is read says so; a PDF that is only scans has no text.
-func TestTheLocalFetcherSaysWhyAPDFGaveNothing(t *testing.T) {
-	pdf := &webfetch.Document{Name: "big.pdf", Kind: webfetch.KindPDF, Body: strings.NewReader("%PDF")}
-	f := &localPageFetcher{docs: fakeDocs{pdf}, pdf: fakeExtractor{err: fmt.Errorf("copy: %w", webfetch.ErrTooLarge)}}
-	_, _, _, err := f.FetchText(t.Context(), "https://example.org/big.pdf")
-	var fe *webfetch.Error
-	require.ErrorAs(t, err, &fe)
-	assert.Equal(t, webfetch.ReasonTooLarge, fe.Reason)
-
-	f.pdf = fakeExtractor{err: ingest.ErrNoText}
-	_, _, _, err = f.FetchText(t.Context(), "https://example.org/scan.pdf")
-	assert.ErrorIs(t, err, errPageEmpty)
 }

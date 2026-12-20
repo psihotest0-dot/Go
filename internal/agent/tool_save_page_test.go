@@ -124,7 +124,7 @@ func TestSavePageSaysWhyWhenThePageCannotBeRead(t *testing.T) {
 
 // A page the paid API gives almost empty is not saved.
 func TestSavePageDoesNotSaveAnEmptyPage(t *testing.T) {
-	e, _, ctx, _ := savePageEnv(t, &fakePages{err: errPageEmpty})
+	e, _, ctx, _ := savePageEnv(t, &fakePages{err: webfetch.ErrPageEmpty})
 	e.web.handler = func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"title":"X","content":"Enable JavaScript"}`)
 	}

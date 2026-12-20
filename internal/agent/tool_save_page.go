@@ -226,10 +226,10 @@ func (r *DefaultToolRegistry) pageText(ctx context.Context, pageURL string) (tit
 		inner, _ := result["result"].(map[string]interface{})
 		content, _ := inner["content"].(string)
 		heading, _ := inner["title"].(string)
-		if utf8.RuneCountInString(strings.TrimSpace(content)) >= webFetchMinRunes {
+		if utf8.RuneCountInString(strings.TrimSpace(content)) >= webfetch.MinTextRunes {
 			return heading, content, pageURL, "", nil
 		}
-		err, paidEmpty = errPageEmpty, true
+		err, paidEmpty = webfetch.ErrPageEmpty, true
 	}
 	// Neither this machine nor the paid API gave the page - an error, or a text too short to be it
 	// (the code review of 2026-11-27: the short one skipped the copy): its copy, unless tried.

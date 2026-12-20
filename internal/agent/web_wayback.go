@@ -27,7 +27,7 @@ type archiveFetcher interface {
 	Archived(ctx context.Context, rawURL string) (*webfetch.Document, error)
 }
 
-// archivedPages gives the text of such a copy (localPageFetcher).
+// archivedPages gives the text of such a copy (webfetch.PageReader).
 type archivedPages interface {
 	ArchivedText(ctx context.Context, rawURL string) (title, text, final string, at time.Time, err error)
 }
@@ -49,9 +49,6 @@ var archivableReasons = map[string]bool{
 	string(webfetch.ReasonUnreachable): true,
 	string(webfetch.ReasonTimeout):     true,
 }
-
-// errNoArchive: the fetcher of the pages cannot ask the archive.
-var errNoArchive = errors.New("the fetcher has no archive")
 
 // archivedNote is what the model is told next to the text of a copy: reason is why the page itself
 // was not read.
@@ -123,26 +120,6 @@ func (r *DefaultToolRegistry) archivedDocument(ctx context.Context, link string,
 	}
 	slog.InfoContext(ctx, "library add: taken from its copy in the Wayback Machine", "host", hostOf(link), "because", fe.Reason, "copy_of", doc.Archived.Format("2006-01-02"))
 	return doc, string(fe.Reason)
-}
-
-// ArchivedText is FetchText for the newest copy of rawURL in the Wayback Machine.
-func (f *localPageFetcher) ArchivedText(ctx context.Context, rawURL string) (string, string, string, time.Time, error) {
-	archive, ok := f.docs.(archiveFetcher)
-	if !ok {
-		return "", "", "", time.Time{}, errNoArchive
-	}
-	ctx, cancel := context.WithTimeout(ctx, webFetchTimeout)
-	defer cancel()
-	doc, err := archive.Archived(ctx, rawURL)
-	if err != nil {
-		return "", "", "", time.Time{}, err
-	}
-	defer doc.Close()
-	title, text, err := f.textOf(ctx, doc)
-	if err != nil {
-		return "", "", "", time.Time{}, err
-	}
-	return title, text, doc.Final, doc.Archived, nil
 }
 
 // archivedCopy is a page a tool of the turn read from its copy in the archive.
