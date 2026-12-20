@@ -475,6 +475,44 @@ func parseCommand(text string) (command, args string) {
 	return command, strings.TrimSpace(rest)
 }
 
+// unreadableReply answers a message the bot cannot read and that is not a file (unreadableKind).
+const unreadableReply = "Това не мога да прочета — пиши ми с текст. Документи и снимки мога да прочета."
+
+// unreadableKind names a message without text and without a file that the person sent to be
+// answered: a location, a contact, a poll, a dice, or a kind newer than the library (Bot API 5.5),
+// which arrives with nothing the library knows set (a forwarded story, a checklist…). It is ""
+// for a sticker (a feeling, not a question) and for the service messages of the chat (a pinned
+// message, the auto-delete timer…): no answer there.
+func unreadableKind(msg *tgbotapi.Message) string {
+	switch {
+	case msg.Venue != nil:
+		return "venue"
+	case msg.Location != nil:
+		return "location"
+	case msg.Contact != nil:
+		return "contact"
+	case msg.Poll != nil:
+		return "poll"
+	case msg.Dice != nil:
+		return "dice"
+	case msg.Game != nil:
+		return "game"
+	case msg.Invoice != nil:
+		return "invoice"
+	}
+	silent := msg.Sticker != nil || msg.PinnedMessage != nil || msg.MessageAutoDeleteTimerChanged != nil ||
+		len(msg.NewChatMembers) > 0 || msg.LeftChatMember != nil || msg.NewChatTitle != "" ||
+		len(msg.NewChatPhoto) > 0 || msg.DeleteChatPhoto || msg.GroupChatCreated ||
+		msg.SuperGroupChatCreated || msg.ChannelChatCreated || msg.MigrateToChatID != 0 ||
+		msg.MigrateFromChatID != 0 || msg.SuccessfulPayment != nil || msg.ConnectedWebsite != "" ||
+		msg.PassportData != nil || msg.ProximityAlertTriggered != nil || msg.VoiceChatScheduled != nil ||
+		msg.VoiceChatStarted != nil || msg.VoiceChatEnded != nil || msg.VoiceChatParticipantsInvited != nil
+	if silent {
+		return ""
+	}
+	return "unknown"
+}
+
 // handleMessageIn serves one message in the place t that reserveTurn gave it
 // (nil for a message that needs no place: /id and chats that are not allowed).
 func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *turn) {
@@ -512,7 +550,8 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 	// A document or a picture: a bill, or a document whose text is attached to the conversation
 	// (P164, upload.go).
 	upload := msg.Document != nil || len(msg.Photo) > 0
-	if msg.Voice != nil || msg.Audio != nil || msg.Video != nil || msg.VideoNote != nil {
+	// A GIF comes with a Document too (Telegram keeps it for old clients): it is a video, not a file to read.
+	if msg.Voice != nil || msg.Audio != nil || msg.Video != nil || msg.VideoNote != nil || msg.Animation != nil {
 		b.sendReply(chatID, "Гласови съобщения и видео не разбирам — пиши ми с текст. Документи и снимки мога да прочета.")
 		return
 	}
@@ -520,7 +559,12 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 		b.sendReply(chatID, "Засега не мога да чета файлове тук. Моля, качвай ги през уеб приложението.")
 		return
 	}
-	if !upload && (msg.Sticker != nil || msg.Text == "") {
+	if !upload && msg.Text == "" {
+		// A location, a contact, a poll… was dropped without a word: the person waited for an answer.
+		if kind := unreadableKind(msg); kind != "" {
+			slog.Info("telegram message without text", slog.String("kind", kind))
+			b.sendReply(chatID, unreadableReply)
+		}
 		return
 	}
 

@@ -560,6 +560,74 @@ func TestGroupAndMediaMessages(t *testing.T) {
 	assert.Contains(t, f.sender.texts()[1], "Гласови съобщения")
 }
 
+// A location, a contact, a poll… was dropped without a word, and the person waited for an answer.
+func TestMessagesWithoutTextGetAnAnswer(t *testing.T) {
+	cases := map[string]func(*tgbotapi.Message){
+		"location": func(m *tgbotapi.Message) { m.Location = &tgbotapi.Location{Latitude: 42.7, Longitude: 23.3} },
+		"venue": func(m *tgbotapi.Message) {
+			m.Venue = &tgbotapi.Venue{Title: "НДК"}
+			m.Location = &tgbotapi.Location{}
+		},
+		"contact": func(m *tgbotapi.Message) { m.Contact = &tgbotapi.Contact{FirstName: "Иван"} },
+		"poll":    func(m *tgbotapi.Message) { m.Poll = &tgbotapi.Poll{Question: "?"} },
+		"dice":    func(m *tgbotapi.Message) { m.Dice = &tgbotapi.Dice{Emoji: "🎲", Value: 4} },
+		// A kind newer than the library (a forwarded story): nothing it knows is set.
+		"unknown": func(*tgbotapi.Message) {},
+	}
+	for kind, set := range cases {
+		t.Run(kind, func(t *testing.T) {
+			f := newFixture(42)
+			msg := privateMessage(42, "")
+			set(msg)
+			assert.Equal(t, kind, unreadableKind(msg))
+
+			f.bot.handleMessage(context.Background(), msg)
+
+			assert.Zero(t, f.processor.calls.Load())
+			assert.Equal(t, []string{unreadableReply}, f.sender.texts())
+		})
+	}
+}
+
+// A sticker is a feeling, and a pinned message or the auto-delete timer is the chat's own notice:
+// no answer to any of them.
+func TestStickersAndServiceMessagesStaySilent(t *testing.T) {
+	cases := map[string]func(*tgbotapi.Message){
+		"sticker": func(m *tgbotapi.Message) { m.Sticker = &tgbotapi.Sticker{Emoji: "😂"} },
+		"pinned":  func(m *tgbotapi.Message) { m.PinnedMessage = &tgbotapi.Message{Text: "здравей"} },
+		"timer": func(m *tgbotapi.Message) {
+			m.MessageAutoDeleteTimerChanged = &tgbotapi.MessageAutoDeleteTimerChanged{MessageAutoDeleteTime: 86400}
+		},
+	}
+	for name, set := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(42)
+			msg := privateMessage(42, "")
+			set(msg)
+			assert.Empty(t, unreadableKind(msg))
+
+			f.bot.handleMessage(context.Background(), msg)
+
+			assert.Zero(t, f.processor.calls.Load())
+			assert.Empty(t, f.sender.texts())
+		})
+	}
+}
+
+// A GIF comes with a Document too: it is a video, not a bill or a document to read.
+func TestGIFIsAVideoNotAnUpload(t *testing.T) {
+	f := newFixture(42)
+	gif := privateMessage(42, "")
+	gif.Animation = &tgbotapi.Animation{FileName: "funny.mp4"}
+	gif.Document = &tgbotapi.Document{FileName: "funny.mp4"}
+
+	f.bot.handleMessage(context.Background(), gif)
+
+	assert.Zero(t, f.processor.calls.Load())
+	require.Len(t, f.sender.texts(), 1)
+	assert.Contains(t, f.sender.texts()[0], "видео не разбирам")
+}
+
 // Two messages from one chat must not run side by side, otherwise their
 // replies can arrive swapped.
 func TestTurnsOfOneChatAreSerialised(t *testing.T) {
