@@ -70,6 +70,15 @@ func TestTheHelpTextSaysOnlyWhatIsOn(t *testing.T) {
 		assert.Contains(t, text, on, "on: "+on)
 	}
 
+	assert.NotContains(t, plain, "Връзката ни", "the relationship off")
+	levels := (&Orchestrator{}).WithRelationLevels().helpText()
+	assert.Contains(t, levels, "💞 Връзката ни")
+	assert.NotContains(t, levels, "Включи упреците", "the thoughts off: no switch to tell")
+	thoughts := (&Orchestrator{}).WithRelationLevels().WithRelationThoughts().helpText()
+	for _, on := range []string{"мои мисли за теб", "„Включи упреците“", "„Изключи упреците“", "/reproach_on", "„Нулирай връзката“", "/relation_reset"} {
+		assert.Contains(t, thoughts, on, "on: "+on)
+	}
+
 	filesOnly := (&Orchestrator{}).WithFileTools()
 	assert.Contains(t, filesOnly.helpText(), "Моите файлове")
 	assert.Contains(t, filesOnly.helpText(), "Успя ли?", "the status is about the files")
