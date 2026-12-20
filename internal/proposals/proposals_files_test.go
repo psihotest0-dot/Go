@@ -305,3 +305,39 @@ func TestANewWriteOfAFileLeavesTheOlderOnesOfTheConversationBehind(t *testing.T)
 	require.NoError(t, err)
 	assert.Equal(t, "последно", e.fileText(t, store, "резюмета.md"))
 }
+
+// Two appends of a file add up: the second leaves the first waiting; the same text proposed again
+// is one (review 2026-12-19, #10).
+func TestAnAppendLeavesTheOlderAppendsOfAFile(t *testing.T) {
+	e, store, _ := newFilesEnv(t)
+	_, err := e.svc.ProposeWrite(e.ctx, e.userID, "s", WriteCreate, "бележки.md", "начало", nil)
+	require.NoError(t, err)
+	pending, err := e.svc.Pending(e.ctx, e.userID)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	_, err = e.svc.Approve(e.ctx, e.userID, pending[0].ID)
+	require.NoError(t, err)
+
+	first, err := e.svc.ProposeWrite(e.ctx, e.userID, "s", WriteAppend, "бележки.md", "част 1", nil)
+	require.NoError(t, err)
+	again, err := e.svc.ProposeWrite(e.ctx, e.userID, "s", WriteAppend, "бележки.md", "част 1", nil)
+	require.NoError(t, err)
+	assert.Equal(t, first.ID, again.ID, "the same text proposed again is the same proposal")
+	second, err := e.svc.ProposeWrite(e.ctx, e.userID, "s", WriteAppend, "бележки.md", "част 2", nil)
+	require.NoError(t, err)
+
+	pending, err = e.svc.Pending(e.ctx, e.userID)
+	require.NoError(t, err)
+	var ids []int64
+	for _, p := range pending {
+		ids = append(ids, p.ID)
+	}
+	assert.ElementsMatch(t, []int64{first.ID, second.ID}, ids, "the other part waits")
+
+	for _, id := range []int64{first.ID, second.ID} {
+		_, err = e.svc.Approve(e.ctx, e.userID, id)
+		require.NoError(t, err)
+	}
+	text := e.fileText(t, store, "бележки.md")
+	assert.Regexp(t, `(?s)^начало\s+част 1\s+част 2\s*$`, text)
+}

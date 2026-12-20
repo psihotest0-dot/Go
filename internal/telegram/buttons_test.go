@@ -138,9 +138,10 @@ func TestTheButtonsAreUnderTheLastPiece(t *testing.T) {
 func TestAPressOfYesIsTheWordYes(t *testing.T) {
 	f := newFixture(42)
 	markup := yesNoMarkup(question)
+	f.bot.sendAnswer(42, question) // message 1
 
-	f.bot.dispatchCallback(context.Background(), press(42, 7, callbackYes, markup))
-	f.bot.dispatchCallback(context.Background(), press(42, 7, callbackYes, markup))
+	f.bot.dispatchCallback(context.Background(), press(42, 1, callbackYes, markup))
+	f.bot.dispatchCallback(context.Background(), press(42, 1, callbackYes, markup))
 	f.bot.waitForTurns()
 
 	require.Len(t, f.processor.reqs, 1, "the second press is not a second yes")
@@ -148,13 +149,48 @@ func TestAPressOfYesIsTheWordYes(t *testing.T) {
 	assert.Equal(t, "tg-42", f.processor.reqs[0].SessionID)
 	assert.Equal(t, [][][]string{{{callbackDone}}}, edits(t, f.sender))
 	assert.Equal(t, 2, answered(f.sender), "every press is answered, or the client waits")
-	assert.Equal(t, []string{"отговор"}, f.sender.texts())
+	assert.Equal(t, []string{question, "отговор"}, f.sender.texts())
 
 	no := newFixture(42)
-	no.bot.dispatchCallback(context.Background(), press(42, 8, callbackNo, markup))
+	no.bot.sendAnswer(42, question)
+	no.bot.dispatchCallback(context.Background(), press(42, 1, callbackNo, markup))
 	no.bot.waitForTurns()
 	require.Len(t, no.processor.reqs, 1)
 	assert.Equal(t, "не", no.processor.reqs[0].Content)
+}
+
+// "Да" under an older question - answered in words, or followed by a newer one - is no yes to the
+// question of now (review 2026-12-19, #14).
+func TestAPressUnderAnOlderQuestionIsNoYes(t *testing.T) {
+	f := newFixture(42)
+	markup := yesNoMarkup(question)
+	f.bot.sendAnswer(42, question) // message 1: question A
+	f.processor.answer = "Добре."
+	f.bot.handleMessage(context.Background(), privateMessage(42, "не")) // answered in words; message 2
+	f.bot.sendAnswer(42, question)                                      // message 3: question B
+	require.Len(t, f.processor.reqs, 1)
+
+	f.bot.dispatchCallback(context.Background(), press(42, 1, callbackYes, markup))
+	f.bot.waitForTurns()
+	assert.Len(t, f.processor.reqs, 1, "the press under A says nothing")
+	assert.Empty(t, edits(t, f.sender))
+	var toast string
+	for _, c := range f.sender.requestLog() {
+		if a, ok := c.(tgbotapi.CallbackConfig); ok {
+			toast = a.Text
+		}
+	}
+	assert.Equal(t, staleYesNoText, toast, "the press is answered with why")
+
+	f.bot.dispatchCallback(context.Background(), press(42, 3, callbackYes, markup))
+	f.bot.waitForTurns()
+	require.Len(t, f.processor.reqs, 2, "the press under B is its yes")
+	assert.Equal(t, "да", f.processor.reqs[1].Content)
+
+	restarted := newFixture(42)
+	restarted.bot.dispatchCallback(context.Background(), press(42, 5, callbackYes, markup))
+	restarted.bot.waitForTurns()
+	assert.Zero(t, restarted.processor.calls.Load(), "after a restart no question is known: the word is written")
 }
 
 // The buttons of a proposal decide it as the command does; the rows of the others stay.

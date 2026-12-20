@@ -95,6 +95,25 @@ func TestTheSenderWritesTheReminderOnceAndSendsItToTelegram(t *testing.T) {
 	assert.Equal(t, at(2026, 11, 26, 8, 0), active[0].Next.In(berlin), "the daily one moves to tomorrow, the missed ones are not repeated")
 }
 
+// A reminder of a bill changed to another hour: the bill goes with the new one, so "платих" still
+// cancels it (review 2026-12-19, #11).
+func TestAChangedReminderKeepsItsBill(t *testing.T) {
+	database, store, userID := newRunnerEnv(t)
+	ctx := context.Background()
+	made := at(2026, 11, 24, 20, 41)
+	old := keep(t, store, userID, "app-chat", Draft{Text: "Плати тока до 20.12", Rule: Rule{First: Day{2026, 12, 20}, Minute: 9 * 60}}, made)
+	var bill int64
+	require.NoError(t, database.SqlDB.QueryRowContext(ctx, `INSERT INTO bills (user_id, session_id, issuer, kind, amount_cents, payment, repeat,
+		file_name, file_hash, status, reminder_id) VALUES ($1, 'app-chat', 'Ток', 'electricity', 5000, 'transfer', 'once', 'b.pdf', 'h1', 'kept', $2)
+		RETURNING id`, userID, old.ID).Scan(&bill))
+
+	changed := keep(t, store, userID, "app-chat", Draft{Text: "Плати тока до 20.12", Rule: Rule{First: Day{2026, 12, 20}, Minute: 10*60 + 30}, Replaces: old.ID}, made)
+
+	var reminderID int64
+	require.NoError(t, database.SqlDB.QueryRowContext(ctx, `SELECT reminder_id FROM bills WHERE id = $1`, bill).Scan(&reminderID))
+	assert.Equal(t, changed.ID, reminderID)
+}
+
 func (r *recorder) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

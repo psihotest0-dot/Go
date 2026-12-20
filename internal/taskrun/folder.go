@@ -83,7 +83,10 @@ func (r *Runner) workFolder(ctx context.Context, p taskplan.RunPlan, rec recipe,
 	return r.writeFrom(ctx, p, rec, name, folderFrom, passages, numbersIn(texts...), least)
 }
 
-// folderParts cuts a text into pieces at line ends, as the passages of a document.
+// folderParts cuts a text into pieces at line ends, as the passages of a document. A line longer than
+// a piece (a pasted chapter of one paragraph, a CSV or JSON on one line) is cut at spaces: whole, it
+// was one piece over the room of the passages, none was taken, and the model wrote from nothing
+// (review 2026-12-19, #13).
 func folderParts(text string) []db.DocumentChunk {
 	var parts []db.DocumentChunk
 	var b strings.Builder
@@ -93,15 +96,44 @@ func folderParts(text string) []db.DocumentChunk {
 		}
 		b.Reset()
 	}
-	for _, line := range strings.Split(text, "\n") {
-		if b.Len() > 0 && utf8.RuneCountInString(b.String())+utf8.RuneCountInString(line) > folderPartRunes {
-			flush()
+	for _, long := range strings.Split(text, "\n") {
+		for _, line := range cutLine(long, folderPartRunes) {
+			if b.Len() > 0 && utf8.RuneCountInString(b.String())+utf8.RuneCountInString(line) > folderPartRunes {
+				flush()
+			}
+			b.WriteString(line)
+			b.WriteByte('\n')
 		}
-		b.WriteString(line)
-		b.WriteByte('\n')
 	}
 	flush()
 	return parts
+}
+
+// cutLine cuts a line into pieces of at most n runes, at the last space of each when there is one.
+func cutLine(line string, n int) []string {
+	r := []rune(line)
+	if len(r) <= n {
+		return []string{line}
+	}
+	var out []string
+	for len(r) > n {
+		at := n
+		for i := n; i > n/2; i-- {
+			if r[i] == ' ' {
+				at = i
+				break
+			}
+		}
+		out = append(out, string(r[:at]))
+		r = r[at:]
+		for len(r) > 0 && r[0] == ' ' {
+			r = r[1:]
+		}
+	}
+	if len(r) > 0 {
+		out = append(out, string(r))
+	}
+	return out
 }
 
 // writeFrom asks the model for the file of one source from its passages, checks its numbers against

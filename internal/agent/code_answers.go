@@ -46,7 +46,7 @@ var codeAnswers = []codeAnswer{
 	// "Махни го" right after "📅 Запомних …" (P154, future_note.go): the whole message is that, so
 	// it goes first.
 	{"future_remove", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
-		return o.futureRemoveAnswer(ctx, in.userID, in.sessionID, in.message)
+		return o.futureRemoveAnswer(ctx, in.userID, in.sessionID, in.message, in.last)
 	}},
 	// "Закачи книгата …", "откачи книгата", "коя книга е закачена?" (session_book.go).
 	{"book_pin", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {

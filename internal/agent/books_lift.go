@@ -378,6 +378,24 @@ func (o *Orchestrator) liftPassages(ctx context.Context, message string, en, bg 
 	return pickRanked(pool, scores)
 }
 
+// withoutBooksLiftNote is content without the note of the books and its passages (one line each): a
+// passage that says "Запомнете, че …" is not the person asking (review 2026-12-19, #4).
+func withoutBooksLiftNote(content string) string {
+	for _, note := range []string{booksLiftNote, booksLiftMapNote} {
+		i := strings.Index(content, "\n\n"+note)
+		if i < 0 {
+			continue
+		}
+		rest := content[i+2:]
+		if end := strings.Index(rest, "\n\n"); end >= 0 {
+			content = content[:i] + rest[end:]
+		} else {
+			content = content[:i]
+		}
+	}
+	return content
+}
+
 // booksLiftText is the note and the passages that go next to the message, without the titles of
 // their books (P159: the model cannot name what it does not see).
 func booksLiftText(passages []retrieval.SearchResult, health bool) string {

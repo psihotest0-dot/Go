@@ -347,6 +347,24 @@ func (q *Queries) MarkReminderSent(ctx context.Context, arg MarkReminderSentPara
 	return err
 }
 
+const moveBillsToReminder = `-- name: MoveBillsToReminder :exec
+UPDATE bills SET reminder_id = $2::bigint, updated_at = now()
+WHERE user_id = $1 AND reminder_id = $3::bigint
+`
+
+type MoveBillsToReminderParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	NewID  int64     `json:"new_id"`
+	OldID  int64     `json:"old_id"`
+}
+
+// A reminder changed into another: the bills it reminded of go with it, so that "платих" and turning
+// its reminder off still reach it (review 2026-12-19, #11).
+func (q *Queries) MoveBillsToReminder(ctx context.Context, arg MoveBillsToReminderParams) error {
+	_, err := q.db.ExecContext(ctx, moveBillsToReminder, arg.UserID, arg.NewID, arg.OldID)
+	return err
+}
+
 const proposeReminder = `-- name: ProposeReminder :one
 INSERT INTO reminders (user_id, session_id, text, repeat, first_date, at_minute, early_days, status, next_at, next_early, replaces_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 'proposed', $8, $9, $10)

@@ -403,6 +403,22 @@ func TestAReminderIsChangedAfterTheYes(t *testing.T) {
 	out = e.say(t, "промени напомнянето за тока в 12")
 	assert.Contains(t, out, "Кое от тези да променя?")
 	assert.NotContains(t, out, "Ще променя")
+
+	// The answer it asks for, with no "напомн" in it, is read against that choice (review 2026-12-19, #5).
+	require.Contains(t, out, "2. „да платя тока на мама“")
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "да платя тока на мама", Date: "2026-11-26", Time: "12:00", TimeGiven: true, Repeat: "none"})
+	out = e.say(t, "промени 2 — в 12")
+	assert.Contains(t, out, "Ще променя напомнянето: „да платя тока на мама“")
+	assert.Empty(t, e.chat.Requests, "the chat model was not asked")
+}
+
+func TestAChangeByNumberOnlyAfterAList(t *testing.T) {
+	list := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleAssistant, Content: reminderChangeHead + " Кажи го с номера му:\n1. …"}}
+	other := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleAssistant, Content: "Ето текста на файла."}}
+	assert.True(t, changesFromList(list, "промени 2 — в 10:30"))
+	assert.True(t, changesFromList(list, "Смени 1 в 9"))
+	assert.False(t, changesFromList(other, "промени 2 — в 10:30"), "no list before it")
+	assert.False(t, changesFromList(list, "промени 10:30"), "a time, not a number of the list")
 }
 
 // P118, 2026-12-05 16:44: "Една седмица предварително" after the proposal dropped it, and the model

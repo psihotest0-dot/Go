@@ -93,6 +93,31 @@ func TestAChapterOfABookKeepsItsHeaderAndAside(t *testing.T) {
 	assert.Contains(t, text, "It was a dark night.")
 }
 
+// A hidden element with no end tag (the checkbox of a menu made of CSS, a hidden icon) hides only
+// itself: the text after it was lost (review 2026-12-19, #1).
+func TestAHiddenVoidElementHidesOnlyItself(t *testing.T) {
+	for _, void := range []string{`<input type="checkbox" id="nav-toggle" hidden>`, `<img src="icon.svg" aria-hidden="true">`, `<hr hidden>`} {
+		page := `<html><body>` + void + `<main><article><p>` + articleBody + `</p>` + void + `<p>The last paragraph.</p></article></main></body></html>`
+		text := extractPage(t, page)
+		assert.Contains(t, text, "returns accrue overnight", void)
+		assert.Contains(t, text, "The last paragraph.", void)
+	}
+}
+
+// A wrapper of the layout whose class names a side bar holds the article too (review 2026-12-19, #8).
+func TestALayoutWrapperWithASidebarNameKeepsTheArticle(t *testing.T) {
+	for _, class := range []string{"content-sidebar-wrap", "page-with-sidebar", "has-sidebar", "site-inner content-sidebar-container"} {
+		page := `<html><body><nav>Home</nav><div class="` + class + `"><main class="content"><article><p>` + articleBody +
+			`</p></article></main><aside class="sidebar">Popular posts</aside></div><footer>Copyright</footer></body></html>`
+		text := extractPage(t, page)
+		assert.Contains(t, text, "returns accrue overnight", class)
+		assert.NotContains(t, text, "Copyright", class)
+	}
+	for _, name := range []string{"sidebar", "sidebar-wrap", "site-footer", "cookie-consent-container", "main-nav", "footer-push-wrapper"} {
+		assert.False(t, layoutName(name), name)
+	}
+}
+
 func TestNestedChromeAndNestedMainAreCountedRight(t *testing.T) {
 	page := `<html><body><div class="nav"><div><div>Menu item</div></div><p>still menu</p></div>
 <main><div><main><p>` + articleBody + `</p></main></div><p>After the inner main.</p></main>

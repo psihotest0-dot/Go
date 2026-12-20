@@ -493,11 +493,8 @@ func run() error {
 	oracleModel := llm.OracleClient(cfg, llmClient, paid, logger)
 	oracleService := oracle.NewService(oracleModel, oracleStore)
 	// The rows of the answers served from memory are written in the background; the shutdown
-	// waits for them with the loops.
-	loops.Go("the journal of the Oracle", "its rows may be lost", func(ctx context.Context) {
-		<-ctx.Done()
-		oracleService.WaitJournal()
-	})
+	// waits for them after the server has stopped (below): a loop that waited at the signal found
+	// none yet, while srv.Shutdown still let a request start one (review 2026-12-19, #16).
 	oracleHandler := oracle.NewHandler(oracleService, oracleStore, cfg.OracleToken)
 	oracleHandler.RegisterReadRoutes(protectedMux)
 	// What the trading bot does (Р4, Ф8): the page of the state and "какво прави ботът?".
@@ -616,6 +613,10 @@ func run() error {
 		logger.Error("server shutdown failed", slog.Any("error", err))
 	} else {
 		logger.Info("server stopped gracefully")
+		// No request runs any more, so no row of the Oracle's journal starts: the ones on their way
+		// are written before the database closes. After a failed shutdown a request may still start
+		// one, and a wait then could race it (sync.WaitGroup); those rows may be lost, as before.
+		oracleService.WaitJournal()
 	}
 
 	// The loops end before the summaries are waited for: a turn of the Telegram bot that is still

@@ -166,6 +166,33 @@ func TestAReminderOfAnAppointmentIsAskedAboutOnce(t *testing.T) {
 	assert.Empty(t, day)
 }
 
+// The dentist told in the chat and kept as a reminder too, or two reminders of it on one day: one
+// question, never one on every message (review 2026-12-19, #7).
+func TestTheSameAppointmentTwiceIsAskedAboutOnce(t *testing.T) {
+	e := newStoreEnv(t)
+	rs := reminders.NewStore(e.database)
+	nine := 9 * 60
+	told := e.note(t, "час за зъболекар", 22, &nine)
+	_, err := rs.CreateAt(e.ctx, e.user, "tg-1", "час за зъболекар", at(2026, 12, 22, 9, 0), loc)
+	require.NoError(t, err)
+	_, err = rs.CreateAt(e.ctx, e.user, "tg-1", "час за очен лекар", at(2026, 12, 22, 9, 0), loc)
+	require.NoError(t, err)
+	_, err = rs.CreateAt(e.ctx, e.user, "tg-1", "час за очен лекар", at(2026, 12, 22, 9, 0), loc)
+	require.NoError(t, err)
+
+	var asked []string
+	for i := range 4 {
+		got, ok := e.toAsk(t, at(2026, 12, 22, 11, i))
+		if !ok {
+			break
+		}
+		require.NoError(t, e.store.MarkAsked(e.ctx, e.user, got))
+		asked = append(asked, got.What)
+	}
+	assert.ElementsMatch(t, []string{"час за зъболекар", "час за очен лекар"}, asked, "each appointment once")
+	assert.Equal(t, "asked", e.status(t, told.ID), "the event of the chat is the one asked about")
+}
+
 // The events of a day for the digest: the ones that wait, in the order of their hour.
 func TestTheEventsOfADay(t *testing.T) {
 	e := newStoreEnv(t)

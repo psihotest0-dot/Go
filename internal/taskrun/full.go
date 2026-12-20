@@ -263,14 +263,14 @@ func (r *Runner) appendFull(userID uuid.UUID, docName string, step *taskplan.Ste
 // appendPart is appendFull for the file of any kind: title heads a new file and suffix ends its
 // name; the files that filled up are kept in the step's Evidence, "; " between them.
 func (r *Runner) appendPart(userID uuid.UUID, docName string, step *taskplan.Step, section, title, suffix string) error {
-	_, err := r.files.Append(userID, step.File, section)
-	if err == nil {
+	_, err0 := r.files.Append(userID, step.File, section)
+	if err0 == nil {
 		return nil
 	}
 	var invalid *userfiles.InvalidError
-	if !errors.As(err, &invalid) && !errors.Is(err, userfiles.ErrNotFound) {
-		slog.Warn("the notes of a part could not be added", "error", err)
-		return fmt.Errorf("бележките не се добавиха във файла %s: %s", step.File, fileError(err))
+	if !errors.As(err0, &invalid) && !errors.Is(err0, userfiles.ErrNotFound) {
+		slog.Warn("the notes of a part could not be added", "error", err0)
+		return fmt.Errorf("бележките не се добавиха във файла %s: %s", step.File, fileError(err0))
 	}
 	// Full, or the person deleted the file meanwhile: the notes go on in a new one.
 	head := fmt.Sprintf("# %s: %s (продължение)\n\nИзточник: %s (от библиотеката).\n", title, docStem(docName), docName)
@@ -278,7 +278,11 @@ func (r *Runner) appendPart(userID uuid.UUID, docName string, step *taskplan.Ste
 	if err != nil {
 		return err
 	}
-	step.Evidence = appendNote(step.Evidence, step.File)
+	// A file deleted is no file of the notes any more: listed, the end of a book's summary failed on
+	// reading it (review 2026-12-19, #12).
+	if !errors.Is(err0, userfiles.ErrNotFound) {
+		step.Evidence = appendNote(step.Evidence, step.File)
+	}
 	step.File = name
 	if _, err := r.files.Append(userID, name, section); err != nil {
 		return fmt.Errorf("бележките не се добавиха във файла %s: %s", name, fileError(err))

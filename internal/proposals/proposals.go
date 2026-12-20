@@ -409,7 +409,7 @@ func (s *Service) ProposeWrite(ctx context.Context, userID uuid.UUID, sessionID,
 	// "продължи" of a plan proposed the same file again, four waited, and an older one approved
 	// after the newer would have put the older text back).
 	dropped, err := s.db.Queries.RejectOlderFileWrites(ctx, db.RejectOlderFileWritesParams{
-		UserID: userID, SessionID: sessionID, Name: name, KeepID: p.ID,
+		UserID: userID, SessionID: sessionID, Name: name, KeepID: p.ID, Mode: mode, Content: content,
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "the older writes of a file could not be dropped; they still wait", "err", err)

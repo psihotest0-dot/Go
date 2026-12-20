@@ -187,6 +187,23 @@ func (o *Orchestrator) archiveRecallNote(ctx context.Context, userID uuid.UUID, 
 	return b.String()
 }
 
+// archiveNoteStart opens every note of the archive.
+const archiveNoteStart = "[Note for the answer: the person asks about an earlier conversation"
+
+// withoutArchiveNote is content without the note of the archive: its lines are old messages, and an
+// old "Запомни, че …" in them forced create_memory on a question about the past (review 2026-12-19, #4).
+func withoutArchiveNote(content string) string {
+	i := strings.Index(content, "\n\n"+archiveNoteStart)
+	if i < 0 {
+		return content
+	}
+	end := strings.Index(content[i:], archiveSearchDone+"]")
+	if end < 0 {
+		return content[:i]
+	}
+	return content[:i] + content[i+end+len(archiveSearchDone)+1:]
+}
+
 // archiveSearchDone ends every note: the search is done, so the model offers no other.
 const archiveSearchDone = " The search of the archive is done and this is what it holds: do not offer to search it again. " +
 	"Never tell the person to call a tool."

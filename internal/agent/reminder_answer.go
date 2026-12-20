@@ -192,7 +192,7 @@ func (o *Orchestrator) reminderAnswer(ctx context.Context, userID uuid.UUID, ses
 			return desk.list(ctx, userID, now)
 		case asksToRemoveReminder(message) || removesFromList(history, message):
 			return desk.remove(ctx, userID, message, now)
-		case asksToChangeReminder(message):
+		case asksToChangeReminder(message) || changesFromList(history, message):
 			old, answer := desk.toChange(ctx, userID, message, now)
 			if old == nil {
 				return answer
@@ -356,7 +356,30 @@ const (
 	reminderPickHead  = "Кое от тези да махна?"
 	reminderGuessHead = "Не намерих точно такова напомняне."
 	reminderListEnd   = "За да махнеш едно: „махни 2“ или „махни напомнянето за …“."
+	// reminderChangeHead begins the choice between reminders a change matched (toChange).
+	reminderChangeHead = "Кое от тези да променя?"
 )
+
+// changeNumberFirst: "промени 2 — в 10:30", the answer toChange asks for, opens with the verb and the
+// number of the list.
+var changeNumberFirst = regexp.MustCompile(`(?i)^\s*(?:промени|смени|премести|измени|поправи)\s+(?:напомнянето\s+)?(?:номер\s+|№\s*)?\d{1,2}(?:[^\d:.]|$)`)
+
+// changesFromList tells whether "промени 2 — в 10:30" answers the list of the reminders or the choice
+// of toChange that the code gave last. It has no "напомн", so before it went to the model, which said
+// "Промених" with nothing changed (review 2026-12-19, #5).
+func changesFromList(history []openai.ChatCompletionMessage, message string) bool {
+	if !changeNumberFirst.MatchString(message) || utf8.RuneCountInString(message) > correctionMaxRunes {
+		return false
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role == openai.ChatMessageRoleAssistant {
+			last := strings.TrimSpace(history[i].Content)
+			return strings.HasPrefix(last, reminderChangeHead) || strings.HasPrefix(last, reminderListHead) ||
+				strings.Contains(last, reminderListEnd)
+		}
+	}
+	return false
+}
 
 func listText(active []reminders.Reminder, now time.Time, loc *time.Location) string {
 	var b strings.Builder
@@ -517,7 +540,7 @@ func (d *reminderDesk) toChange(ctx context.Context, userID uuid.UUID, message s
 		return &pick[0], ""
 	}
 	var b strings.Builder
-	b.WriteString("Кое от тези да променя? Кажи го с номера му, например „промени 2 — в 10:30“:\n")
+	b.WriteString(reminderChangeHead + " Кажи го с номера му, например „промени 2 — в 10:30“:\n")
 	for _, r := range pick {
 		fmt.Fprintf(&b, "%d. „%s“ — %s\n", listIndex(active, r), r.Text, reminders.NextText(r, now, d.loc))
 	}

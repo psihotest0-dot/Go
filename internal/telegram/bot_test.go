@@ -82,8 +82,10 @@ func (s *fakeSender) Send(c tgbotapi.Chattable) (tgbotapi.Message, error) {
 		s.mu.Lock()
 		s.messages = append(s.messages, m)
 		s.events = append(s.events, "message")
+		id := len(s.messages) // as Telegram does, a number of its own for each message
 		s.mu.Unlock()
 		time.Sleep(s.messageDelay)
+		return tgbotapi.Message{MessageID: id}, nil
 	}
 	return tgbotapi.Message{}, nil
 }

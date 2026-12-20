@@ -68,6 +68,9 @@ func withoutClosingNote(content string) string {
 	content = withoutFutureNote(content)
 	content = withoutThinkAheadNote(content)
 	content = withoutRelationNote(content)
+	// The old lines of the archive and the passages of the books are not the person's words either.
+	content = withoutArchiveNote(content)
+	content = withoutBooksLiftNote(content)
 	for _, note := range []string{closingNoteQuestion, closingNoteStatement, closingNoteLightQuestion, closingNoteLight} {
 		if i := strings.LastIndex(content, note); i >= 0 {
 			return content[:i] + content[i+len(note):]

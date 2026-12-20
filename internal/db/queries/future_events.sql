@@ -53,11 +53,16 @@ WHERE id = $1 AND user_id = $2 AND status = 'pending';
 
 -- name: AppointmentRemindersToAsk :many
 -- The reminders of one day (no repeat) whose hour is between the two times, still kept, that
--- Lili has not asked about; the code picks those that are appointments by their words.
+-- Lili has not asked about; the code picks those that are appointments by their words. One with the
+-- day and the text (cut as the code cuts it, 80 letters) of an event kept already is that event: told in
+-- the chat too, or a second reminder of the same. Its row could never be kept (the unique day and
+-- text), so it was asked about on every message for three days (review 2026-12-19, #7).
 SELECT r.id, r.session_id, r.text, r.first_date, r.at_minute FROM reminders r
 WHERE r.user_id = $1 AND r.repeat = '' AND r.status IN ('active', 'done')
   AND r.first_date BETWEEN sqlc.arg(from_day)::date AND sqlc.arg(to_day)::date
   AND NOT EXISTS (SELECT 1 FROM future_events f WHERE f.reminder_id = r.id)
+  AND NOT EXISTS (SELECT 1 FROM future_events f
+                  WHERE f.user_id = r.user_id AND f.day = r.first_date AND f.what = left(r.text, 80))
 ORDER BY r.first_date, r.at_minute, r.id;
 
 -- name: NoteAskedReminder :exec

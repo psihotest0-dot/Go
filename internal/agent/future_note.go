@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/db"
 	"go-monolith/internal/future"
 )
 
@@ -200,12 +201,19 @@ const removeNotedWithin = 30 * time.Minute
 // removeNotedWords: the whole message asks to let the event just noted go.
 var removeNotedWords = regexp.MustCompile(`(?i)^\s*(?:махни\s+(?:го|това|събитието)|изтрий\s+го|не\s+го\s+запомняй|не\s+е\s+(?:така|вярно)|грешно\s+е)\s*[.!]*\s*$`)
 
-// futureRemoveAnswer answers "махни го" right after the line "📅 Запомних …": the event goes.
-func (o *Orchestrator) futureRemoveAnswer(ctx context.Context, userID uuid.UUID, sessionID, message string) string {
-	if o.future == nil || !removeNotedWords.MatchString(withoutClosingNote(message)) {
+// futureRemoveAnswer answers "махни го" right after the line "📅 Запомних …": the event goes. Only
+// an event noted after the last answer counts - the line is under that answer, as an event is noted
+// right after its answer is stored. Without it "изтрий го" to "Да забравя ли този спомен?" or a plain
+// "Не е вярно." to any answer removed an event noted turns before (review 2026-12-19, #3).
+func (o *Orchestrator) futureRemoveAnswer(ctx context.Context, userID uuid.UUID, sessionID, message string, last *db.Message) string {
+	if o.future == nil || last == nil || !last.CreatedAt.Valid || !removeNotedWords.MatchString(withoutClosingNote(message)) {
 		return ""
 	}
-	e, ok, err := o.future.RemoveLast(ctx, userID, sessionID, time.Now().Add(-removeNotedWithin))
+	since := time.Now().Add(-removeNotedWithin)
+	if last.CreatedAt.Time.After(since) {
+		since = last.CreatedAt.Time
+	}
+	e, ok, err := o.future.RemoveLast(ctx, userID, sessionID, since)
 	if err != nil {
 		slog.WarnContext(ctx, "the event could not be let go", "session_id", sessionID, "error", err)
 		return ""

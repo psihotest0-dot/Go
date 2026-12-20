@@ -276,6 +276,8 @@ UPDATE pending_actions
 SET status = 'rejected', decided_at = now()
 WHERE user_id = $1 AND session_id = $2 AND kind = 'write_file' AND status = 'pending'
   AND payload->>'name' = $3::text AND id <> $4::bigint
+  AND ($5::text <> 'append'
+       OR (payload->>'mode' = 'append' AND payload->>'content' = $6::text))
 `
 
 type RejectOlderFileWritesParams struct {
@@ -283,16 +285,23 @@ type RejectOlderFileWritesParams struct {
 	SessionID string    `json:"session_id"`
 	Name      string    `json:"name"`
 	KeepID    int64     `json:"keep_id"`
+	Mode      string    `json:"mode"`
+	Content   string    `json:"content"`
 }
 
 // A new write of a file leaves its older open writes of the same file in the
 // conversation behind: approved later, an older one would replace the newer text.
+// An append replaces nothing: it leaves behind only an older append of the same text
+// (a "продължи" that proposed it again); "част 1" and "част 2" both wait (review
+// 2026-12-19, #10).
 func (q *Queries) RejectOlderFileWrites(ctx context.Context, arg RejectOlderFileWritesParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, rejectOlderFileWrites,
 		arg.UserID,
 		arg.SessionID,
 		arg.Name,
 		arg.KeepID,
+		arg.Mode,
+		arg.Content,
 	)
 	if err != nil {
 		return 0, err

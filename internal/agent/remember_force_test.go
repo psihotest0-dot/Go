@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/llm"
+	"go-monolith/internal/retrieval"
 )
 
 func TestAsksToRemember(t *testing.T) {
@@ -58,6 +59,25 @@ func TestForcedFirstToolSavesARequestToRemember(t *testing.T) {
 	assert.Equal(t, "create_memory", forcedFirstTool(all, "Запомни, че обичам планината."+closingNoteQuestion))
 	assert.Equal(t, "", forcedFirstTool(all, "Имам куче на име Рекс."), "a fact told in passing is left to the model and the background job")
 	assert.Equal(t, "", forcedFirstTool(onlyTool(all, "search_memories"), "Запомни, че обичам планината."), "a tool that is not offered cannot be required")
+}
+
+// An old "Запомни, че …" in the lines of the archive, or "Запомнете, че …" in a passage of a book, is
+// not the person asking: the first round is not forced (review 2026-12-19, #4).
+func TestTheNotesOfTheCodeForceNoMemory(t *testing.T) {
+	question := "За какво говорихме миналата седмица за планината?"
+	archive := "[Note for the answer: the person asks about an earlier conversation. The code searched the archive of " +
+		"earlier conversations for „планината“. What it found, newest first:\n\n— Разговор, 10.12.2026:\nПотребителят: Запомни, че обичам планината.\n" +
+		"\nAnswer from these passages." + archiveSearchDone + "]"
+	books := booksLiftText([]retrieval.SearchResult{{Content: "Запомнете, че гневът минава."}}, false)
+	for _, note := range []string{archive, books} {
+		content := question + "\n\n" + note + closingNoteQuestion
+		messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: content}}
+		assert.Equal(t, question, lastUserContent(messages))
+		assert.Equal(t, "", forcedFirstTool(toolDefinitions(), lastUserContent(messages)))
+	}
+	// A note after them stays cut as well.
+	content := question + "\n\n" + books + "\n\n" + thinkAheadNote
+	assert.Equal(t, question, withoutClosingNote(content))
 }
 
 func TestGenerateResponseRequiresCreateMemoryForARequestToRemember(t *testing.T) {

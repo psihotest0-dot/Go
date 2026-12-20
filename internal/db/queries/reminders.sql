@@ -25,6 +25,12 @@ SELECT * FROM reminders WHERE user_id = $1 AND status = 'active' ORDER BY next_a
 UPDATE reminders SET status = 'cancelled', updated_at = now()
 WHERE id = $1 AND user_id = $2 AND status = 'active';
 
+-- name: MoveBillsToReminder :exec
+-- A reminder changed into another: the bills it reminded of go with it, so that "платих" and turning
+-- its reminder off still reach it (review 2026-12-19, #11).
+UPDATE bills SET reminder_id = sqlc.arg(new_id)::bigint, updated_at = now()
+WHERE user_id = $1 AND reminder_id = sqlc.arg(old_id)::bigint;
+
 -- name: DueReminders :many
 -- The reminders to send now. The row stays locked until the transaction that sends it ends, so two
 -- senders never send one reminder twice.

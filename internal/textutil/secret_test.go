@@ -12,6 +12,9 @@ func TestLooksSecretFindsTheValues(t *testing.T) {
 		{"IBAN-ът ми е GB82 WEST 1234 5698 7654 32", SecretIBAN},
 		{"сметката е BG80BNBG96611020345678", SecretIBAN},
 		{"Сметка: bg80 bnbg 9661 1020 3456 78.", SecretIBAN},
+		// Words after it, as bank details are written (review 2026-12-19, #15).
+		{"запомни: IBAN BG80BNBG96611020345678 BIC BNBGBGSF", SecretIBAN},
+		{"сметка BG80 BNBG 9661 1020 3456 78 EUR", SecretIBAN},
 		{"картата ми е 4111 1111 1111 1111", SecretCard},
 		{"card 5500-0000-0000-0004 expires soon", SecretCard},
 		{"номер 4012888888881881", SecretCard},

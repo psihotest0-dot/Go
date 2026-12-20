@@ -169,6 +169,24 @@ func TestABookIsSummarisedFromItsDistillation(t *testing.T) {
 	assert.Contains(t, reports[0], "Computer_Science - обобщение.md")
 }
 
+// The file of the notes deleted after the first part: the notes go on in a new file and the summary
+// is made of them; before, the end failed on the deleted file (review 2026-12-19, #12).
+func TestABookWhoseNotesWereDeletedIsStillSummarised(t *testing.T) {
+	e := newEnv(t)
+	withBook(e)
+	doc := e.bookDocument(t, "Deleted.pdf", summaries(25)...)
+	e.start(t, KindBook, "book", doc)
+	require.True(t, e.runner.pass(e.ctx))
+	require.NoError(t, e.files.Delete(e.user, "Deleted - бележки по части.md"))
+
+	e.walk(t)
+	p := e.plan(t, "book")
+	require.Equal(t, taskplan.StepDone, p.Steps[0].Status, p.Steps[0].Note)
+	assert.Contains(t, p.Steps[0].File+p.Steps[0].Evidence, "продължение")
+	assert.NotContains(t, p.Steps[0].Evidence, "Deleted - бележки по части.md;", "the deleted file is not named")
+	assert.Contains(t, e.read(t, "Deleted - обобщение.md"), "# Обобщение на книгата: Deleted")
+}
+
 func TestALongBookIsPutTogetherInGroups(t *testing.T) {
 	e := newEnv(t)
 	fake := withBook(e)

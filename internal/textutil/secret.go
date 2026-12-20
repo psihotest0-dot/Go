@@ -43,7 +43,7 @@ var (
 // callers log the kind only.
 func LooksSecret(text string) (kind string, ok bool) {
 	for _, m := range ibanCandidate.FindAllString(text, -1) {
-		if validIBAN(strings.ReplaceAll(m, " ", "")) {
+		if ibanIn(m) {
 			return SecretIBAN, true
 		}
 	}
@@ -62,6 +62,19 @@ func LooksSecret(text string) (kind string, ok bool) {
 		}
 	}
 	return "", false
+}
+
+// ibanIn tells whether a candidate, or its start up to a space, is an IBAN: the candidate takes the
+// words after it too ("BG80BNBG96611020345678 BIC BNBGBGSF", "… 3456 78 EUR"), and whole it failed
+// the check, so the IBAN went into a memory (review 2026-12-19, #15).
+func ibanIn(candidate string) bool {
+	groups := strings.Fields(candidate)
+	for n := len(groups); n >= 1; n-- {
+		if validIBAN(strings.Join(groups[:n], "")) {
+			return true
+		}
+	}
+	return false
 }
 
 // validIBAN checks the length and the check digits of an IBAN (ISO 13616: the first four moved to

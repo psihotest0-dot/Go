@@ -136,6 +136,27 @@ func TestMahniGoRemovesTheEventJustNoted(t *testing.T) {
 	assert.Equal(t, "removed", e.status(t, "интервю за работа"))
 }
 
+// "Изтрий го" a turn later, to another question, is not for the event: the line was under an older
+// answer (review 2026-12-19, #3).
+func TestMahniGoAfterAnotherAnswerLeavesTheEvent(t *testing.T) {
+	e := newFutureEnv(t)
+	ctx := context.Background()
+	model := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{textChunk("Успех!")}, {textChunk("Кое да изтрия?")}, {textChunk("Добре.")},
+	}}
+	o := e.orchestrator(model, readerSaying(`{"is_event":true,"what":"интервю за работа","date":"","time":"","heavy":false}`))
+	turn, err := o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-1", Content: "утре имам интервю за работа"})
+	require.NoError(t, err)
+	require.NotEmpty(t, turn.Noted)
+	_, err = o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-1", Content: "Имам един файл с бележки, който не ми трябва"})
+	require.NoError(t, err)
+
+	turn, err = o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-1", Content: "изтрий го"})
+	require.NoError(t, err)
+	assert.NotContains(t, turn.Answer, "Махнах го")
+	assert.Equal(t, "pending", e.status(t, "интервю за работа"))
+}
+
 // lastPersonMessage is the last message of the person in a request, with the notes next to it.
 func lastPersonMessage(req openai.ChatCompletionRequest) string {
 	for i := len(req.Messages) - 1; i >= 0; i-- {

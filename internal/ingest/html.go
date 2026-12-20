@@ -74,6 +74,13 @@ func isSkippedElement(tag string) bool {
 }
 
 var (
+	// voidElements have no end tag and nothing inside: a hidden one (`<input type="checkbox" hidden>`,
+	// the toggle of a menu made of CSS alone, or `<img aria-hidden="true">`) is no chrome to skip until
+	// its end, which never comes - all the text after it was lost (review 2026-12-19).
+	voidElements = map[string]bool{
+		"area": true, "base": true, "br": true, "col": true, "embed": true, "hr": true, "img": true,
+		"input": true, "link": true, "meta": true, "source": true, "track": true, "wbr": true,
+	}
 	// chromeTags are the elements of a web page that hold the site, not the article.
 	chromeTags = map[string]bool{
 		"nav": true, "footer": true, "form": true, "button": true, "select": true,
@@ -138,9 +145,41 @@ func isChrome(tag string, attrs map[string]string, inMain bool) bool {
 	switch tag {
 	case "div", "section", "ul", "ol", "header", "span", "table":
 		for _, name := range strings.Fields(attrs["class"] + " " + attrs["id"]) {
-			if chromeNames.MatchString(name) && !(inMain && sidebarName.MatchString(name)) {
+			if chromeNames.MatchString(name) && !(inMain && sidebarName.MatchString(name)) && !layoutName(name) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// layoutName tells a class or an id of the layout that only names a chrome word from one of chrome:
+// "content-sidebar-wrap" (Genesis, WordPress) wraps the <main> and the side bar together, and
+// "page-with-sidebar" or "has-sidebar" is the whole page. Skipped as chrome, the article inside was lost
+// (review 2026-12-19). The chrome word is not the first part, and a part after it is a wrapper
+// ("…-wrap", "…-container", "…-layout") or a part before it is "has"/"with". "sidebar-wrap",
+// "site-footer" and "cookie-consent-container" stay chrome.
+func layoutName(name string) bool {
+	parts := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return r == '-' || r == '_' })
+	at := -1
+	for i, p := range parts {
+		if chromeNames.MatchString(p) {
+			at = i
+			break
+		}
+	}
+	if at <= 0 {
+		return false
+	}
+	for _, p := range parts[at+1:] {
+		switch p {
+		case "wrap", "wrapper", "container", "layout":
+			return true
+		}
+	}
+	for _, p := range parts[:at] {
+		if p == "has" || p == "with" {
+			return true
 		}
 	}
 	return false
@@ -280,7 +319,7 @@ func writeHTMLText(ctx context.Context, r io.Reader, tb *textBuilder, page *webP
 				// Nothing inside, nothing to skip.
 			case isSkippedElement(tag):
 				skipTag, skipDepth = tag, 1
-			case page != nil && tt == html.StartTagToken && isChrome(tag, attrs, mainDepth > 0):
+			case page != nil && tt == html.StartTagToken && !voidElements[tag] && isChrome(tag, attrs, mainDepth > 0):
 				skipTag, skipDepth = tag, 1
 			case tag == "br":
 				if err := out.newline(); err != nil {

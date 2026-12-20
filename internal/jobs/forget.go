@@ -64,6 +64,39 @@ func ForgetWords(text string) []string {
 	return out
 }
 
+// Retracts tells whether a message of the person says what a request to forget names (its words,
+// ForgetWords of the request): each word of four letters or more of the request is in the message in
+// some form (SameWord); a request of shorter words only needs them all. "пуша по кутия на ден" is
+// retracted by "забрави, че пуша" said before the job read it (review 2026-12-19, #9).
+func Retracts(forget []string, message string) bool {
+	var long []string
+	for _, w := range forget {
+		if utf8.RuneCountInString(w) >= 4 {
+			long = append(long, w)
+		}
+	}
+	if len(long) == 0 {
+		long = forget
+	}
+	if len(long) == 0 {
+		return false
+	}
+	words := ForgetWords(message)
+	for _, w := range long {
+		found := false
+		for _, m := range words {
+			if SameWord(w, m) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
 // SameWord tells whether two words are one word in another form: "обичам" and "обича", "кафе" and
 // "кафето", "пуша" and "пуши". Their first five letters are the same; of a shorter word, all but the
 // last, where the ending changes, and at least three. It errs towards a match ("кафе" and "кафяв"):

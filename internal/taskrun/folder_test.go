@@ -1,11 +1,14 @@
 package taskrun
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/db"
 	"go-monolith/internal/taskplan"
 )
 
@@ -59,6 +62,29 @@ func TestAShortFileOfTheFolderNeedsOneCheckedLine(t *testing.T) {
 	p := e.plan(t, "s")
 	assert.Equal(t, taskplan.StepDone, p.Steps[0].Status, p.Steps[0].Note)
 	assert.FileExists(t, e.dir+"/стоицизъм - резюме.md")
+}
+
+// A file of one long line is cut into pieces, so the passages are not empty (review 2026-12-19, #13).
+func TestAFileOfOneLongLineGivesPassages(t *testing.T) {
+	text := strings.Repeat("Дума и още една дума. ", 1000) // ~22 000 runes, no line end
+	parts := folderParts(text)
+	require.Greater(t, len(parts), 10)
+	for _, p := range parts {
+		assert.LessOrEqual(t, utf8.RuneCountInString(p.Text), folderPartRunes)
+	}
+	assert.NotEmpty(t, pickPassages(parts, nil))
+	assert.Equal(t, strings.Join(strings.Fields(text), " "), strings.Join(strings.Fields(joinParts(parts)), " "), "nothing is lost")
+
+	assert.Equal(t, []string{"abc"}, cutLine("abc", 5))
+	assert.Equal(t, []string{"0123456789", "0123456789", "01"}, cutLine("0123456789012345678901", 10), "no space: cut where it must")
+}
+
+func joinParts(parts []db.DocumentChunk) string {
+	var b strings.Builder
+	for _, p := range parts {
+		b.WriteString(p.Text + " ")
+	}
+	return b.String()
 }
 
 func TestTheFilesATaskMadeAreKnown(t *testing.T) {

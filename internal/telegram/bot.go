@@ -181,6 +181,9 @@ type Bot struct {
 	// lastPress is the last button pressed in each allowed chat (buttons.go, firstPress).
 	pressMu   sync.Mutex
 	lastPress map[int64]string
+	// askedYes is the message with the buttons "Да"/"Не" that waits for its answer in each chat
+	// (buttons.go, noteSent): a press of an older one is no answer to the question of now.
+	askedYes map[int64]int
 
 	wg sync.WaitGroup
 }
@@ -200,6 +203,7 @@ func newBot(s sender, processor chatProcessor, store userStore, desk proposalDes
 		typingEvery: typingInterval,
 		chatTails:   make(map[int64]<-chan struct{}),
 		lastPress:   make(map[int64]string),
+		askedYes:    make(map[int64]int),
 		uploads:     make(map[int64][]pendingUpload),
 		afterUpload: make(map[int64]time.Time),
 		now:         time.Now,
@@ -497,6 +501,9 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 		return
 	}
 	defer t.finish()
+	// A message of the person answers or leaves the question that waited: its buttons say nothing more
+	// (a press goes through takeAsked before it comes here).
+	b.forgetAsked(chatID)
 
 	if !msg.Chat.IsPrivate() {
 		b.sendReply(chatID, "Мога да комуникирам само в лични чатове.")
@@ -1046,9 +1053,10 @@ func (b *Bot) sendPiece(chatID int64, piece string, markup any) {
 	msg := tgbotapi.NewMessage(chatID, formatted)
 	msg.ParseMode = tgbotapi.ModeHTML
 	msg.ReplyMarkup = markup
-	_, err := b.sender.Send(msg)
+	sent, err := b.sender.Send(msg)
 	switch {
 	case err == nil:
+		b.noteSent(chatID, sent, markup)
 	case refusedMarkup(err):
 		slog.Warn("Telegram refused the formatted reply; sending it as plain text", slog.Int64("chat_id", chatID))
 		b.sendWith(chatID, piece, markup)
@@ -1096,9 +1104,12 @@ func (b *Bot) sendWith(chatID int64, text string, markup any) {
 	}
 	msg := tgbotapi.NewMessage(chatID, text)
 	msg.ReplyMarkup = markup
-	if _, err := b.sender.Send(msg); err != nil {
+	sent, err := b.sender.Send(msg)
+	if err != nil {
 		slog.Error("Failed to send telegram reply", slog.Any("error", err), slog.Int64("chat_id", chatID))
+		return
 	}
+	b.noteSent(chatID, sent, markup)
 }
 
 // withRemembered adds under a planned answer the line "Лили си спомни: …" in italics (П55, step

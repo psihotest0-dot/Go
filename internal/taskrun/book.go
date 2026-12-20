@@ -2,6 +2,7 @@ package taskrun
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"go-monolith/internal/bookmap"
 	"go-monolith/internal/db"
 	"go-monolith/internal/taskplan"
+	"go-monolith/internal/userfiles"
 	"go-monolith/metrics"
 )
 
@@ -247,6 +249,12 @@ func (r *Runner) bookFinish(ctx context.Context, p taskplan.RunPlan, step *taskp
 	var texts []string
 	for _, name := range names {
 		text, _, err := r.files.Text(p.UserID, name)
+		if errors.Is(err, userfiles.ErrNotFound) {
+			// The person deleted it: the notes of the other files still make the summary (review
+			// 2026-12-19, #12); with none left, "нито една част" below says so.
+			slog.WarnContext(ctx, "a file of the notes of a book is gone; the summary is made of the others", "file", name)
+			continue
+		}
 		if err != nil {
 			return false, fmt.Errorf("файлът с бележките %s не се прочете: %s", name, fileError(err))
 		}

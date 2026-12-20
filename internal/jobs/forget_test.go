@@ -90,3 +90,56 @@ func TestTheMemoryJobLearnsNothingFromARequestToForget(t *testing.T) {
 	require.NoError(t, database.Pool.QueryRow(ctx, "SELECT is_analyzed FROM messages WHERE id=$1", msg.ID).Scan(&analyzed))
 	assert.True(t, analyzed, "and it is not read again")
 }
+
+// "Пуша по кутия на ден" and, before the job read it, "забрави, че пуша": the fact is not kept either
+// (review 2026-12-19, #9). Another message is read as before.
+func TestTheMemoryJobDoesNotKeepWhatWasAskedToBeForgottenBeforeItRead(t *testing.T) {
+	dbURL := dbtest.ConnString(t)
+	t.Chdir("../..")
+	prompts.Init("prompts")
+
+	ctx := context.Background()
+	database, err := db.Connect(ctx, dbURL)
+	require.NoError(t, err)
+	t.Cleanup(database.Close)
+	user, err := database.Queries.CreateUser(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { dbtest.DeleteUser(t, database.Pool, user.ID) })
+
+	say := func(content string) db.Message {
+		m, err := database.Queries.CreateMessage(ctx, db.CreateMessageParams{UserID: user.ID, SessionID: "chat-a", Role: "user", Content: content})
+		require.NoError(t, err)
+		return m
+	}
+	smoke := say("Пуша по кутия на ден, от години")
+	dog := say("Имам куче на име Рекс")
+	say("Забрави, че пуша")
+
+	llmMock := &mockLLMClient{responses: []string{`[]`}}
+	worker := quietWorker(NewMemoryConsolidationWorker(database, llmMock, &mockEmbedder{}))
+	require.NoError(t, worker.Work(ctx, &river.Job[MemoryConsolidationArgs]{Args: MemoryConsolidationArgs{UserID: user.ID}}))
+
+	analyzed := func(id any) bool {
+		var a bool
+		require.NoError(t, database.Pool.QueryRow(ctx, "SELECT is_analyzed FROM messages WHERE id=$1", id).Scan(&a))
+		return a
+	}
+	assert.True(t, analyzed(smoke.ID), "read without a fact")
+	assert.True(t, analyzed(dog.ID), "read as before")
+	require.NotEmpty(t, llmMock.requests, "the model reads the rest")
+	for _, req := range llmMock.requests {
+		for _, m := range req.Messages {
+			assert.NotContains(t, m.Content, "кутия на ден", "the model never sees what is to be forgotten")
+		}
+	}
+}
+
+func TestWhatARequestToForgetRetracts(t *testing.T) {
+	smoke := ForgetWords("пуша")
+	assert.True(t, Retracts(smoke, "Пуша по кутия на ден"))
+	assert.True(t, Retracts(ForgetWords("живея във Варна"), "Вече живея във Варна от 2020"))
+	assert.True(t, Retracts(ForgetWords("обичам кафе"), "много обичам кафето сутрин"))
+	assert.False(t, Retracts(ForgetWords("обичам кафе"), "обичам планината"), "one word is not enough")
+	assert.False(t, Retracts(smoke, "Имам куче"))
+	assert.False(t, Retracts(nil, "Имам куче"))
+}

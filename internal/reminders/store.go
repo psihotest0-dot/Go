@@ -123,6 +123,9 @@ func (s *Store) Activate(ctx context.Context, userID uuid.UUID, p Reminder, now 
 		if _, err := q.CancelReminder(ctx, db.CancelReminderParams{ID: p.Replaces, UserID: userID}); err != nil {
 			return p, false, fmt.Errorf("cancel the reminder that is changed: %w", err)
 		}
+		if err := q.MoveBillsToReminder(ctx, db.MoveBillsToReminderParams{UserID: userID, OldID: p.Replaces, NewID: row.ID}); err != nil {
+			return p, false, fmt.Errorf("move the bills to the changed reminder: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return p, false, fmt.Errorf("commit: %w", err)

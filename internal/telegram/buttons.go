@@ -116,6 +116,14 @@ func (b *Bot) dispatchCallback(ctx context.Context, cq *tgbotapi.CallbackQuery) 
 		b.pressUpload(ctx, cq, m)
 		return
 	}
+	// "Да"/"Не" carry no question of their own: only those under the question that waits now answer
+	// it. A press of an older one confirmed the question of now (review 2026-12-19, #14: a big task
+	// started from a "Да" left under a bill).
+	if (cq.Data == callbackYes || cq.Data == callbackNo) && !b.takeAsked(cq.Message.Chat.ID, cq.Message.MessageID) {
+		b.request(tgbotapi.NewCallback(cq.ID, staleYesNoText), cq.Message.Chat.ID)
+		slog.Info("a button of an older question was pressed in Telegram; nothing is done", slog.Int64("chat_id", cq.Message.Chat.ID))
+		return
+	}
 	b.request(tgbotapi.NewCallback(cq.ID, ""), cq.Message.Chat.ID)
 	text, left, ok := pressText(cq.Data, cq.Message.ReplyMarkup)
 	if !ok || !b.firstPress(cq.Message.Chat.ID, cq.Message.MessageID, cq.Data) {
@@ -142,6 +150,49 @@ func (b *Bot) firstPress(chatID int64, messageID int, data string) bool {
 		return false
 	}
 	b.lastPress[chatID] = key
+	return true
+}
+
+// staleYesNoText is shown on a press of "Да"/"Не" under a question that does not wait any more.
+const staleYesNoText = "Този въпрос вече не чака отговор. Напиши „да“ или „не“, ако искаш."
+
+// isYesNo tells the keyboard of yesNoMarkup.
+func isYesNo(markup any) bool {
+	k, ok := markup.(tgbotapi.InlineKeyboardMarkup)
+	if !ok || len(k.InlineKeyboard) != 1 || len(k.InlineKeyboard[0]) == 0 {
+		return false
+	}
+	data := k.InlineKeyboard[0][0].CallbackData
+	return data != nil && *data == callbackYes
+}
+
+// noteSent keeps a message sent with the buttons "Да"/"Не" as the question that waits in the chat.
+func (b *Bot) noteSent(chatID int64, sent tgbotapi.Message, markup any) {
+	if !isYesNo(markup) {
+		return
+	}
+	b.pressMu.Lock()
+	defer b.pressMu.Unlock()
+	b.askedYes[chatID] = sent.MessageID
+}
+
+// forgetAsked: the question that waited in the chat is answered or left.
+func (b *Bot) forgetAsked(chatID int64) {
+	b.pressMu.Lock()
+	defer b.pressMu.Unlock()
+	delete(b.askedYes, chatID)
+}
+
+// takeAsked tells whether messageID is the question that waits in the chat, and lets it go: one
+// press answers it. After a restart no question is known, and a press says to write the word.
+func (b *Bot) takeAsked(chatID int64, messageID int) bool {
+	b.pressMu.Lock()
+	defer b.pressMu.Unlock()
+	id, ok := b.askedYes[chatID]
+	if !ok || id != messageID {
+		return false
+	}
+	delete(b.askedYes, chatID)
 	return true
 }
 

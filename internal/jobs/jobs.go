@@ -212,13 +212,37 @@ func (w *MemoryConsolidationWorker) Work(ctx context.Context, job *river.Job[Mem
 	}
 
 	// "Забрави, че …" is no fact to learn (P103, forget.go): it is read without one.
+	type forgotten struct {
+		words []string
+		at    time.Time
+	}
+	var forgets []forgotten
 	messages = slices.DeleteFunc(messages, func(msg db.Message) bool {
-		if _, forget := ForgetRequest(msg.Content); forget && msg.Role == "user" {
+		if what, forget := ForgetRequest(msg.Content); forget && msg.Role == "user" {
 			w.markAnalyzed(ctx, msg.ID, msg.UserID)
+			forgets = append(forgets, forgotten{words: ForgetWords(what), at: msg.CreatedAt.Time})
 			return true
 		}
 		return false
 	})
+	// What it names, said before it and not read yet, is no fact either: with the request taken out
+	// of the window, "пуша по кутия на ден" was kept two minutes after "забрави, че пуша" (review
+	// 2026-12-19, #9). The chat found no memory to forget then, as none was kept yet.
+	if len(forgets) > 0 {
+		messages = slices.DeleteFunc(messages, func(msg db.Message) bool {
+			if msg.Role != "user" {
+				return false
+			}
+			for _, f := range forgets {
+				if !msg.CreatedAt.Time.After(f.at) && Retracts(f.words, msg.Content) {
+					slog.InfoContext(ctx, "a message is not read for facts: the person asked to forget it after", "msg_id", msg.ID)
+					w.markAnalyzed(ctx, msg.ID, msg.UserID)
+					return true
+				}
+			}
+			return false
+		})
+	}
 	if len(messages) == 0 {
 		return nil
 	}

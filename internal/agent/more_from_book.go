@@ -56,7 +56,7 @@ const (
 var moreOfBookWords = regexp.MustCompile(`(?i)(?:` +
 	`^[\s,.!]*(?:и\s+|а\s+|давай\s+|хайде\s+)?още(?:\s+(?:моля|веднъж))?[\s.!?…]*$|` +
 	`(?:^|[^\p{L}])(?:` +
-	`повече\s+(?:подробности|детайли|информация|инфо|данни)|по-?\s?подробно|подробно|детайлно|в\s+детайли|` +
+	`повече\s+(?:подробности|детайли|информация|инфо|данни)|` +
 	`(?:цялата|пълната)\s+(?:информация|инфо)|целия\s+текст|` +
 	`(?:изкарай|извади|дай|кажи|напиши|изпиши|покажи|цитирай)(?:\s+ми)?(?:\s+от\s+там)?\s+всичко|` +
 	`нататък|` +
@@ -65,11 +65,17 @@ var moreOfBookWords = regexp.MustCompile(`(?i)(?:` +
 	// answered it from what it knew.
 	`(?:започни|започнете|почни|почнете|мини|минете|премини|преминете|давай)\s+(?:с|със|от|на|към)\s+\p{L}+|` +
 	`(?:start|begin)\s+with|move\s+on\s+to|` +
-	`more\s+details?|in\s+(?:more\s+)?detail|is\s+there\s+(?:any\s+)?more|anything\s+more\s+(?:in|about|there|on)|` +
+	`more\s+details?|is\s+there\s+(?:any\s+)?more|anything\s+more\s+(?:in|about|there|on)|` +
 	`(?:give|show|tell)(?:\s+me)?\s+(?:the\s+rest|everything|all\s+of\s+it)|the\s+rest\s+of\s+it|everything\s+(?:it|in|from|there)` +
 	`)(?:[^\p{L}]|$)|` +
 	`^[\s,.!]*(?:and\s+)?more[\s.!?]*$` +
 	`)`)
+
+// moreDetailWords: "подробно", "по-подробно", "детайлно", "в детайли", "in detail". They ask for more of
+// what was told only with no subject of their own ("Разкажи по-подробно"): "Обясни ми подробно какво е
+// инфлацията" is a new question, and taken for more it was searched inside the book of the answer
+// before (review 2026-12-19, #2).
+var moreDetailWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:по-?\s?подробно|подробно|детайлно|в\s+детайли|in\s+(?:more\s+)?detail)(?:[^\p{L}]|$)`)
 
 // asksForMoreOfBook tells whether a short message asks for more of what was told.
 func asksForMoreOfBook(message string) bool {
@@ -77,7 +83,8 @@ func asksForMoreOfBook(message string) bool {
 	if message == "" || utf8.RuneCountInString(message) > moreMaxRunes {
 		return false
 	}
-	return asksForMore.MatchString(message) || moreOfBookWords.MatchString(message)
+	return asksForMore.MatchString(message) || moreOfBookWords.MatchString(message) ||
+		moreDetailWords.MatchString(message) && moreWithoutSubject(message)
 }
 
 // moreFillerWords are the words of a request for more that name no subject.

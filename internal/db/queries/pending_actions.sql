@@ -9,10 +9,15 @@ RETURNING *;
 -- name: RejectOlderFileWrites :execrows
 -- A new write of a file leaves its older open writes of the same file in the
 -- conversation behind: approved later, an older one would replace the newer text.
+-- An append replaces nothing: it leaves behind only an older append of the same text
+-- (a "продължи" that proposed it again); "част 1" and "част 2" both wait (review
+-- 2026-12-19, #10).
 UPDATE pending_actions
 SET status = 'rejected', decided_at = now()
 WHERE user_id = $1 AND session_id = $2 AND kind = 'write_file' AND status = 'pending'
-  AND payload->>'name' = sqlc.arg(name)::text AND id <> sqlc.arg(keep_id)::bigint;
+  AND payload->>'name' = sqlc.arg(name)::text AND id <> sqlc.arg(keep_id)::bigint
+  AND (sqlc.arg(mode)::text <> 'append'
+       OR (payload->>'mode' = 'append' AND payload->>'content' = sqlc.arg(content)::text));
 
 -- name: ListPendingActions :many
 SELECT * FROM pending_actions

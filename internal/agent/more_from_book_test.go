@@ -31,8 +31,13 @@ func TestARequestForMoreOfTheBook(t *testing.T) {
 		"още ли спиш", "още не съм решил", "благодаря за всичко", "Изтрий всичко", "Какво казва Марк Аврелий за смъртта?",
 		"Добре се справяш", "more or less", "everything is fine", "I don't need anything more", "",
 		"Разкажи ми още за това как се прави баница, но този път с повече подробности за тестото, плънката, фурната и времето за печене",
+		// A new question with "подробно" in it is no request for more of the book (review 2026-12-19, #2).
+		"Обясни ми подробно какво е инфлацията", "Разкажи детайлно за Римската империя", "explain inflation in detail",
 	} {
 		assert.False(t, asksForMoreOfBook(m), m)
+	}
+	for _, m := range []string{"Разкажи по-подробно", "подробно, моля", "Обясни ми го детайлно", "в детайли", "tell me in more detail"} {
+		assert.True(t, asksForMoreOfBook(m), m)
 	}
 }
 

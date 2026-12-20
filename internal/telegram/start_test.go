@@ -245,6 +245,7 @@ func TestThePressOfAButtonGoesThroughTheRealLoop(t *testing.T) {
 	processor := &fakeProcessor{answer: "Започвам.\n\nДа я запиша ли?"}
 	b := newBot(bot, processor, newFakeStore(), newFakeDesk(), []int64{42})
 	b.api = bot
+	b.askedYes[42] = 7 // the press is under the question that waits (message 7)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
