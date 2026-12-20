@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -29,6 +30,11 @@ import (
 //
 //  1. the judge (the local model, one word) says whether the message rates her work: a praise, a
 //     correction - or nothing (a new request, a fix of data, a story);
+//     A praise or a correction then goes to the rude judge (diaryRudePrompt, the owner on
+//     2026-12-21): a message rude to HER - an insult, mockery, contempt, a threat, also a
+//     correction with a jab ("how many times must I explain") - is no lesson and gets no entry,
+//     whatever the switch of her reproaches says (an insult taken as a lesson taught her "for him I
+//     am code, not a being with feelings");
 //  2. the writer writes the entry in her words: "Случка" (what she did and what he said) and
 //     "Извод за мен" (what to keep or do better), or НИЩО;
 //  3. the code checks the entry (length, no digits or addresses, first person) and a second short
@@ -81,6 +87,7 @@ const (
 	diaryRepeat     = "repeat"
 	diarySkipped    = "skipped"
 	diaryFailedCall = "failed"
+	diaryRude       = "rude"
 )
 
 // diaryOutsideTools are the tools whose text the person did not write; a reply of hers that used
@@ -232,6 +239,14 @@ func (w *DiaryWorker) readMoment(ctx context.Context, userID uuid.UUID, person d
 	if kind == "" {
 		return diaryNotMoment, "", nil
 	}
+	rude, err := w.judgeRude(ctx, reply, msg)
+	if err != nil {
+		return "", "", fmt.Errorf("rude judge: %w", err)
+	}
+	if rude {
+		slog.Info("diary: a message rude to her is no lesson; not stored", "msg_id", row.ID)
+		return diaryRude, "", nil
+	}
 
 	written, err := w.ask(ctx, person.fill(diaryWriterPrompt, reply, msg, ""), 220, 0.7)
 	if err != nil {
@@ -301,6 +316,39 @@ func (w *DiaryWorker) ask(ctx context.Context, prompt string, maxTokens int, tem
 		return "", fmt.Errorf("the model gave no answer")
 	}
 	return strings.TrimSpace(resp.Choices[0].Message.Content), nil
+}
+
+// judgeRude asks the local model whether his message is rude to her, with her reply before it (as
+// measured: system prompt, JSON schema, temperature ~0). An error is a failed call (the message is
+// read again next time); an answer the code cannot read counts as rude, so it keeps the entry out.
+func (w *DiaryWorker) judgeRude(ctx context.Context, reply, msg string) (bool, error) {
+	resp, err := w.llmClient.ChatWithJSONSchema(llm.WithCallTimeout(ctx, diaryCallTimeout), openai.ChatCompletionRequest{
+		Messages: []openai.ChatCompletionMessage{
+			{Role: openai.ChatMessageRoleSystem, Content: diaryRudePrompt},
+			{Role: openai.ChatMessageRoleUser, Content: diaryRudeInput(reply, msg)},
+		},
+		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
+		MaxTokens:   20,
+		Temperature: 0.01, // go-openai drops a 0
+	}, relationHurtSchema())
+	if err != nil {
+		return false, err
+	}
+	if len(resp.Choices) == 0 {
+		return true, nil
+	}
+	var v struct {
+		Hurt *bool `json:"hurt"`
+	}
+	if err := json.Unmarshal([]byte(textutil.StripCodeFence(resp.Choices[0].Message.Content)), &v); err != nil || v.Hurt == nil {
+		return true, nil
+	}
+	return *v.Hurt, nil
+}
+
+// diaryRudeInput is her reply and his message as the rude judge reads them.
+func diaryRudeInput(reply, msg string) string {
+	return "Lili's reply:\n<<<\n" + reply + "\n>>>\n\nHis message:\n<<<\n" + msg + "\n>>>"
 }
 
 // diarySkipReason is why a message is not given to the model, or "".

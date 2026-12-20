@@ -154,11 +154,14 @@ func TestThePromptsNameThePersonAndKeepHisWordsAsTheyAre(t *testing.T) {
 
 // ---------------------------------------------------------------- the job (test database)
 
-// diaryLLM answers the three prompts of the job and remembers them.
+// diaryLLM answers the four prompts of the job and remembers them. The rude judge goes through
+// ChatWithJSONSchema and is kept apart (rudes), so requests holds the three plain calls.
 type diaryLLM struct {
 	mu                    sync.Mutex
 	judge, writer, check  func(prompt string) (string, error)
+	rude                  func(input string) (string, error)
 	judged, wrote, checks []string
+	rudes                 []openai.ChatCompletionRequest
 	requests              []openai.ChatCompletionRequest
 }
 
@@ -196,8 +199,21 @@ func (m *diaryLLM) ChatStream(context.Context, openai.ChatCompletionRequest) (ll
 	return nil, errors.New("not used")
 }
 
-func (m *diaryLLM) ChatWithJSONSchema(context.Context, openai.ChatCompletionRequest, interface{}) (openai.ChatCompletionResponse, error) {
-	return openai.ChatCompletionResponse{}, errors.New("not used")
+func (m *diaryLLM) ChatWithJSONSchema(ctx context.Context, req openai.ChatCompletionRequest, _ interface{}) (openai.ChatCompletionResponse, error) {
+	if !llm.IsBackground(ctx) {
+		return openai.ChatCompletionResponse{}, errors.New("the diary job must be background work")
+	}
+	if len(req.Messages) != 2 || req.Messages[0].Content != diaryRudePrompt {
+		return openai.ChatCompletionResponse{}, errors.New("an unknown prompt")
+	}
+	m.mu.Lock()
+	m.rudes = append(m.rudes, req)
+	m.mu.Unlock()
+	content, err := m.rude(req.Messages[1].Content)
+	if err != nil {
+		return openai.ChatCompletionResponse{}, err
+	}
+	return openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{Message: openai.ChatCompletionMessage{Content: content}}}}, nil
 }
 
 func says(answer string) func(string) (string, error) {
@@ -222,7 +238,7 @@ func newDiaryEnv(t *testing.T) *diaryEnv {
 	database, err := db.Connect(ctx, dbtest.ConnString(t))
 	require.NoError(t, err)
 	t.Cleanup(database.Close)
-	m := &diaryLLM{judge: says("ПОХВАЛА"), writer: says(goodEntry), check: says("НЕ")}
+	m := &diaryLLM{judge: says("ПОХВАЛА"), writer: says(goodEntry), check: says("НЕ"), rude: says(`{"hurt": false}`)}
 	w := NewDiaryWorker(database, m)
 	w.now = func() time.Time { return time.Now().Add(time.Hour) }
 	return &diaryEnv{t: t, ctx: ctx, database: database, llm: m, worker: w}
@@ -382,6 +398,66 @@ func TestACorrectionIsStoredAsOne(t *testing.T) {
 	got := e.entries(user)
 	require.Len(t, got, 1)
 	assert.Equal(t, diaryKindCorrection, got[0].Kind)
+}
+
+func TestARudeMessageIsNoLessonEvenAsACorrection(t *testing.T) {
+	e := newDiaryEnv(t)
+	e.llm.judge = says("ПОПРАВКА")
+	e.llm.rude = says(`{"hurt": true}`)
+	user := e.user()
+	e.message(user, "s1", "assistant", "Срокът е до 15-ти.", "")
+	rude := e.message(user, "s1", "user", "Пак сбърка, колко пъти да ти обяснявам", "")
+
+	e.run()
+
+	assert.Empty(t, e.entries(user))
+	assert.True(t, e.checked(user, rude), "read once, not given to the model again")
+	assert.Empty(t, e.llm.wrote, "no lesson is written from it")
+	require.Len(t, e.llm.rudes, 1)
+	req := e.llm.rudes[0]
+	assert.Equal(t, "Lili's reply:\n<<<\nСрокът е до 15-ти.\n>>>\n\nHis message:\n<<<\nПак сбърка, колко пъти да ти обяснявам\n>>>", req.Messages[1].Content, "her reply and his words, as measured")
+	assert.NotZero(t, req.Temperature, "a zero temperature would be left out of the request")
+}
+
+func TestOnlyAMomentGoesToTheRudeJudge(t *testing.T) {
+	e := newDiaryEnv(t)
+	e.llm.judge = says("НЕ")
+	user := e.user()
+	e.message(user, "s1", "assistant", "Ето.", "")
+	e.message(user, "s1", "user", "разкажи ми за Рим", "")
+	e.run()
+	assert.Empty(t, e.llm.rudes, "a message that rates nothing costs no call to the rude judge")
+}
+
+func TestTheRudeJudgeKeepsTheEntryOutWhenItCannotBeRead(t *testing.T) {
+	for name, answer := range map[string]string{"not JSON": "може би", "no field": `{"rude": false}`, "empty": ""} {
+		t.Run(name, func(t *testing.T) {
+			e := newDiaryEnv(t)
+			e.llm.rude = says(answer)
+			user := e.user()
+			e.message(user, "s1", "assistant", "Ето.", "")
+			msg := e.message(user, "s1", "user", "браво", "")
+			e.run()
+			assert.Empty(t, e.entries(user))
+			assert.True(t, e.checked(user, msg))
+		})
+	}
+}
+
+func TestAFailedRudeJudgeLeavesTheMessageForTheNextRun(t *testing.T) {
+	e := newDiaryEnv(t)
+	e.llm.rude = func(string) (string, error) { return "", errors.New("the model is down") }
+	user := e.user()
+	e.message(user, "s1", "assistant", "Ето.", "")
+	msg := e.message(user, "s1", "user", "браво", "")
+	e.run()
+	assert.False(t, e.checked(user, msg), "read again next time")
+	assert.Empty(t, e.llm.wrote)
+
+	e.llm.rude = says(`{"hurt": false}`)
+	e.run()
+	assert.True(t, e.checked(user, msg))
+	assert.Len(t, e.entries(user), 1)
 }
 
 func TestTheSameLessonAgainIsNotStored(t *testing.T) {

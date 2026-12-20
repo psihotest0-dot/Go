@@ -389,11 +389,12 @@ var (
 	// nothing (the writer found nothing for her diary), invalid (the entry broke a rule of the
 	// code: length, digits, addresses, third person), reversed (the check: the conclusion says the
 	// opposite of his words), repeat (the same lesson as a recent entry), skipped (no reply of hers
-	// before it, a reply that read an outside source, a long or empty message), failed (the model
-	// failed; the next run tries again). Only while DIARY_ENABLED is on.
+	// before it, a reply that read an outside source, a long or empty message), rude (a praise or
+	// correction that is rude to her: no lesson), failed (the model failed; the next run tries
+	// again). Only while DIARY_ENABLED is on.
 	LiliDiary = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "lili_diary_total",
-		Help: "Messages the diary job looked at, by result (written, not_a_moment, nothing, invalid, reversed, repeat, skipped, failed).",
+		Help: "Messages the diary job looked at, by result (written, not_a_moment, nothing, invalid, reversed, repeat, skipped, rude, failed).",
 	}, []string{"result"})
 
 	// TaskRunSteps counts the steps of the tasks the server walks itself (package taskrun), by kind

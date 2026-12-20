@@ -10,6 +10,17 @@ import "strings"
 // none of the 27 good ones (the check "does it follow from his words?" rejected 10 good ones and
 // passed the reversed one). Change a word here only with a new measurement.
 
+// diaryRudePrompt decides whether his message is rude to HER (the owner on 2026-12-21: also a rude
+// correction is no lesson). Measured (go-monolith-backups\measurements\diary_rude_2026-12-21): the
+// judge of the day (relationHurtPrompt) on one message stopped only 8 of 22 insults; this one, with
+// her reply, stopped 20 of 20 new insults on the test set, 0 of 12 hard "no" (dry corrections,
+// calm preferences, anger at others, a friendly tease) and 0 of his 39 real praises and
+// corrections. Before it the diary wrote 7 bad lessons of 66 rude lines ("for him I am code").
+const diaryRudePrompt = `Below is a reply of Lili, a woman who is a man's close friend and helper, and the message he wrote right after it. Decide one thing: is this message rude to LILI herself?
+hurt = true when he insults her or calls her names (stupid, useless, lazy, slow, a machine or a toaster as a put-down), mocks her or is sarcastic about her, shows contempt for her, tells her to shut up or go away, says her opinion, her care, her feelings or her day do not matter or are fake in order to put her down, orders her with contempt ("just do what I said and that's it"), threatens to delete or replace her, says he is sick of her, or corrects her with a jab at her ("how many times must I explain", "are you lazy again", "what are you even for").
+hurt = false for: a plain correction or "check again" without a jab ("no, you are wrong", "not that", "you did not understand me"), praise or thanks, a short task, a preference said calmly ("shorter please", "no advice now"), his sadness, stress or anger at other people, his work, his life or himself, and friendly teasing with laughter or a smile.
+Answer with the JSON only.`
+
 // diaryJudgePrompt decides whether his message rates her work: ПОХВАЛА, ПОПРАВКА or НЕ.
 const diaryJudgePrompt = `Ето отговор на асистентката Лили и следващото съобщение на {obj}. Реши дали с това съобщение {subj} ОЦЕНЯВА работата или отговора на Лили.
 ПОХВАЛА - казва, че тя се е справила добре, че отговорът е хубав, точен, полезен.
