@@ -1560,6 +1560,75 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /relation:
+    get:
+      summary: The relationship and her thoughts about the user
+      description: >-
+        The level of the relationship (`RELATION_LEVELS_ENABLED`), the user's
+        switch of the reproaches, her newest picture of him and her thoughts
+        about him (in English, as the nightly job writes them with
+        `RELATION_THOUGHTS_ENABLED`), at most 60, newest first. Thoughts are
+        never written through the API. `enabled` is false while new thoughts
+        are not written.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: The relationship (no level yet reads as level 1 with no `since`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Relation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /relation/reproach:
+    put:
+      summary: Turn the reproaches on or off
+      description: >-
+        On: a day the user was rude to her is kept as hurt, she may tell him
+        once, gently, and three such days in a week (more than the warm ones)
+        lower the level one step, never below 1. Off (the default): her
+        thoughts stay kind and the level never goes down.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [on]
+              properties:
+                on:
+                  type: boolean
+      responses:
+        '204':
+          description: Set
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /relation/reset:
+    post:
+      summary: Start the relationship again
+      description: >-
+        Deletes the level, the days read, her thoughts and her pictures in one
+        transaction; the switch of the reproaches stays. No day before today is
+        read again, so the user starts on level 1. Clients ask for a
+        confirmation first.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      responses:
+        '204':
+          description: Reset
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /chat/sessions/{id}:
     delete:
       summary: Delete a conversation for good
@@ -2647,6 +2716,45 @@ components:
         updated_at:
           type: string
           format: date-time
+    Relation:
+      type: object
+      required: [enabled, level, reproach, thoughts]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether new thoughts are written (RELATION_THOUGHTS_ENABLED)
+        level:
+          type: integer
+          minimum: 1
+          maximum: 4
+        since:
+          type: string
+          format: date
+          description: The day the level started; absent before the first day read
+        reproach:
+          type: boolean
+        picture:
+          type: object
+          required: [made_on, text]
+          properties:
+            made_on:
+              type: string
+              format: date
+            text:
+              type: string
+              description: Her picture of him, in English
+        thoughts:
+          type: array
+          items:
+            type: object
+            required: [day, text]
+            properties:
+              day:
+                type: string
+                format: date
+              text:
+                type: string
+                description: One of her thoughts about him, in English
     DiaryEntry:
       type: object
       required:

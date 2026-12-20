@@ -213,6 +213,13 @@ type Config struct {
 	// step after 7 days on it with 4 warm ones; a chat message no tool takes gets a note of the level
 	// (internal/agent/relation_level.go). Off by default: no day is read and no note is added.
 	RelationLevelsEnabled bool
+	// RelationThoughtsEnabled (RELATION_THOUGHTS_ENABLED, only with RELATION_LEVELS_ENABLED): her own
+	// thoughts about him (P163, 2026-12-20). After a day is read, the local model writes 1-2 of her
+	// thoughts in English and once a week her picture of him; a chat message no tool takes gets
+	// them in a note, from level 1. The person's switch of the reproaches (off by default, "включи
+	// упреците") lets a day he hurt her show in her thoughts, in one gentle reproach and in a step
+	// down of the level; "нулирай връзката" starts it all again. Off by default.
+	RelationThoughtsEnabled bool
 	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
 	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
 	// even though it is a library question; "deepseek" - the paid one (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
@@ -478,7 +485,9 @@ func Load() *Config {
 		ThinkAheadEnabled:     boolEnv("THINK_AHEAD_ENABLED", false),
 		RouteByModelEnabled:   boolEnv("ROUTE_BY_MODEL_ENABLED", false),
 		RelationLevelsEnabled: boolEnv("RELATION_LEVELS_ENABLED", false),
-		ExplainLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
+		RelationThoughtsEnabled: boolEnv("RELATION_LEVELS_ENABLED", false) &&
+			boolEnv("RELATION_THOUGHTS_ENABLED", false),
+		ExplainLLM: strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),

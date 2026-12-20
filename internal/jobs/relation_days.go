@@ -27,8 +27,9 @@ import (
 // the day before (and the days missed while the server was off) and says whether it held a
 // compliment to her, something personal he shared, or a warm moment; the code keeps the answer
 // (relation_days) and raises the level one step when he has been on it for relationMinDays days and
-// relationMinWarm of them were warm. A pause or a bad day never lowers it. The level is used by
-// agent/relation_level.go: a note next to the message.
+// relationMinWarm of them were warm. A pause never lowers it; only days he hurt her do, and only
+// while the person's switch of the reproaches is on (relation_thoughts.go, 2026-12-20). The level is
+// used by agent/relation_level.go: a note next to the message.
 //
 // His words never leave the machine: the local model reads them in the background slot.
 
@@ -82,6 +83,8 @@ type RelationDaysWorker struct {
 	llmClient llm.LLMClient
 	// now is the clock; nil is time.Now.
 	now func() time.Time
+	// thoughts: her thoughts about him, the picture and the reproaches (relation_thoughts.go).
+	thoughts bool
 }
 
 func NewRelationDaysWorker(dbClient *db.Database, llmClient llm.LLMClient) *RelationDaysWorker {
@@ -210,8 +213,13 @@ func (w *RelationDaysWorker) readDay(ctx context.Context, userID uuid.UUID, day 
 	}
 	text := relationDayText(msgs)
 	var signals relationSignals
+	var hurt, honest bool
+	var thoughts []string
 	if text != "" {
 		signals, err = w.ask(ctx, text)
+		if err == nil && w.thoughts {
+			hurt, honest, thoughts, err = w.relationThoughtsOfDay(ctx, userID, text)
+		}
 		if err != nil {
 			metrics.RelationDays.WithLabelValues(relationFailed).Inc()
 			slog.Warn("relation days: the model failed; the day is read again next time", "user_id", userID, "error", err)
@@ -223,14 +231,16 @@ func (w *RelationDaysWorker) readDay(ctx context.Context, userID uuid.UUID, day 
 		slog.Error("relation days: could not start the level", "user_id", userID, "error", err)
 		return
 	}
-	if _, err := w.dbClient.Queries.CreateRelationDay(ctx, db.CreateRelationDayParams{
+	stored, err := w.dbClient.Queries.CreateRelationDay(ctx, db.CreateRelationDayParams{
 		UserID:     userID,
 		Day:        day.date,
 		Messages:   int32(len(msgs)),
 		Compliment: signals.Compliment,
 		Personal:   signals.Personal,
 		WarmMoment: signals.Warm,
-	}); err != nil {
+		Hurt:       hurt,
+	})
+	if err != nil {
 		slog.Error("relation days: could not store the day", "user_id", userID, "error", err)
 		return
 	}
@@ -239,8 +249,19 @@ func (w *RelationDaysWorker) readDay(ctx context.Context, userID uuid.UUID, day 
 	} else {
 		metrics.RelationDays.WithLabelValues(relationCool).Inc()
 	}
+	if hurt {
+		metrics.RelationDays.WithLabelValues(relationHurt).Inc()
+	}
 	slog.Info("relation days: day read", "user_id", userID, "day", day.date.Format(time.DateOnly), "messages", len(msgs),
-		"compliment", signals.Compliment, "personal", signals.Personal, "warm", signals.Warm)
+		"compliment", signals.Compliment, "personal", signals.Personal, "warm", signals.Warm, "hurt", hurt, "thoughts", len(thoughts))
+	// Only the run that stored the day keeps its thoughts: another run of the same day keeps none twice.
+	if stored == 1 && w.thoughts {
+		w.keepThoughts(ctx, userID, day, thoughts)
+		w.maybePicture(ctx, userID, day, honest)
+	}
+	if honest && w.maybeLower(ctx, userID, day) {
+		return
+	}
 	w.maybeRaise(ctx, userID, day)
 }
 

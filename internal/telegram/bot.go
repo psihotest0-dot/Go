@@ -575,6 +575,14 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 	case "bot":
 		// What the trading bot does (Р4): the code answers the words (agent/bot_answer.go).
 		content = agent.BotQuestion
+	case "reproach_on":
+		// The switch of her reproaches and the reset of the relationship (P163): the code answers the
+		// words (agent/relation_thoughts.go); the reset asks "да" first.
+		content = agent.ReproachOnQuestion
+	case "reproach_off":
+		content = agent.ReproachOffQuestion
+	case "relation_reset":
+		content = agent.RelationResetAsk
 	}
 	if m, ok := modeCommands[command]; ok {
 		if args == "" {

@@ -115,6 +115,11 @@ var codeAnswers = []codeAnswer{
 	{"diary", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
 		return o.diaryAnswerFor(ctx, in.userID, in.message)
 	}},
+	// "Включи упреците", "изключи упреците", "нулирай връзката" and the yes to its question
+	// (relation_thoughts.go, P163). Before "bill", whose yes would take the yes of the reset.
+	{"relation", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
+		return o.relationSwitchAnswer(ctx, in.userID, in.message, in.last)
+	}},
 	// The yes to a bill that was read, and "платих …" (bill_answer.go).
 	{"bill", func(o *Orchestrator, ctx context.Context, in codeAnswerInput) string {
 		return o.billAnswer(ctx, in.userID, in.sessionID, in.message, in.history)

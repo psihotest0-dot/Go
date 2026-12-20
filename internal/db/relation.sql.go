@@ -31,9 +31,41 @@ func (q *Queries) CountWarmRelationDays(ctx context.Context, arg CountWarmRelati
 	return count, err
 }
 
+const createLiliPicture = `-- name: CreateLiliPicture :exec
+INSERT INTO lili_pictures (user_id, made_on, text) VALUES ($1, $2, $3)
+ON CONFLICT (user_id, made_on) DO UPDATE SET text = EXCLUDED.text, created_at = now()
+`
+
+type CreateLiliPictureParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	MadeOn time.Time `json:"made_on"`
+	Text   string    `json:"text"`
+}
+
+func (q *Queries) CreateLiliPicture(ctx context.Context, arg CreateLiliPictureParams) error {
+	_, err := q.db.ExecContext(ctx, createLiliPicture, arg.UserID, arg.MadeOn, arg.Text)
+	return err
+}
+
+const createLiliThought = `-- name: CreateLiliThought :exec
+INSERT INTO lili_thoughts (user_id, day, text) VALUES ($1, $2, $3)
+`
+
+type CreateLiliThoughtParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Day    time.Time `json:"day"`
+	Text   string    `json:"text"`
+}
+
+// Her thoughts (migration 55).
+func (q *Queries) CreateLiliThought(ctx context.Context, arg CreateLiliThoughtParams) error {
+	_, err := q.db.ExecContext(ctx, createLiliThought, arg.UserID, arg.Day, arg.Text)
+	return err
+}
+
 const createRelationDay = `-- name: CreateRelationDay :execrows
-INSERT INTO relation_days (user_id, day, messages, compliment, personal, warm_moment)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO relation_days (user_id, day, messages, compliment, personal, warm_moment, hurt)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (user_id, day) DO NOTHING
 `
 
@@ -44,6 +76,7 @@ type CreateRelationDayParams struct {
 	Compliment bool      `json:"compliment"`
 	Personal   bool      `json:"personal"`
 	WarmMoment bool      `json:"warm_moment"`
+	Hurt       bool      `json:"hurt"`
 }
 
 func (q *Queries) CreateRelationDay(ctx context.Context, arg CreateRelationDayParams) (int64, error) {
@@ -54,11 +87,48 @@ func (q *Queries) CreateRelationDay(ctx context.Context, arg CreateRelationDayPa
 		arg.Compliment,
 		arg.Personal,
 		arg.WarmMoment,
+		arg.Hurt,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteLiliPictures = `-- name: DeleteLiliPictures :exec
+DELETE FROM lili_pictures WHERE user_id = $1
+`
+
+func (q *Queries) DeleteLiliPictures(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, deleteLiliPictures, userID)
+	return err
+}
+
+const deleteLiliThoughts = `-- name: DeleteLiliThoughts :exec
+DELETE FROM lili_thoughts WHERE user_id = $1
+`
+
+func (q *Queries) DeleteLiliThoughts(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, deleteLiliThoughts, userID)
+	return err
+}
+
+const deleteRelationDays = `-- name: DeleteRelationDays :exec
+DELETE FROM relation_days WHERE user_id = $1
+`
+
+func (q *Queries) DeleteRelationDays(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, deleteRelationDays, userID)
+	return err
+}
+
+const deleteRelationLevel = `-- name: DeleteRelationLevel :exec
+DELETE FROM relation_levels WHERE user_id = $1
+`
+
+func (q *Queries) DeleteRelationLevel(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, deleteRelationLevel, userID)
+	return err
 }
 
 const ensureRelationLevel = `-- name: EnsureRelationLevel :exec
@@ -88,6 +158,23 @@ func (q *Queries) GetFirstRelationDay(ctx context.Context, userID uuid.UUID) (ti
 	var day time.Time
 	err := row.Scan(&day)
 	return day, err
+}
+
+const getLatestLiliPicture = `-- name: GetLatestLiliPicture :one
+SELECT made_on, text FROM lili_pictures WHERE user_id = $1 ORDER BY made_on DESC LIMIT 1
+`
+
+type GetLatestLiliPictureRow struct {
+	MadeOn time.Time `json:"made_on"`
+	Text   string    `json:"text"`
+}
+
+// Her newest picture of him.
+func (q *Queries) GetLatestLiliPicture(ctx context.Context, userID uuid.UUID) (GetLatestLiliPictureRow, error) {
+	row := q.db.QueryRowContext(ctx, getLatestLiliPicture, userID)
+	var i GetLatestLiliPictureRow
+	err := row.Scan(&i.MadeOn, &i.Text)
+	return i, err
 }
 
 const getRelationDayMessages = `-- name: GetRelationDayMessages :many
@@ -153,6 +240,34 @@ func (q *Queries) GetRelationLevel(ctx context.Context, userID uuid.UUID) (GetRe
 	return i, err
 }
 
+const getRelationPrefs = `-- name: GetRelationPrefs :one
+SELECT reproach, reset_on FROM relation_prefs WHERE user_id = $1
+`
+
+type GetRelationPrefsRow struct {
+	Reproach bool         `json:"reproach"`
+	ResetOn  sql.NullTime `json:"reset_on"`
+}
+
+func (q *Queries) GetRelationPrefs(ctx context.Context, userID uuid.UUID) (GetRelationPrefsRow, error) {
+	row := q.db.QueryRowContext(ctx, getRelationPrefs, userID)
+	var i GetRelationPrefsRow
+	err := row.Scan(&i.Reproach, &i.ResetOn)
+	return i, err
+}
+
+const getRelationReproach = `-- name: GetRelationReproach :one
+SELECT reproach FROM relation_prefs WHERE user_id = $1
+`
+
+// The person's switch of the reproaches; no row is off.
+func (q *Queries) GetRelationReproach(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRowContext(ctx, getRelationReproach, userID)
+	var reproach bool
+	err := row.Scan(&reproach)
+	return reproach, err
+}
+
 const getUsersWithRelationDayPending = `-- name: GetUsersWithRelationDayPending :many
 SELECT DISTINCT m.user_id
 FROM messages m
@@ -160,6 +275,9 @@ WHERE m.role = 'user' AND m.session_id NOT LIKE 'deleted:%'
   AND m.created_at >= $1 AND m.created_at < $2
   AND NOT EXISTS (
       SELECT 1 FROM relation_days d WHERE d.user_id = m.user_id AND d.day = $3
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM relation_prefs p WHERE p.user_id = m.user_id AND p.reset_on > $3
   )
 `
 
@@ -193,6 +311,160 @@ func (q *Queries) GetUsersWithRelationDayPending(ctx context.Context, arg GetUse
 	return items, nil
 }
 
+const listLastRelationDays = `-- name: ListLastRelationDays :many
+SELECT day, hurt, (compliment OR personal OR warm_moment)::boolean AS warm
+FROM relation_days
+WHERE user_id = $1 AND day <= $2
+ORDER BY day DESC
+LIMIT $3
+`
+
+type ListLastRelationDaysParams struct {
+	UserID  uuid.UUID `json:"user_id"`
+	Day     time.Time `json:"day"`
+	MaxRows int32     `json:"max_rows"`
+}
+
+type ListLastRelationDaysRow struct {
+	Day  time.Time `json:"day"`
+	Hurt bool      `json:"hurt"`
+	Warm bool      `json:"warm"`
+}
+
+// The last days read up to a day, the newest first: the rule of a step down looks at them.
+func (q *Queries) ListLastRelationDays(ctx context.Context, arg ListLastRelationDaysParams) ([]ListLastRelationDaysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLastRelationDays, arg.UserID, arg.Day, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLastRelationDaysRow{}
+	for rows.Next() {
+		var i ListLastRelationDaysRow
+		if err := rows.Scan(&i.Day, &i.Hurt, &i.Warm); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiliThoughts = `-- name: ListLiliThoughts :many
+SELECT id, day, text, created_at FROM lili_thoughts
+WHERE user_id = $1
+ORDER BY day DESC, created_at DESC
+LIMIT $2
+`
+
+type ListLiliThoughtsParams struct {
+	UserID  uuid.UUID `json:"user_id"`
+	MaxRows int32     `json:"max_rows"`
+}
+
+type ListLiliThoughtsRow struct {
+	ID        uuid.UUID `json:"id"`
+	Day       time.Time `json:"day"`
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Her newest thoughts, the newest first.
+func (q *Queries) ListLiliThoughts(ctx context.Context, arg ListLiliThoughtsParams) ([]ListLiliThoughtsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLiliThoughts, arg.UserID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLiliThoughtsRow{}
+	for rows.Next() {
+		var i ListLiliThoughtsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Day,
+			&i.Text,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiliThoughtsBetween = `-- name: ListLiliThoughtsBetween :many
+SELECT day, text FROM lili_thoughts
+WHERE user_id = $1 AND day >= $2 AND day <= $3
+ORDER BY day ASC, created_at ASC
+`
+
+type ListLiliThoughtsBetweenParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	FromDay  time.Time `json:"from_day"`
+	UntilDay time.Time `json:"until_day"`
+}
+
+type ListLiliThoughtsBetweenRow struct {
+	Day  time.Time `json:"day"`
+	Text string    `json:"text"`
+}
+
+// Her thoughts of the days in [from, until], the oldest first: the picture is made of them.
+func (q *Queries) ListLiliThoughtsBetween(ctx context.Context, arg ListLiliThoughtsBetweenParams) ([]ListLiliThoughtsBetweenRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLiliThoughtsBetween, arg.UserID, arg.FromDay, arg.UntilDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLiliThoughtsBetweenRow{}
+	for rows.Next() {
+		var i ListLiliThoughtsBetweenRow
+		if err := rows.Scan(&i.Day, &i.Text); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lowerRelationLevel = `-- name: LowerRelationLevel :execrows
+UPDATE relation_levels
+SET level = level - 1, since = $1, updated_at = now()
+WHERE user_id = $2 AND level = $3 AND level > 1
+`
+
+type LowerRelationLevelParams struct {
+	Since     time.Time `json:"since"`
+	UserID    uuid.UUID `json:"user_id"`
+	FromLevel int16     `json:"from_level"`
+}
+
+// One step down (migration 55), only from the level the code decided on, never below 1.
+func (q *Queries) LowerRelationLevel(ctx context.Context, arg LowerRelationLevelParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, lowerRelationLevel, arg.Since, arg.UserID, arg.FromLevel)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const raiseRelationLevel = `-- name: RaiseRelationLevel :execrows
 UPDATE relation_levels
 SET level = level + 1, since = $1, updated_at = now()
@@ -212,4 +484,63 @@ func (q *Queries) RaiseRelationLevel(ctx context.Context, arg RaiseRelationLevel
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setRelationReproach = `-- name: SetRelationReproach :exec
+INSERT INTO relation_prefs (user_id, reproach)
+VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET reproach = EXCLUDED.reproach, updated_at = now()
+`
+
+type SetRelationReproachParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Reproach bool      `json:"reproach"`
+}
+
+func (q *Queries) SetRelationReproach(ctx context.Context, arg SetRelationReproachParams) error {
+	_, err := q.db.ExecContext(ctx, setRelationReproach, arg.UserID, arg.Reproach)
+	return err
+}
+
+const setRelationResetOn = `-- name: SetRelationResetOn :exec
+INSERT INTO relation_prefs (user_id, reset_on)
+VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET reset_on = EXCLUDED.reset_on, updated_at = now()
+`
+
+type SetRelationResetOnParams struct {
+	UserID  uuid.UUID    `json:"user_id"`
+	ResetOn sql.NullTime `json:"reset_on"`
+}
+
+// The reset of the relationship (the owner, 2026-12-20): the level, the days, her thoughts and her
+// pictures go; the switch stays.
+func (q *Queries) SetRelationResetOn(ctx context.Context, arg SetRelationResetOnParams) error {
+	_, err := q.db.ExecContext(ctx, setRelationResetOn, arg.UserID, arg.ResetOn)
+	return err
+}
+
+const takeRelationReproach = `-- name: TakeRelationReproach :one
+UPDATE relation_days d
+SET reproached_at = now()
+WHERE d.user_id = $1 AND d.day = (
+    SELECT p.day FROM relation_days p
+    WHERE p.user_id = $1 AND p.hurt AND p.reproached_at IS NULL AND p.day >= $2::date
+    ORDER BY p.day DESC LIMIT 1
+) AND d.reproached_at IS NULL
+RETURNING d.day
+`
+
+type TakeRelationReproachParams struct {
+	UserID  uuid.UUID `json:"user_id"`
+	FromDay time.Time `json:"from_day"`
+}
+
+// The reproach of a hurt day is given once: the newest hurt day from a day on whose reproach has not
+// been given is taken, and only one turn takes it.
+func (q *Queries) TakeRelationReproach(ctx context.Context, arg TakeRelationReproachParams) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, takeRelationReproach, arg.UserID, arg.FromDay)
+	var day time.Time
+	err := row.Scan(&day)
+	return day, err
 }

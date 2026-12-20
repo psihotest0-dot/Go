@@ -124,5 +124,5 @@ func withoutRelationNote(content string) string {
 	for _, note := range []string{relationNoteLevel3Line, relationNoteLevel3, relationNoteLevel2} {
 		content = strings.Replace(content, "\n\n"+note, "", 1)
 	}
-	return content
+	return withoutRelationThoughtsNotes(content)
 }

@@ -83,6 +83,21 @@ func TestTheDiaryCommandBecomesTheQuestionAboutHerDiary(t *testing.T) {
 	}
 }
 
+// /reproach_on, /reproach_off and /relation_reset are the words the code answers (P163).
+func TestTheRelationCommandsBecomeTheirWords(t *testing.T) {
+	for command, want := range map[string]string{
+		"/reproach_on": agent.ReproachOnQuestion, "/reproach_off": agent.ReproachOffQuestion, "/relation_reset": agent.RelationResetAsk,
+	} {
+		f := newFixture(1)
+		f.bot.handleMessage(context.Background(), privateMessage(1, command))
+		f.processor.mu.Lock()
+		require.Len(t, f.processor.reqs, 1, command)
+		assert.Equal(t, want, f.processor.reqs[0].Content, command)
+		assert.Empty(t, f.processor.reqs[0].Mode)
+		f.processor.mu.Unlock()
+	}
+}
+
 // /bot is the question the code answers about the trading bot (Р4).
 func TestTheBotCommandBecomesTheQuestionAboutTheTradingBot(t *testing.T) {
 	f := newFixture(1)

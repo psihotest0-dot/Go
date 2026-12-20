@@ -233,7 +233,8 @@ func run() error {
 	distillationNotice := &jobs.DistillationNotice{}
 	riverClient, err := jobs.NewRiverClient(startupCtx, database.Pool, database, llmClient, embedder, catMgr,
 		jobs.Options{DistillationNotice: distillationNotice, Diary: cfg.DiaryEnabled, RelationLevels: cfg.RelationLevelsEnabled,
-			CloudOCR: cloudOCR.For(ingest.PlaceLibrary)})
+			RelationThoughts: cfg.RelationThoughtsEnabled,
+			CloudOCR:         cloudOCR.For(ingest.PlaceLibrary)})
 	if err != nil {
 		return fmt.Errorf("failed to create river client: %w", err)
 	}
@@ -331,6 +332,10 @@ func run() error {
 	if cfg.RelationLevelsEnabled {
 		orchestrator.WithRelationLevels()
 		logger.Info("the levels of the relationship: the days are read at night, the level shows in a note (P163)")
+	}
+	if cfg.RelationThoughtsEnabled {
+		orchestrator.WithRelationThoughts()
+		logger.Info("her thoughts about him: written at night, they show in a note; reproaches by the person's switch (P163)")
 	}
 	if cfg.DiaryEnabled {
 		orchestrator.WithDiary()
@@ -476,6 +481,7 @@ func run() error {
 	proposalService.RegisterRoutes(protectedMux)
 	apiService.RegisterRuleRoutes(protectedMux)
 	apiService.RegisterDiaryRoutes(protectedMux)
+	apiService.RegisterRelationRoutes(protectedMux, cfg.RelationThoughtsEnabled)
 	apiService.RegisterSessionRoutes(protectedMux)
 	apiService.RegisterTaskPlanRoutes(protectedMux)
 	apiService.RegisterRatingRoutes(protectedMux)
