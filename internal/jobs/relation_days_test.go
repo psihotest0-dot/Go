@@ -34,7 +34,7 @@ func TestTheDayBeforeIsOnThePersonsClock(t *testing.T) {
 	loc, err := time.LoadLocation(relationZone)
 	require.NoError(t, err)
 	// 00:30 on the 20th in Berlin is 23:30 UTC on the 19th: the day before is the 19th.
-	day := dayBefore(time.Date(2026, 12, 19, 23, 30, 0, 0, time.UTC), loc)
+	day := daysBack(time.Date(2026, 12, 19, 23, 30, 0, 0, time.UTC), loc, 1)
 	assert.Equal(t, time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC), day.date)
 	assert.Equal(t, time.Date(2026, 12, 19, 0, 0, 0, 0, loc), day.from)
 	assert.Equal(t, time.Date(2026, 12, 20, 0, 0, 0, 0, loc), day.until)

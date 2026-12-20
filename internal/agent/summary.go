@@ -88,20 +88,15 @@ func (s *summaryRuns) end(key string) {
 	delete(s.running, key)
 }
 
-// rollingSummary returns the stored summary of the session and, when enough
+// summaryAndGap returns the stored summary of the session and, when enough
 // messages are waiting outside both the summary and the prompt, starts a pass in
 // the background that folds them in. promptStart is the time of the oldest
 // message that goes into the prompt; everything before it is the summary's
 // business, regardless of how many messages the prompt reads.
-func (o *Orchestrator) rollingSummary(ctx context.Context, userID uuid.UUID, sessionID string, promptStart time.Time) string {
-	summary, _ := o.summaryAndGap(ctx, userID, sessionID, promptStart)
-	return summary
-}
-
-// summaryAndGap is rollingSummary that also gives the gap: the messages that have
-// left the prompt and are not in the summary yet (the pass that folds them in runs in
-// the background, so the turn of the cut and the next ones until it is done would not
-// see them at all).
+//
+// It also gives the gap: the messages that have left the prompt and are not in the
+// summary yet (the pass that folds them in runs in the background, so the turn of the
+// cut and the next ones until it is done would not see them at all).
 func (o *Orchestrator) summaryAndGap(ctx context.Context, userID uuid.UUID, sessionID string, promptStart time.Time) (string, []db.Message) {
 	if o.db == nil {
 		return "", nil

@@ -33,6 +33,29 @@ func TestAsksToFindSources(t *testing.T) {
 	}
 }
 
+// A section the message names, and a count that is none (review 2026-12-19, #25).
+func TestTheSectionAMessageNames(t *testing.T) {
+	section := func(m string) string {
+		if s := sectionNumber.FindStringSubmatch(m); s != nil {
+			return s[1] + s[2]
+		}
+		return ""
+	}
+	for m, want := range map[string]string{
+		"опитай от раздел 11 да потърсиш в интернет":  "11",
+		"потърси справките от 11-източници":           "11",
+		"намери статиите от 11. Справки":              "11",
+		"от 11-ти раздел потърси източниците":         "11",
+		"от 11 раздел потърси източниците":            "11",
+		"потърси тези 5 източника в интернет":         "",
+		"намери 3 справки от списъка":                 "",
+		"намери в интернет източниците от списъка":    "",
+		"потърси 12 източника, ето ги:\n1. A (2019).": "",
+	} {
+		assert.Equal(t, want, section(m), m)
+	}
+}
+
 // Lines of a list of references as the owner pasted one on 2026-11-20 (public papers).
 const referenceLines = `Lou, Polk, Skouras, [A Tug of War: Overnight Versus Intraday Expected Returns](https://researchonline.lse.ac.uk/id/eprint/87481) (JFE 2019).
 - Ang, Hodrick, Xing, Zhang; Bali, Cakici, Whitelaw, [Maxing out](https://econpapers.repec.org/RePEc:eee:jfinec:v:99:y:2011:i:2:p:427-446) (JFE 2011).

@@ -35,8 +35,6 @@ func TestParseDropsRulesOfFiction(t *testing.T) {
 	assert.False(t, RulesFor("literature"))
 	assert.False(t, RulesFor("history"))
 	assert.True(t, RulesFor("programming"))
-	assert.Equal(t, ThemesPrompt, PromptFor("literature"))
-	assert.Equal(t, RulesPrompt, PromptFor("self_help"))
 }
 
 // The model wrote up to 14 rules for "от 0 до 8": the code keeps MaxRules; a repeated line once.

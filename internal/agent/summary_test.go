@@ -173,7 +173,7 @@ func (e *summaryEnv) addMessages(t *testing.T, userID uuid.UUID, session string,
 // summarise asks for the summary the way a chat turn does and waits for any
 // pass that turn started.
 func (e *summaryEnv) summarise(session string, promptStart time.Time) string {
-	summary := e.o.rollingSummary(e.ctx, e.userID, session, promptStart)
+	summary, _ := e.o.summaryAndGap(e.ctx, e.userID, session, promptStart)
 	e.o.summaryWG.Wait()
 	return summary
 }
@@ -257,7 +257,7 @@ func TestRollingSummarySurvivesARestart(t *testing.T) {
 
 	// A new process: nothing in memory, only the database.
 	restarted := NewOrchestrator(e.db, nil, e.model, nil)
-	summary := restarted.rollingSummary(e.ctx, e.userID, "sess", e.at(30))
+	summary, _ := restarted.summaryAndGap(e.ctx, e.userID, "sess", e.at(30))
 	restarted.summaryWG.Wait()
 
 	assert.Equal(t, "резюме-текст", summary, "the summary is there from the first turn after the restart")
@@ -304,11 +304,11 @@ func TestRollingSummaryStartsOnePassPerSession(t *testing.T) {
 		e.o.summaryWG.Wait()
 	})
 
-	e.o.rollingSummary(e.ctx, e.userID, "sess", e.at(10))
+	e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
 	require.Eventually(t, func() bool { return e.model.calls() == 1 }, 3*time.Second, time.Millisecond)
 
 	// The first pass is still running, held at the gate.
-	e.o.rollingSummary(e.ctx, e.userID, "sess", e.at(10))
+	e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
 	require.Never(t, func() bool { return e.model.calls() > 1 }, 200*time.Millisecond, 5*time.Millisecond,
 		"a second pass for the same session started while the first one was running")
 
@@ -754,7 +754,7 @@ func TestRollingSummaryIsScopedPerUser(t *testing.T) {
 	t.Cleanup(func() { dbtest.DeleteUser(t, e.db.Pool, other.ID) })
 
 	// Same session id, different owner: nothing of the first user's summary.
-	summary := e.o.rollingSummary(e.ctx, other.ID, "shared-session", e.at(10))
+	summary, _ := e.o.summaryAndGap(e.ctx, other.ID, "shared-session", e.at(10))
 	e.o.summaryWG.Wait()
 
 	assert.Equal(t, "", summary)

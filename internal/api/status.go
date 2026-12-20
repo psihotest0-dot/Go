@@ -220,12 +220,10 @@ func TelegramCheck(on bool) Check {
 
 // BackupCheck finds the newest automatic backup (a *.dump in dir/auto, the folder of the backup
 // container): one older than the interval and an hour is a problem, as the container's own health
-// check says. dir is "" when BACKUP_DIR is not set.
+// check says. dir is BACKUP_DIR, else "backups" in the root of the repository, where the backend
+// starts (main.go backupDir): there is always one to look in.
 func BackupCheck(dir string, interval time.Duration, loc *time.Location, now func() time.Time) Check {
 	return Check{Name: "Автоматичен бекъп", Run: func(context.Context) (string, string) {
-		if dir == "" {
-			return StateOff, "няма BACKUP_DIR"
-		}
 		newest, ok := newestDump(filepath.Join(dir, "auto"))
 		if !ok {
 			return StateProblem, "няма нито един автоматичен бекъп"

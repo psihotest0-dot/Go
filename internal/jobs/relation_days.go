@@ -134,9 +134,6 @@ func daysBack(now time.Time, loc *time.Location, n int) relationDay {
 	}
 }
 
-// dayBefore is the day before the day of now, on the person's clock.
-func dayBefore(now time.Time, loc *time.Location) relationDay { return daysBack(now, loc, 1) }
-
 // Work reads the days not read yet, the oldest first: the day before (from relationReadHour on, when
 // the talk is over) and, when the server was off, the days it missed - up to relationCatchUpDays back
 // and never a day before the person's first day read, so that turning the levels on starts at level 1

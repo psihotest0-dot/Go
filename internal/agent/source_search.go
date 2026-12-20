@@ -45,8 +45,10 @@ var (
 	sourcesNounPlural = regexp.MustCompile(`(?i)(?:^|\P{L})(?:източни[цж]\p{L}*|справки|справките|литература\p{L}*|цитира\p{L}*|библиограф\p{L}*|references|sources|bibliograph\p{L}*|citations)(?:\P{L}|$)`)
 	// sourcesFindVerb: they are to be looked for.
 	sourcesFindVerb = regexp.MustCompile(`(?i)(?:^|\P{L})(?:потърс\p{L}*|намер\p{L}*|търс\p{L}*|открий\p{L}*|откриеш|достигн\p{L}*|search\p{L}*|find|look\s+up)(?:\P{L}|$)`)
-	// sectionNumber: "от раздел 11", "11-източници", "точка 3".
-	sectionNumber = regexp.MustCompile(`(?i)(?:(?:раздел|секция|глава|точка|част|section|chapter)\s*(?:№\s*)?(\d{1,2})(?:\D|$)|(?:^|\D)(\d{1,2})\s*[-–.]?\s*(?:ти|ви|ри|ми)?\s*(?:раздел|източни|справк))`)
+	// sectionNumber: "от раздел 11", "11-източници", "11. Справки", "11-ти раздел", "точка 3". A number
+	// right before the noun is a count, not a section: "потърси тези 5 източника" (review 2026-12-19,
+	// #25); only "раздел" takes one so ("11 раздел").
+	sectionNumber = regexp.MustCompile(`(?i)(?:(?:раздел|секция|глава|точка|част|section|chapter)\s*(?:№\s*)?(\d{1,2})(?:\D|$)|(?:^|\D)(\d{1,2})(?:\s*[-–.]\s*(?:ти|ви|ри|ми)?\s*(?:раздел|източни|справк)|\s*-?(?:ти|ви|ри|ми)\s*(?:раздел|източни|справк)|\s*раздел))`)
 	// referenceFileWords: the message is about a file attached to the conversation.
 	referenceFileWords = regexp.MustCompile(`(?i)(?:файл|прикач|закач|закреп|ревю|документ\p{L}*|attach|\bfile\b)`)
 )

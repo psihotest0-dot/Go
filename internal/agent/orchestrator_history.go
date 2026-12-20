@@ -25,7 +25,7 @@ func dropTrailingAssistantMessages(historyMessages []openai.ChatCompletionMessag
 
 // pruneHistory keeps the newest messages that fit maxTokens (estimated) and
 // maxMessages. The newest message is always kept, however large. What is left
-// out is not lost: the rolling summary picks it up (see rollingSummary).
+// out is not lost: the rolling summary picks it up (see summaryAndGap).
 func pruneHistory(historyMessages []openai.ChatCompletionMessage, maxTokens, maxMessages int) []openai.ChatCompletionMessage {
 	var reversedKeep []openai.ChatCompletionMessage
 	currentTokens := 0

@@ -125,10 +125,17 @@ func linkKind(u *url.URL, typ string) Kind {
 
 // ownFile says how surely the file belongs to the page: the address of the page with a format
 // after it (ownName), the last part of the page's path - an id of at least 4 characters - as one
-// of the file's parts (ownName), or a folder under the page (ownFolder).
+// of the file's parts (ownName), or a folder under the page (ownFolder). The page's path is tried
+// without its extension ("book.html" -> "book.pdf") and whole: the id of an archive.org item may
+// have dots ("in.ernet.dli.2015.89021"), and its "extension" is a part of the id (review
+// 2026-12-19, #33).
 func ownFile(page, file *url.URL) int {
-	pagePath := strings.TrimSuffix(page.Path, "/")
-	pagePath = strings.TrimSuffix(pagePath, path.Ext(pagePath))
+	full := strings.TrimSuffix(page.Path, "/")
+	return max(ownFileOf(strings.TrimSuffix(full, path.Ext(full)), file), ownFileOf(full, file))
+}
+
+// ownFileOf is ownFile for one form of the page's path.
+func ownFileOf(pagePath string, file *url.URL) int {
 	if pagePath == "" {
 		return notOwn
 	}

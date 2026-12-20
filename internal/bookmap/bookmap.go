@@ -22,8 +22,11 @@ import (
 	"unicode/utf8"
 )
 
-// PromptVersion changes when what the map holds changes (the prompts below, Parse): a map of another
-// version is made again.
+// PromptVersion changes when what the map holds changes (the prompts, Parse): a map of another
+// version is made again. The map is made outside the server and imported (cmd/bookmap-import); its
+// prompts are the script's own (go-monolith-backups\measurements\p146_map_full_2026-12-11\map_run.py,
+// RULES_PROMPT for a book RulesFor allows rules, else THEMES_PROMPT). The server kept a copy that
+// nothing sent (review 2026-12-19, #28).
 const PromptVersion = 1
 
 const (
@@ -42,42 +45,11 @@ const (
 	KindRule  = "rule"
 )
 
-// RulesPrompt is asked of a part of a book that may recommend something.
-const RulesPrompt = `Четеш ЕДНА ЧАСТ от кратките бележки за книга от библиотеката на потребителя (бележките са по реда на книгата). Направи картата на тази част.
-Отговори точно в този вид:
-Теми:
-- от 2 до 5 реда: за какво е тази част — темите и понятията, кратко.
-Правила:
-- от 0 до 8 реда: съветите, правилата и принципите, които книгата препоръчва в тази част. Всеки ред е едно кратко изречение, което може да се приложи, например „Предпочитай auto пред изрично написания тип.“
-Правила за отговора:
-- Само от текста на частта. Не добавяй нищо от своите знания.
-- Ако частта няма съвети или правила (разказ, събития, описание), под „Правила:“ напиши само НЯМА. Събитията и постъпките на героите не са правила.
-- Всяко число препиши точно както е в текста.
-- На български. Без увод и без заключение.`
-
-// ThemesPrompt is asked of a part of a book of fiction or history.
-const ThemesPrompt = `Четеш ЕДНА ЧАСТ от кратките бележки за книга от библиотеката на потребителя (бележките са по реда на книгата). Направи картата на тази част.
-Отговори точно в този вид:
-Теми:
-- от 2 до 5 реда: за какво е тази част — темите, понятията, героите и местата, кратко.
-Правила за отговора:
-- Само от текста на частта. Не добавяй нищо от своите знания.
-- Всяко число препиши точно както е в текста.
-- На български. Без увод и без заключение.`
-
 // noRules are the categories (config.FileCategories) of books whose map holds no rules.
 var noRules = map[string]bool{"literature": true, "history": true}
 
 // RulesFor reports whether the map of a book of the category may hold rules.
 func RulesFor(category string) bool { return !noRules[strings.TrimSpace(category)] }
-
-// PromptFor is the prompt for a part of a book of the category.
-func PromptFor(category string) string {
-	if RulesFor(category) {
-		return RulesPrompt
-	}
-	return ThemesPrompt
-}
 
 // Line is one line of the map of a part.
 type Line struct {
