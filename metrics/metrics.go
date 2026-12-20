@@ -506,6 +506,23 @@ var (
 		Help: "Pictures read as phone photos of a page, by the preparation kept (scaled, straightened) or skipped_*/failed.",
 	}, []string{"result"})
 
+	// CloudOCRReadings counts the pictures and scanned pages read in the cloud too (DEEPSEEK_OCR_ENABLED,
+	// ingest/cloud_ocr.go, P172) by the place (library, bills, attachments) and the outcome: read (merged
+	// with Tesseract's reading), cloud_only (Tesseract failed), and the ones that left Tesseract's
+	// reading alone - cut (looped to the length limit; paid), empty, failed, busy (429), no_balance,
+	// limit (the daily limit of the paid model; nothing sent).
+	CloudOCRReadings = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "cloud_ocr_readings_total",
+		Help: "Pictures and scanned pages read by the cloud's OCR too, by place and outcome.",
+	}, []string{"place", "outcome"})
+
+	// CloudOCRLinesAdded counts the lines of Tesseract put back into the cloud's text: lines the cloud
+	// left out (it can drop lines of a page without a sign of it).
+	CloudOCRLinesAdded = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "cloud_ocr_tesseract_lines_added_total",
+		Help: "Lines of Tesseract's reading put back into the cloud's text, which had left them out.",
+	})
+
 	// The embedding cache, by the kind of text: "query" is a search question (embedded with the
 	// "query: " prefix), "passage" is everything else - the pieces of a book, summaries, memories,
 	// category sentences. Split on 2026-11-08 to find out whether the pieces of books are ever

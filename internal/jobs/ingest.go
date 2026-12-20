@@ -78,6 +78,13 @@ func NewIngestFileWorker(dbClient *db.Database, embedder llm.Embedder, catMgr *r
 	}
 }
 
+// WithCloudOCR reads the pictures and the scanned pages of the library in the cloud too (P172,
+// ingest/cloud_ocr.go); nil leaves Tesseract alone.
+func (w *IngestFileWorker) WithCloudOCR(r *ingest.CloudReading) *IngestFileWorker {
+	ingest.WithCloud(r)(w.manager)
+	return w
+}
+
 // fail records an ingest failure and returns the error River should see.
 //
 // Input that can never be ingested (empty, unsupported, too large) is cancelled,

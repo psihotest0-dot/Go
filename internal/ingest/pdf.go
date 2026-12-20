@@ -107,6 +107,17 @@ type PDFExtractor struct {
 	noOCR bool
 	// ocrLangs are Tesseract's languages ("" is DefaultOCRLanguages).
 	ocrLangs string
+	// cloud reads a scanned page a second time in the cloud (WithCloud, P172); nil: Tesseract alone.
+	cloud *CloudReading
+}
+
+// WithCloud is the extractor whose scanned pages are read in the cloud too (cloud_ocr.go); a page with
+// text of its own is never sent. nil leaves Tesseract alone.
+func (e *PDFExtractor) WithCloud(r *CloudReading) *PDFExtractor {
+	c := *e
+	c.cloud = r
+	c.ocrPageFn = c.ocrPage
+	return &c
 }
 
 // WithOCRLanguages is the extractor whose scanned pages are recognised in langs ("deu+eng+bul" for
@@ -452,6 +463,15 @@ func (e *PDFExtractor) ocrPage(ctx context.Context, pdfPath string, page int) (s
 		return "", fmt.Errorf("pdftoppm failed for page %d: %w (stderr: %s)", page, err, strings.TrimSpace(stderr))
 	}
 
+	if e.cloud != nil {
+		text, err := e.cloud.combine(ctx, png, func() (tessReading, error) {
+			return runTesseractLines(ctx, png, true, ocrLanguages(e.ocrLangs), "3")
+		})
+		if err != nil {
+			return "", fmt.Errorf("page %d: %w", page, err)
+		}
+		return strings.TrimSpace(text), nil
+	}
 	text, err := runTesseract(ctx, bytes.NewReader(png), true, ocrLanguages(e.ocrLangs))
 	if err != nil {
 		return "", fmt.Errorf("page %d: %w", page, err)

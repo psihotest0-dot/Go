@@ -205,15 +205,15 @@ func pagePhoto(t *testing.T, w, h int, paper uint8) []byte {
 func TestTheReadingTesseractIsSurerOfIsKept(t *testing.T) {
 	data := pagePhoto(t, 800, 600, 220)
 	byWay := func(conf map[int]float64, fail map[int]bool) photoRun {
-		return func(_ context.Context, page []byte, langs string) (string, float64, error) {
+		return func(_ context.Context, page []byte, langs string) (tessReading, error) {
 			img, err := png.Decode(bytes.NewReader(page))
 			require.NoError(t, err)
 			assert.Equal(t, "deu+eng", langs)
 			long := img.Bounds().Dx()
 			if fail[long] {
-				return "", 0, errors.New("tesseract crashed")
+				return tessReading{}, errors.New("tesseract crashed")
 			}
-			return "page read at " + strings.Repeat("x", long/1000), conf[long], nil
+			return tessReading{text: "page read at " + strings.Repeat("x", long/1000), conf: conf[long]}, nil
 		}
 	}
 	e := NewImageOCRExtractor().WithLanguages("deu+eng+bul").WithPhotoCleanup()
@@ -232,7 +232,7 @@ func TestTheReadingTesseractIsSurerOfIsKept(t *testing.T) {
 
 func TestAPictureThatIsNoPhotoOfAPageIsLeftToThePlainReading(t *testing.T) {
 	e := NewImageOCRExtractor().WithPhotoCleanup()
-	e.photoRunFn = func(context.Context, []byte, string) (string, float64, error) { panic("read as a photo") }
+	e.photoRunFn = func(context.Context, []byte, string) (tessReading, error) { panic("read as a photo") }
 	e.scriptFn = func(context.Context, []byte) string { return "" }
 	for name, data := range map[string][]byte{
 		"dark":     pagePhoto(t, 800, 600, 40),
@@ -247,7 +247,9 @@ func TestAPictureThatIsNoPhotoOfAPageIsLeftToThePlainReading(t *testing.T) {
 func TestBothReadingsFailingIsAnErrorNotAnEmptyText(t *testing.T) {
 	e := NewImageOCRExtractor().WithPhotoCleanup()
 	e.scriptFn = func(context.Context, []byte) string { return "" }
-	e.photoRunFn = func(context.Context, []byte, string) (string, float64, error) { return "  \n", 90, nil }
+	e.photoRunFn = func(context.Context, []byte, string) (tessReading, error) {
+		return tessReading{text: "  \n", conf: 90}, nil
+	}
 	_, err := e.extractPhoto(t.Context(), pagePhoto(t, 800, 600, 220))
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, errPhotoSkipped)

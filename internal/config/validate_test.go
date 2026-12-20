@@ -47,6 +47,24 @@ func TestEveryProblemStopsTheStartAtOnce(t *testing.T) {
 	}
 }
 
+func TestTheCloudOCRPlaces(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                       "library,bills,attachments",
+		" , ":                    "library,bills,attachments",
+		"Bills":                  "bills",
+		" library , bills,bills": "library,bills",
+	} {
+		if got := strings.Join(ocrPlaces(raw), ","); got != want {
+			t.Errorf("ocrPlaces(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	c := valid()
+	c.DeepSeekOCRPlaces = ocrPlaces("library,telegram")
+	if _, err := c.Validate(); err == nil || !strings.Contains(err.Error(), `"telegram" is not known`) {
+		t.Fatalf("Validate() = %v, want the unknown place named", err)
+	}
+}
+
 func TestThePaidModelOffNeedsNoKey(t *testing.T) {
 	c := valid()
 	c.OracleLLM = "deepseek"
@@ -63,6 +81,8 @@ func TestASwitchThatNeedsAnotherOneWarns(t *testing.T) {
 		words string
 	}{
 		{"slots", func(c *Config) { c.LLMBackgroundSlots = 3 }, func(c *Config) { c.LLMSlots = 3 }, "LLM_BACKGROUND_SLOTS=3 is more than LLM_SLOTS=2"},
+		{"cloud OCR", func(c *Config) { c.DeepSeekOCREnabled = true },
+			func(c *Config) { c.PaidLLMEnabled, c.DeepSeekAPIKey = true, "key" }, "DEEPSEEK_OCR_ENABLED=true is ignored"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -202,11 +202,38 @@ func run() error {
 		// don't exit, just continue without it if it fails
 	}
 
+	// The paid model (PAID_LLM_ENABLED): one account and one daily limit for everything that
+	// uses it - the Oracle, the questions to the library, the conversations the owner sends
+	// to the cloud and the cloud's OCR. The limit survives a restart: what the day has cost is
+	// kept in the table paid_llm_spend (and, before that table held it, estimated from the
+	// Oracle's journal). It is made before River, whose library job may read in the cloud.
+	oracleStore := oracle.NewDBStore(database.Queries)
+	paid, err := llm.NewPaid(cfg, logger)
+	if err != nil {
+		return err
+	}
+	if paid != nil {
+		spent, err := oracle.SpentToday(ctx, oracleStore, time.Now())
+		if err != nil {
+			logger.Warn("could not work out what the paid model cost today; counting from zero", slog.Any("error", err))
+		}
+		paid.Guard().Resume(ctx, db.NewPaidSpendStore(database.Queries), spent)
+	}
+	// The cloud's OCR (DEEPSEEK_OCR_ENABLED, P172): a picture or a scanned page is read by DeepSeek
+	// too, next to Tesseract, in the places of DEEPSEEK_OCR_PLACES; it needs the paid provider.
+	var cloudOCR *ingest.CloudOCR
+	if cfg.DeepSeekOCREnabled && paid != nil {
+		cloudOCR = ingest.NewCloudOCR(paid.Key(), paid.Guard(), cfg.DeepSeekOCRPlaces)
+		logger.Warn("pictures and scanned pages are also read by the paid DeepSeek OCR",
+			slog.String("places", strings.Join(cfg.DeepSeekOCRPlaces, ",")), slog.Float64("daily_limit_usd", cfg.PaidLLMDailyUSD))
+	}
+
 	// The notice of a file whose distillation has finished goes to Telegram; who sends it (the
 	// orchestrator) is built after River starts, so it is set below.
 	distillationNotice := &jobs.DistillationNotice{}
 	riverClient, err := jobs.NewRiverClient(startupCtx, database.Pool, database, llmClient, embedder, catMgr,
-		jobs.Options{DistillationNotice: distillationNotice, Diary: cfg.DiaryEnabled, RelationLevels: cfg.RelationLevelsEnabled})
+		jobs.Options{DistillationNotice: distillationNotice, Diary: cfg.DiaryEnabled, RelationLevels: cfg.RelationLevelsEnabled,
+			CloudOCR: cloudOCR.For(ingest.PlaceLibrary)})
 	if err != nil {
 		return fmt.Errorf("failed to create river client: %w", err)
 	}
@@ -243,6 +270,7 @@ func run() error {
 	if cfg.PhotoOCREnabled {
 		documentOptions = append(documentOptions, ingest.WithPhotos())
 	}
+	documentOptions = append(documentOptions, ingest.WithCloud(cloudOCR.For(ingest.PlaceAttachments)))
 	attachmentService := attachments.NewService(database).WithDocuments(ingest.NewManager(documentOptions...))
 	toolRegistry := agent.NewDefaultToolRegistry(retrievalService, database, proposalService).WithAttachments(attachmentService)
 	orchestrator := agent.NewOrchestrator(database, retrievalService, llmClient, toolRegistry).WithAttachments(attachmentService)
@@ -369,8 +397,9 @@ func run() error {
 		billImages = billImages.WithPhotoCleanup()
 		logger.Info("pictures of bills are read as phone photos of a page")
 	}
-	billService = bills.NewService(database, ingest.NewPDFExtractor().WithOCRLanguages(billLangs),
-		billImages, bills.NewExtractor(llmClient), reminderStore, reminderWake)
+	billCloud := cloudOCR.For(ingest.PlaceBills)
+	billService = bills.NewService(database, ingest.NewPDFExtractor().WithOCRLanguages(billLangs).WithCloud(billCloud),
+		billImages.WithCloud(billCloud), bills.NewExtractor(llmClient), reminderStore, reminderWake)
 	// The text of an upload that is no bill is attached to the conversation ("какво пише?").
 	billService.WithAttachments(func(ctx context.Context, userID uuid.UUID, session, name, text string) error {
 		_, err := attachmentService.Add(ctx, userID, session, name, text)
@@ -462,22 +491,9 @@ func run() error {
 	// The bot's routes carry their own token and sit outside the user check; without a
 	// usable ORACLE_TOKEN they are not served at all. The journal of the answers is read
 	// through the ordinary user check.
-	oracleStore := oracle.NewDBStore(database.Queries)
-	// The paid model (PAID_LLM_ENABLED): one account and one daily limit for everything that
-	// uses it - the Oracle, the questions to the library and the conversations the owner sends
-	// to the cloud. The limit survives a restart: what the day has cost is kept in the table
-	// paid_llm_spend (and, before that table held it, estimated from the Oracle's journal),
-	// and the balance of the account is watched.
-	paid, err := llm.NewPaid(cfg, logger)
-	if err != nil {
-		return err
-	}
+	// The paid provider and its daily limit are made before River (see there); the balance of the
+	// account is watched.
 	if paid != nil {
-		spent, err := oracle.SpentToday(ctx, oracleStore, time.Now())
-		if err != nil {
-			logger.Warn("could not work out what the paid model cost today; counting from zero", slog.Any("error", err))
-		}
-		paid.Guard().Resume(ctx, db.NewPaidSpendStore(database.Queries), spent)
 		loops.Go("the balance of the paid account", "it waits for a restart", func(ctx context.Context) {
 			llm.WatchBalance(ctx, paid.Key(), llm.BalanceInterval, logger)
 		})

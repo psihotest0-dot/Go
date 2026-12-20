@@ -34,8 +34,9 @@ const (
 // errPhotoSkipped says the photo path left a picture to the plain one.
 var errPhotoSkipped = errors.New("not a photo of a page")
 
-// photoRun reads one prepared page in langs with --psm 6: its text and the mean confidence of its words.
-type photoRun func(ctx context.Context, page []byte, langs string) (text string, conf float64, err error)
+// photoRun reads one prepared page in langs with --psm 6: its text, the mean confidence of its words
+// and its lines.
+type photoRun func(ctx context.Context, page []byte, langs string) (tessReading, error)
 
 // scriptOf tells the script of a picture by Tesseract's own detection ("Latin", "Cyrillic"; "" when
 // it cannot tell).
@@ -51,20 +52,20 @@ func (e *ImageOCRExtractor) WithPhotoCleanup() *ImageOCRExtractor {
 }
 
 // extractPhoto is the photo path of Extract.
-func (e *ImageOCRExtractor) extractPhoto(ctx context.Context, data []byte) (string, error) {
+func (e *ImageOCRExtractor) extractPhoto(ctx context.Context, data []byte) (tessReading, error) {
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		metrics.OCRPhotos.WithLabelValues("skipped_format").Inc()
-		return "", fmt.Errorf("%w: %v", errPhotoSkipped, err)
+		return tessReading{}, fmt.Errorf("%w: %v", errPhotoSkipped, err)
 	}
 	b := img.Bounds()
 	if max(b.Dx(), b.Dy()) < photoMinSide {
 		metrics.OCRPhotos.WithLabelValues("skipped_small").Inc()
-		return "", errPhotoSkipped
+		return tessReading{}, errPhotoSkipped
 	}
 	if medianGrey(img) < photoDarkMedian {
 		metrics.OCRPhotos.WithLabelValues("skipped_dark").Inc()
-		return "", errPhotoSkipped
+		return tessReading{}, errPhotoSkipped
 	}
 
 	started := time.Now()
@@ -72,9 +73,8 @@ func (e *ImageOCRExtractor) extractPhoto(ctx context.Context, data []byte) (stri
 	go func() { langsCh <- e.photoLanguages(ctx, data) }()
 
 	type result struct {
-		text string
-		conf float64
-		err  error
+		tessReading
+		err error
 	}
 	results := make([]result, len(photoPreps))
 	pages := make([][]byte, len(photoPreps))
@@ -108,8 +108,8 @@ func (e *ImageOCRExtractor) extractPhoto(ctx context.Context, data []byte) (stri
 				return
 			}
 			defer release()
-			text, conf, err := run(ctx, pages[i], langs)
-			results[i] = result{text: text, conf: conf, err: err}
+			t, err := run(ctx, pages[i], langs)
+			results[i] = result{tessReading: t, err: err}
 		})
 	}
 	wg.Wait()
@@ -128,15 +128,17 @@ func (e *ImageOCRExtractor) extractPhoto(ctx context.Context, data []byte) (stri
 	}
 	if best < 0 {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return tessReading{}, err
 		}
 		metrics.OCRPhotos.WithLabelValues("failed").Inc()
 		slog.WarnContext(ctx, "photo OCR found no text, reading the picture as it is", attrs...)
-		return "", fmt.Errorf("photo OCR: no text in either preparation")
+		return tessReading{}, fmt.Errorf("photo OCR: no text in either preparation")
 	}
 	metrics.OCRPhotos.WithLabelValues(photoPreps[best].name).Inc()
 	slog.InfoContext(ctx, "photo OCR", append(attrs, slog.String("kept", photoPreps[best].name))...)
-	return JoinHyphenated(results[best].text), nil
+	kept := results[best].tessReading
+	kept.text = JoinHyphenated(kept.text)
+	return kept, nil
 }
 
 // medianGrey is the median grey level of a 64 x 64 grid over the picture.
@@ -225,32 +227,41 @@ func parseScript(report string) string {
 
 // runTesseractPage reads a prepared page with --psm 6 (one block of text: the rows of a table stay
 // rows) into its text and its TSV, from which the mean confidence of the words comes.
-func runTesseractPage(ctx context.Context, page []byte, langs string) (string, float64, error) {
+func runTesseractPage(ctx context.Context, page []byte, langs string) (tessReading, error) {
+	return runTesseractLines(ctx, page, false, langs, "6")
+}
+
+// runTesseractLines reads a picture with --psm psm into its text and its TSV: the mean confidence
+// of its words and its lines. singleThread limits Tesseract's own threads to one (runTesseract).
+func runTesseractLines(ctx context.Context, picture []byte, singleThread bool, langs, psm string) (tessReading, error) {
 	ctx, cancel := context.WithTimeout(ctx, ocrTimeout)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "ocr-photo-")
 	if err != nil {
-		return "", 0, err
+		return tessReading{}, err
 	}
 	defer os.RemoveAll(dir)
 	base := filepath.Join(dir, "page")
-	cmd := exec.CommandContext(ctx, "tesseract", "stdin", base, "-l", langs, "--psm", "6",
+	cmd := exec.CommandContext(ctx, "tesseract", "stdin", base, "-l", langs, "--psm", psm,
 		"-c", "preserve_interword_spaces=1", "txt", "tsv")
-	cmd.Stdin = bytes.NewReader(page)
+	if singleThread {
+		cmd.Env = append(os.Environ(), "OMP_THREAD_LIMIT=1")
+	}
+	cmd.Stdin = bytes.NewReader(picture)
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
 	if err := cmd.Run(); err != nil {
-		return "", 0, fmt.Errorf("tesseract OCR failed: %w (stderr: %s)", err, errBuf.String())
+		return tessReading{}, fmt.Errorf("tesseract OCR failed: %w (stderr: %s)", err, errBuf.String())
 	}
 	text, err := os.ReadFile(base + ".txt")
 	if err != nil {
-		return "", 0, err
+		return tessReading{}, err
 	}
 	tsv, err := os.ReadFile(base + ".tsv")
 	if err != nil {
-		return "", 0, err
+		return tessReading{}, err
 	}
-	return strings.TrimSpace(string(text)), meanWordConfidence(tsv), nil
+	return tessReading{text: strings.TrimSpace(string(text)), conf: meanWordConfidence(tsv), lines: tsvLines(tsv)}, nil
 }
 
 // meanWordConfidence is the mean "conf" of the words (level 5, with text) of Tesseract's TSV.

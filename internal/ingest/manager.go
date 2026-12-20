@@ -47,6 +47,24 @@ func WithPhotos() Option {
 	}
 }
 
+// WithCloud reads the pictures and the scanned pages of PDFs in the cloud too (cloud_ocr.go, P172);
+// nil (the cloud's OCR is not on in this place) changes nothing.
+func WithCloud(r *CloudReading) Option {
+	return func(m *Manager) {
+		if r == nil {
+			return
+		}
+		for i, ex := range m.extractors {
+			switch x := ex.(type) {
+			case *ImageOCRExtractor:
+				m.extractors[i] = x.WithCloud(r)
+			case *PDFExtractor:
+				m.extractors[i] = x.WithCloud(r)
+			}
+		}
+	}
+}
+
 func NewManager(opts ...Option) *Manager {
 	m := &Manager{
 		extractors: []Extractor{

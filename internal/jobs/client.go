@@ -11,6 +11,7 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/retrieval"
 )
@@ -24,6 +25,9 @@ type Options struct {
 	// RelationLevels (RELATION_LEVELS_ENABLED) runs the nightly read of the days of the relationship
 	// (relation_days.go, P163).
 	RelationLevels bool
+	// CloudOCR (DEEPSEEK_OCR_ENABLED with "library" in DEEPSEEK_OCR_PLACES) reads the pictures and the
+	// scanned pages of the library in the cloud too (P172); nil: Tesseract alone.
+	CloudOCR *ingest.CloudReading
 }
 
 func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Database, llmClient llm.LLMClient, embedder llm.Embedder, catMgr *retrieval.CategoryManager, opts Options) (*river.Client[pgx.Tx], error) {
@@ -31,7 +35,7 @@ func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Databa
 	river.AddWorker(workers, NewMemoryConsolidationPeriodicWorker(database))
 	river.AddWorker(workers, NewMemoryConsolidationWorker(database, llmClient, embedder))
 	river.AddWorker(workers, NewEmbeddingCacheGCWorker(database))
-	river.AddWorker(workers, NewIngestFileWorker(database, embedder, catMgr))
+	river.AddWorker(workers, NewIngestFileWorker(database, embedder, catMgr).WithCloudOCR(opts.CloudOCR))
 	river.AddWorker(workers, NewDistillationWorker(database, llmClient, embedder).WithNotice(opts.DistillationNotice))
 	// The worker is always there, so that a job left in the queue when the flag was turned off
 	// still finishes; only the periodic insert follows the flag.

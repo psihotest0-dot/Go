@@ -81,6 +81,16 @@ type ImageOCRExtractor struct {
 	// photoRunFn and scriptFn stand in for Tesseract in tests (nil: the real one).
 	photoRunFn photoRun
 	scriptFn   scriptOf
+	// cloud reads the picture a second time in the cloud (WithCloud, P172); nil: Tesseract alone.
+	cloud *CloudReading
+}
+
+// WithCloud is the extractor whose pictures are read in the cloud too (cloud_ocr.go); nil leaves
+// Tesseract alone.
+func (e *ImageOCRExtractor) WithCloud(r *CloudReading) *ImageOCRExtractor {
+	c := *e
+	c.cloud = r
+	return &c
 }
 
 // NewImageOCRExtractor creates a new ImageOCRExtractor.
@@ -140,34 +150,57 @@ func (e *ImageOCRExtractor) Extract(ctx context.Context, r io.Reader) (string, e
 	if err != nil {
 		return "", err
 	}
+	if !e.photo && e.cloud == nil {
+		t, err := e.readPlain(ctx, r, nil)
+		return t.text, err
+	}
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return "", err
+	}
+	// The cloud reads the picture as it came (it read a slanted phone photo without a mistake), next
+	// to Tesseract; Tesseract's lines are kept for the merge.
+	return e.cloud.combine(ctx, data, func() (tessReading, error) { return e.readTesseract(ctx, data) })
+}
+
+// readTesseract is Tesseract's reading of a picture: as a phone photo of a page first (WithPhotoCleanup),
+// as it is when that path skips it or fails. With a cloud reading its lines are kept too.
+func (e *ImageOCRExtractor) readTesseract(ctx context.Context, data []byte) (tessReading, error) {
 	if e.photo {
-		data, err := io.ReadAll(r)
-		if err != nil {
-			return "", err
-		}
-		text, err := e.extractPhoto(ctx, data)
+		t, err := e.extractPhoto(ctx, data)
 		if err == nil {
-			return text, nil
+			return t, nil
 		}
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return tessReading{}, ctx.Err()
 		}
 		if !errors.Is(err, errPhotoSkipped) {
 			slog.WarnContext(ctx, "photo OCR failed, reading the picture as it is", slog.Any("error", err))
 		}
-		r = bytes.NewReader(data)
 	}
+	return e.readPlain(ctx, bytes.NewReader(data), data)
+}
+
+// readPlain reads the picture as it is (--psm 3). With data (a cloud reading is on) the lines of the
+// reading come from Tesseract's TSV; without it the text comes from its standard output, as before.
+func (e *ImageOCRExtractor) readPlain(ctx context.Context, r io.Reader, data []byte) (tessReading, error) {
 	release, err := acquireOCR(ctx)
 	if err != nil {
-		return "", err
+		return tessReading{}, err
 	}
 	defer release()
-	text, err := runTesseract(ctx, r, false, ocrLanguages(e.langs))
+	var t tessReading
+	if e.cloud != nil && data != nil {
+		t, err = runTesseractLines(ctx, data, false, ocrLanguages(e.langs), "3")
+	} else {
+		t.text, err = runTesseract(ctx, r, false, ocrLanguages(e.langs))
+	}
 	if err != nil {
-		return "", err
+		return tessReading{}, err
 	}
 	// A scanned page is full of words broken at the end of a line.
-	return JoinHyphenated(text), nil
+	t.text = JoinHyphenated(t.text)
+	return t, nil
 }
 
 // runTesseract reads an image from r and returns the recognised text. With

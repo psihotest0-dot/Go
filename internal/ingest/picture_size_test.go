@@ -34,7 +34,7 @@ func pngHeader(w, h uint32) []byte {
 func TestAPictureWithTooManyPixelsIsRefused(t *testing.T) {
 	bomb := pngHeader(20000, 20000)
 	for _, e := range []*ImageOCRExtractor{NewImageOCRExtractor(), NewImageOCRExtractor().WithPhotoCleanup()} {
-		e.photoRunFn = func(context.Context, []byte, string) (string, float64, error) { panic("the picture was read") }
+		e.photoRunFn = func(context.Context, []byte, string) (tessReading, error) { panic("the picture was read") }
 		_, err := e.Extract(t.Context(), bytes.NewReader(bomb))
 		require.ErrorIs(t, err, ErrPictureTooLarge)
 		assert.Contains(t, err.Error(), "400 megapixels")

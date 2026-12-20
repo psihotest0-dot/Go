@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -167,6 +168,14 @@ type Config struct {
 	// out, read with --psm 6 in the languages of its script (ingest/photo_ocr.go). Off by default: the
 	// picture is read as before. The library is never read this way.
 	PhotoOCREnabled bool
+	// DeepSeekOCREnabled (DEEPSEEK_OCR_ENABLED) reads a picture or a scanned page of a PDF a second time
+	// with DeepSeek's OCR, next to Tesseract, and merges the two (ingest/cloud_ocr.go, P172). It needs
+	// PAID_LLM_ENABLED and counts against PAID_LLM_DAILY_USD ($0.225 for 1000 pages). Off by default.
+	DeepSeekOCREnabled bool
+	// DeepSeekOCRPlaces (DEEPSEEK_OCR_PLACES, comma separated) are the places it reads in: library,
+	// bills (a photo sent to Telegram is read as a bill first), attachments (the paperclip, a document
+	// or picture sent to Telegram). Empty is all three.
+	DeepSeekOCRPlaces []string
 	// AnswerPlanEnabled (ANSWER_PLAN_ENABLED) turns on the plan of an answer to a personal
 	// message (П55 phase 1, internal/answerplan): the code picks the person's memories for the
 	// reply and the model writes it from them. Off by default: without it nothing changes.
@@ -269,10 +278,37 @@ func (c *Config) Validate() (warnings []string, err error) {
 		problems = append(problems, errors.New("PAID_LLM_ENABLED=true needs DEEPSEEK_API_KEY"))
 	}
 
+	for _, place := range c.DeepSeekOCRPlaces {
+		if !slices.Contains(DeepSeekOCRPlaceNames, place) {
+			problems = append(problems, fmt.Errorf("DEEPSEEK_OCR_PLACES: %q is not known: use %s", place, strings.Join(DeepSeekOCRPlaceNames, ",")))
+		}
+	}
+	if c.DeepSeekOCREnabled && !c.PaidLLMEnabled {
+		warnings = append(warnings, "DEEPSEEK_OCR_ENABLED=true is ignored: PAID_LLM_ENABLED is not true, the pictures are read by Tesseract alone")
+	}
+
 	if c.LLMBackgroundSlots > c.LLMSlots {
 		warnings = append(warnings, fmt.Sprintf("LLM_BACKGROUND_SLOTS=%d is more than LLM_SLOTS=%d: the background work gets all %d", c.LLMBackgroundSlots, c.LLMSlots, c.LLMSlots))
 	}
 	return warnings, errors.Join(problems...)
+}
+
+// DeepSeekOCRPlaceNames are the places DEEPSEEK_OCR_PLACES can name (ingest.PlaceLibrary,
+// PlaceBills, PlaceAttachments).
+var DeepSeekOCRPlaceNames = []string{"library", "bills", "attachments"}
+
+// ocrPlaces reads DEEPSEEK_OCR_PLACES: the names, trimmed and in lower case; empty is all of them.
+func ocrPlaces(raw string) []string {
+	var places []string
+	for p := range strings.SplitSeq(raw, ",") {
+		if p = strings.ToLower(strings.TrimSpace(p)); p != "" && !slices.Contains(places, p) {
+			places = append(places, p)
+		}
+	}
+	if len(places) == 0 {
+		return slices.Clone(DeepSeekOCRPlaceNames)
+	}
+	return places
 }
 
 // DefaultChatQuestionEvery is the dose of questions when CHAT_QUESTION_EVERY is not set: a
@@ -432,6 +468,8 @@ func Load() *Config {
 		DigestEnabled:         boolEnv("DIGEST_ENABLED", false),
 		DigestAt:              strings.TrimSpace(os.Getenv("DIGEST_AT")),
 		PhotoOCREnabled:       boolEnv("PHOTO_OCR_ENABLED", false),
+		DeepSeekOCREnabled:    boolEnv("DEEPSEEK_OCR_ENABLED", false),
+		DeepSeekOCRPlaces:     ocrPlaces(os.Getenv("DEEPSEEK_OCR_PLACES")),
 		AnswerPlanEnabled:     boolEnv("ANSWER_PLAN_ENABLED", false),
 		DiaryEnabled:          boolEnv("DIARY_ENABLED", false),
 		FutureEventsEnabled:   boolEnv("FUTURE_EVENTS_ENABLED", false),
