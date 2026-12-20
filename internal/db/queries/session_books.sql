@@ -1,4 +1,4 @@
--- The book a conversation is pinned to (migration 46, agent/session_book.go).
+-- The book a conversation is pinned to (migration 46, agent/books_pinned.go).
 
 -- Pins a file of the user to the conversation, in the place of the one pinned before. Only a
 -- live, completed file of the same user is pinned: no row comes back for any other id, and the

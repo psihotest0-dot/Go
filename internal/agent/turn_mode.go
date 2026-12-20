@@ -12,7 +12,7 @@ import (
 // (the client clears it after the send); the server keeps nothing of it.
 //
 // A mode offers the turn its tools and requires the first round to call one of them, as the
-// retry of a turn that claimed a write does (files_guard.go): with "required" and only those
+// retry of a turn that claimed a write does (guard_files.go): with "required" and only those
 // tools on offer, llama-server has the model call one (a tool_choice that names a function it
 // ignores). What the model writes into the call - the query, the text of a file - stays its own.
 // The answers of the code (the help list, "успя ли?", the task over the added documents) are not

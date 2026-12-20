@@ -18,7 +18,7 @@ import (
 
 // One question at a time (the code review of 2026-11-25). The code asks the person for a yes in
 // three places: a task over many documents (task_run.go), a bill read from a document or a standing
-// bill (bill_answer.go, and the uploads of bills.Service), and a reminder (reminder_answer.go). A
+// bill (code_answer_bill.go, and the uploads of bills.Service), and a reminder (code_answer_reminder.go). A
 // "да" is for the question asked last:
 //
 //   - a new proposal drops the proposals of the other kinds that waited in the conversation (a bill

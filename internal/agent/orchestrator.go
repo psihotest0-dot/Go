@@ -80,7 +80,7 @@ type Orchestrator struct {
 	// groups are the tools that are not on offer until the model asks for them (see
 	// toolGroup).
 	groups []toolGroup
-	// plans keeps the plan of the task of a conversation; nil means no plans (see plan_tool.go).
+	// plans keeps the plan of the task of a conversation; nil means no plans (see tool_plan.go).
 	plans *taskplan.Store
 	// paid is the paid model of the chat (nil: none), paidName its name; libraryPaid says that
 	// the questions to the library go to it on their own. See model_routing.go.
@@ -92,10 +92,10 @@ type Orchestrator struct {
 	// explainCloud is EXPLAIN_LLM=deepseek: an explanation from the library (explain.go) goes to
 	// the paid model.
 	explainCloud bool
-	// distillation reads how far the distillation of the files is (distillation_answer.go); nil: the
+	// distillation reads how far the distillation of the files is (code_answer_distillation.go); nil: the
 	// model answers.
 	distillation distillationReader
-	// diaryOn: the diary job writes new entries (DIARY_ENABLED, diary_answer.go); the entries
+	// diaryOn: the diary job writes new entries (DIARY_ENABLED, code_answer_diary.go); the entries
 	// there are read and used either way.
 	diaryOn bool
 	// booksLift: the code puts passages of the books next to a message they can lift (BOOKS_LIFT_ENABLED,
@@ -118,14 +118,14 @@ type Orchestrator struct {
 	// (RELATION_THOUGHTS_ENABLED, relation_thoughts.go, P163).
 	relationThoughts bool
 	// future keeps the events of the person's future and futureReader reads them in a message
-	// (P154, future_note.go); nil: off.
+	// (P154, note_future.go); nil: off.
 	future       *future.Store
 	futureReader *future.Reader
-	// bot answers "какво прави ботът?" (bot_answer.go, Р4); nil: the model answers.
+	// bot answers "какво прави ботът?" (code_answer_bot.go, Р4); nil: the model answers.
 	bot BotReporter
-	// reminders: the reminders of the chat (reminder_answer.go); nil means off.
+	// reminders: the reminders of the chat (code_answer_reminder.go); nil means off.
 	reminders *reminderDesk
-	// bills: the answers of the code about the bills (bill_answer.go); nil means off.
+	// bills: the answers of the code about the bills (code_answer_bill.go); nil means off.
 	bills *bills.Service
 	// runPlans keeps the plans of the tasks the server walks itself and runner walks them
 	// (task_run.go); nil: off (the folder of the files cannot be opened, or a test).
@@ -133,7 +133,7 @@ type Orchestrator struct {
 	runner   taskRunWaker
 	// questionEvery is CHAT_QUESTION_EVERY: every this-many-th reply of a conversation ends
 	// with a question; 0, the value of an Orchestrator built without NewOrchestrator, puts
-	// the dose off. See closing_note.go.
+	// the dose off. See note_closing.go.
 	questionEvery int
 }
 

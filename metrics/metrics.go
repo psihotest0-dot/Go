@@ -126,7 +126,7 @@ var (
 	// request to write, after no tool was called (plan item P53); "status"/"corrected" is an answer
 	// to "успя ли?" that says the work is done while no file of the user was changed (P54);
 	// "extraction"/"noted" is a long answer that hands over an extraction of a source after no
-	// tool opened one (extraction_claim.go).
+	// tool opened one (claim_extraction.go).
 	UserFileOps = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "user_files_operations_total",
 		Help: "Operations of the file tools on the user's files, by operation and result.",
@@ -314,7 +314,7 @@ var (
 	// the memory marks ([1], [2]...) of the planned answers: "used" for a mark of a given
 	// memory, "unknown" for a number the plan did not give.
 	// HelpAnswers counts the answers of the code to "какво можеш / какви инструменти имаш"
-	// (internal/agent/help_answer.go).
+	// (internal/agent/code_answer_help.go).
 	HelpAnswers = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "help_answers_total",
 		Help: "Answers of the code to a question about what the assistant can do.",
@@ -338,7 +338,7 @@ var (
 		Help: "Checks whether the passages of a question to the books are on its subject, by result.",
 	}, []string{"result"})
 	// SessionBookPins counts the words and the requests about the book a conversation is pinned to
-	// (agent/session_book.go, api/session_book.go): "pinned", "unpinned", "choice" (several books of
+	// (agent/books_pinned.go, api/session_book.go): "pinned", "unpinned", "choice" (several books of
 	// the name, a list to choose from), "not_found"; and SessionBookSearches the turns whose first
 	// round the pin made search the book.
 	SessionBookPins = promauto.NewCounterVec(prometheus.CounterOpts{

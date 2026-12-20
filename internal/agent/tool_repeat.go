@@ -20,7 +20,7 @@ import (
 // A successful call of a tool that changes something (changingTools) forgets the calls that
 // came before it, and keeps only itself: "read the file, write it, read it again" reads a
 // different file the second time. The memory of the calls lasts for one run of the rounds
-// (runRounds): a retry of the turn (files_guard.go) starts from the messages without the results
+// (runRounds): a retry of the turn (guard_files.go) starts from the messages without the results
 // of the first try, so "the result is above" would not be true there.
 
 // toolResultDuplicate is the result of a call that repeated one of the turn (metrics.ToolCalls).

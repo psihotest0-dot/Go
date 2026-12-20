@@ -93,7 +93,7 @@ func TestPrepareTurnForRegenerationLeavesTheOldAnswerOut(t *testing.T) {
 
 	assert.Equal(t, []string{"user: въпрос", "assistant: стар отговор"}, contents(fresh.messages[1:]))
 	// The only reply of the conversation is the one being replaced: the new one is the first
-	// and ends with a statement (see closing_note.go), which is the one change in the message.
+	// and ends with a statement (see note_closing.go), which is the one change in the message.
 	assert.Equal(t, []string{"user: въпрос" + closingNoteStatement}, contents(regenerated.messages[1:]), "only the old answer is dropped")
 }
 

@@ -266,7 +266,7 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 		})
 		conceptChunks = nil
 	}
-	// A conversation pinned to a book (session_book.go): the summaries of the other books are not
+	// A conversation pinned to a book (books_pinned.go): the summaries of the other books are not
 	// what it is about.
 	if chatCtx.Book, chatCtx.HasBook = o.sessionBook(ctx, userID, req.SessionID); chatCtx.HasBook {
 		conceptChunks = onlyBookConcepts(conceptChunks, chatCtx.Book)

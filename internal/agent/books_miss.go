@@ -90,7 +90,7 @@ const (
 // turn is none of the recipes that answer otherwise - the books and the news together (books_web.go)
 // and the words of a book (passageQuoteNote).
 func booksMissTurn(turn *turnState, tools []openai.Tool, message string) bool {
-	// A request for more of the book of the earlier answer is about that book (more_from_book.go):
+	// A request for more of the book of the earlier answer is about that book (books_more.go):
 	// its passages are not judged against the words "още".
 	if turn == nil || onlyTool(tools, "web_search") == nil || turn.isBooksAndWeb() || asksForPassage(message) || turn.asksMoreOfBook() {
 		return false
@@ -277,7 +277,7 @@ func lastSentence(text string) string {
 // model offered the internet itself in 7 of 12 answers that found nothing in the books; replayed with a
 // "да" after the offer (10 times), it searched in 6 and in the other 4 wrote "Намерих няколко …" or
 // "Търся в интернет…" without a call - which the lookup guard does not take, the sentence names no
-// place (lookup_guard.go).
+// place (guard_lookup.go).
 func yesToWebOffer(tools []openai.Tool, messages []openai.ChatCompletionMessage) bool {
 	if onlyTool(tools, "web_search") == nil || !isYes(withoutClosingNote(lastUserContent(messages))) {
 		return false

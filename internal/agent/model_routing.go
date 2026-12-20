@@ -93,7 +93,7 @@ func (o *Orchestrator) routeToPaid(ctx context.Context, messages []openai.ChatCo
 	if booksAndWebTurn(tools, lastUserContent(messages)) {
 		return false, "books_web_local"
 	}
-	// A look on the internet the person asked for is forced too (lookup_guard.go), and so is the
+	// A look on the internet the person asked for is forced too (guard_lookup.go), and so is the
 	// reading of a page shown with a word (page_read.go), but neither is a question to the library:
 	// they stay where the turn is. Nor is the stub of a plan (work on many items): the work stays on
 	// the local model, the owner's decision of 2026-11-21; on 2026-11-28 a forced stub sent such turns
@@ -119,7 +119,7 @@ func (o *Orchestrator) generateResponse(
 ) (string, []openai.ToolCall, error) {
 	turn := turnFrom(ctx)
 	// A question about the work that the code answers from the folder or the plan: no model at
-	// all, and so none of the checks of a model's answer (status_answer.go).
+	// all, and so none of the checks of a model's answer (code_answer_status.go).
 	if text := turn.statusAnswerText(); text != "" {
 		if onDelta != nil {
 			if err := onDelta(text, ""); err != nil {

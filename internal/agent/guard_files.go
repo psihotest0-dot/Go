@@ -292,11 +292,11 @@ func (o *Orchestrator) generateGuarded(
 	tools []openai.Tool,
 	onDelta deltaFunc,
 ) (string, []openai.ToolCall, error) {
-	// "Как виждаш снимката?": the model sees no picture (image_note.go).
+	// "Как виждаш снимката?": the model sees no picture (note_image.go).
 	if asksAboutImages(lastUserContent(finalMessages)) {
 		finalMessages = withNoteOnLastUser(finalMessages, imageNote)
 	}
-	// "Махни го" that no answer of the code took: the model removes nothing (remove_claim.go).
+	// "Махни го" that no answer of the code took: the model removes nothing (claim_remove.go).
 	if asksToRemoveIt(lastUserContent(finalMessages)) {
 		finalMessages = withNoteOnLastUser(finalMessages, removeNothingNote)
 	}
@@ -304,12 +304,12 @@ func (o *Orchestrator) generateGuarded(
 	if err != nil {
 		return content, executed, err
 	}
-	// "Търсих в библиотеката…" and no tool called: asked again with the tools of that place (lookup_guard.go).
+	// "Търсих в библиотеката…" and no tool called: asked again with the tools of that place (guard_lookup.go).
 	content, executed, err = o.retryUnbackedLookup(ctx, finalMessages, tools, content, executed, onDelta)
 	if err != nil {
 		return content, executed, err
 	}
-	// "Запомних го" and create_memory not called: asked again with it (memory_claim.go).
+	// "Запомних го" and create_memory not called: asked again with it (claim_memory.go).
 	content, executed, err = o.retryUnbackedMemory(ctx, finalMessages, tools, content, executed, onDelta)
 	if err != nil {
 		return content, executed, err
@@ -323,7 +323,7 @@ func (o *Orchestrator) generateGuarded(
 	// them were added over a link it had changed (plan item P53): the line is not left to it.
 	report := turnFrom(ctx).libraryReport()
 	// A page read from its copy in the Wayback Machine: the model was told to say so, and on
-	// 2026-11-26 it did not (wayback.go).
+	// 2026-11-26 it did not (web_wayback.go).
 	copies := turnFrom(ctx).archiveReport()
 	// An attached file the turn wanted to read on and did not read to the end (attachment_whole.go):
 	// on 2026-11-29 the answer analysed lines 1-327 of 501 as the file.

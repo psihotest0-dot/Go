@@ -27,7 +27,7 @@ import (
 // it: the links were not in the library yet.
 //
 // Now such a message is answered by the code: the links of the person's last message with links
-// are checked (link_probe.go), the proposal lists what each one is and which will not work, and the
+// are checked (web_link_probe.go), the proposal lists what each one is and which will not work, and the
 // person's yes starts the walk: each link is put into the library the way add_to_library does
 // (DefaultToolRegistry.AddLink), and its file is made from its passages once it is processed. A
 // message that names no recipe gets the key facts, and the proposal says that "цялата" gives notes

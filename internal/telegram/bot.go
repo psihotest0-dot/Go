@@ -557,10 +557,10 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 	content, mode := msg.Text, ""
 	switch command {
 	case "reminders":
-		// The list of the reminders: the code answers it (agent/reminder_answer.go).
+		// The list of the reminders: the code answers it (agent/code_answer_reminder.go).
 		content = "какви напомняния имам?"
 	case "pin":
-		// The book of the conversation (agent/session_book.go), the button of the app: "/pin <име>"
+		// The book of the conversation (agent/books_pinned.go), the button of the app: "/pin <име>"
 		// pins it, "/pin" alone says which one is pinned.
 		content = "коя книга е закачена?"
 		if args != "" {
@@ -569,11 +569,11 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 	case "unpin":
 		content = "откачи книгата"
 	case "diary", "дневник":
-		// Lili's diary (P112): the code answers the words (agent/diary_answer.go). Telegram offers
+		// Lili's diary (P112): the code answers the words (agent/code_answer_diary.go). Telegram offers
 		// only Latin commands; "/дневник" typed by hand comes as one too.
 		content = agent.DiaryQuestion
 	case "bot":
-		// What the trading bot does (Р4): the code answers the words (agent/bot_answer.go).
+		// What the trading bot does (Р4): the code answers the words (agent/code_answer_bot.go).
 		content = agent.BotQuestion
 	case "reproach_on":
 		// The switch of her reproaches and the reset of the relationship (P163): the code answers the

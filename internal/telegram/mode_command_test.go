@@ -49,7 +49,7 @@ func TestEveryModeHasACommand(t *testing.T) {
 }
 
 // "/pin <име>" and "/unpin" are the button of the app that pins the book of the conversation; the
-// code of the agent answers the words they become (agent/session_book.go). "/pin" alone asks which
+// code of the agent answers the words they become (agent/books_pinned.go). "/pin" alone asks which
 // book is pinned.
 func TestPinAndUnpinBecomeTheWordsOfTheChat(t *testing.T) {
 	f := newFixture(1)

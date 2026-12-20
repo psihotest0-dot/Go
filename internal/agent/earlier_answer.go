@@ -33,7 +33,7 @@ type earlierAnswer struct {
 	question string
 	chunkIDs []uuid.UUID
 	// newest: it is the last answer before the message; searched: its record of tools has a
-	// search_documents (more_from_book.go).
+	// search_documents (books_more.go).
 	newest, searched bool
 	// olderIDs are the sources of the answers before it, up to moreSeenAnswers answers back.
 	olderIDs []uuid.UUID

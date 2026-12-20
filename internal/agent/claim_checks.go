@@ -51,7 +51,7 @@ type answerCheck struct {
 // answerChecks are the checks, in the order they are asked.
 var answerChecks = []answerCheck{
 	{
-		// "Записах го" / "изтрих го" and no file tool wrote (see files_guard.go). A write left for the
+		// "Записах го" / "изтрих го" and no file tool wrote (see guard_files.go). A write left for the
 		// person to confirm is no false claim: "Подготвих резюме в резюмета.md - потвърди" got the
 		// correction "не е извикан инструмент" four times in the live check of 2026-11-28.
 		name: "claim", fileTools: true, op: "claim", result: "corrected",
@@ -74,7 +74,7 @@ var answerChecks = []answerCheck{
 	},
 	{
 		// Work said to go on after the answer, in any words, or a promise to tell later how far it
-		// is, after a turn that only looked (P152, background_claim.go): "в момента обработвам
+		// is, after a turn that only looked (P152, claim_background.go): "в момента обработвам
 		// файловете" after a list_files of the retry, "кодът работи върху библиотеката" with no call.
 		// Not while the server walks a task or a file of the person is being processed.
 		name: "background", fileTools: true, op: "stall", result: "corrected",
@@ -123,7 +123,7 @@ var answerChecks = []answerCheck{
 		},
 	},
 	{
-		// "Махни го" and "изтривам го веднага": no tool of the model removes anything (remove_claim.go).
+		// "Махни го" and "изтривам го веднага": no tool of the model removes anything (claim_remove.go).
 		name: "remove_claim", op: "remove_claim", result: "corrected",
 		logMsg: "the answer says it removes something and no tool removes anything; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
@@ -135,7 +135,7 @@ var answerChecks = []answerCheck{
 	},
 	{
 		// "Търсих в библиотеката…" with no tool called, where the turn could not be asked again
-		// with the tools of that place (lookup_guard.go).
+		// with the tools of that place (guard_lookup.go).
 		name: "lookup", op: "lookup", result: "corrected",
 		logMsg: "the answer says it looked somewhere and no tool was called; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
@@ -153,7 +153,7 @@ var answerChecks = []answerCheck{
 	},
 	{
 		// "Запомних го" and nothing saved, where the turn could not be asked again with create_memory
-		// (memory_claim.go).
+		// (claim_memory.go).
 		name: "memory_claim", op: "memory_claim", result: "corrected",
 		logMsg: "the answer says it remembered something and nothing was saved; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
@@ -165,7 +165,7 @@ var answerChecks = []answerCheck{
 	},
 	{
 		// "Записах в базата", "ще те напомня седмица преди": the model keeps no bill and sets no
-		// reminder, the code does (bill_claim.go).
+		// reminder, the code does (claim_bill.go).
 		name: "bill_claim", op: "bill_claim", result: "corrected",
 		logMsg: "the answer says a bill or a reminder was kept, and the model keeps neither; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
@@ -176,7 +176,7 @@ var answerChecks = []answerCheck{
 		},
 	},
 	{
-		// "Днес е неделя" on a Saturday (weekday_claim.go).
+		// "Днес е неделя" on a Saturday (claim_weekday.go).
 		name: "weekday", op: "weekday", result: "corrected",
 		logMsg: "the answer names another day of the week as today; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
@@ -184,7 +184,7 @@ var answerChecks = []answerCheck{
 		},
 	},
 	{
-		// An "extraction" of a source no tool opened (extraction_claim.go). Not under an answer
+		// An "extraction" of a source no tool opened (claim_extraction.go). Not under an answer
 		// that has a "⚠️" of its own already.
 		name: "extraction", op: "extraction", result: "noted",
 		logMsg: "the answer delivers an extraction of a source and the turn opened none; a note is added",

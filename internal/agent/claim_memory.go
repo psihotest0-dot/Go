@@ -17,7 +17,7 @@ import (
 // 2026-12-13, measurements\stm_2026-12-13): asked where he had parked, Lili answered from the
 // conversation and added that she had remembered it, and no memory was saved. The same in the
 // owner's chat of 2026-11-01 ("Запомних го — това, че…"). The memory tools are on offer in every
-// turn, so the claim is checked as a claimed look is (lookup_guard.go): the turn is asked once
+// turn, so the claim is checked as a claimed look is (guard_lookup.go): the turn is asked once
 // more with create_memory required, and only the second answer is kept. Where create_memory is not
 // on offer, a line under the answer says that nothing was saved.
 

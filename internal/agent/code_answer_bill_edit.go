@@ -17,7 +17,7 @@ import (
 
 // The reminder of a kept bill turned on or off, and a reminder taken away given back (P120;
 // bills/edit.go has the why). The code asks before it changes anything, and the question itself is
-// the record of what was shown, as with "Да го забравя ли?" (memory_forget.go): on the yes the
+// the record of what was shown, as with "Да го забравя ли?" (code_answer_memory_forget.go): on the yes the
 // request before the question is read again and its change is made only when it is still the one
 // the question showed. Nothing waits in the database and a restart loses nothing.
 

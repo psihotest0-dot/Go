@@ -197,7 +197,7 @@ func forcedFirstTool(tools []openai.Tool, message string) string {
 	// "Ето статия: <линк>": the page is read before it is talked about (page_read.go).
 	case asksAboutPage(message) && onlyTool(tools, "web_fetch") != nil:
 		return "web_fetch"
-	// "Опитай да намериш в интернет…": asked to look, not to choose (lookup_guard.go).
+	// "Опитай да намериш в интернет…": asked to look, not to choose (guard_lookup.go).
 	case asksToSearchWeb(message) && onlyTool(tools, "web_search") != nil:
 		return "web_search"
 	// "Какви са днешните новини?": only a search knows them (attachment_force.go).

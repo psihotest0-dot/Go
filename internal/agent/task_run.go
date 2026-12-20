@@ -24,7 +24,7 @@ import (
 // the recipe is the one the message names (key facts, a summary), and the answer is the list with
 // the question "да започна ли?". The person's yes starts the walk in the background (the owner,
 // 2026-11-23: that yes is enough for every file of the list); "спри" stops it; "докъде стигна?"
-// is answered from the plan (status_answer.go). Any other message drops the proposal, and the
+// is answered from the plan (code_answer_status.go). Any other message drops the proposal, and the
 // model answers it as before. Always on since P129 (2026-12-11), unless the folder of the files
 // cannot be opened (WithTaskRun is not called then).
 
@@ -140,7 +140,7 @@ func isStop(message string) bool {
 // taskRunAnswer is the answer of the code to the person's message about a task the server walks,
 // "" when the model is to answer it. since is the time of the first message of the history the
 // turn reads: the documents added from then on are "the added ones"; history is that history (a
-// task over its links: link_task.go).
+// task over its links: task_link.go).
 func (o *Orchestrator) taskRunAnswer(ctx context.Context, userID uuid.UUID, session, message string, since time.Time, history []openai.ChatCompletionMessage) string {
 	if o.runPlans == nil {
 		return ""
@@ -201,7 +201,7 @@ func (o *Orchestrator) taskRunAnswer(ctx context.Context, userID uuid.UUID, sess
 		}
 	}
 
-	// A task over the links the person wrote: the code checks them and proposes (link_task.go).
+	// A task over the links the person wrote: the code checks them and proposes (task_link.go).
 	if text := o.linkTaskAnswer(ctx, userID, session, message, history); text != "" {
 		return text
 	}
@@ -214,7 +214,7 @@ func (o *Orchestrator) taskRunAnswer(ctx context.Context, userID uuid.UUID, sess
 	if text := o.researchAnswer(ctx, userID, session, message, history); text != "" {
 		return text
 	}
-	// A task over the files of the person's folder: the code lists them and proposes (folder_task.go).
+	// A task over the files of the person's folder: the code lists them and proposes (task_folder.go).
 	if text := o.folderTaskAnswer(ctx, userID, session, message); text != "" {
 		return text
 	}

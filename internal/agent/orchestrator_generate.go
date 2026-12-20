@@ -557,7 +557,7 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 // generateRounds handles the LLM generation and tool calling logic. Unlike
 // streamResponse it does not write SSE events; it accumulates the answer and
 // returns it, so streaming and regenerate share the same code path. Callers use
-// generateResponse (files_guard.go), which adds what is said about the files.
+// generateResponse (guard_files.go), which adds what is said about the files.
 func (o *Orchestrator) generateRounds(
 	ctx context.Context,
 	finalMessages []openai.ChatCompletionMessage,
@@ -576,7 +576,7 @@ func (o *Orchestrator) generateRounds(
 // runRounds is generateRounds with the tools the first round must use: when require is
 // not empty, the first round offers only them and requires a call, as the round after an
 // unlock does, and the turn has the extra rounds of an unlocked group. The retry of an
-// answer that claimed a write it did not make starts this way (see files_guard.go).
+// answer that claimed a write it did not make starts this way (see guard_files.go).
 func (o *Orchestrator) runRounds(
 	ctx context.Context,
 	finalMessages []openai.ChatCompletionMessage,
@@ -624,12 +624,12 @@ func (o *Orchestrator) runRounds(
 			forced = readAttachmentTool
 		}
 		// The whole page behind a link as a file: save_page, which is in the group of the files
-		// (save_page_tool.go). It is forced only where that group is on offer.
+		// (tool_save_page.go). It is forced only where that group is on offer.
 		if (hasTool(tools, filesStubTool) || hasTool(tools, savePageTool)) && asksToSavePage(lastUserContent(messages)) {
 			forced = savePageTool
 		}
 		// A link for the library: add_to_library, which a turn offers when the conversation has a
-		// link the person wrote (library_add_tool.go). It wins over a forced look at the books
+		// link the person wrote (tool_library_add.go). It wins over a forced look at the books
 		// ("добави книгата … в библиотеката"): the message is about the link.
 		if hasTool(tools, addToLibraryTool) && asksToAddToLibrary(lastUserContent(messages)) {
 			forced = addToLibraryTool
@@ -638,7 +638,7 @@ func (o *Orchestrator) runRounds(
 		if forced == "" && turnFrom(ctx).explaining() && onlyTool(tools, searchDocumentsTool) != nil {
 			forced = searchDocumentsTool
 		}
-		// "Още" right after an answer from the library: the book is searched (more_from_book.go).
+		// "Още" right after an answer from the library: the book is searched (books_more.go).
 		if forced == "" && turnFrom(ctx).asksMoreOfBook() && onlyTool(tools, searchDocumentsTool) != nil {
 			forced = searchDocumentsTool
 		}
@@ -650,7 +650,7 @@ func (o *Orchestrator) runRounds(
 		if forced == "" && yesToWebOffer(tools, messages) {
 			forced = "web_search"
 		}
-		// A conversation pinned to a book: a question is searched in the book (session_book.go).
+		// A conversation pinned to a book: a question is searched in the book (books_pinned.go).
 		if forced == "" && pinnedBookTurn(turnFrom(ctx), tools, lastUserContent(messages)) {
 			forced = searchDocumentsTool
 			metrics.SessionBookSearches.Inc()

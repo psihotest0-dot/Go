@@ -12,7 +12,7 @@ import (
 )
 
 // The answers below are built to have the shape of the real ones of 2026-11-21 (see the comment
-// of extraction_claim.go), not their words: the chat is the owner's.
+// of claim_extraction.go), not their words: the chat is the owner's.
 
 // summary is a delivered "extraction": an opening line, a heading or a mark, and a list.
 func summary(opening string, lines int) string {

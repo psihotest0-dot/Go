@@ -162,7 +162,7 @@ type addRow struct {
 	Code string `json:"-"`
 	// Note says that the link was not the one the model sent but the one the user wrote.
 	Note string `json:"note,omitempty"`
-	// Archived says that the document is the copy the Wayback Machine kept, and why (wayback.go);
+	// Archived says that the document is the copy the Wayback Machine kept, and why (web_wayback.go);
 	// ArchivedOn is its day, for the line of the person (libraryReport).
 	Archived   string    `json:"archived_copy,omitempty"`
 	ArchivedOn time.Time `json:"-"`
@@ -281,7 +281,7 @@ func (r *DefaultToolRegistry) addOne(ctx context.Context, userID uuid.UUID, link
 
 	doc, err := r.fetcher.Fetch(ctx, link)
 	if err != nil {
-		// The last road: the copy in the Wayback Machine (wayback.go).
+		// The last road: the copy in the Wayback Machine (web_wayback.go).
 		copied, because := r.archivedDocument(ctx, link, err)
 		if copied == nil {
 			r.refuse(ctx, link, row, err)

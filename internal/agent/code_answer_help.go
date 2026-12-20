@@ -18,7 +18,7 @@ import (
 // stub, and the explanation, the status and the saved page are started by the code from the
 // words of the message.
 //
-// So the code answers such a question itself, as it answers "успя ли?" (status_answer.go): a
+// So the code answers such a question itself, as it answers "успя ли?" (code_answer_status.go): a
 // short list with a sentence to write for each thing, and only the things that are on now - the
 // list follows the switches of the .env. No model is asked. Always on since P129 (2026-12-11):
 // the model alone named none of it in 6 of 6.

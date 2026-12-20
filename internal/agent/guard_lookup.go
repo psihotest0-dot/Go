@@ -20,7 +20,7 @@ import (
 // ти по Python…", "Намерих няколко източника…" (asked to look on the internet), "Проверих папката
 // ти с файлове…" - and the next one "ще потърся в интернет…". Each turn was one request to the
 // model and no tool was called: nothing was searched, and "не откривам" was the model's guess. The
-// forced search (forced_tool.go) did not catch the messages ("Тема OCR", "Във книгите за python
+// forced search (tool_forced.go) did not catch the messages ("Тема OCR", "Във книгите за python
 // няма ли…" open with no question word), and each false "търсих" made the next more likely, as
 // the history keeps the words of a turn and not its tool calls (the same as the files, P52).
 //

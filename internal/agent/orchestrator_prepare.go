@@ -60,12 +60,12 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// It goes in before the history is pruned, so that its tokens come out of the history
 	// budget, not out of the room of the answer.
 	//
-	// A conversation with a plan in progress has the plan next to the message too (plan_tool.go),
+	// A conversation with a plan in progress has the plan next to the message too (tool_plan.go),
 	// and no question to end with: it is a task, not a talk.
 	//
-	// A message that comes hours after the one before it says so first (P161, time_gap_note.go).
+	// A message that comes hours after the one before it says so first (P161, note_time_gap.go).
 	chatCtx = withTimeGapNote(chatCtx, promptClock())
-	// An event he told of with its day has passed: Lili asks once how it went (P154, future_note.go).
+	// An event he told of with its day has passed: Lili asks once how it went (P154, note_future.go).
 	chatCtx, askAbout := o.withFutureNote(ctx, userID, chatCtx, regenerate)
 	chatCtx, taskPlan, planToolTokens := o.withPlanNote(ctx, userID, req.SessionID, chatCtx)
 	chatCtx = o.withClosingNote(ctx, userID, req.SessionID, chatCtx, len(plan.files) > 0 || taskPlan != nil)
@@ -108,7 +108,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		}
 	}
 	// "Още", "Няма ли повече подробности?" right after an answer from the library: the book is
-	// searched, or read on from where the answer was (more_from_book.go). A task in progress has
+	// searched, or read on from where the answer was (books_more.go). A task in progress has
 	// its own "продължи".
 	if (req.Mode == "" || req.Mode == ModeBooks) && statusPlan == nil {
 		turn.setMore(moreOf(req.Content, chatCtx.EarlierAnswer))
@@ -178,7 +178,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	}
 	// The button of the message: its tools must be on offer, or the code says why not.
 	if req.Mode == ModeReminder {
-		// The button of the reminders has no tools: the code reads the request (reminder_answer.go).
+		// The button of the reminders has no tools: the code reads the request (code_answer_reminder.go).
 		text := o.reminderAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History, true)
 		if text == "" {
 			text = modeOffText(req.Mode)

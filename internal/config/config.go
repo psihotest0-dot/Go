@@ -149,7 +149,7 @@ type Config struct {
 	FilesDir string
 	// WaybackEnabled (WAYBACK_ENABLED) lets web_fetch and save_page
 	// and add_to_library read a link that is gone, refuses a program or does not answer from its
-	// newest copy in the Wayback Machine of the Internet Archive (internal/agent/wayback.go). Off by
+	// newest copy in the Wayback Machine of the Internet Archive (internal/agent/web_wayback.go). Off by
 	// default: without it nothing changes.
 	WaybackEnabled bool
 	// TaskPlanEnabled (TASK_PLAN_ENABLED) turns on the plan of a task: the assistant makes a
@@ -256,7 +256,7 @@ type Config struct {
 	DeepSeekAPIKey string
 	// ChatQuestionEvery (CHAT_QUESTION_EVERY) is the distance between the replies of Lili that
 	// end with a question: every 4th by default, 0 puts the dose off (the rule of the prompt,
-	// "end with a statement", then stands alone). See internal/agent/closing_note.go.
+	// "end with a statement", then stands alone). See internal/agent/note_closing.go.
 	ChatQuestionEvery int
 }
 

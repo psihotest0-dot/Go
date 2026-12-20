@@ -82,7 +82,7 @@ type turnState struct {
 	routed    string
 	routedSet bool
 	// writesProposed counts the writes of a file the turn left for the person to confirm: the file is
-	// not written, but an answer that says so and asks to confirm says no false thing (files_tool.go).
+	// not written, but an answer that says so and asks to confirm says no false thing (tool_files.go).
 	writesProposed int
 	// by is the model that gave the answer, when the paid model is configured (see model_routing.go).
 	by answeredBy
@@ -103,7 +103,7 @@ type turnState struct {
 	// each: the person is told which were not added (libraryReport).
 	libraryRows []addRow
 	// archivedCopies are the pages web_fetch and save_page read from their copy in the Wayback
-	// Machine in this turn: the person is told so under the answer (archiveReport, wayback.go).
+	// Machine in this turn: the person is told so under the answer (archiveReport, web_wayback.go).
 	archivedCopies []archivedCopy
 	// hiddenAttachments are the attached files the prompt of the turn does not show in full: a
 	// message about them reads them first (attachment_force.go).
@@ -116,7 +116,7 @@ type turnState struct {
 	attachmentReads map[string]*attachmentRead
 	wholeFile       string
 	// codeLanguage is the language of the code attached to the conversation: a search about
-	// programming that names no language gets it (code_language.go).
+	// programming that names no language gets it (books_code_language.go).
 	codeLanguage string
 	// booksAndWeb: the turn searches the books and then the internet, and answers from both
 	// (books_web.go).
@@ -130,7 +130,7 @@ type turnState struct {
 	// since is the time from which a change of a file counts as work done for a question about
 	// how far the work is (requestSince); the zero time: not known.
 	since time.Time
-	// planActive: the conversation has a plan in progress in this turn (see plan_tool.go).
+	// planActive: the conversation has a plan in progress in this turn (see tool_plan.go).
 	planActive bool
 	// planRefusals counts the refused calls of the plan tools in this turn; at planMaxRefusals
 	// the tools are withdrawn (refusedPlanCall, nextTools).
@@ -144,14 +144,14 @@ type turnState struct {
 	// earlier is the last answer of the conversation that rested on passages of the library
 	// (earlier_answer.go).
 	earlier earlierAnswer
-	// more: the turn asks for more of the book of the earlier answer (more_from_book.go).
+	// more: the turn asks for more of the book of the earlier answer (books_more.go).
 	more moreKind
 	// explain is the subject of an explanation from the library, "" for most turns; explainDone:
 	// the dossier was given (explain.go).
 	explain     string
 	explainDone bool
 	// statusText is the answer of the code to a question about the work, "" for most turns
-	// (status_answer.go): the model is not asked.
+	// (code_answer_status.go): the model is not asked.
 	statusText string
 	// codeAnswer names the answer of the code that gave statusText ("reminder", "bill" …; see
 	// code_answers.go), "" when the model answers: a reminder or a bill is no fact to remember.
@@ -160,7 +160,7 @@ type turnState struct {
 	taskRunning bool
 	// mode is the button of the message (turn_mode.go), "" for none.
 	mode string
-	// book is the book the conversation is pinned to, when hasBook (session_book.go).
+	// book is the book the conversation is pinned to, when hasBook (books_pinned.go).
 	book    sessionBook
 	hasBook bool
 	// askedAgain: the turn was asked again after the person had seen its first answer (a write or

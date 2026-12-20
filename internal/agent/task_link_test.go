@@ -34,7 +34,7 @@ func TestLinkTaskKind(t *testing.T) {
 	for _, m := range []string{
 		"за всеки от добавените източници направи отделен файл с ключовите му факти", // the documents in the library (task_run.go)
 		"за всеки от добавените линкове направи файл с ключовите факти",              // the same, with the links named
-		"за всеки линк ми кажи какво е и колко е голям",                              // a question (link_probe.go)
+		"за всеки линк ми кажи какво е и колко е голям",                              // a question (web_link_probe.go)
 		"добави линковете в библиотеката",                                            // one call of add_to_library
 		"за всеки файл в папката направи резюме",                                     // no links
 	} {

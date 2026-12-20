@@ -101,7 +101,7 @@ func asksAboutLibrary(message string) bool {
 }
 
 // lastUserContent is the text of the message the model is about to answer, as the person
-// wrote it: the closing note of the turn (closing_note.go) is for the model and is cut off,
+// wrote it: the closing note of the turn (note_closing.go) is for the model and is cut off,
 // because the filters that read this text (a question to the library, a request to delete
 // a file) are made for the person's own words - they have a limit on the length of the
 // message, and the note has words they look for ("notes").

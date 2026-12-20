@@ -825,7 +825,7 @@ var removeStems = map[string]bool{
 // handled is false when the message asks for no such thing or there is no standing bill.
 func (s *Service) RemoveStanding(ctx context.Context, userID uuid.UUID, message string) (text string, handled bool) {
 	m := strings.TrimSpace(message)
-	// "Махни напомнянето за абонамента" is for the reminders (reminder_answer.go).
+	// "Махни напомнянето за абонамента" is for the reminders (code_answer_reminder.go).
 	if utf8.RuneCountInString(m) > standingMaxRunes || !standingRemoveWords.MatchString(m) || !standingRemoveWhat.MatchString(m) || reminderWord.MatchString(m) {
 		return "", false
 	}

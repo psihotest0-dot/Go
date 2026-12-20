@@ -8,7 +8,7 @@ import (
 )
 
 // "Забрави, че …" (plan item P103): the person asks that a memory be forgotten. The chat answers it
-// in code (agent/memory_forget.go): it shows the memories that match and deletes the one the person
+// in code (agent/code_answer_memory_forget.go): it shows the memories that match and deletes the one the person
 // confirms. This job must not read such a message as a fact: "забрави, че пия кафе" would teach it
 // the very thing it was asked to forget, so the message is marked as read without a fact.
 

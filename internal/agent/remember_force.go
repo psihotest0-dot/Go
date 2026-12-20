@@ -7,7 +7,7 @@ import (
 
 // "Запомни, че обичам планината." is a request to save a memory, and the first round must call
 // create_memory (forcedFirstTool). Left to the model it was saved only now and then: on the live
-// path the note of P49 next to the message (closing_note.go) took the model's attention, and it
+// path the note of P49 next to the message (note_closing.go) took the model's attention, and it
 // answered "Разбрах те, ще го помня" with no call. Measured on 2026-12-12 (Gemma 4 12B, the owner's
 // context, two such requests, four answers each per note): create_memory was called 8 of 8 times
 // without a note, 3 of 8 with the note that asks for a statement at the end, and 1 of 8 with the

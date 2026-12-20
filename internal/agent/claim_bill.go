@@ -9,7 +9,7 @@ import (
 // 2026-11-25 (16:52-17:06) it answered "добавям датата 15.09.2027…", "актуализирам сумата на 87,00
 // евро…", "ще те напомня точно една седмица преди…", "Записах в базата, че наемът…" - and no bill
 // and no reminder were kept: the code keeps them, after the "да" to a proposal of its own
-// (bill_answer.go, reminder_answer.go). The day before it promised "Ще ти напомням за тях" with no
+// (code_answer_bill.go, code_answer_reminder.go). The day before it promised "Ще ти напомням за тях" with no
 // reminders at all. Such an answer gets a line under it that says so and how to do it.
 
 const billClaimCorrection = "⚠️ Поправка: в този отговор нищо не е записано — нито сметка, нито напомняне. Тях ги записва кодът след „да“ на " +

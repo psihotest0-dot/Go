@@ -202,7 +202,7 @@ func (r *DefaultToolRegistry) executeSavePage(ctx context.Context, userID uuid.U
 
 // pageText is the title, the text and the address of a page: from this machine first, from the
 // paid API when that gives nothing (as web_fetch), and from its copy in the Wayback Machine when
-// neither can read it (wayback.go); archived is then what the model is to be told of the copy.
+// neither can read it (web_wayback.go); archived is then what the model is to be told of the copy.
 func (r *DefaultToolRegistry) pageText(ctx context.Context, pageURL string) (title, text, final, archived string, err error) {
 	localReason := ""
 	if r.pages != nil {

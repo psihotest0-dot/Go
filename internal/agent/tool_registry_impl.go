@@ -38,7 +38,7 @@ type DefaultToolRegistry struct {
 	httpClient *http.Client
 	// webBaseURL replaces the paid web API in tests; empty means the real one.
 	webBaseURL string
-	// openAlexURL replaces the catalogue of scholarly works in tests; empty means the real one (openalex.go).
+	// openAlexURL replaces the catalogue of scholarly works in tests; empty means the real one (web_openalex.go).
 	openAlexURL string
 	// attachments holds the files attached to a conversation; nil means none can be.
 	attachments *attachments.Service
@@ -52,7 +52,7 @@ type DefaultToolRegistry struct {
 	// pages fetches web_fetch's pages from this machine; nil means only the paid API (web_fetch_local.go).
 	pages pageFetcher
 	// wayback lets web_fetch, save_page and add_to_library read a link from its copy in the
-	// Wayback Machine (wayback.go).
+	// Wayback Machine (web_wayback.go).
 	wayback bool
 }
 
@@ -301,7 +301,7 @@ func (r *DefaultToolRegistry) executeWebFetch(ctx context.Context, args map[stri
 		}
 	}
 
-	// A page gone for this machine (404) is gone for the paid API too: its copy comes first (wayback.go).
+	// A page gone for this machine (404) is gone for the paid API too: its copy comes first (web_wayback.go).
 	archiveTried := localReason == string(webfetch.ReasonNotFound)
 	if archiveTried {
 		if archived := r.archivedFetchResult(ctx, pageURL, localReason); archived != nil {
@@ -330,7 +330,7 @@ func (r *DefaultToolRegistry) executeWebFetch(ctx context.Context, args map[stri
 }
 
 // The statuses of the tool results that the server reads back (the record of the tools,
-// tool_log.go, and the evidence of a plan, plan_tool.go): a word changed where a result is
+// tool_log.go, and the evidence of a plan, tool_plan.go): a word changed where a result is
 // made must change where it is read.
 const (
 	statusNotFound        = "not_found"
@@ -634,14 +634,14 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 		return nil, err
 	}
 	queryEN, _ := stringArg(args, queryENArg)
-	// The name of an attached file of code is no subject: its language and packages are (code_language.go).
+	// The name of an attached file of code is no subject: its language and packages are (books_code_language.go).
 	subjectOf := ""
 	if subject := r.attachedCodeSubject(ctx, userID, query); subject != "" {
 		slog.InfoContext(ctx, "a search for the name of an attached file searches its subject", "subject", subject)
 		subjectOf, query, queryEN = query, subject, ""
 	}
 	// A search about programming in a conversation with attached code gets the language of the
-	// code (code_language.go): the library has books on many languages.
+	// code (books_code_language.go): the library has books on many languages.
 	if language := turnFrom(ctx).attachedLanguage(); language != "" {
 		query, queryEN = withCodeLanguage(query, language), withCodeLanguage(queryEN, language)
 	}
@@ -655,7 +655,7 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	// searches both, a few passages of each (P111), unless the query names one of them.
 	scope := r.retrieval.FilesNamedIn(ctx, userID, currentQuery(ctx), query)
 	scoped := len(scope) > 0
-	// A conversation pinned to a book searches the book (session_book.go); a message that names
+	// A conversation pinned to a book searches the book (books_pinned.go); a message that names
 	// another file searches that one, as asked. "А какво още има в нея?" still goes to the book of
 	// the earlier answer (named), which here is the pinned one or the one named before.
 	named := scoped
@@ -664,7 +664,7 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	}
 
 	// "Още", "продължи" right after an answer from the library: the passages that come next in its
-	// book, not a new search (more_from_book.go). Such a message names nothing but more, so no file
+	// book, not a new search (books_more.go). Such a message names nothing but more, so no file
 	// either; the query of the model may name the book ("Python Cookbook read CSV file").
 	if turnFrom(ctx).takesNextPassages() {
 		if out, ok := r.nextPassages(ctx, userID, searchLimitArg(args, maxDocumentSearchResults)); ok {

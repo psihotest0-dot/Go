@@ -2,7 +2,7 @@
 -- +goose StatementBegin
 -- The book a conversation is pinned to (plan item R4, 2026-11-29): while a row is here, every
 -- search of the books in that conversation stays inside this file, and the code searches it for
--- each question (agent/session_book.go). One book a conversation; pinning another replaces it.
+-- each question (agent/books_pinned.go). One book a conversation; pinning another replaces it.
 -- The conversation is the session id, as in chat_attachments: Flet and Telegram share "tg-<chat>",
 -- so a book pinned in one is pinned in the other.
 --

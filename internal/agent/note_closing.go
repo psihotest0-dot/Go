@@ -60,11 +60,11 @@ func closingNoteFor(repliesBefore int64, userText string, hasFiles bool, every i
 // withoutClosingNote is the message without the closing note that withClosingNote added to
 // it. Whatever another note put after it stays.
 func withoutClosingNote(content string) string {
-	// The note about pictures (image_note.go), the one about the time that has passed
-	// (time_gap_note.go) and the one about an event that has passed (future_note.go) are not the
+	// The note about pictures (note_image.go), the one about the time that has passed
+	// (note_time_gap.go) and the one about an event that has passed (note_future.go) are not the
 	// person's either.
 	content = strings.Replace(content, "\n\n"+imageNote, "", 1)
-	// Nor the one to "махни го" (remove_claim.go).
+	// Nor the one to "махни го" (claim_remove.go).
 	content = strings.Replace(content, "\n\n"+removeNothingNote, "", 1)
 	content = withoutTimeGapNote(content)
 	content = withoutFutureNote(content)

@@ -35,7 +35,7 @@ import (
 // person's own links are checked as "за всеки линк ми кажи какво е" checks them; for each reference
 // without a link that gives its text, the search looks for a free full text (a PDF, a preprint).
 // The proposal lists what was found and what was not, and the person's yes starts the task over the
-// links (link_task.go): each is put into the library and its file is made. The addresses the search
+// links (task_link.go): each is put into the library and its file is made. The addresses the search
 // found are shown in the proposal and none is opened before the yes - the rule the owner approved on
 // 2026-11-28: the yes on the shown list makes them the person's.
 
@@ -549,7 +549,7 @@ func (o *Orchestrator) findSources(ctx context.Context, userID uuid.UUID, refs [
 	return finds
 }
 
-// findOne looks for the full text of one reference: first in the catalogue (openalex.go), which knows
+// findOne looks for the full text of one reference: first in the catalogue (web_openalex.go), which knows
 // the work, its authors and its free copies; then, for a reference with a title (its own or the
 // catalogue's), in the general search with the strict rule of the title (pickFullText). A reference
 // with neither a title nor two names is not looked for: nothing would tell the work from the works

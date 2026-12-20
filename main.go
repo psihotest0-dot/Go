@@ -298,7 +298,7 @@ func run() error {
 	toolRegistry.WithLibraryAdd(agent.NewLibraryFetcher(min(webfetch.DefaultMaxBytes, cfg.MaxUploadBytes)), apiService.NewLibraryAdder(riverClient))
 	// web_fetch from this machine first, the paid API after it (plan step 3.1).
 	toolRegistry.WithLocalWebFetch(agent.NewLocalPageFetcher())
-	// The copy in the Wayback Machine when a link cannot be read (internal/agent/wayback.go).
+	// The copy in the Wayback Machine when a link cannot be read (internal/agent/web_wayback.go).
 	if cfg.WaybackEnabled {
 		toolRegistry.WithWayback()
 		logger.Info("a link that cannot be read is read from its copy in the Wayback Machine")
