@@ -123,6 +123,17 @@ var answerChecks = []answerCheck{
 		},
 	},
 	{
+		// "Махни го" and "изтривам го веднага": no tool of the model removes anything (remove_claim.go).
+		name: "remove_claim", op: "remove_claim", result: "corrected",
+		logMsg: "the answer says it removes something and no tool removes anything; a correction is added",
+		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
+			if asksToRemoveIt(f.userMessage) && claimsToRemove(f.content) {
+				return removeClaimCorrection
+			}
+			return ""
+		},
+	},
+	{
 		// "Търсих в библиотеката…" with no tool called, where the turn could not be asked again
 		// with the tools of that place (lookup_guard.go).
 		name: "lookup", op: "lookup", result: "corrected",

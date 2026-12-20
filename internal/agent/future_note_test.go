@@ -136,6 +136,34 @@ func TestMahniGoRemovesTheEventJustNoted(t *testing.T) {
 	assert.Equal(t, "removed", e.status(t, "интервю за работа"))
 }
 
+// An event taken back and told again is kept again; one that waits is still kept once (the live
+// check of 2026-12-20: told again in another conversation, it was never kept).
+func TestAnEventTakenBackAndToldAgainIsKeptAgain(t *testing.T) {
+	e := newFutureEnv(t)
+	ctx := context.Background()
+	model := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk("Успех!")}, {textChunk("Успех!")}, {textChunk("Пак успех!")}}}
+	o := e.orchestrator(model, readerSaying(`{"is_event":true,"what":"интервю за работа","date":"","time":"11:00","heavy":false}`))
+	turn, err := o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-1", Content: "утре в 11:00 имам интервю за работа"})
+	require.NoError(t, err)
+	require.NotEmpty(t, turn.Noted)
+	turn, err = o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-1", Content: "махни го"})
+	require.NoError(t, err)
+	require.Contains(t, turn.Answer, "Махнах го")
+	require.Equal(t, "removed", e.status(t, "интервю за работа"))
+
+	turn, err = o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-2", Content: "утре в 11:00 имам интервю за работа"})
+	require.NoError(t, err)
+	assert.Contains(t, turn.Noted, "📅 Запомних: интервю за работа")
+	assert.Equal(t, "pending", e.status(t, "интервю за работа"))
+	var session string
+	require.NoError(t, e.db.SqlDB.QueryRowContext(ctx, `SELECT session_id FROM future_events WHERE user_id = $1`, e.userID).Scan(&session))
+	assert.Equal(t, "tg-2", session, "the event is of the conversation it was told in now")
+
+	turn, err = o.ProcessChatTurn(ctx, e.userID, ChatRequest{SessionID: "tg-2", Content: "утре в 11:00 имам интервю за работа"})
+	require.NoError(t, err)
+	assert.Empty(t, turn.Noted, "an event that waits is kept once")
+}
+
 // "Изтрий го" a turn later, to another question, is not for the event: the line was under an older
 // answer (review 2026-12-19, #3).
 func TestMahniGoAfterAnotherAnswerLeavesTheEvent(t *testing.T) {

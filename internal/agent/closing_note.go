@@ -64,6 +64,8 @@ func withoutClosingNote(content string) string {
 	// (time_gap_note.go) and the one about an event that has passed (future_note.go) are not the
 	// person's either.
 	content = strings.Replace(content, "\n\n"+imageNote, "", 1)
+	// Nor the one to "махни го" (remove_claim.go).
+	content = strings.Replace(content, "\n\n"+removeNothingNote, "", 1)
 	content = withoutTimeGapNote(content)
 	content = withoutFutureNote(content)
 	content = withoutThinkAheadNote(content)

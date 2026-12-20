@@ -296,6 +296,10 @@ func (o *Orchestrator) generateGuarded(
 	if asksAboutImages(lastUserContent(finalMessages)) {
 		finalMessages = withNoteOnLastUser(finalMessages, imageNote)
 	}
+	// "Махни го" that no answer of the code took: the model removes nothing (remove_claim.go).
+	if asksToRemoveIt(lastUserContent(finalMessages)) {
+		finalMessages = withNoteOnLastUser(finalMessages, removeNothingNote)
+	}
 	content, executed, err := o.generateChecked(ctx, finalMessages, tools, onDelta)
 	if err != nil {
 		return content, executed, err

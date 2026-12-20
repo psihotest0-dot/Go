@@ -1,8 +1,13 @@
 -- name: NoteFutureEvent :one
 -- An event told in the chat (P154). The same event told again is kept once: then no row comes back.
+-- One the person took back ("махни го") and tells again is kept again, as told now: its row stood in
+-- the way, and the event told a second time was never kept (live check 2026-12-20).
 INSERT INTO future_events (user_id, session_id, what, day, at_minute, heavy, source, message_id)
 VALUES ($1, $2, $3, $4, $5, $6, 'chat', $7)
-ON CONFLICT (user_id, day, what) DO NOTHING
+ON CONFLICT (user_id, day, what) DO UPDATE
+SET session_id = EXCLUDED.session_id, at_minute = EXCLUDED.at_minute, heavy = EXCLUDED.heavy,
+    message_id = EXCLUDED.message_id, status = 'pending', created_at = now(), asked_at = NULL
+WHERE future_events.status = 'removed'
 RETURNING id;
 
 -- name: PendingFutureEventsUpTo :many
