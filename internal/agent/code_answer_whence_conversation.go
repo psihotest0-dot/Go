@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/textutil"
 )
 
 // The books of the whole conversation: "от кои книги използва идеи?" (the real message of
@@ -116,7 +117,7 @@ func (o *Orchestrator) booksOfConversation(ctx context.Context, userID uuid.UUID
 	}
 	titleOf := make(map[uuid.UUID]string, len(chunks))
 	for _, c := range chunks {
-		titleOf[c.ID] = bookTitle(c.FileName)
+		titleOf[c.ID] = textutil.BookTitle(c.FileName)
 	}
 	byTitle := map[string]*conversationBook{}
 	for i, ids := range perAnswer {

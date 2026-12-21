@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/api"
 	"go-monolith/internal/taskplan"
@@ -45,11 +46,11 @@ var (
 // named it; "" when the message is no such task. It is one when it asks for work on each item and
 // for a file, says nothing of the added documents, and names the links or holds them.
 func linkTaskKind(message string) (kind string, named bool) {
-	bare := strings.TrimSpace(urlPattern.ReplaceAllString(message, " "))
-	if !asksForManySteps(bare) || !(claims.MentionsFile(bare) || asksToSave(bare)) || addedWord.MatchString(bare) {
+	bare := strings.TrimSpace(asks.URLPattern.ReplaceAllString(message, " "))
+	if !asks.ForManySteps(bare) || !(claims.MentionsFile(bare) || asks.ToSave(bare)) || addedWord.MatchString(bare) {
 		return "", false
 	}
-	if !linkTaskNoun.MatchString(bare) && !pageLink.MatchString(message) {
+	if !linkTaskNoun.MatchString(bare) && !asks.PageLink.MatchString(message) {
 		return "", false
 	}
 	switch {
@@ -118,7 +119,7 @@ func probeName(p linkProbe) string {
 	if p.Title != "" {
 		return textutil.Fit(p.Title, 90)
 	}
-	return hostOf(p.Link)
+	return asks.HostOf(p.Link)
 }
 
 // linkTaskGoal is the goal of a plan over links, the way the report and the status answer name it.
@@ -211,7 +212,7 @@ func estimateSeconds(seconds int) string {
 
 // isWholeReply: "цялата", "целия текст" to a proposal - the notes over the whole text instead.
 func isWholeReply(message string) bool {
-	m, ok := shortReply(message)
+	m, ok := asks.ShortReply(message)
 	return ok && wholeWords.MatchString(m) && !notWord.MatchString(m)
 }
 
@@ -261,7 +262,7 @@ func (r *DefaultToolRegistry) AddLinkNamed(ctx context.Context, userID uuid.UUID
 		return uuid.Nil, "", errors.New(linkReasonWords(string(webfetch.ReasonTimeout)))
 	case err != nil:
 		// A failure of this server, not of the link: logged in full, said in short.
-		slog.ErrorContext(ctx, "a link of a task could not be stored", "host", hostOf(link), "error", err)
+		slog.ErrorContext(ctx, "a link of a task could not be stored", "host", asks.HostOf(link), "error", err)
 		metrics.LibraryAdd.WithLabelValues("error").Inc()
 		return uuid.Nil, "", errors.New("сървърът не можа да запише документа")
 	}
@@ -271,7 +272,7 @@ func (r *DefaultToolRegistry) AddLinkNamed(ctx context.Context, userID uuid.UUID
 	} else {
 		metrics.LibraryAdd.WithLabelValues("queued").Inc()
 	}
-	slog.InfoContext(ctx, "a link of a task is in the library", "host", hostOf(link), "kind", doc.Kind, "duplicate", added.Duplicate)
+	slog.InfoContext(ctx, "a link of a task is in the library", "host", asks.HostOf(link), "kind", doc.Kind, "duplicate", added.Duplicate)
 	return added.ID, added.Name, nil
 }
 

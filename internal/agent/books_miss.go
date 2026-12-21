@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/api"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -208,7 +209,7 @@ func (o *Orchestrator) judgeBookPassages(ctx context.Context, message string, pa
 		if i == booksMissPassages {
 			break
 		}
-		fmt.Fprintf(&b, "[%d] %s\n%s\n\n", i+1, bookTitle(p.file), textutil.Fit(strings.Join(strings.Fields(p.text), " "), booksMissPassageRunes))
+		fmt.Fprintf(&b, "[%d] %s\n%s\n\n", i+1, textutil.BookTitle(p.file), textutil.Fit(strings.Join(strings.Fields(p.text), " "), booksMissPassageRunes))
 	}
 	callCtx, cancel := context.WithTimeout(ctx, booksMissTimeout)
 	defer cancel()
@@ -245,7 +246,7 @@ func booksMissText(subject string, passages []bookPassage) string {
 	var books []string
 	seen := map[string]bool{}
 	for _, p := range passages {
-		if t := bookTitle(p.file); t != "" && !seen[t] && len(books) < 2 {
+		if t := textutil.BookTitle(p.file); t != "" && !seen[t] && len(books) < 2 {
 			seen[t] = true
 			books = append(books, "„"+t+"“")
 		}
@@ -284,7 +285,7 @@ func lastSentence(text string) string {
 // "Търся в интернет…" without a call - which the lookup guard does not take, the sentence names no
 // place (guard_lookup.go).
 func yesToWebOffer(tools []openai.Tool, messages []openai.ChatCompletionMessage) bool {
-	if onlyTool(tools, "web_search") == nil || !isYes(withoutClosingNote(lastUserContent(messages))) {
+	if onlyTool(tools, "web_search") == nil || !asks.IsYes(withoutClosingNote(lastUserContent(messages))) {
 		return false
 	}
 	seenUser := false

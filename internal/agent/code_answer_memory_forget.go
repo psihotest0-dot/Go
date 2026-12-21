@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/db"
 	"go-monolith/internal/jobs"
 	"go-monolith/metrics"
@@ -59,7 +60,7 @@ func forgetYes(message string) (yes, all bool) {
 	if m := forgetSaid.FindStringSubmatch(strings.TrimSpace(message)); m != nil {
 		return true, m[1] == "ги" || strings.HasPrefix(strings.ToLower(m[1]), "всички")
 	}
-	return isYes(message), false
+	return asks.IsYes(message), false
 }
 
 // memoryForgetAnswer is the answer of the code to a request to forget, or to the answer to its
@@ -105,7 +106,7 @@ func forgetQuestion(history []openai.ChatCompletionMessage) (shown []string, man
 // everything after a no. "" when the message is no answer to it.
 func (o *Orchestrator) forgetChosen(ctx context.Context, userID uuid.UUID, message string, shown []string, many bool) string {
 	yes, all := forgetYes(message)
-	if !yes && isNo(message) {
+	if !yes && asks.IsNo(message) {
 		metrics.MemoryForget.WithLabelValues("kept").Inc()
 		if many {
 			return "Добре, не забравям нищо."

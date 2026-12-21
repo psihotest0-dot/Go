@@ -1,4 +1,4 @@
-package agent
+package asks
 
 import (
 	"regexp"
@@ -40,16 +40,16 @@ var (
 		`)\p{L}*`)
 )
 
-// maxMultiStepRunes: a long message is a story or the material itself (the links), and the tool
+// MaxMultiStepRunes: a long message is a story or the material itself (the links), and the tool
 // that does the work stands on its own there.
-const maxMultiStepRunes = 400
+const MaxMultiStepRunes = 400
 
-// asksForManySteps tells whether a message asks for work on every item of a set: "за всеки от
+// ForManySteps tells whether a message asks for work on every item of a set: "за всеки от
 // добавените източници направи отделен файл", "прочети всички статии и ги обобщи", "make a file
 // for each paper". A plain filter: a false alarm makes a plan of one or two steps.
-func asksForManySteps(message string) bool {
+func ForManySteps(message string) bool {
 	message = strings.TrimSpace(message)
-	if message == "" || utf8.RuneCountInString(message) > maxMultiStepRunes {
+	if message == "" || utf8.RuneCountInString(message) > MaxMultiStepRunes {
 		return false
 	}
 	if justInCase.MatchString(message) {

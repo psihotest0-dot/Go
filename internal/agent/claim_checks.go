@@ -9,6 +9,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/metrics"
 )
@@ -106,7 +107,7 @@ var answerChecks = []answerCheck{
 		name: "ignored", fileTools: true, op: "stall", result: "corrected",
 		logMsg: "the message asked for a file change and the answer did nothing about it; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
-			if len(f.executed) == 0 && !asksForStatus(f.userMessage) && asksToWrite(f.userMessage) && claims.LeavesTheWork(f.content) {
+			if len(f.executed) == 0 && !asks.ForStatus(f.userMessage) && asks.ToWrite(f.userMessage) && claims.LeavesTheWork(f.content) {
 				return claims.WriteCorrection
 			}
 			return ""

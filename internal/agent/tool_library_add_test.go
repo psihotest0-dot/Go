@@ -338,19 +338,6 @@ func TestWithoutAFetcherTheToolDoesNotExist(t *testing.T) {
 	assert.Contains(t, err.Error(), "unknown tool")
 }
 
-func TestTheLinksOfAMessageAreFoundWithoutTheirPunctuation(t *testing.T) {
-	text := "Lou, Polk, [A Tug of War](https://researchonline.lse.ac.uk/id/eprint/87481) (JFE 2019).\n" +
-		"- Kaminski, Lo, [When Do Stop-Loss Rules Stop Losses?](https://dspace.mit.edu/handle/1721.1/114876) (JFM 2014).\n" +
-		"Виж https://doi.org/10.1016/S0304-405X(98)00026-9, или http://x.org/a.pdf. Край!"
-	assert.Equal(t, []string{
-		"https://researchonline.lse.ac.uk/id/eprint/87481",
-		"https://dspace.mit.edu/handle/1721.1/114876",
-		"https://doi.org/10.1016/S0304-405X(98)00026-9",
-		"http://x.org/a.pdf",
-	}, extractURLs(text))
-	assert.Empty(t, extractURLs("няма линк тук, само example.org"))
-}
-
 func TestTheToolIsOfferedOnlyWhereTheUserWroteALink(t *testing.T) {
 	on := &Orchestrator{}
 	withLink := userURLKeys([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "виж https://a.org/x.pdf"}})

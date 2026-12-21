@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/userfiles"
 	"go-monolith/internal/webfetch"
 )
@@ -50,7 +51,6 @@ func savePageDefinition() openai.Tool {
 }
 
 var (
-	pageLink     = regexp.MustCompile(`(?i)https?://\S+`)
 	pageSaveVerb = regexp.MustCompile(`(?i)(запиш|запаз|свал|съхран|\bsave\b|download|\bkeep\b|\bstore\b)`)
 	pageAsFile   = regexp.MustCompile(`(?i)(файл|\bfile\b|\.(md|txt)\b)`)
 	pageWhole    = regexp.MustCompile(`(?i)(цял(ата|ия|ото|ост)?\b|целия|целият|\bwhole\b|\bentire\b|\bfull\b|текста на|the text of)`)
@@ -65,10 +65,10 @@ var (
 // message has a link, a word for saving, and a word for a file or for the whole text; a summary,
 // notes, a translation or the library are something else.
 func asksToSavePage(message string) bool {
-	if !pageLink.MatchString(message) {
+	if !asks.PageLink.MatchString(message) {
 		return false
 	}
-	text := pageLink.ReplaceAllString(message, " ")
+	text := asks.PageLink.ReplaceAllString(message, " ")
 	if pageOwnWords.MatchString(text) {
 		return false
 	}
@@ -152,7 +152,7 @@ func (r *DefaultToolRegistry) executeSavePage(ctx context.Context, userID uuid.U
 	if !ok {
 		return nil, missingArgError(savePageTool, "url", `{"url": "<page url>", "name": "article.md"}`)
 	}
-	pageURL, err := validateFetchURL(rawURL)
+	pageURL, err := webfetch.ValidateURL(rawURL)
 	if err != nil {
 		fileOp("save_page", "refused")
 		return nil, &toolArgumentError{tool: savePageTool, reason: err.Error()}
@@ -211,7 +211,7 @@ func (r *DefaultToolRegistry) pageText(ctx context.Context, pageURL string) (tit
 			return title, text, final, "", nil
 		}
 		localReason = localFailure(err)
-		slog.InfoContext(ctx, "the local fetch of save_page gave nothing", "reason", localReason, "host", hostOf(pageURL), "error", err)
+		slog.InfoContext(ctx, "the local fetch of save_page gave nothing", "reason", localReason, "host", asks.HostOf(pageURL), "error", err)
 	}
 	// As web_fetch: after a 404 the copy comes before the paid API.
 	archiveTried := localReason == string(webfetch.ReasonNotFound)

@@ -6,6 +6,8 @@ import (
 	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/agent/asks"
 )
 
 // The books and the internet in one answer (plan П55, phase 3, recipe Р1; 2026-11-28). In Telegram on
@@ -35,8 +37,8 @@ var (
 // документите и новините за X какъв съвет", "какво казват книгите и какво пише в интернет за Y".
 // A request to add something to the library is not one (libraryAddVerb).
 func asksBooksAndWeb(message string) bool {
-	message = strings.TrimSpace(urlPattern.ReplaceAllString(withoutClosingNote(message), " "))
-	if message == "" || utf8.RuneCountInString(message) > maxKnowledgeQuestionRunes {
+	message = strings.TrimSpace(asks.URLPattern.ReplaceAllString(withoutClosingNote(message), " "))
+	if message == "" || utf8.RuneCountInString(message) > asks.MaxQuestionRunes {
 		return false
 	}
 	return booksSource.MatchString(message) && webSource.MatchString(message) && !libraryAddVerb.MatchString(message)

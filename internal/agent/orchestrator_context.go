@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"log/slog"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -11,19 +10,11 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
-)
-
-var (
-	adaptiveFullRegex = regexp.MustCompile(
-		`(?i)^\s*(здрасти|здравей|здравейте|ок|окей|мерси|благодаря|добре\s*благодаря|разбрах|добре|супер|ясно|да|не|` +
-			`ok|okay|thanks|thank you|yes|no|got it|hello|hi|hey|nice|cool)\s*[.!?,…]*\s*$`,
-	)
-	questionWords = []string{"как", "какво", "защо", "кой", "коя", "кое", "кои", "къде",
-		"кога", "колко", "може ли", "what", "how", "why", "who", "where", "when", "which", "?"}
 )
 
 // The system prompt is assembled from data that is unbounded on the database
@@ -140,12 +131,12 @@ func shouldSkipRetrieval(query string) bool {
 	if q == "" {
 		return true
 	}
-	if adaptiveFullRegex.MatchString(q) {
+	if asks.OnlyCourtesy.MatchString(q) {
 		return true
 	}
 	if len([]rune(q)) < 7 {
 		lower := strings.ToLower(q)
-		for _, w := range questionWords {
+		for _, w := range asks.QuestionWords {
 			if strings.Contains(lower, w) {
 				return false
 			}

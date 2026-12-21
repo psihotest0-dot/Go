@@ -10,12 +10,13 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/metrics"
 )
 
 // An analysis by the books asked for in words, with a file attached (P63, 2026-12-04). On 2026-11-29
 // (17:17) "как от всички книги в базата ще го анализираш" about the attached main.py got no search
-// at all: "всички" + "книги" + "анализир" made it a task over many items (asksForManySteps), the plan
+// at all: "всички" + "книги" + "анализир" made it a task over many items (asks.ForManySteps), the plan
 // was forced and failed, and the answer made up a method ("призми": Dalio, the Stoics). What the
 // person asked for is what the button "Анализ" does - the subject of the file, the books of that
 // subject, their passages - so such a message takes the road of the button: the code finds the
@@ -40,7 +41,7 @@ var (
 // names) by the books.
 func asksToAnalyseByTheBooks(message string, names []string) bool {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	if message == "" || utf8.RuneCountInString(message) > maxKnowledgeQuestionRunes || libraryAddVerb.MatchString(message) || asksToWrite(message) {
+	if message == "" || utf8.RuneCountInString(message) > asks.MaxQuestionRunes || libraryAddVerb.MatchString(message) || asks.ToWrite(message) {
 		return false
 	}
 	if !byTheBooksWords.MatchString(message) && !baseWords.MatchString(message) || !analysisAskWords.MatchString(message) {

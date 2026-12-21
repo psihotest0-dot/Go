@@ -16,6 +16,7 @@ import (
 
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
+	"go-monolith/internal/textutil"
 )
 
 // saveUserMessage writes the person's message with the button of the turn (mode, "" for none),
@@ -110,7 +111,7 @@ func answerBooks(sources []api.SourceInfo) []string {
 		if s.SourceType == "memory" || strings.TrimSpace(s.FileName) == "" {
 			continue
 		}
-		title := bookTitle(s.FileName)
+		title := textutil.BookTitle(s.FileName)
 		if seen[title] {
 			continue
 		}

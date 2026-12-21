@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/digest"
 	"go-monolith/internal/reminders"
@@ -169,7 +170,7 @@ func answersServerNotice(history []openai.ChatCompletionMessage) bool {
 // and the next yes, after this question, is for it.
 func (o *Orchestrator) yesAfterServerNotice(ctx context.Context, userID uuid.UUID, session, message string, history []openai.ChatCompletionMessage) string {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	if !isYes(message) || !answersServerNotice(history) || !o.proposalWaits(ctx, userID, session) {
+	if !asks.IsYes(message) || !answersServerNotice(history) || !o.proposalWaits(ctx, userID, session) {
 		return ""
 	}
 	slog.InfoContext(ctx, "a yes after a notice of the server; the proposal before it is asked about again", "session_id", session)

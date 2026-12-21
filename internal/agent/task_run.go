@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/taskrun"
@@ -30,8 +31,6 @@ import (
 // cannot be opened (WithTaskRun is not called then).
 
 const (
-	// maxReplyRunes: a yes, a no or a stop is short; a longer message says more than that.
-	maxReplyRunes = 40
 	// taskRunListed is how many documents the proposal names; the rest are counted.
 	taskRunListed = 30
 )
@@ -43,29 +42,10 @@ var (
 	// keyFactsWords and summaryWords say what is to be made of each document.
 	keyFactsWords = regexp.MustCompile(`(?i)(?:ключов\p{L}*\s+(?:\p{L}{1,3}\s+)?(?:факт|точк|момент|извод|данн)|основн\p{L}*\s+(?:\p{L}{1,3}\s+)?(?:факт|извод|данн)|key\s+(?:facts|points|findings)|main\s+findings)`)
 	summaryWords  = regexp.MustCompile(`(?i)(?:резюм|обобщ|summar)`)
-	// yesWords, noWords, stopWords are the short answers.
-	// A yes is the WHOLE message: a word of yes, then only more of them or words of agreeing ("да,
-	// пускай", "Разбира се, направи го", "ок 👍"), so "да, но …" and "да не започваш" are none. A
-	// yes word that begins a sentence of something else is none either: "Да идеш да ми купиш
-	// цигари", "Добре се справяш" (after "Да го забравя ли?" it deleted the memory), "Добре, кажи
-	// ми България…", "Може ли …?", "Go е …" (P133).
-	yesWords  = regexp.MustCompile(`(?i)^` + yesHead + `(?:[\s,.!;:—–-]+` + yesMore + `)*[\s.!…)]*(?:\p{So}\x{FE0F}?\s*)*$`)
-	noWords   = regexp.MustCompile(`(?i)^(?:не|недей|няма\s+нужда|откажи|отказ|забрави|no|nope|cancel)(?:[\s,!.]|$)`)
-	stopWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:спри|стоп|прекрати|прекъсни|откажи\s+(?:задачата|работата)|stop|cancel)(?:[^\p{L}]|$)`)
-	notWord   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])не(?:[^\p{L}]|$)`)
+	notWord       = regexp.MustCompile(`(?i)(?:^|[^\p{L}])не(?:[^\p{L}]|$)`)
 	// libraryItems: the message is about documents of the library (added ones, sources), not
 	// about the files of the folder.
 	libraryItems = regexp.MustCompile(`(?i)(добав|източни[кц]|библиотек|\badded\b|\bsources?\b|\blibrary\b)`)
-)
-
-const (
-	// yesHead is a word a yes begins with.
-	yesHead = `(?:да|дa|давай|започни|започвай|започвайте|почни|пускай|пусни\s+го|хайде|добре|ок|окей|ok|okay|yes|yep|go|разбира\s+се|естествено|може|действай)`
-	// yesMore is what may follow it in a yes: another yes word, a word of agreeing, thanks, or a verb
-	// that asks for what was proposed ("направи го", "изтрий я", "запиши ги всички").
-	yesMore = `(?:` + yesHead + `|моля(?:\s+те)?|благодаря(?:\s+ти)?|мерси|ако\s+обичаш|точно(?:\s+така)?|така(?:\s+е)?|правилно|съгласен|съгласна|` +
-		`(?:направи|запиши|запази|изтрий|махни|пусни|продължи|продължавай|забрави|смени|промени|потърси|търси|прати|изпрати)(?:\s+(?:го|ги|я|това|ги\s+всички))?|` +
-		`записвай|пиши|карай|искам|please|sure|do\s+it|go\s+ahead|thanks)`
 )
 
 // noAddedDocumentsText answers a task over the added documents in a conversation that added none.
@@ -83,7 +63,7 @@ func (o *Orchestrator) WithTaskRun(plans *taskplan.Store, runner taskRunWaker) *
 
 // taskRunKind is the recipe a message asks for over many documents: "" when it asks for none.
 func taskRunKind(message string) string {
-	if !asksForManySteps(message) || !(claims.MentionsFile(message) || asksToSave(message)) {
+	if !asks.ForManySteps(message) || !(claims.MentionsFile(message) || asks.ToSave(message)) {
 		return ""
 	}
 	switch {
@@ -110,32 +90,11 @@ var (
 // a word for saving, and no link: "запиши цялата статия във файл: <линк>" is the page word for word
 // (save_page), and a link is still to be added (add_to_library).
 func wholeOneDocument(message string) bool {
-	if utf8.RuneCountInString(message) > maxMultiStepRunes || pageLink.MatchString(message) {
+	if utf8.RuneCountInString(message) > asks.MaxMultiStepRunes || asks.PageLink.MatchString(message) {
 		return false
 	}
 	return wholeWords.MatchString(message) && oneDocumentNoun.MatchString(message) && notesWords.MatchString(message) &&
-		(claims.MentionsFile(message) || asksToSave(message))
-}
-
-// shortReply is the message trimmed, when it is short enough to be a yes, a no or a stop.
-func shortReply(message string) (string, bool) {
-	message = strings.TrimSpace(message)
-	return message, message != "" && utf8.RuneCountInString(message) <= maxReplyRunes
-}
-
-func isYes(message string) bool {
-	m, ok := shortReply(message)
-	return ok && yesWords.MatchString(m)
-}
-
-func isNo(message string) bool {
-	m, ok := shortReply(message)
-	return ok && noWords.MatchString(m)
-}
-
-func isStop(message string) bool {
-	m, ok := shortReply(message)
-	return ok && stopWords.MatchString(m)
+		(claims.MentionsFile(message) || asks.ToSave(message))
 }
 
 // taskRunAnswer is the answer of the code to the person's message about a task the server walks,
@@ -152,7 +111,7 @@ func (o *Orchestrator) taskRunAnswer(ctx context.Context, userID uuid.UUID, sess
 		return ""
 	}
 	if running != nil {
-		if isStop(message) {
+		if asks.IsStop(message) {
 			stopped, err := o.runPlans.StopRun(ctx, userID, session)
 			if err != nil {
 				// The model would answer "спрях" while the task goes on (the code review of 2026-11-27).
@@ -167,7 +126,7 @@ func (o *Orchestrator) taskRunAnswer(ctx context.Context, userID uuid.UUID, sess
 		}
 		// A yes while it runs is for a bill, a reminder or a task asked about since, when one
 		// waits (waiting_proposals.go); else it is a second yes to this task.
-		if isYes(message) && !o.proposalWaits(ctx, userID, session) {
+		if asks.IsYes(message) && !o.proposalWaits(ctx, userID, session) {
 			return "Вече работя по нея. " + planStatusText(running)
 		}
 	}
@@ -189,9 +148,9 @@ func (o *Orchestrator) taskRunAnswer(ctx context.Context, userID uuid.UUID, sess
 			}
 			metrics.TaskRuns.WithLabelValues(proposed.Kind, "declined").Inc()
 			return o.startProposed(ctx, userID, whole)
-		case isYes(message):
+		case asks.IsYes(message):
 			return o.startProposed(ctx, userID, proposed)
-		case isNo(message):
+		case asks.IsNo(message):
 			_ = o.runPlans.DropProposed(ctx, userID, session)
 			metrics.TaskRuns.WithLabelValues(proposed.Kind, "declined").Inc()
 			return "Добре, няма да го правя."

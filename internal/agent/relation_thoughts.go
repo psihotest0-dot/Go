@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/db"
 	"go-monolith/internal/reminders"
 )
@@ -244,13 +245,13 @@ func (o *Orchestrator) relationSwitchAnswer(ctx context.Context, userID uuid.UUI
 	if last == nil || !strings.HasPrefix(strings.TrimSpace(last.Content), relationResetAskHead) {
 		return ""
 	}
-	if isNo(message) {
+	if asks.IsNo(message) {
 		return "Добре, нищо не пипам — всичко остава, както е."
 	}
-	if !isYes(message) {
+	if !asks.IsYes(message) {
 		return ""
 	}
-	if err := o.db.ResetRelation(ctx, userID, personDay(time.Now())); err != nil {
+	if err := o.db.ResetRelation(ctx, userID, reminders.DayOf(time.Now(), reminders.Location()).UTC()); err != nil {
 		slog.ErrorContext(ctx, "could not reset the relationship", "err", err)
 		return "Не успях да нулирам връзката (грешка в базата). Опитай пак след малко."
 	}

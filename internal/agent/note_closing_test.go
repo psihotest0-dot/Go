@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 )
@@ -329,7 +330,7 @@ func TestTheFiltersOfTheTurnDoNotSeeTheNote(t *testing.T) {
 		storeReplies(t, e, session, replies, removal)
 		prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: session, Content: removal}, false)
 		require.NoError(t, err)
-		assert.True(t, asksToRemoveFile(lastUserContent(prep.messages)), "a request to delete a file is still one after %d replies", replies)
+		assert.True(t, asks.ToRemoveFile(lastUserContent(prep.messages)), "a request to delete a file is still one after %d replies", replies)
 	}
 }
 

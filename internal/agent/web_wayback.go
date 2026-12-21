@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
@@ -75,12 +76,12 @@ func (r *DefaultToolRegistry) archivedPage(ctx context.Context, tool, pageURL, r
 	if err != nil {
 		why := localFailure(err)
 		metrics.WebToolRequests.WithLabelValues(tool, "wayback_"+why).Inc()
-		slog.InfoContext(ctx, "the copy in the Wayback Machine gave nothing", "tool", tool, "reason", why, "host", hostOf(pageURL), "error", err)
+		slog.InfoContext(ctx, "the copy in the Wayback Machine gave nothing", "tool", tool, "reason", why, "host", asks.HostOf(pageURL), "error", err)
 		return "", "", "", "", false
 	}
 	metrics.WebToolRequests.WithLabelValues(tool, "wayback").Inc()
 	turnFrom(ctx).addArchivedCopy(archivedCopy{url: pageURL, on: at, reason: reason})
-	slog.InfoContext(ctx, "a page was read from its copy in the Wayback Machine", "tool", tool, "because", reason, "host", hostOf(pageURL), "copy_of", at.Format("2006-01-02"))
+	slog.InfoContext(ctx, "a page was read from its copy in the Wayback Machine", "tool", tool, "because", reason, "host", asks.HostOf(pageURL), "copy_of", at.Format("2006-01-02"))
 	return title, text, final, archivedNote(at, reason), true
 }
 
@@ -115,10 +116,10 @@ func (r *DefaultToolRegistry) archivedDocument(ctx context.Context, link string,
 	if aerr != nil {
 		why := localFailure(aerr)
 		metrics.LibraryAdd.WithLabelValues("wayback_" + why).Inc()
-		slog.InfoContext(ctx, "library add: the copy in the Wayback Machine gave nothing", "host", hostOf(link), "reason", why, "error", aerr)
+		slog.InfoContext(ctx, "library add: the copy in the Wayback Machine gave nothing", "host", asks.HostOf(link), "reason", why, "error", aerr)
 		return nil, ""
 	}
-	slog.InfoContext(ctx, "library add: taken from its copy in the Wayback Machine", "host", hostOf(link), "because", fe.Reason, "copy_of", doc.Archived.Format("2006-01-02"))
+	slog.InfoContext(ctx, "library add: taken from its copy in the Wayback Machine", "host", asks.HostOf(link), "because", fe.Reason, "copy_of", doc.Archived.Format("2006-01-02"))
 	return doc, string(fe.Reason)
 }
 
@@ -166,11 +167,11 @@ func (t *turnState) archiveReport() string {
 	case 0:
 		return ""
 	case 1:
-		return "ℹ️ Текстът на " + shortURL(copies[0].url) + " е от архива web.archive.org — " + line(copies[0]) + ". Страницата може да се е променила оттогава."
+		return "ℹ️ Текстът на " + asks.ShortURL(copies[0].url) + " е от архива web.archive.org — " + line(copies[0]) + ". Страницата може да се е променила оттогава."
 	}
 	lines := make([]string, len(copies))
 	for i, c := range copies {
-		lines[i] = "• " + shortURL(c.url) + " — " + line(c)
+		lines[i] = "• " + asks.ShortURL(c.url) + " — " + line(c)
 	}
 	return "ℹ️ Взети от архива web.archive.org, защото самите страници не се отвориха (може да са се променили оттогава):\n" + strings.Join(lines, "\n")
 }

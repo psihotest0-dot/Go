@@ -118,41 +118,6 @@ func TestAPromiseOfAFileThatIsNotAskedAgainIsCorrected(t *testing.T) {
 	assert.Equal(t, realFilePromise+"\n\n"+claims.StallCorrection, content)
 }
 
-func TestAsksForStatusAndToSave(t *testing.T) {
-	for m, want := range map[string]bool{
-		"успя ли ?":                       true,
-		"Успя ли да го запишеш?":          true,
-		"готово ли е":                     true,
-		"как върви":                       true,
-		"did you finish?":                 true,
-		"запиши цялата статия":            false,
-		"мисля че е прекалено синтезиран": false,
-	} {
-		assert.Equal(t, want, asksForStatus(m), m)
-	}
-	for m, want := range map[string]bool{
-		"мисля че е прекалено синтезиран и при реална нужда не би помогнал много ,опитай да запишеш цялата статия": true,
-		"запази го":       true,
-		"допиши още нещо": true,
-		"save it":         true,
-		"напиши ми стихотворение":   false,
-		"създай ми план за деня":    false,
-		"какво мислиш за статията?": false,
-		// The person keeps it himself (P134): the owner's words of 2026-11-15 and 2026-12-05.
-		"Хахахх дойде ни на ум един мръснишки отговор но ще си го запазя за сега 🤣🤣": false,
-		"имам запазен час за фризьор":     false,
-		"вчера запазих всичко в телефона": false,
-		"ще го запиша на хартия":          false,
-		// ... and a request next to it is still one.
-		"Запиши и ми напомни една седмица предварително че имам запазен час за фризьор": true,
-		"запазих го грешно, запази го пак":                                              true,
-		"запиши си го":           true,
-		"да го запишем във файл": true,
-	} {
-		assert.Equal(t, want, asksToSave(m), m)
-	}
-}
-
 // 19:01: "опитай да запишеш цялата статия" - "Ще започна веднага…" and no tool. The turn is
 // asked again with the file tools, a call required; only the second answer is stored.
 func TestAPromiseOfWorkLaterIsAskedAgainWithTheFileTools(t *testing.T) {
@@ -300,21 +265,6 @@ func TestLeavesTheWork(t *testing.T) {
 		strings.Repeat("Дълъг отговор. ", 150),
 	} {
 		assert.False(t, claims.LeavesTheWork(a), a)
-	}
-}
-
-func TestAsksToWrite(t *testing.T) {
-	for m, want := range map[string]bool{
-		"опитай да запишеш цялата статия": true,
-		"добави във файла notes.txt хляб": true,
-		"създай файл ideas.txt":           true,
-		"запази го":                       true,
-		"какво има във файла notes.txt?":  false,
-		"виждаш ли файла който закрепих":  false,
-		"напиши ми стихотворение":         false,
-		"здравей": false,
-	} {
-		assert.Equal(t, want, asksToWrite(m), m)
 	}
 }
 

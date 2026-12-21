@@ -12,7 +12,7 @@ import (
 
 // removeNothingNote is added to the message of the user, for the model only, when the whole
 // message asks to remove "it". Without the words "note" and "file": the checks of the files read
-// the message with its notes (asksToRemoveFile, claims.MentionsFile) and would take it for one about a file.
+// the message with its notes (asks.ToRemoveFile, claims.MentionsFile) and would take it for one about a file.
 const removeNothingNote = "[For the assistant, not written by the user: you have no tool that deletes or removes anything " +
 	"(a document, a memory, a reminder, an event), and nothing was removed. If the user means something in a text you wrote, " +
 	"write that text again without it. Otherwise do not say that you removed it or are removing it: ask what they mean, " +

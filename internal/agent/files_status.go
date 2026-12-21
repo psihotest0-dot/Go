@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/api"
 )
@@ -68,10 +69,10 @@ func requestSince(history []openai.ChatCompletionMessage, at []time.Time) time.T
 // changed since their earlier messages. The answer must be about a file, and must neither
 // ask, refuse, say "не успях" nor promise (those are not claims of success).
 func (o *Orchestrator) statusClaimUnbacked(ctx context.Context, turn *turnState, userMessage, answer string, called bool) bool {
-	if called || !asksForStatus(userMessage) || !claims.DoneOrSilent(answer) || claims.NotDone(answer) {
+	if called || !asks.ForStatus(userMessage) || !claims.DoneOrSilent(answer) || claims.NotDone(answer) {
 		return false
 	}
-	if !claims.MentionsFile(answer) && !claims.MentionsFile(userMessage) && !asksToSave(userMessage) {
+	if !claims.MentionsFile(answer) && !claims.MentionsFile(userMessage) && !asks.ToSave(userMessage) {
 		return false
 	}
 	since := turn.requestSinceTime()

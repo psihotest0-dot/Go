@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/api"
 	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
@@ -104,12 +104,12 @@ type libraryAdder interface {
 
 // NewLibraryFetcher is the fetcher of add_to_library: the limit is the largest document, and
 // the names that are not public ones are refused before any request, with the same rules as
-// web_fetch (validateFetchURL).
+// web_fetch (webfetch.ValidateURL).
 func NewLibraryFetcher(maxBytes int64) *webfetch.Fetcher {
 	return webfetch.New(webfetch.Options{
 		MaxBytes: maxBytes,
 		CheckURL: func(raw string) error {
-			_, err := validateFetchURL(raw)
+			_, err := webfetch.ValidateURL(raw)
 			return err
 		},
 	})
@@ -138,10 +138,10 @@ var (
 // warning under it, since the warning comes from the tool; 6 of 6 in fresh conversations. Such a
 // message has a link, the library and a word for adding.
 func asksToAddToLibrary(message string) bool {
-	if !pageLink.MatchString(message) {
+	if !asks.PageLink.MatchString(message) {
 		return false
 	}
-	text := pageLink.ReplaceAllString(message, " ")
+	text := asks.PageLink.ReplaceAllString(message, " ")
 	return libraryWord.MatchString(text) && libraryAddVerb.MatchString(text)
 }
 
@@ -210,7 +210,7 @@ func (r *DefaultToolRegistry) executeAddToLibrary(ctx context.Context, userID uu
 	slots := make(chan struct{}, addConcurrency)
 	for i, tg := range targets {
 		link, name := tg.link, tg.name
-		rows[i] = addRow{URL: shortURL(link)}
+		rows[i] = addRow{URL: asks.ShortURL(link)}
 		if tg.corrected {
 			rows[i].Note = "the link differed from the one the user wrote in a few characters; the link of the user was used"
 			metrics.LibraryAdd.WithLabelValues("corrected").Inc()
@@ -220,7 +220,7 @@ func (r *DefaultToolRegistry) executeAddToLibrary(ctx context.Context, userID uu
 			metrics.LibraryAdd.WithLabelValues("not_written").Inc()
 			continue
 		}
-		if _, err := validateFetchURL(link); err != nil {
+		if _, err := webfetch.ValidateURL(link); err != nil {
 			rows[i].Status, rows[i].Code, rows[i].Reason = addRefused, "not_public", textutil.Fit(err.Error(), maxReasonRunes)
 			metrics.LibraryAdd.WithLabelValues("not_public").Inc()
 			continue
@@ -275,7 +275,7 @@ func (r *DefaultToolRegistry) addOne(ctx context.Context, userID uuid.UUID, link
 	if known, ok := r.librarySource(ctx, userID, link); ok {
 		row.Status, row.Reason, row.File = addDuplicate, "the library has the document of this link already", known.FileName
 		metrics.LibraryAdd.WithLabelValues("duplicate").Inc()
-		slog.InfoContext(ctx, "library add: the link is in the library", "host", hostOf(link))
+		slog.InfoContext(ctx, "library add: the link is in the library", "host", asks.HostOf(link))
 		return
 	}
 
@@ -303,7 +303,7 @@ func (r *DefaultToolRegistry) addOne(ctx context.Context, userID uuid.UUID, link
 	if added.Duplicate {
 		row.Status, row.Reason = addDuplicate, "the library has a file with the same content"
 		metrics.LibraryAdd.WithLabelValues("duplicate").Inc()
-		slog.InfoContext(ctx, "library add: already there", "host", hostOf(link), "kind", doc.Kind)
+		slog.InfoContext(ctx, "library add: already there", "host", asks.HostOf(link), "kind", doc.Kind)
 		return
 	}
 	row.Status = addQueued
@@ -311,7 +311,7 @@ func (r *DefaultToolRegistry) addOne(ctx context.Context, userID uuid.UUID, link
 		metrics.LibraryAdd.WithLabelValues("wayback").Inc()
 	}
 	metrics.LibraryAdd.WithLabelValues("queued").Inc()
-	slog.InfoContext(ctx, "library add: queued", "host", hostOf(link), "kind", doc.Kind, "bytes", added.Size)
+	slog.InfoContext(ctx, "library add: queued", "host", asks.HostOf(link), "kind", doc.Kind, "bytes", added.Size)
 }
 
 // refuse writes why a link was not added in row, and counts it.
@@ -334,12 +334,12 @@ func (r *DefaultToolRegistry) refuse(ctx context.Context, link string, row *addR
 		row.Reason = "timeout: the site did not finish in time"
 	default:
 		// A failure of this server, not of the link: logged in full, not shown.
-		slog.ErrorContext(ctx, "library add failed", "host", hostOf(link), "error", err)
+		slog.ErrorContext(ctx, "library add failed", "host", asks.HostOf(link), "error", err)
 		row.Reason = "the server could not store the document"
 	}
 	row.Code = result
 	metrics.LibraryAdd.WithLabelValues(result).Inc()
-	slog.InfoContext(ctx, "library add: not added", "host", hostOf(link), "result", result)
+	slog.InfoContext(ctx, "library add: not added", "host", asks.HostOf(link), "result", result)
 }
 
 // urlListArg reads the "urls" argument: a list of strings, without blanks or repeats; and the titles
@@ -371,7 +371,7 @@ func urlListArg(args map[string]interface{}) ([]string, map[string]string, error
 	names := map[string]string{}
 	var links []string
 	for i, s := range list {
-		s = trimURLEnd(strings.TrimSpace(s))
+		s = asks.TrimURLEnd(strings.TrimSpace(s))
 		if s == "" || seen[s] {
 			continue
 		}
@@ -449,17 +449,6 @@ func libraryFileName(title, docName string) string {
 		return docName
 	}
 	return stem + ext
-}
-
-// shortURL is a link as the table shows it: long ones are cut.
-func shortURL(link string) string { return textutil.Fit(link, 160) }
-
-// hostOf is the host of a link, for the log: the path and the query are the person's.
-func hostOf(link string) string {
-	if u, err := url.Parse(link); err == nil {
-		return u.Hostname()
-	}
-	return ""
 }
 
 // libraryRefusals says, in the language of the person, why a link was not added. The code is

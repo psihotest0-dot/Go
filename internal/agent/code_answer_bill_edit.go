@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/reminders"
 	"go-monolith/metrics"
@@ -73,9 +74,9 @@ func (o *Orchestrator) billEditAnswer(ctx context.Context, userID uuid.UUID, ses
 // billEditYes answers the yes or the no to the question of a change; "" for any other message.
 func (o *Orchestrator) billEditYes(ctx context.Context, userID uuid.UUID, session, message, question, request string) string {
 	switch {
-	case isNo(message):
+	case asks.IsNo(message):
 		return "Добре, нищо не променям."
-	case !isYes(message):
+	case !asks.IsYes(message):
 		return ""
 	}
 	req, ok := bills.ReadEditRequest(request)
@@ -147,9 +148,9 @@ func (o *Orchestrator) restoreYes(ctx context.Context, userID uuid.UUID, message
 	switch {
 	case o.reminders == nil:
 		return ""
-	case isNo(message):
+	case asks.IsNo(message):
 		return "Добре, не го връщам."
-	case !isYes(message):
+	case !asks.IsYes(message):
 		return ""
 	}
 	req, ok := bills.ReadEditRequest(request)

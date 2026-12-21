@@ -11,6 +11,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/db"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -221,7 +222,7 @@ func (t *turnState) routedTool() (string, bool) {
 // word, "потърси в интернет", "според книгите", a request for the words of a book.
 func narrowFirstTool(tools []openai.Tool, message string) string {
 	switch {
-	case asksForManySteps(message) && onlyTool(tools, planStubTool) != nil:
+	case asks.ForManySteps(message) && onlyTool(tools, planStubTool) != nil:
 		return planStubTool
 	case asksToRemember(message) && onlyTool(tools, "create_memory") != nil:
 		return "create_memory"

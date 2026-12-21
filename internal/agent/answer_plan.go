@@ -15,6 +15,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/sqlc-dev/pqtype"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
@@ -71,9 +72,9 @@ func (o *Orchestrator) planSignals(ctx context.Context, message string, hasFiles
 		Cloud:          o.paid != nil && chosen && usePaid,
 		Task:           task,
 		ForcedTool:     forcedFirstTool(o.turnTools(), message) != "" || o.explainSubjectFor(message) != "",
-		FileRequest:    asksToWrite(message) || asksToRemoveFile(message),
+		FileRequest:    asks.ToWrite(message) || asks.ToRemoveFile(message),
 		Attachment:     hasFiles,
-		StatusQuestion: asksForStatus(message),
+		StatusQuestion: asks.ForStatus(message),
 	}
 }
 

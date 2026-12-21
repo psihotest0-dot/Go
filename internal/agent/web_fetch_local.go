@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
 	"go-monolith/metrics"
@@ -37,7 +38,7 @@ type pageFetcher interface {
 // article, as for the library), with the same checks of the address as web_fetch.
 func NewLocalPageFetcher() pageFetcher {
 	return webfetch.NewPageReader(func(raw string) error {
-		_, err := validateFetchURL(raw)
+		_, err := webfetch.ValidateURL(raw)
 		return err
 	})
 }
@@ -70,7 +71,7 @@ func (r *DefaultToolRegistry) fetchLocally(ctx context.Context, pageURL string) 
 	if err != nil {
 		reason := localFailure(err)
 		metrics.WebToolRequests.WithLabelValues("web_fetch", "local_"+reason).Inc()
-		slog.InfoContext(ctx, "the local web_fetch gave nothing", "reason", reason, "host", hostOf(pageURL), "error", err)
+		slog.InfoContext(ctx, "the local web_fetch gave nothing", "reason", reason, "host", asks.HostOf(pageURL), "error", err)
 		return nil, reason
 	}
 	metrics.WebToolRequests.WithLabelValues("web_fetch", "local").Inc()

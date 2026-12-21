@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"go-monolith/internal/agent/asks"
 )
 
 // A message that is a link and a word or two ("ето статия: <линк>", "виж това <линк>") reads the page
@@ -28,14 +30,14 @@ var pageAskWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:ето|виж|вижт�
 // file, to check the links, a task over many items).
 func asksAboutPage(message string) bool {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	if len(extractURLs(message)) != 1 {
+	if len(asks.URLs(message)) != 1 {
 		return false
 	}
-	bare := strings.TrimSpace(urlPattern.ReplaceAllString(message, " "))
+	bare := strings.TrimSpace(asks.URLPattern.ReplaceAllString(message, " "))
 	if utf8.RuneCountInString(bare) > maxPageAskRunes {
 		return false
 	}
-	if asksToAddToLibrary(message) || libraryAddVerb.MatchString(bare) || asksToSavePage(message) || asksAboutLinks(message) || asksForManySteps(bare) {
+	if asksToAddToLibrary(message) || libraryAddVerb.MatchString(bare) || asksToSavePage(message) || asks.AboutLinks(message) || asks.ForManySteps(bare) {
 		return false
 	}
 	return bare == "" || pageAskWords.MatchString(bare)

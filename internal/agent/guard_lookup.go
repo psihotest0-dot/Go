@@ -10,6 +10,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/metrics"
 )
@@ -76,7 +77,7 @@ const addNote = "[Note for the assistant, not written by the user: your first an
 	"then tell the user plainly what it returned. Do not repeat the first answer.]"
 
 var (
-	// webAskVerb and webAskPlace: a message that asks to look something up on the internet.
+	// webAskVerb and asks.WebPlace: a message that asks to look something up on the internet.
 	// The forms of the verbs are listed: a stem would take "виждаш" for "виж" and "проверка" for
 	// "провери".
 	webAskVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:` +
@@ -84,8 +85,6 @@ var (
 		`провери|провериш|проверете|открий|откриеш|виж|вижте|прегледай|прегледаш|` +
 		`search|find|look\s+up|google` +
 		`)(?:[^\p{L}]|$)`)
-	webAskPlace = regexp.MustCompile(`(?i)(?:(?:в|из|от)\s+(?:интернет|мрежата|нета|google|гугъл|уеба)|онлайн|the\s+(?:internet|web)|online|on\s+google)`)
-
 	// elsewhereWords: another place to get a thing from - "друго място", "друг източник". Only
 	// with a verb of a look (webAskVerb): "работното място е на друго място" (2026-11-24) is not one.
 	elsewhereWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:друго\s+място|другаде|друг\s+(?:източник|линк|сайт|адрес)|друго\s+(?:копие|издание)|` +
@@ -110,7 +109,7 @@ const (
 // файл".
 func asksForElsewhere(message string) bool {
 	message = strings.TrimSpace(message)
-	if len([]rune(message)) > maxKnowledgeQuestionRunes {
+	if len([]rune(message)) > asks.MaxQuestionRunes {
 		return false
 	}
 	return asksToSearchWeb(message) || downloadWhere.MatchString(message) ||
@@ -143,10 +142,10 @@ func lookupClaim(answer, message string) claims.Place {
 // намериш в интернет свободна статия…".
 func asksToSearchWeb(message string) bool {
 	message = strings.TrimSpace(message)
-	if len([]rune(message)) > maxKnowledgeQuestionRunes {
+	if len([]rune(message)) > asks.MaxQuestionRunes {
 		return false
 	}
-	return webAskVerb.MatchString(message) && webAskPlace.MatchString(message)
+	return webAskVerb.MatchString(message) && asks.WebPlace.MatchString(message)
 }
 
 // retryUnbackedLookup asks the turn once more when its answer says it looked somewhere and no

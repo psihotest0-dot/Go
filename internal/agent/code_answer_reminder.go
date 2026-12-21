@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/api"
 	"go-monolith/internal/reminders"
@@ -107,7 +108,7 @@ func asksForReminder(message string) bool {
 // asksForReminderAt is asksForReminder at the time now in loc (the clock of the desk, P145).
 func asksForReminderAt(message string, now time.Time, loc *time.Location) bool {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	if message == "" || utf8.RuneCountInString(message) > reminderMaxRunes || pageLink.MatchString(message) {
+	if message == "" || utf8.RuneCountInString(message) > reminderMaxRunes || asks.PageLink.MatchString(message) {
 		return false
 	}
 	if recallWords.MatchString(message) || asksForReminderList(message) || asksToRemoveReminder(message) || asksToChangeReminder(message) {
@@ -168,14 +169,14 @@ func (o *Orchestrator) reminderAnswer(ctx context.Context, userID uuid.UUID, ses
 		readSomething := reading.Day != nil || reading.Minute != nil || reading.FromNow > 0 || reading.EarlyDays > 0
 		earlyDays, earlyOnly := reminders.OnlyEarly(message)
 		switch {
-		case isYes(message) && !readSomething:
+		case asks.IsYes(message) && !readSomething:
 			return desk.keep(ctx, userID, session, *proposal, now)
 		case vaguelyEarlier.MatchString(message):
 			return howMuchEarlier
 		case earlyOnly:
 			// "Един ден по-рано": only the early sending changes, by the code (reminders/early.go).
 			return desk.proposeEarly(ctx, userID, session, *proposal, earlyDays, now)
-		case isNo(message) && !readSomething && utf8.RuneCountInString(message) <= 15:
+		case asks.IsNo(message) && !readSomething && utf8.RuneCountInString(message) <= 15:
 			logDropped(ctx, "reminder", desk.store.DropProposed(ctx, userID, session))
 			metrics.Reminders.WithLabelValues("declined").Inc()
 			return "Добре, няма да го записвам."

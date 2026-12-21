@@ -7,6 +7,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/prompts"
+	"go-monolith/internal/webfetch"
 )
 
 // promptClock is the clock of the system prompt (a test sets it).
@@ -195,7 +196,7 @@ func toolDefinitions() []openai.Tool {
 						"url": map[string]interface{}{
 							"type": "string",
 							// The limit is the one the code checks (P139: it said 8192 while the code stopped at 2048).
-							"description": fmt.Sprintf("The URL to fetch. Must be at most %d characters and an HTTP or HTTPS URL with a host.", maxWebURLChars),
+							"description": fmt.Sprintf("The URL to fetch. Must be at most %d characters and an HTTP or HTTPS URL with a host.", webfetch.MaxURLChars),
 						},
 					},
 					"required": []string{"url"},

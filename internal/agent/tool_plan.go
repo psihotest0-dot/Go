@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/api"
 	"go-monolith/internal/taskplan"
 	"go-monolith/metrics"
@@ -336,7 +337,7 @@ func planEvidence(tool string, args map[string]interface{}, res interface{}, siz
 		return fmt.Sprintf("web_search %q -> %s", arg("query"), kb()), size >= minWebResultBytes
 	case "web_fetch":
 		size = webResultBytes(res, size)
-		gist := fmt.Sprintf("web_fetch %s -> %s", shortURL(arg("url")), kb())
+		gist := fmt.Sprintf("web_fetch %s -> %s", asks.ShortURL(arg("url")), kb())
 		if size < shortPageBytes {
 			gist += " (short: a summary?)"
 		}

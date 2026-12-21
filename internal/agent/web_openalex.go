@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/scholar"
+	"go-monolith/internal/webfetch"
 )
 
 // The works of a reference are looked up in OpenAlex before the general search (Р3, 2026-11-28; the
@@ -85,8 +87,8 @@ func scholarPDFs(works []scholar.Work, ref reference) scholarFind {
 		}
 		f.Open = f.Open || w.Open || len(w.PDFs) > 0
 		for _, l := range w.PDFs {
-			if ok := scholarLink(l); ok != "" && !seen[urlKey(ok)] && len(f.PDFs) < maxScholarPDFs {
-				seen[urlKey(ok)] = true
+			if ok := scholarLink(l); ok != "" && !seen[asks.URLKey(ok)] && len(f.PDFs) < maxScholarPDFs {
+				seen[asks.URLKey(ok)] = true
 				f.PDFs = append(f.PDFs, ok)
 			}
 		}
@@ -97,7 +99,7 @@ func scholarPDFs(works []scholar.Work, ref reference) scholarFind {
 // scholarLink is a PDF address of the catalogue as it is taken: "" for one that cannot be fetched or
 // is no direct PDF (a DOI, which leads to the publisher's page).
 func scholarLink(link string) string {
-	if _, err := validateFetchURL(link); err != nil {
+	if _, err := webfetch.ValidateURL(link); err != nil {
 		return ""
 	}
 	u, err := url.Parse(link)

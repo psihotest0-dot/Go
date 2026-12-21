@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/taskrun"
 	"go-monolith/internal/textutil"
@@ -65,18 +66,18 @@ const (
 // "от интернет имах предвид, започни" after "направи справочник за OCR проект" is one too.
 func asksForResearch(message, previous string) bool {
 	m := strings.TrimSpace(withoutClosingNote(message))
-	if m == "" || urlPattern.MatchString(m) || utf8.RuneCountInString(m) > maxKnowledgeQuestionRunes || researchLibrary.MatchString(m) {
+	if m == "" || asks.URLPattern.MatchString(m) || utf8.RuneCountInString(m) > asks.MaxQuestionRunes || researchLibrary.MatchString(m) {
 		return false
 	}
-	if !webAskPlace.MatchString(m) {
+	if !asks.WebPlace.MatchString(m) {
 		return false
 	}
 	if researchProduct.MatchString(m) && researchVerb.MatchString(m) {
 		return true
 	}
 	p := strings.TrimSpace(withoutClosingNote(previous))
-	return utf8.RuneCountInString(m) <= maxResearchFollowUpRunes && p != "" && !urlPattern.MatchString(p) &&
-		utf8.RuneCountInString(p) <= maxKnowledgeQuestionRunes && !researchLibrary.MatchString(p) &&
+	return utf8.RuneCountInString(m) <= maxResearchFollowUpRunes && p != "" && !asks.URLPattern.MatchString(p) &&
+		utf8.RuneCountInString(p) <= asks.MaxQuestionRunes && !researchLibrary.MatchString(p) &&
 		researchProduct.MatchString(p) && researchVerb.MatchString(p)
 }
 
@@ -125,7 +126,7 @@ func researchSchema() json.RawMessage {
 func (o *Orchestrator) readResearch(ctx context.Context, message string, earlier []string) (researchFields, error) {
 	messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: researchReadPrompt}}
 	for _, e := range earlier {
-		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: textutil.Fit(withoutClosingNote(e), maxKnowledgeQuestionRunes)})
+		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: textutil.Fit(withoutClosingNote(e), asks.MaxQuestionRunes)})
 	}
 	messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: withoutClosingNote(message)})
 	reqCtx, cancel := context.WithTimeout(ctx, researchReadTimeout)
@@ -217,7 +218,7 @@ func researchPages(hits []webHit) []webHit {
 		if len(out) == taskrun.MaxResearchPages {
 			break
 		}
-		if _, err := validateFetchURL(h.Link); err != nil {
+		if _, err := webfetch.ValidateURL(h.Link); err != nil {
 			continue
 		}
 		u, err := url.Parse(h.Link)
@@ -322,7 +323,7 @@ func hitName(h webHit) string {
 	if h.Title != "" {
 		return textutil.Fit(h.Title, 90)
 	}
-	return hostOf(h.Link)
+	return asks.HostOf(h.Link)
 }
 
 // researchGoal is the goal of a research, the way the report and the status answer name it.
@@ -338,7 +339,7 @@ func researchProposalText(f researchFields, pages []webHit) string {
 	for _, h := range pages {
 		site := h.Site
 		if site == "" {
-			site = hostOf(h.Link)
+			site = asks.HostOf(h.Link)
 		}
 		b.WriteString("• " + hitName(h) + " — " + site + "\n")
 	}
@@ -354,7 +355,7 @@ func (r *DefaultToolRegistry) ReadPage(ctx context.Context, link string) (string
 	if r.pages == nil {
 		return "", "", errors.New("четенето на страници е изключено")
 	}
-	if _, err := validateFetchURL(link); err != nil {
+	if _, err := webfetch.ValidateURL(link); err != nil {
 		return "", "", errors.New(linkReasonWords(string(webfetch.ReasonNotPublic)))
 	}
 	title, text, _, err := r.pages.FetchText(ctx, link)
@@ -367,7 +368,7 @@ func (r *DefaultToolRegistry) ReadPage(ctx context.Context, link string) (string
 	if title, text, _, _, ok := r.archivedPage(ctx, researchPageTool, link, reason); ok {
 		return title, text, nil
 	}
-	slog.InfoContext(ctx, "a page of a research could not be read", "host", hostOf(link), "reason", reason)
+	slog.InfoContext(ctx, "a page of a research could not be read", "host", asks.HostOf(link), "reason", reason)
 	if reason == "empty" {
 		return "", "", errors.New("страницата няма текст, който да се прочете (може да е направена с JavaScript)")
 	}

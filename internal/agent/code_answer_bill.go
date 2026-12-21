@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/bills"
 	"go-monolith/metrics"
 )
@@ -52,9 +53,9 @@ func (o *Orchestrator) billAnswer(ctx context.Context, userID uuid.UUID, session
 	}
 	if proposed != nil {
 		switch {
-		case isYes(message):
+		case asks.IsYes(message):
 			return o.bills.Keep(ctx, userID, session, *proposed)
-		case isNo(message):
+		case asks.IsNo(message):
 			o.dropBill(ctx, userID, session)
 			metrics.Bills.WithLabelValues("declined").Inc()
 			return "Добре, не записвам сметката."
@@ -79,9 +80,9 @@ func (o *Orchestrator) billAnswer(ctx context.Context, userID uuid.UUID, session
 	}
 	if standing != nil {
 		switch {
-		case isYes(message):
+		case asks.IsYes(message):
 			return o.bills.KeepStanding(ctx, userID, session, *standing)
-		case isNo(message):
+		case asks.IsNo(message):
 			_ = o.bills.DropStanding(ctx, userID, session)
 			metrics.Bills.WithLabelValues("standing_declined").Inc()
 			return "Добре, не записвам постоянната сметка."
@@ -135,7 +136,7 @@ const noiseMaxRunes = 3
 // isNoise tells whether a message is a word too short to be about anything.
 func isNoise(message string) bool {
 	m := strings.TrimSpace(message)
-	return m != "" && utf8.RuneCountInString(m) <= noiseMaxRunes && !isYes(m) && !isNo(m)
+	return m != "" && utf8.RuneCountInString(m) <= noiseMaxRunes && !asks.IsYes(m) && !asks.IsNo(m)
 }
 
 // incompleteStandingRequest is the person's request the code last answered as incomplete

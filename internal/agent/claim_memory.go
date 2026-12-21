@@ -8,6 +8,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/metrics"
 )
@@ -44,7 +45,7 @@ func unbackedMemoryClaim(answer, message string, executed []openai.ToolCall) boo
 	if calledTool(executed, createMemoryTool) || memoryQuestion.MatchString(message) {
 		return false
 	}
-	return claims.ToRemember(answer) || len(executed) == 0 && !claims.MentionsFile(message) && !asksToWrite(message) && claims.Noted(answer)
+	return claims.ToRemember(answer) || len(executed) == 0 && !claims.MentionsFile(message) && !asks.ToWrite(message) && claims.Noted(answer)
 }
 
 // createMemoryTool is the name of the tool that saves a memory.

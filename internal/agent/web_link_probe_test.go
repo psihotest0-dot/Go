@@ -23,32 +23,6 @@ import (
 	"go-monolith/internal/webfetch"
 )
 
-func TestAsksAboutLinks(t *testing.T) {
-	for _, m := range []string{
-		// The Flet chat of 2026-11-20, word for word.
-		"пробвай да достигнеш до тях първо чрез търсене и след това извличане ,може първо за всеки линк да ми обясниш дали е цяла книга или статия и колко място ще заеме",
-		"какво са тези линкове?",
-		"за всеки линк ми кажи какво е и колко е голям",
-		"колко страници са тези източници",
-		"what are these links and how big are they?",
-	} {
-		assert.True(t, asksAboutLinks(m), m)
-	}
-	for _, m := range []string{
-		"добави ги в библиотеката",
-		"за всеки линк създай файл с информация",
-		"добави в библиотеката линковете, които са PDF",            // a task with the words of the question
-		"за всеки линк направи файл с ключовите факти на статията", // the same
-		"запиши тези линкове",
-		"колко е часът?",                                                      // no link
-		"какво е стоицизмът според книгите",                                   // no link
-		"ето източниците: https://a.example/paper.pdf https://b.example/book", // the words of a link ask nothing
-		"",
-	} {
-		assert.False(t, asksAboutLinks(m), m)
-	}
-}
-
 func TestTheLinksAreTheOnesOfTheNewestMessageThatHasAny(t *testing.T) {
 	history := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: "старо: https://old.example/a.pdf"},

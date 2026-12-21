@@ -11,15 +11,14 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/db"
 	"go-monolith/internal/ingest"
 	"go-monolith/internal/textutil"
@@ -43,30 +42,8 @@ const (
 	probeOneDeadline = 75 * time.Second
 )
 
-var (
-	// linkNoun: the links, addresses or sources of the conversation.
-	linkNoun = regexp.MustCompile(`(?i)(?:^|\P{L})(?:линк\p{L}*|адрес\p{L}*|източни[кц]\p{L}*|url\p{L}*|links?|urls?|sources?)(?:\P{L}|$)`)
-	// linkKindWords: what a link is (a book, an article, a PDF) and how big it is.
-	linkKindWords = regexp.MustCompile(`(?i)(?:какво\s+(?:е|са|представлява\p{L}*)|дали\s+(?:е|са)|книга|статия|статии|pdf|` +
-		`колко\s+(?:място|голям\p{L}*|е\s+голям\p{L}*|са\s+голям\p{L}*|страници|mb|мб|мегабайт\p{L}*)|размер\p{L}*|обем\p{L}*|` +
-		`what\s+(?:is|are)|how\s+(?:big|large|long)|\bsize\b|how\s+many\s+pages)`)
-	// linkWorkWords: a request to add the links or make files of them is a task, not this question.
-	linkWorkWords = regexp.MustCompile(`(?i)(?:добав|запиш|запаз|създа|направ\p{L}*\s+(?:\p{L}+\s+){0,3}?файл|файл|\badd\b|\bsave\b|\bcreate\b|\bmake\b|download|свал)`)
-)
-
-// asksAboutLinks tells whether a message asks what the links are and how big: "за всеки линк ми
-// кажи дали е книга или статия и колко място ще заеме", "какво са тези линкове?". The words of the
-// links themselves do not count: "ето източниците: https://a.org/paper.pdf" asks nothing.
-func asksAboutLinks(message string) bool {
-	message = strings.TrimSpace(urlPattern.ReplaceAllString(withoutClosingNote(message), " "))
-	if message == "" || utf8.RuneCountInString(message) > maxMultiStepRunes {
-		return false
-	}
-	return linkNoun.MatchString(message) && linkKindWords.MatchString(message) && !linkWorkWords.MatchString(message)
-}
-
 // lastUserLinks are the links of the newest message of the person that has any, in their order,
-// once each (by urlKey), at most maxProbeLinks; and whether there were more.
+// once each (by asks.URLKey), at most maxProbeLinks; and whether there were more.
 func lastUserLinks(history []openai.ChatCompletionMessage) ([]string, bool) {
 	for i := len(history) - 1; i >= 0; i-- {
 		if history[i].Role != openai.ChatMessageRoleUser {
@@ -75,8 +52,8 @@ func lastUserLinks(history []openai.ChatCompletionMessage) ([]string, bool) {
 		var links []string
 		seen := map[string]bool{}
 		more := false
-		for _, u := range extractURLs(history[i].Content) {
-			k := urlKey(u)
+		for _, u := range asks.URLs(history[i].Content) {
+			k := asks.URLKey(u)
 			if k == "" || seen[k] {
 				continue
 			}
@@ -170,7 +147,7 @@ func (r *DefaultToolRegistry) probeOne(ctx context.Context, userID uuid.UUID, p 
 		copied, because := r.archivedDocument(ctx, p.Link, err)
 		if copied == nil {
 			p.Reason = probeReason(ctx, err)
-			slog.InfoContext(ctx, "link check: nothing", "host", hostOf(p.Link), "reason", p.Reason)
+			slog.InfoContext(ctx, "link check: nothing", "host", asks.HostOf(p.Link), "reason", p.Reason)
 			return
 		}
 		doc, p.Archived, p.Because = copied, copied.Archived, because
@@ -192,7 +169,7 @@ func (r *DefaultToolRegistry) probeOne(ctx context.Context, userID uuid.UUID, p 
 	}
 	if err != nil {
 		p.Reason = probeReason(ctx, err)
-		slog.InfoContext(ctx, "link check: not read to its end", "host", hostOf(p.Link), "reason", p.Reason)
+		slog.InfoContext(ctx, "link check: not read to its end", "host", asks.HostOf(p.Link), "reason", p.Reason)
 		return
 	}
 	if r.db != nil {
@@ -201,7 +178,7 @@ func (r *DefaultToolRegistry) probeOne(ctx context.Context, userID uuid.UUID, p 
 			p.InLibrary, p.InLibraryID = file.FileName, file.ID
 		}
 	}
-	slog.InfoContext(ctx, "link check: done", "host", hostOf(p.Link), "kind", p.Kind, "bytes", p.Bytes, "pages", p.Pages)
+	slog.InfoContext(ctx, "link check: done", "host", asks.HostOf(p.Link), "kind", p.Kind, "bytes", p.Bytes, "pages", p.Pages)
 }
 
 // probePDFExtractor is the one extractor of the link check, made at its first PDF: a new one for
@@ -286,7 +263,7 @@ const noLinksText = "Не виждам линкове, написани в то�
 // linkProbeAnswer is the answer of the code to "какво са тези линкове и колко са големи?", "" when
 // the model is to answer.
 func (o *Orchestrator) linkProbeAnswer(ctx context.Context, userID uuid.UUID, message string, history []openai.ChatCompletionMessage) string {
-	if !asksAboutLinks(message) {
+	if !asks.AboutLinks(message) {
 		return ""
 	}
 	prober, ok := o.tools.(linkProber)
@@ -310,9 +287,9 @@ func linkProbeText(probes []linkProbe, more bool, maxBytes int64) string {
 	for i, p := range probes {
 		name := p.Title
 		if name == "" {
-			name = hostOf(p.Link)
+			name = asks.HostOf(p.Link)
 		}
-		fmt.Fprintf(&b, "\n%d. %s — %s\n   %s\n", i+1, textutil.Fit(name, 90), probeLine(p, maxBytes), shortURL(p.Link))
+		fmt.Fprintf(&b, "\n%d. %s — %s\n   %s\n", i+1, textutil.Fit(name, 90), probeLine(p, maxBytes), asks.ShortURL(p.Link))
 		switch {
 		case p.Reason != "":
 		case p.InLibrary != "":

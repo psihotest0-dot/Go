@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/db"
 	"go-monolith/internal/webfetch"
 )
@@ -21,7 +22,7 @@ import (
 
 // librarySource is the document of the library taken from the link, if there is one.
 func (r *DefaultToolRegistry) librarySource(ctx context.Context, userID uuid.UUID, link string) (db.IngestedFile, bool) {
-	key := urlKey(link)
+	key := asks.URLKey(link)
 	if r.db == nil || key == "" {
 		return db.IngestedFile{}, false
 	}
@@ -39,7 +40,7 @@ func (r *DefaultToolRegistry) librarySource(ctx context.Context, userID uuid.UUI
 
 // rememberSource keeps the link a document was taken from (the first link of a document stays).
 func (r *DefaultToolRegistry) rememberSource(ctx context.Context, userID, fileID uuid.UUID, link string) {
-	key := urlKey(link)
+	key := asks.URLKey(link)
 	if r.db == nil || key == "" || fileID == uuid.Nil {
 		return
 	}

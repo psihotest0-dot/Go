@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/agent/asks"
 )
 
 // searchDocumentsTool names the tool that searches the passages of the library.
@@ -15,8 +17,6 @@ const searchDocumentsTool = "search_documents"
 const (
 	// minKnowledgeQuestionWords: "Какво е любов?" is a question, "какво?" is not.
 	minKnowledgeQuestionWords = 3
-	// maxKnowledgeQuestionRunes: a long message is a story or a task.
-	maxKnowledgeQuestionRunes = 300
 )
 
 var (
@@ -117,7 +117,7 @@ var (
 // caught.
 func asksForPassage(message string) bool {
 	message = strings.TrimSpace(message)
-	if utf8.RuneCountInString(message) > maxKnowledgeQuestionRunes || len(strings.Fields(message)) < 2 {
+	if utf8.RuneCountInString(message) > asks.MaxQuestionRunes || len(strings.Fields(message)) < 2 {
 		return false
 	}
 	if quoteRequest.MatchString(message) {
@@ -139,7 +139,7 @@ func asksForPassage(message string) bool {
 // from them only if they do.
 func asksForKnowledge(message string) bool {
 	message = strings.TrimSpace(message)
-	if utf8.RuneCountInString(message) > maxKnowledgeQuestionRunes || len(strings.Fields(message)) < minKnowledgeQuestionWords {
+	if utf8.RuneCountInString(message) > asks.MaxQuestionRunes || len(strings.Fields(message)) < minKnowledgeQuestionWords {
 		return false
 	}
 	if shouldSkipRetrieval(message) {
@@ -155,7 +155,7 @@ func asksForKnowledge(message string) bool {
 // обучението си". The same exclusions as asksForKnowledge: not about the two who talk, not news.
 func asksForInformation(message string) bool {
 	message = strings.TrimSpace(message)
-	if utf8.RuneCountInString(message) > maxKnowledgeQuestionRunes || len(strings.Fields(message)) < minKnowledgeQuestionWords {
+	if utf8.RuneCountInString(message) > asks.MaxQuestionRunes || len(strings.Fields(message)) < minKnowledgeQuestionWords {
 		return false
 	}
 	if shouldSkipRetrieval(message) || conversationalWords.MatchString(message) || currentAffairs.MatchString(message) {
@@ -170,7 +170,7 @@ func asksForInformation(message string) bool {
 // the books are searched. Without a subject it is a question about the library (asksAboutLibrary).
 func asksForDataOn(message string) bool {
 	message = strings.TrimSpace(message)
-	if utf8.RuneCountInString(message) > maxKnowledgeQuestionRunes || len(strings.Fields(message)) < minKnowledgeQuestionWords {
+	if utf8.RuneCountInString(message) > asks.MaxQuestionRunes || len(strings.Fields(message)) < minKnowledgeQuestionWords {
 		return false
 	}
 	if shouldSkipRetrieval(message) || conversationalWords.MatchString(message) || currentAffairs.MatchString(message) {
@@ -186,7 +186,7 @@ func asksForDataOn(message string) bool {
 // passage of one both search.
 func forcedFirstTool(tools []openai.Tool, message string) string {
 	switch {
-	case asksForManySteps(message) && onlyTool(tools, planStubTool) != nil:
+	case asks.ForManySteps(message) && onlyTool(tools, planStubTool) != nil:
 		return planStubTool
 	// "Запомни, че …": the memory is saved, not only promised (remember_force.go).
 	case asksToRemember(message) && onlyTool(tools, "create_memory") != nil:

@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/jobs"
 	"go-monolith/internal/retrieval"
 	"go-monolith/metrics"
@@ -93,7 +94,7 @@ func (o *Orchestrator) WithDistillationStatus(read distillationReader) *Orchestr
 func asksForDistillation(message string, history []openai.ChatCompletionMessage) bool {
 	message = strings.TrimSpace(message)
 	n := utf8.RuneCountInString(message)
-	if n == 0 || n > distillationMaxRunes || asksToWrite(message) {
+	if n == 0 || n > distillationMaxRunes || asks.ToWrite(message) {
 		return false
 	}
 	if distillWord.MatchString(message) {

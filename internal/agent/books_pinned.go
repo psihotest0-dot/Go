@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
 	"go-monolith/metrics"
@@ -237,8 +238,8 @@ func pinNameAfter(message string, history []openai.ChatCompletionMessage) (name 
 	latin := latinLetter.MatchString(message)
 	switch {
 	case message == "" || utf8.RuneCountInString(message) > maxPinNameRunes,
-		pinChoiceNumber.MatchString(message), adaptiveFullRegex.MatchString(message),
-		isNo(message), isStop(message), isYes(message) && !latin: // "Go Programming" begins with a yes
+		pinChoiceNumber.MatchString(message), asks.OnlyCourtesy.MatchString(message),
+		asks.IsNo(message), asks.IsStop(message), asks.IsYes(message) && !latin: // "Go Programming" begins with a yes
 		return "", false
 	}
 	name, bare, isRequest := pinNameOf(message)
@@ -256,10 +257,10 @@ func pinNameAfter(message string, history []openai.ChatCompletionMessage) (name 
 	return name, sure
 }
 
-// startsWithQuestionWord tells whether the first word of the message is one of questionWords.
+// startsWithQuestionWord tells whether the first word of the message is one of asks.QuestionWords.
 func startsWithQuestionWord(message string) bool {
 	fields := strings.Fields(strings.ToLower(message))
-	return len(fields) > 0 && slices.Contains(questionWords, strings.Trim(fields[0], ",.!?"))
+	return len(fields) > 0 && slices.Contains(asks.QuestionWords, strings.Trim(fields[0], ",.!?"))
 }
 
 // pinChoiceOf is the whole name of the book a number picks from the list of the answer before
@@ -410,8 +411,8 @@ func pinnedBookTurn(turn *turnState, tools []openai.Tool, message string) bool {
 	if _, ok := turn.pinnedBook(); !ok || onlyTool(tools, searchDocumentsTool) == nil {
 		return false
 	}
-	if shouldSkipRetrieval(message) || isYes(message) || isNo(message) || isStop(message) ||
-		pinnedSmallTalk.MatchString(message) || asksToWrite(message) || turn.answerPlan() != nil {
+	if shouldSkipRetrieval(message) || asks.IsYes(message) || asks.IsNo(message) || asks.IsStop(message) ||
+		pinnedSmallTalk.MatchString(message) || asks.ToWrite(message) || turn.answerPlan() != nil {
 		return false
 	}
 	return true

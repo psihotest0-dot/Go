@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/db"
 	"go-monolith/internal/future"
 )
@@ -286,10 +287,10 @@ func futureRemoveQuestion(answer string) (what, when string, ok bool) {
 // event is found again as the question was asked, and only the one shown goes.
 func (o *Orchestrator) futureRemoveChosen(ctx context.Context, userID uuid.UUID, sessionID, message string, question *db.Message, what, when string) string {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	if isNo(message) {
+	if asks.IsNo(message) {
 		return "Добре, остава — ще те питам как е минало „" + what + "“."
 	}
-	if !isYes(message) && !removeAskWords.MatchString(message) {
+	if !asks.IsYes(message) && !removeAskWords.MatchString(message) {
 		return ""
 	}
 	removed := false

@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
@@ -110,7 +111,7 @@ var (
 // talk, not about the news.
 func explainSubject(message string) string {
 	message = strings.TrimSpace(message)
-	if utf8.RuneCountInString(message) > maxKnowledgeQuestionRunes || len(strings.Fields(message)) < minKnowledgeQuestionWords {
+	if utf8.RuneCountInString(message) > asks.MaxQuestionRunes || len(strings.Fields(message)) < minKnowledgeQuestionWords {
 		return ""
 	}
 	if shouldSkipRetrieval(message) || conversationalWords.MatchString(message) || currentAffairs.MatchString(message) {
@@ -222,7 +223,7 @@ func explainRecipe(bulgarian bool, picked []retrieval.SearchResult) string {
 	for _, r := range picked {
 		if !seen[r.FileName] {
 			seen[r.FileName] = true
-			titles = append(titles, `"`+bookTitle(r.FileName)+`"`)
+			titles = append(titles, `"`+textutil.BookTitle(r.FileName)+`"`)
 		}
 	}
 	use := "Use at least two of these books, and for each thing you take say which book it is from, by its title. "
@@ -232,30 +233,6 @@ func explainRecipe(bulgarian bool, picked []retrieval.SearchResult) string {
 	return "These passages come from " + strconv.Itoa(len(titles)) + " books of the user: " + strings.Join(titles, ", ") + ". " +
 		"Explain the subject simply to the person, who said they do not understand it, in " + language +
 		": what it is, how it works, and one short example. " + use + "Take the facts only from the passages."
-}
-
-var (
-	// titleJunk: what a file name has that is not the title of the book - the extension, the
-	// name of a site before it ("site.xx_…") or after it ("… - site.xx"), the number a site gave it
-	// ("…-1234-b"), a year in brackets. The same titles as the rule with the names of the two sites
-	// of the owner's books, on all 130 files of his library (2026-11-23).
-	titleJunk  = regexp.MustCompile(`(?i)(\.(pdf|epub|docx?|txt|md|fb2|mobi)$|^(?-i:[a-z0-9-]+\.[a-z]{2,4})_|\s+-\s+(?-i:[a-z0-9-]+\.[a-z]{2,4})$|[-_\s]+\d{3,6}-b$|\s*\(\d{4}\))`)
-	titleSpace = regexp.MustCompile(`[_\s]+`)
-)
-
-// bookTitle is a file name as one would call the book ("books.site_some-book-about-go.pdf"
-// -> "some book about go", "Заглавие - Автор - books.me.pdf" -> "Заглавие - Автор").
-func bookTitle(file string) string {
-	// Twice: "...-1371-b.pdf" loses the extension first and the number of the site then.
-	t := titleJunk.ReplaceAllString(titleJunk.ReplaceAllString(file, ""), "")
-	if !strings.Contains(t, " ") {
-		t = strings.ReplaceAll(t, "-", " ")
-	}
-	t = strings.TrimSpace(titleSpace.ReplaceAllString(t, " "))
-	if t == "" {
-		return file
-	}
-	return textutil.Fit(t, 90)
 }
 
 // pickDossier is the dossier of the merged results of its searches (the best score first): at

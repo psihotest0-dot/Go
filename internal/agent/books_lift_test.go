@@ -20,6 +20,7 @@ import (
 	"go-monolith/internal/bookmap"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/retrieval"
+	"go-monolith/internal/textutil"
 )
 
 func liftResult(file, text string) retrieval.SearchResult {
@@ -98,7 +99,7 @@ func TestBooksLiftTextHidesTheBooksTitles(t *testing.T) {
 	assert.NotContains(t, text, booksLiftHealthNote)
 	assert.Contains(t, text, "\n[1] Dreams are the royal road to the unconscious.")
 	assert.NotContains(t, text, "Freud")
-	assert.NotContains(t, text, bookTitle("Freud_-_Dreams.pdf"))
+	assert.NotContains(t, text, textutil.BookTitle("Freud_-_Dreams.pdf"))
 	assert.Contains(t, booksLiftNote, "do not mention a book, a title or an author")
 	assert.NotContains(t, text, api.OCRMarker)
 	assert.Contains(t, booksLiftText(passages, true), "\n"+booksLiftHealthNote+"\n[1]", "health: no diagnosis of her own")

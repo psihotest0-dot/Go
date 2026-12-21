@@ -12,42 +12,6 @@ import (
 	"go-monolith/internal/llm"
 )
 
-func TestAsksToRemoveAFile(t *testing.T) {
-	asks := []string{
-		// the real chat of 2026-11-14, where the answer was "изтрих файла"
-		"не всичко е наред,опитай да изтриеш файла ,не се притеснявай това е тест",
-		"Изтрий mood_log.txt",
-		"изтрий бележката",
-		"Махни файла със списъка",
-		"Премахни папката с бележките",
-		"Преименувай бележки.md на идеи.md",
-		"Премести файла в друга папка",
-		"Delete the file notes.txt",
-		"please remove my notes",
-		"rename plan.md",
-	}
-	for _, m := range asks {
-		assert.True(t, asksToRemoveFile(m), m)
-	}
-
-	doesNotAsk := []string{
-		"",
-		"Запиши ми това във файл",
-		"Прочети notes.txt",
-		"Какво има в папката ти?",
-		"Изтрий спомена за кучето",       // a memory, not a file
-		"махни ми тази мисъл от главата", // a figure of speech
-		"Не го изтривай!",                // no file
-		"Добави сирене в list.txt",
-		"Колко файла имаш?",
-	}
-	for _, m := range doesNotAsk {
-		assert.False(t, asksToRemoveFile(m), m)
-	}
-
-	assert.False(t, asksToRemoveFile("изтрий файла "+strings.Repeat("и още много думи ", 40)), "a long message is a story or a task")
-}
-
 func TestTheNoteIsOnTheRequestToTheModelAndNowhereElse(t *testing.T) {
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{textChunk("Нямам инструмент за изтриване.")},
@@ -252,25 +216,6 @@ func TestARetryForANewFileOffersWriteFile(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, mock.Requests, 2)
 	assert.ElementsMatch(t, []string{listFilesTool, readFileTool, writeFileTool, appendFileTool}, toolNames(mock.Requests[1].Tools))
-}
-
-func TestAsksToAppend(t *testing.T) {
-	for message, want := range map[string]bool{
-		"допиши във същия файл":                           true,
-		"добави във същият файл - може да съм депресиран": true,
-		"Добавете ред в mood_log.txt":                     true,
-		"прибави още една идея":                           true,
-		"append a line to notes.txt":                      true,
-		"add this to the file":                            true,
-		"създай файл ideas.txt и добави първата идея":     false,
-		"запиши в нов файл plan.txt":                      false,
-		"create a file and add a line":                    false,
-		"запиши това във файл":                            false,
-		"address the letter":                              false,
-		"какво има във файла":                             false,
-	} {
-		assert.Equal(t, want, asksToAppend(message), message)
-	}
 }
 
 func TestARetryThatStillWritesNothingIsCorrected(t *testing.T) {

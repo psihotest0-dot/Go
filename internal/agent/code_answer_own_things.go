@@ -149,7 +149,7 @@ func libraryOverviewText(files []db.IngestedFile) string {
 		if i == libraryOverviewNewest {
 			break
 		}
-		line := fmt.Sprintf("%d. %s", i+1, textutil.Fit(bookTitle(f.FileName), maxListedNameRunes))
+		line := fmt.Sprintf("%d. %s", i+1, textutil.Fit(textutil.BookTitle(f.FileName), maxListedNameRunes))
 		if f.CreatedAt.Valid {
 			line += " (" + f.CreatedAt.Time.Format("02.01.2006") + ")"
 		}

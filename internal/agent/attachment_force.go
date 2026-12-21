@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"go-monolith/internal/agent/asks"
 )
 
 // A message about an attached file that is not shown in the prompt reads it first, and a question
@@ -33,7 +35,7 @@ var (
 // of one of the files. A request to write a file is not one: the file tools answer it.
 func asksAboutAttachment(message string, names []string) bool {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	if message == "" || utf8.RuneCountInString(message) > attachmentAskMaxRunes || asksToWrite(message) {
+	if message == "" || utf8.RuneCountInString(message) > attachmentAskMaxRunes || asks.ToWrite(message) {
 		return false
 	}
 	if attachmentWords.MatchString(message) {
@@ -55,13 +57,13 @@ func asksAboutAttachment(message string, names []string) bool {
 // books on programming. "Добави в библиотеката" is no question to the books (libraryAddVerb).
 func asksByTheBooks(message string) bool {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	return utf8.RuneCountInString(message) <= maxKnowledgeQuestionRunes && byTheBooksWords.MatchString(message) && !libraryAddVerb.MatchString(message)
+	return utf8.RuneCountInString(message) <= asks.MaxQuestionRunes && byTheBooksWords.MatchString(message) && !libraryAddVerb.MatchString(message)
 }
 
 // asksForNews tells whether a message asks for the news, which only a search knows.
 func asksForNews(message string) bool {
 	message = strings.TrimSpace(message)
-	return utf8.RuneCountInString(message) <= maxKnowledgeQuestionRunes && newsWords.MatchString(message)
+	return utf8.RuneCountInString(message) <= asks.MaxQuestionRunes && newsWords.MatchString(message)
 }
 
 // setHiddenAttachments records the attached files of the turn that the prompt does not show in full,
@@ -91,7 +93,7 @@ func (t *turnState) cameAfterUpload() bool {
 // message is a new request, and a request to write a file goes to the file tools.
 func asksRightAfterUpload(message string) bool {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	return message != "" && utf8.RuneCountInString(message) <= attachmentAskMaxRunes && !asksToWrite(message)
+	return message != "" && utf8.RuneCountInString(message) <= attachmentAskMaxRunes && !asks.ToWrite(message)
 }
 
 // hiddenAttachmentNames are the attached files of the turn that the prompt does not show in full.

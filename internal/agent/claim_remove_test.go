@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/llm"
 )
@@ -22,7 +23,7 @@ func TestTheWordsThatAskToRemoveIt(t *testing.T) {
 	}
 	// The note does not make the message one about a file.
 	noted := "махни го\n\n" + removeNothingNote
-	assert.False(t, asksToRemoveFile(noted))
+	assert.False(t, asks.ToRemoveFile(noted))
 	assert.False(t, claims.MentionsFile(noted))
 	assert.Equal(t, "махни го", withoutClosingNote(noted))
 }

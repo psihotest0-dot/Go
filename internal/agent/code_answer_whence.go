@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/textutil"
 )
 
 // "Откъде знаеш?" after an answer (P122). The model answered it from its own words: on 2026-11-15
@@ -47,7 +48,7 @@ var (
 	whenceNoWebLine  = regexp.MustCompile(`^web_search "(.*)": nothing found$`)
 	whencePageLine   = regexp.MustCompile(`^web_fetch (\S+): page read`)
 	whenceMemoryLine = regexp.MustCompile(`^search_memories "(.*)": (\d+) memories$`)
-	whenceFileLine   = regexp.MustCompile(`^(?:` + readFileTool + `|` + readAttachmentTool + `) "(.*)": read$`)
+	whenceFileLine   = regexp.MustCompile(`^(?:read_file|read_attachment) "(.*)": read$`)
 )
 
 // whenceMaxBooks bounds the books an answer names.
@@ -203,7 +204,7 @@ func (o *Orchestrator) whenceSources(ctx context.Context, userID uuid.UUID, last
 			rest = append(rest, id)
 			continue
 		}
-		name := bookTitle(c.FileName)
+		name := textutil.BookTitle(c.FileName)
 		if c.ChunkType == "concept_summary" {
 			if !seenSummary[name] && len(summaryBooks) < whenceMaxBooks {
 				seenSummary[name] = true

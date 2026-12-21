@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/taskrun"
 	"go-monolith/internal/textutil"
@@ -56,8 +57,8 @@ var (
 // asksToFindSources tells whether a message asks to look for the sources of a list: "опитай от раздел
 // 11 да потърсиш в интернет дали някой от източниците може да се извлече".
 func asksToFindSources(message string) bool {
-	m := strings.TrimSpace(urlPattern.ReplaceAllString(withoutClosingNote(message), " "))
-	if m == "" || utf8.RuneCountInString(m) > maxKnowledgeQuestionRunes {
+	m := strings.TrimSpace(asks.URLPattern.ReplaceAllString(withoutClosingNote(message), " "))
+	if m == "" || utf8.RuneCountInString(m) > asks.MaxQuestionRunes {
 		return false
 	}
 	return sourcesNounPlural.MatchString(m) && sourcesFindVerb.MatchString(m)
@@ -152,11 +153,11 @@ func parseEntry(item string) (reference, bool) {
 	var ref reference
 	if m := markdownLink.FindStringSubmatchIndex(item); m != nil {
 		ref.Title = strings.TrimSpace(item[m[2]:m[3]])
-		ref.Link = trimURLEnd(item[m[4]:m[5]])
+		ref.Link = asks.TrimURLEnd(item[m[4]:m[5]])
 		item = item[:m[0]] + ref.Title + item[m[1]:]
-	} else if links := extractURLs(item); len(links) > 0 {
+	} else if links := asks.URLs(item); len(links) > 0 {
 		ref.Link = links[0]
-		item = strings.TrimSpace(urlPattern.ReplaceAllString(item, " "))
+		item = strings.TrimSpace(asks.URLPattern.ReplaceAllString(item, " "))
 	}
 	if ref.Title == "" {
 		if m := quotedTitle.FindStringSubmatch(item); m != nil {
@@ -273,7 +274,7 @@ func closedHost(host string) bool {
 // fullTextLink is the address of a full text a result points to, "" when it points to none: a PDF,
 // or a preprint of arXiv (whose page of the abstract becomes the address of its PDF).
 func fullTextLink(link string) string {
-	if _, err := validateFetchURL(link); err != nil {
+	if _, err := webfetch.ValidateURL(link); err != nil {
 		return ""
 	}
 	u, err := url.Parse(link)
@@ -341,10 +342,10 @@ func matchesReference(h webHit, ref reference) bool {
 
 // pickFullText is the first result that is a full text of the reference and not its own link, "".
 func pickFullText(hits []webHit, ref reference) string {
-	own := urlKey(ref.Link)
+	own := asks.URLKey(ref.Link)
 	for _, h := range hits {
 		link := fullTextLink(h.Link)
-		if link == "" || (own != "" && urlKey(link) == own) || !matchesReference(h, ref) {
+		if link == "" || (own != "" && asks.URLKey(link) == own) || !matchesReference(h, ref) {
 			continue
 		}
 		return link
@@ -672,7 +673,7 @@ func sourcesProposalText(kind string, named bool, where string, finds []sourceFi
 			if f.Probe != nil {
 				why = "линкът ти: " + probeLine(*f.Probe, webfetch.DefaultMaxBytes)
 			}
-			found = append(found, "• "+name+" ("+why+")\n  → "+shortURL(f.Found)+" (от "+f.Via+")")
+			found = append(found, "• "+name+" ("+why+")\n  → "+asks.ShortURL(f.Found)+" (от "+f.Via+")")
 		default:
 			why := "няма линк"
 			if f.Probe != nil {

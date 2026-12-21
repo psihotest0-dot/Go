@@ -101,7 +101,7 @@ func asksAboutAgenda(message string, entries []agendaEntry, now time.Time, loc *
 	if agendaAnything.MatchString(message) && reminders.Read(message, now, loc).DateSaid {
 		return true
 	}
-	return agendaWhen.MatchString(message) && slices.ContainsFunc(entries, func(e agendaEntry) bool { return namesEntry(message, e) })
+	return agendaWhen.MatchString(message) && slices.ContainsFunc(entries, func(e agendaEntry) bool { return namesEntry(message, e.text) })
 }
 
 // agendaQuestion tells whether a message is a short question at all: only then are the entries read.
@@ -109,10 +109,10 @@ func agendaQuestion(message string) bool {
 	return message != "" && utf8.RuneCountInString(message) <= agendaMaxRunes && (strings.Contains(message, "?") || agendaOpening.MatchString(message))
 }
 
-// namesEntry tells whether the message has a word of the entry that names it ("зъболекар").
-func namesEntry(message string, e agendaEntry) bool {
+// namesEntry tells whether the message has a word that names the text of an entry ("зъболекар").
+func namesEntry(message, text string) bool {
 	want := reminderStems(message)
-	for s := range reminderStems(e.text) {
+	for s := range reminderStems(text) {
 		if want[s] && !agendaCommon[s] {
 			return true
 		}
@@ -181,7 +181,7 @@ func agendaNoteFor(message string, entries []agendaEntry, now time.Time, loc *ti
 		if onDay {
 			fmt.Fprintf(&that, " „%s“", strings.NewReplacer("[", "", "]", "", "\n", " ").Replace(e.text))
 		}
-		if onDay || namesEntry(message, e) {
+		if onDay || namesEntry(message, e.text) {
 			first = append(first, e)
 		} else {
 			rest = append(rest, e)

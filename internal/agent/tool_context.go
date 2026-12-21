@@ -9,6 +9,7 @@ import (
 
 	"github.com/sqlc-dev/pqtype"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 	"go-monolith/internal/proposals"
@@ -100,7 +101,7 @@ type turnState struct {
 	notedEvents bool
 	noted       string
 	// userURLs are the addresses the person wrote in this conversation, by their key
-	// (urlKey): the only ones add_to_library may fetch.
+	// (asks.URLKey): the only ones add_to_library may fetch.
 	userURLs map[string]string
 	// libraryRows are the links add_to_library was asked for in this turn, with what became of
 	// each: the person is told which were not added (libraryReport).
@@ -287,7 +288,7 @@ func (t *turnState) setUserURLs(keys map[string]string) {
 }
 
 // resolveURL maps a link the model sent to the link the person wrote: the same address (the
-// same key, urlKey), or the one link of the person that it differs from by a few characters.
+// same key, asks.URLKey), or the one link of the person that it differs from by a few characters.
 // A model that copies 21 long links by hand drops a character now and then (in the live runs
 // of 2026-11-20 it dropped "i:2" from one in 4 of 6 runs); the link it meant is a link the
 // person wrote, so fetching that one gives away nothing. corrected tells that it was not the
@@ -296,7 +297,7 @@ func (t *turnState) resolveURL(raw string) (link string, corrected, ok bool) {
 	if t == nil {
 		return "", false, false
 	}
-	key := urlKey(trimURLEnd(strings.TrimSpace(raw)))
+	key := asks.URLKey(asks.TrimURLEnd(strings.TrimSpace(raw)))
 	if key == "" {
 		return "", false, false
 	}

@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"go-monolith/internal/agent/asks"
 )
 
 // Two questions only a search of the internet answers, which the model answered from what it
@@ -46,13 +48,13 @@ var (
 // asksForForecast tells whether a message asks what the weather is or will be.
 func asksForForecast(message string) bool {
 	message = strings.TrimSpace(message)
-	return utf8.RuneCountInString(message) <= maxKnowledgeQuestionRunes && forecastWords.MatchString(message) && !ownPlaceWords.MatchString(message)
+	return utf8.RuneCountInString(message) <= asks.MaxQuestionRunes && forecastWords.MatchString(message) && !ownPlaceWords.MatchString(message)
 }
 
 // asksToCheckWhen tells whether a message asks to check a date, an hour or a price of the world:
 // "Лили провери до коя дата е коледният базар в Бремен".
 func asksToCheckWhen(message string) bool {
 	message = strings.TrimSpace(message)
-	return utf8.RuneCountInString(message) <= maxKnowledgeQuestionRunes && checkOpening.MatchString(message) &&
+	return utf8.RuneCountInString(message) <= asks.MaxQuestionRunes && checkOpening.MatchString(message) &&
 		checkDateWords.MatchString(message) && !ownPlaceWords.MatchString(message)
 }

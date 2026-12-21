@@ -514,33 +514,6 @@ func TestThePlanReservesRoomForItsStub(t *testing.T) {
 	assert.LessOrEqual(t, with.worstCaseTokens(), 16384)
 }
 
-func TestAsksForManySteps(t *testing.T) {
-	for message, want := range map[string]bool{
-		"сега за всеки от добавените източници направи отделен файл с ключовите му факти, за да ги ползвам при стратегии": true,
-		"прочети всички статии и ги обобщи":                     true,
-		"направи файл за всяка книга от библиотеката":           true,
-		"Make a separate file for each paper and summarize it":  true,
-		"извлечи информацията от всички документи един по един": true,
-		"запиши поотделно всеки раздел от ревюто във файл":      true,
-		"здравей": false,
-		"какво мислиш за първия източник?":    false, // an opinion, one item
-		"запиши го за всеки случай във файла": false, // "just in case"
-		// The live check of 2026-11-28: a time that repeats is no set of items.
-		"запиши във файл навици.md: Навикът се гради с малки стъпки всеки ден. Следи навика си в таблица и не пропускай два дни подред.": false,
-		"напиши ми във файл какво да правя всяка сутрин":                              false,
-		"за всеки от файловете в папката си направи кратко резюме в нов отделен файл": true,
-		"всички са добре, благодаря":                                                  false, // no work, no set of items
-		"направи ми файл с идеи":                                                      false, // one file
-		"искам да изтеглиш всички тези източници":                                     true,
-		"продължи": false,
-		"успя ли?": false,
-		"":         false,
-		"направи файл за всички файлове: " + strings.Repeat("много дълго съобщение ", 40): false, // a story or the material itself
-	} {
-		assert.Equal(t, want, asksForManySteps(message), message)
-	}
-}
-
 // A message that asks for work on every item makes the first round call the stub of the plan,
 // where there is one on offer: the model does not make a plan on its own (replay of 2026-11-21).
 func TestWorkOnEveryItemForcesThePlan(t *testing.T) {

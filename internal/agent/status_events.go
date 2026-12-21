@@ -11,6 +11,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/textutil"
 )
@@ -321,5 +322,5 @@ var forcedPlace = map[string]string{
 
 // siteOf is the site of a link for a status ("bg.wikipedia.org"); "" when it is not a link.
 func siteOf(link string) string {
-	return statusDetail(strings.TrimPrefix(hostOf(link), "www."))
+	return statusDetail(strings.TrimPrefix(asks.HostOf(link), "www."))
 }

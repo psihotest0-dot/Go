@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/reminders"
 	"go-monolith/internal/textutil"
@@ -56,7 +57,7 @@ func offersToNote(answer string) bool {
 // false for any other: the message gives a day or an hour, or is a plain yes to an offer about
 // something he gave the day of.
 func offeredToNote(history []openai.ChatCompletionMessage, message string, now time.Time, loc *time.Location) (turns []reminders.Turn, ok bool) {
-	if message == "" || utf8.RuneCountInString(message) > correctionMaxRunes || strings.Contains(message, "?") || isNo(message) {
+	if message == "" || utf8.RuneCountInString(message) > correctionMaxRunes || strings.Contains(message, "?") || asks.IsNo(message) {
 		return nil, false
 	}
 	before := history
@@ -71,7 +72,7 @@ func offeredToNote(history []openai.ChatCompletionMessage, message string, now t
 		return r.DateSaid || r.Minute != nil || r.FromNow > 0 || r.EarlyDays > 0
 	}
 	if !said(message) {
-		if !isYes(message) || len(before) < 2 || before[len(before)-2].Role != openai.ChatMessageRoleUser || !said(withoutClosingNote(before[len(before)-2].Content)) {
+		if !asks.IsYes(message) || len(before) < 2 || before[len(before)-2].Role != openai.ChatMessageRoleUser || !said(withoutClosingNote(before[len(before)-2].Content)) {
 			return nil, false
 		}
 	}
@@ -90,7 +91,7 @@ func (d *reminderDesk) keptAlready(ctx context.Context, userID uuid.UUID, draft 
 		return reminders.Reminder{}, false
 	}
 	for _, r := range active {
-		if r.Rule.First == draft.Rule.First && r.Rule.Minute == draft.Rule.Minute && r.Rule.Repeat == draft.Rule.Repeat && namesEntry(draft.Text, agendaEntry{text: r.Text}) {
+		if r.Rule.First == draft.Rule.First && r.Rule.Minute == draft.Rule.Minute && r.Rule.Repeat == draft.Rule.Repeat && namesEntry(draft.Text, r.Text) {
 			return r, true
 		}
 	}

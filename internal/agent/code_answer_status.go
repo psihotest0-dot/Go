@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/userfiles"
@@ -64,7 +65,7 @@ func (o *Orchestrator) statusAnswerFor(ctx context.Context, userID uuid.UUID, me
 		return ""
 	}
 	message = strings.TrimSpace(message)
-	if !asksForStatus(message) || utf8.RuneCountInString(message) > statusAnswerMaxRunes || asksToWrite(message) || asksToRemoveFile(message) {
+	if !asks.ForStatus(message) || utf8.RuneCountInString(message) > statusAnswerMaxRunes || asks.ToWrite(message) || asks.ToRemoveFile(message) {
 		return ""
 	}
 	if plan != nil {
@@ -132,7 +133,7 @@ func statusRequestIndex(history []openai.ChatCompletionMessage, at []time.Time) 
 // aboutFiles tells whether the work the question asks about is work on the files: the request
 // asks to write or names a file, or an answer after it speaks of a file or promised work.
 func aboutFiles(history []openai.ChatCompletionMessage, request int) bool {
-	if text := history[request].Content; asksToWrite(text) || claims.MentionsFile(text) {
+	if text := history[request].Content; asks.ToWrite(text) || claims.MentionsFile(text) {
 		return true
 	}
 	for _, m := range history[request+1 : len(history)-1] {
