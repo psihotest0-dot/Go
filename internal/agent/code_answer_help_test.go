@@ -82,6 +82,9 @@ func TestTheHelpTextSaysOnlyWhatIsOn(t *testing.T) {
 	assert.NotContains(t, plain, "сама се сещам за нещо твое", "the raise off")
 	assert.Contains(t, (&Orchestrator{}).WithMemoryRaise().helpText(), "сама се сещам за нещо твое")
 
+	assert.NotContains(t, plain, "Как стигна до този отговор", "no passports are kept")
+	assert.Contains(t, (&Orchestrator{}).WithPassports(nil).helpText(), "„Как стигна до този отговор“")
+
 	filesOnly := (&Orchestrator{}).WithFileTools()
 	assert.Contains(t, filesOnly.helpText(), "Моите файлове")
 	assert.Contains(t, filesOnly.helpText(), "Успя ли?", "the status is about the files")
