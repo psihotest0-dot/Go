@@ -120,6 +120,10 @@ type Orchestrator struct {
 	// memoryRaise: she raises a light thing of his herself, once, until he mentions it
 	// (MEMORY_RAISE_ENABLED, note_raise.go, P155).
 	memoryRaise bool
+	// curiousReplies: livelier replies - another rule in the prompt, a question asked for by the code
+	// after two replies without one, and a history without her stock phrases
+	// (CURIOUS_REPLIES_ENABLED, note_curious.go, P173).
+	curiousReplies bool
 	// future keeps the events of the person's future and futureReader reads them in a message
 	// (P154, note_future.go); nil: off.
 	future       *future.Store

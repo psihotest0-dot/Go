@@ -45,7 +45,8 @@ func TestFixedPromptStaysWithinItsReserve(t *testing.T) {
 	prompts.Init("")
 	t.Cleanup(func() { prompts.GlobalManager = previous })
 
-	system, err := buildSystemPrompt(chatContext{})
+	// The rule of the livelier replies (P173) is the longer one of the two.
+	system, err := buildSystemPrompt(chatContext{Curious: true})
 	require.NoError(t, err)
 	template := estimateTokens(system.Content)
 	require.Greater(t, template, 1000, "the real system template was rendered, not an empty one")
@@ -69,7 +70,7 @@ func TestFixedPromptWithTheFileStubStaysWithinItsReserve(t *testing.T) {
 	prompts.Init("")
 	t.Cleanup(func() { prompts.GlobalManager = previous })
 
-	system, err := buildSystemPrompt(chatContext{})
+	system, err := buildSystemPrompt(chatContext{Curious: true})
 	require.NoError(t, err)
 	stub := estimatePromptTokens(nil, []openai.Tool{filesStubDefinition()}) - toolsTemplateOverheadTokens
 	total := estimatePromptTokens([]openai.ChatCompletionMessage{system}, append(toolDefinitions(), filesStubDefinition()))

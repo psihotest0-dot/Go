@@ -230,6 +230,11 @@ type Config struct {
 	// pause, at most once a day, and that one not again until he mentions it (P155,
 	// internal/agent/note_raise.go). Off by default.
 	MemoryRaiseEnabled bool
+	// CuriousRepliesEnabled (CURIOUS_REPLIES_ENABLED): livelier replies (P173,
+	// internal/agent/note_curious.go): another rule in the prompt, a question asked for by the code
+	// after two replies without one, and a history without her stock phrases for the model.
+	// CHAT_QUESTION_EVERY does nothing while it is on. Off by default.
+	CuriousRepliesEnabled bool
 	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
 	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
 	// even though it is a library question; "deepseek" - the paid one (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
@@ -500,7 +505,8 @@ func Load() *Config {
 		MemoryEmotionEnabled: boolEnv("MEMORY_EMOTION_ENABLED", false),
 		MemoryRaiseEnabled: boolEnv("MEMORY_EMOTION_ENABLED", false) &&
 			boolEnv("MEMORY_RAISE_ENABLED", false),
-		ExplainLLM: strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
+		CuriousRepliesEnabled: boolEnv("CURIOUS_REPLIES_ENABLED", false),
+		ExplainLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),

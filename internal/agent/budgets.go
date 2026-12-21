@@ -79,6 +79,8 @@ const (
 	// On 2026-12-12 the character of Lili changed (a romantic friend who does not talk of being an AI,
 	// the owner's choice after blind tests): the same method counts template 2 435 plus tool
 	// definitions 1 050 = 3 485 (3 347 before, +138). 3 625 keeps the same slack of about 140.
+	// On 2026-12-21 the rule of the livelier replies (P173, by a switch) is 41 tokens longer than the one
+	// it takes the place of (86 against 45, the same tokenizer): 3 526, about 100 of the slack is left.
 	fixedPromptTokens = 3625
 
 	// toolFloorTokens is what the derived budgets leave free for tool results

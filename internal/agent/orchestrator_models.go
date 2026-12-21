@@ -100,4 +100,6 @@ type chatContext struct {
 	// Book is the book the conversation is pinned to, when HasBook (books_pinned.go).
 	Book    sessionBook
 	HasBook bool
+	// Curious chooses the rule of the prompt for livelier replies (note_curious.go, P173).
+	Curious bool
 }

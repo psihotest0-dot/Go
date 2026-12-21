@@ -344,6 +344,10 @@ func run() error {
 		orchestrator.WithMemoryRaise()
 		logger.Info("Lili raises a light thing of his herself, once, until he mentions it (P155)")
 	}
+	if cfg.CuriousRepliesEnabled {
+		orchestrator.WithCuriousReplies()
+		logger.Info("livelier replies: something of her own instead of a wish, and a question after two replies without one (P173)")
+	}
 	if cfg.DiaryEnabled {
 		orchestrator.WithDiary()
 		logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")

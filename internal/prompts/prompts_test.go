@@ -120,6 +120,30 @@ func TestChatPromptKeepsTheCloseRegisterAndTheRulesThatLimitIt(t *testing.T) {
 	}
 }
 
+// The rule of the livelier replies (P173, CURIOUS_REPLIES_ENABLED) takes the place of "end with a
+// statement"; everything else of the prompt stays the same.
+func TestChatPromptHasTheRuleOfTheLivelierRepliesByTheSwitch(t *testing.T) {
+	off := chatPrompt(t)
+	on, err := NewTemplateManager("").Render("chat_system.tmpl", map[string]interface{}{"CurrentDate": "2026-11-07 19:00:00", "Curious": true})
+	require.NoError(t, err)
+
+	assert.Contains(t, on, "global rule says otherwise. Answer exactly what he said: take one concrete thing from his words")
+	assert.Contains(t, on, "do not end with a wish or a hope for him")
+	assert.Contains(t, on, "or a note next to his message asks for one, and then ask just one.\n")
+	assert.NotContains(t, on, "End the reply with a statement")
+	assert.NotContains(t, off, "Answer exactly what he said")
+
+	offLines, onLines := strings.Split(off, "\n"), strings.Split(on, "\n")
+	require.Equal(t, len(offLines), len(onLines))
+	changed := 0
+	for i := range offLines {
+		if offLines[i] != onLines[i] {
+			changed++
+		}
+	}
+	assert.Equal(t, 1, changed, "one line differs")
+}
+
 // The character since 2026-12-12: a romantic friend, not an assistant at work, who does not talk of
 // being an AI (the owner asked for it; measured with Gemma 4 12B and the real Telegram history, 20
 // messages x 3 x two histories per variant, and the owner's blind tests: the close friend beat the

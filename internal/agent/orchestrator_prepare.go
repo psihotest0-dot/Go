@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
@@ -246,8 +247,19 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		}
 		// The level of the relationship (relation_level.go, P163): last, as it was measured; never on a
 		// turn the code sends to a tool.
+		reproach := false
 		if o.relationTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
 			for _, note := range o.relationNotes(ctx, userID, req.SessionID, req.Content, chatCtx) {
+				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
+				reproach = reproach || strings.HasPrefix(note, relationReproachNoteStart)
+			}
+		}
+		// Her last two replies had no question: this one ends with one (note_curious.go, P173). Not
+		// next to a note that has its own ending: an event she asks about, a plan of the answer, a
+		// reproach.
+		if askAbout == nil && answerPlan == nil && !reproach &&
+			chatTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+			if note := o.curiousNote(req.Content, chatCtx.History); note != "" {
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			}
 		}
@@ -257,6 +269,12 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		} else {
 			turn.setStatusAnswer(modeOffText(req.Mode))
 		}
+	}
+	// Everything that reads her old replies as they were stored is above; the model reads them
+	// without her stock phrases (note_curious.go, P173).
+	if o.curiousReplies {
+		chatCtx.Curious = true
+		chatCtx.History = withoutStockPhrases(chatCtx.History)
 	}
 	windowKey := summaryKey(userID, req.SessionID)
 	prevStart, hasPrev := o.windows.get(windowKey)

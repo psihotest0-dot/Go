@@ -90,7 +90,8 @@ func withoutClosingNote(content string) string {
 // A failure is only logged: the turn goes on without a note, as it did before the note.
 func (o *Orchestrator) withClosingNote(ctx context.Context, userID uuid.UUID, sessionID string, c chatContext, hasFiles bool) chatContext {
 	last := len(c.History) - 1
-	if last < 0 || c.History[last].Role != openai.ChatMessageRoleUser ||
+	// The livelier replies have a dose of their own (note_curious.go).
+	if o.curiousReplies || last < 0 || c.History[last].Role != openai.ChatMessageRoleUser ||
 		len(c.HistoryAt) != len(c.History) || c.HistoryAt[last].IsZero() {
 		return c
 	}
