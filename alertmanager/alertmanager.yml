@@ -10,7 +10,8 @@
 # Prometheus or Grafana). Alerts of one name are grouped into one message: the first one goes out 30 s
 # after the alert starts (so that a burst becomes one message), a change in the group after 5 minutes
 # at the earliest, and a still-firing alert is repeated every 6 hours (critical: every 2 hours).
-# "Resolved" is sent too. Check the file with:
+# The fall of paper3's account can last for weeks and nothing has to be done at once: once a day, and
+# one message, not two (past 8 % the 5 % alert is silent). "Resolved" is sent too. Check the file with:
 #   docker run --rm --entrypoint amtool -v "C:\GO\alertmanager:/etc/alertmanager:ro" prom/alertmanager:v0.35.1 check-config /etc/alertmanager/alertmanager.yml
 global:
   resolve_timeout: 5m
@@ -27,9 +28,19 @@ route:
   routes:
     - matchers: [severity="info"]
       receiver: nobody
+    # Before the critical route: one of the two is critical, and the first route that matches wins.
+    - matchers: [alertname=~"AlpacaPaper3Drawdown.*"]
+      receiver: telegram
+      repeat_interval: 24h
     - matchers: [severity="critical"]
       receiver: telegram
       repeat_interval: 2h
+
+# Past 8 % both alerts of paper3's account are firing; the deeper one says it all.
+inhibit_rules:
+  - source_matchers: [alertname="AlpacaPaper3DrawdownDeep"]
+    target_matchers: [alertname="AlpacaPaper3Drawdown"]
+    equal: [service]
 
 receivers:
   - name: nobody
