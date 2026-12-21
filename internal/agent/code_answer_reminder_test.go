@@ -15,38 +15,6 @@ import (
 	"go-monolith/internal/reminders"
 )
 
-func TestWhichMessagesAskForAReminder(t *testing.T) {
-	for _, yes := range []string{
-		"напомни ми утре в 9 да платя тока",
-		"Напомняй ми всяка сутрин в 8 да си пия хапчето",
-		"можеш ли да ми напомниш в петък за срещата",
-		"рожденият ден на мама е на 12 март",
-		"remind me tomorrow at 9 to call the bank",
-	} {
-		assert.True(t, asksForReminder(yes), yes)
-	}
-	for _, no := range []string{
-		"напомни ми какво говорихме вчера",
-		"напомни ми за какво говорихме",
-		"какви напомняния имам?",
-		"махни напомнянето за тока",
-		"рожденият ден на мама беше хубав",
-		"как си днес?",
-		"запиши в бележки.md: напомняне за тока",
-	} {
-		assert.False(t, asksForReminder(no), no)
-	}
-	assert.True(t, asksForReminderList("какви напомняния имам?"))
-	assert.True(t, asksForReminderList("Покажи ми напомнянията"))
-	assert.True(t, asksToRemoveReminder("махни напомнянето за тока"))
-	assert.True(t, asksToRemoveReminder("изтрий напомнянето за срещата"))
-	assert.True(t, asksToChangeReminder("Промени напомнянето за ветеринаря че е от 10:30 часът"))
-	assert.True(t, asksToChangeReminder("премести напомнянето за тока в петък"))
-	assert.False(t, asksToChangeReminder("промени файла бележки.md"), "no reminder named")
-	assert.False(t, asksToChangeReminder("махни напомнянето за тока"))
-	assert.False(t, asksForReminder("Промени напомнянето за ветеринаря че е от 10:30 часът"))
-}
-
 type reminderEnv struct {
 	*attachmentEnv
 	o       *Orchestrator
@@ -68,7 +36,7 @@ func newReminderEnv(t *testing.T) *reminderEnv {
 	store := reminders.NewStore(e.db)
 	env := &reminderEnv{attachmentEnv: e, chat: chat, reader: reader, store: store, session: "rem"}
 	env.o = orchestratorWith(t, e, chat).WithReminders(store, reminders.NewExtractor(reader), func() { env.wakes++ })
-	env.o.reminders.now = func() time.Time { return reminderNow }
+	env.o.reminders.Now = func() time.Time { return reminderNow }
 	// A long conversation starts the rolling summary in the background.
 	t.Cleanup(env.o.summaryWG.Wait)
 	return env
@@ -145,15 +113,6 @@ func TestACorrectionReplacesTheProposal(t *testing.T) {
 	assert.Equal(t, 10, active[0].Next.In(reminders.Location()).Hour())
 }
 
-func TestVaguelyEarlier(t *testing.T) {
-	for _, m := range []string{"Малко по рано", "малко по-рано", "по-рано", "Добре, малко по-рано!", "една идея по-рано", "earlier", "a bit earlier please"} {
-		assert.True(t, vaguelyEarlier.MatchString(m), m)
-	}
-	for _, m := range []string{"Една седмица по рано", "3 дни по-рано", "ден по-рано", "по-рано ли ще дойде?", "можеш ли да дойдеш по-рано утре", "earlier today I paid it"} {
-		assert.False(t, vaguelyEarlier.MatchString(m), m)
-	}
-}
-
 // "Малко по-рано" after a proposal: the code asks how much, and the proposal waits for its yes
 // (P119.0; on 2026-11-25 it went to the model, which promised and kept nothing).
 func TestVaguelyEarlierKeepsTheReminderProposal(t *testing.T) {
@@ -161,7 +120,7 @@ func TestVaguelyEarlierKeepsTheReminderProposal(t *testing.T) {
 	e.reads(t, reminders.Fields{IsReminder: true, Text: "да платя тока", Date: "2026-11-25", Time: "09:00", TimeGiven: true, Repeat: "none"})
 	e.say(t, "напомни ми утре в 9 да платя тока")
 
-	assert.Contains(t, e.say(t, "малко по-рано"), howMuchEarlier)
+	assert.Contains(t, e.say(t, "малко по-рано"), "С колко по-рано?")
 	assert.Empty(t, e.chat.Requests, "the chat model was not asked")
 	p, err := e.store.Proposed(context.Background(), e.userID, e.session)
 	require.NoError(t, err)
@@ -270,11 +229,6 @@ func TestAReminderThatMatchesInPartIsAskedNotRemoved(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, active, 1)
 	assert.Equal(t, "да платя тока", active[0].Text)
-
-	// Letters out of the Bulgarian and English alphabets are letters of a word: "Nürnberg" is one.
-	got, whole := matchingReminders([]reminders.Reminder{{ID: 1, Text: "Nürnberger Versicherung"}}, "махни напомнянето за Nürnberger Versicherung")
-	assert.Len(t, got, 1)
-	assert.True(t, whole)
 }
 
 // A choice between two reminders that both match is answered with "махни N": before, the short
@@ -449,7 +403,7 @@ func TestAChangeThatNamesNoReminderGetsTheChoice(t *testing.T) {
 
 	for _, m := range []string{"Искам да променя напомняне", "промени напомнянето", "можеш ли да смениш едно напомняне?"} {
 		out := e.say(t, m)
-		assert.Contains(t, out, reminderChangeHead, m)
+		assert.Contains(t, out, "Кое от тези да променя?", m)
 		assert.Contains(t, out, "„час при зъболекаря“", m)
 		assert.Contains(t, out, "„да платя наема“", m)
 	}
@@ -468,15 +422,6 @@ func TestKeepRepeatOnlyWhenTheMessageSaysNoneOfHowOften(t *testing.T) {
 	for _, m := range []string{"промени го — всяка година", "смени го — рожден ден е", "нека е всеки ден в 8", "само веднъж"} {
 		assert.Equal(t, read, reminders.KeepRepeat(read, m, once), m)
 	}
-}
-
-func TestAChangeByNumberOnlyAfterAList(t *testing.T) {
-	list := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleAssistant, Content: reminderChangeHead + " Кажи го с номера му:\n1. …"}}
-	other := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleAssistant, Content: "Ето текста на файла."}}
-	assert.True(t, changesFromList(list, "промени 2 — в 10:30"))
-	assert.True(t, changesFromList(list, "Смени 1 в 9"))
-	assert.False(t, changesFromList(other, "промени 2 — в 10:30"), "no list before it")
-	assert.False(t, changesFromList(list, "промени 10:30"), "a time, not a number of the list")
 }
 
 // P118, 2026-12-05 16:44: "Една седмица предварително" after the proposal dropped it, and the model
@@ -523,11 +468,6 @@ func TestAReminderIsReadFromTheTextOfAPhoto(t *testing.T) {
 	e.say(t, "запиши го като напомняне за утре в 9")
 	last = e.reader.LastRequest.Messages[len(e.reader.LastRequest.Messages)-1].Content
 	assert.Equal(t, "запиши го като напомняне за утре в 9", last)
-
-	// Not after another answer, nor with a request about a file.
-	assert.False(t, remindOfItWords.MatchString("какво е напомняне"))
-	assert.True(t, remindOfItWords.MatchString("направи от това напомняне"))
-	assert.True(t, remindOfItWords.MatchString("напомни ми за това"))
 }
 
 func TestTheButtonOfTheRemindersReadsAnyMessage(t *testing.T) {
@@ -550,7 +490,7 @@ func TestTheButtonOfTheRemindersIsOffWithoutThem(t *testing.T) {
 
 func TestTheHelpListsTheRemindersWhenTheyAreOn(t *testing.T) {
 	e := newReminderEnv(t)
-	text := e.o.helpText()
+	text := helpOf(e.o)
 	assert.Contains(t, text, "⏰ Напомняния")
 	assert.Contains(t, text, "/remind")
 }

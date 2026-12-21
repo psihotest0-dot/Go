@@ -120,7 +120,7 @@ func (o *Orchestrator) generateResponse(
 ) (string, []openai.ToolCall, error) {
 	turn := turnFrom(ctx)
 	// A question about the work that the code answers from the folder or the plan: no model at
-	// all, and so none of the checks of a model's answer (code_answer_status.go).
+	// all, and so none of the checks of a model's answer (codeanswers/status.go).
 	way := wayFrom(ctx)
 	if text := turn.statusAnswerText(); text != "" {
 		way.used(stepCodeAnswer, turn.codeAnswerName())

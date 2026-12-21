@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 )
@@ -93,12 +94,12 @@ type chatContext struct {
 	Attachments []promptFile
 	// EarlierAnswer is the last answer of the conversation that rested on passages of the
 	// library (earlier_answer.go).
-	EarlierAnswer earlierAnswer
+	EarlierAnswer codeanswers.EarlierAnswer
 	// LastAnswer is the newest answer of the conversation before the message, with its record and
-	// sources ("откъде знаеш?", code_answer_whence.go); nil for none.
+	// sources ("откъде знаеш?", codeanswers/whence.go); nil for none.
 	LastAnswer *db.Message
 	// Book is the book the conversation is pinned to, when HasBook (books_pinned.go).
-	Book    sessionBook
+	Book    codeanswers.SessionBook
 	HasBook bool
 	// Curious chooses the rule of the prompt for livelier replies (note_curious.go, P173).
 	Curious bool

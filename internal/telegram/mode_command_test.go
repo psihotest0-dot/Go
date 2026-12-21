@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/agent"
+	"go-monolith/internal/agent/codeanswers"
 )
 
 // "/web цената на златото" sends "цената на златото" in the mode of the internet, as the button
@@ -49,7 +50,7 @@ func TestEveryModeHasACommand(t *testing.T) {
 }
 
 // "/pin <име>" and "/unpin" are the button of the app that pins the book of the conversation; the
-// code of the agent answers the words they become (agent/books_pinned.go). "/pin" alone asks which
+// code of the agent answers the words they become (agent/codeanswers/pinned_book.go). "/pin" alone asks which
 // book is pinned.
 func TestPinAndUnpinBecomeTheWordsOfTheChat(t *testing.T) {
 	f := newFixture(1)
@@ -78,7 +79,7 @@ func TestTheDiaryCommandBecomesTheQuestionAboutHerDiary(t *testing.T) {
 	defer f.processor.mu.Unlock()
 	require.Len(t, f.processor.reqs, 2)
 	for _, r := range f.processor.reqs {
-		assert.Equal(t, agent.DiaryQuestion, r.Content)
+		assert.Equal(t, codeanswers.DiaryQuestion, r.Content)
 		assert.Empty(t, r.Mode)
 	}
 }
@@ -86,7 +87,7 @@ func TestTheDiaryCommandBecomesTheQuestionAboutHerDiary(t *testing.T) {
 // /reproach_on, /reproach_off and /relation_reset are the words the code answers (P163).
 func TestTheRelationCommandsBecomeTheirWords(t *testing.T) {
 	for command, want := range map[string]string{
-		"/reproach_on": agent.ReproachOnQuestion, "/reproach_off": agent.ReproachOffQuestion, "/relation_reset": agent.RelationResetAsk,
+		"/reproach_on": codeanswers.ReproachOnQuestion, "/reproach_off": codeanswers.ReproachOffQuestion, "/relation_reset": codeanswers.RelationResetAsk,
 	} {
 		f := newFixture(1)
 		f.bot.handleMessage(context.Background(), privateMessage(1, command))
@@ -106,6 +107,6 @@ func TestTheBotCommandBecomesTheQuestionAboutTheTradingBot(t *testing.T) {
 	f.processor.mu.Lock()
 	defer f.processor.mu.Unlock()
 	require.Len(t, f.processor.reqs, 1)
-	assert.Equal(t, agent.BotQuestion, f.processor.reqs[0].Content)
+	assert.Equal(t, codeanswers.BotQuestion, f.processor.reqs[0].Content)
 	assert.Empty(t, f.processor.reqs[0].Mode)
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 )
@@ -121,7 +122,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		turn.setExplain(o.explainSubjectFor(req.Content))
 	}
 	// "Успя ли?" about work on the files or a plan: the code answers from the folder and the plan
-	// (the model's plan, else the one the server walks: task_run.go).
+	// (the model's plan, else the one the server walks: codeanswers/task_run.go).
 	statusPlan := taskPlan
 	if running := o.runningPlan(ctx, userID, req.SessionID); running != nil {
 		turn.markTaskRunning()
@@ -135,18 +136,18 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	if (req.Mode == "" || req.Mode == ModeBooks) && statusPlan == nil {
 		turn.setMore(moreOf(req.Content, chatCtx.EarlierAnswer))
 	}
-	// The messages the code answers instead of the model, in their order (code_answers.go). In a
+	// The messages the code answers instead of the model, in their order (codeanswers/codeanswers.go). In a
 	// mode the person asked for the road: none of them (turn_mode.go).
 	if req.Mode == "" {
-		name, text := o.firstCodeAnswer(ctx, codeAnswerInput{
-			userID:    userID,
-			sessionID: req.SessionID,
-			message:   req.Content,
-			history:   chatCtx.History,
-			historyAt: chatCtx.HistoryAt,
-			earlier:   chatCtx.EarlierAnswer,
-			last:      chatCtx.LastAnswer,
-			plan:      statusPlan,
+		name, text := o.codeAnswers().First(ctx, codeanswers.Input{
+			UserID:    userID,
+			SessionID: req.SessionID,
+			Message:   req.Content,
+			History:   asWritten(chatCtx.History),
+			HistoryAt: chatCtx.HistoryAt,
+			Earlier:   chatCtx.EarlierAnswer,
+			Last:      chatCtx.LastAnswer,
+			Plan:      statusPlan,
 		})
 		turn.setStatusAnswer(text)
 		turn.setCodeAnswer(name)
@@ -218,8 +219,8 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	}
 	// The button of the message: its tools must be on offer, or the code says why not.
 	if req.Mode == ModeReminder {
-		// The button of the reminders has no tools: the code reads the request (code_answer_reminder.go).
-		text := o.reminderAnswer(ctx, userID, req.SessionID, req.Content, chatCtx.History, true)
+		// The button of the reminders has no tools: the code reads the request (codeanswers/reminder.go).
+		text := o.codeAnswers().ReminderAnswer(ctx, userID, req.SessionID, req.Content, asWritten(chatCtx.History), true)
 		if text == "" {
 			text = modeOffText(req.Mode)
 		} else {

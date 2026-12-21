@@ -1,7 +1,8 @@
 package agent
 
-// Added to package agent by scripts/lili-exam/exam.py with `go build -overlay`, for the server of the
-// exam only. It is not part of the ordinary build (its name ends with .txt).
+// Added to package agent, and to package codeanswers below it, by scripts/lili-exam/exam.py with
+// `go build -overlay`, for the server of the exam only. It is not part of the ordinary build (its
+// name ends with .txt).
 
 import (
 	"os"

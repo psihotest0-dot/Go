@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/llm"
 	"go-monolith/metrics"
@@ -182,6 +183,7 @@ func TestTheButtonOfTheBooksIsCheckedToo(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, content, booksMissQuestion)
+	assert.True(t, codeanswers.AwaitsYes(content), "a client can put the buttons under it")
 }
 
 func TestTheOfferDropsAProposalThatWaited(t *testing.T) {
@@ -196,6 +198,7 @@ func TestTheOfferDropsAProposalThatWaited(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, content, booksMissQuestion)
+	assert.True(t, codeanswers.AwaitsYes(content), "a client can put the buttons under it")
 	waiting, err := plans.Proposed(context.Background(), e.userID, "s")
 	require.NoError(t, err)
 	assert.Nil(t, waiting, "the yes is for the question asked last: the task that waited is dropped")
@@ -212,7 +215,7 @@ func TestAYesToTheOfferSearchesTheInternet(t *testing.T) {
 
 	content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: tomatoQuestion},
-		{Role: openai.ChatMessageRoleAssistant, Content: offer + historyToolNote(`search_documents "домати": 3 passages`)},
+		{Role: openai.ChatMessageRoleAssistant, Content: offer + codeanswers.HistoryToolNote(`search_documents "домати": 3 passages`)},
 		{Role: openai.ChatMessageRoleUser, Content: "да"},
 	}, toolDefinitions(), nil)
 

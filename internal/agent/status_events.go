@@ -12,6 +12,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/textutil"
 )
@@ -34,7 +35,6 @@ const (
 	statusReadingTopic     = "Чета за какво е „%s“…"
 	statusReadingPart      = "Чета част %d от %d на „%s“…"
 	statusCheckingLinks    = "Проверявам линковете: %d от %d…"
-	statusSearchingSources = "Търся източниците: %d от %d…"
 	// statusDetailRunes bounds a query or a name inside a status: the line is one line.
 	statusDetailRunes = 60
 )
@@ -157,7 +157,7 @@ const awaitsYesFrame = "event: awaits_yes\ndata: {\"awaits_yes\":true}\n\n"
 // buttons, so the two clients never differ). The client puts "Да" and "Не" under the answer, and
 // each sends exactly the word: "Добре се справяш" is never taken for a yes there (P133).
 func (s *streamOut) sayAwaitsYes(answer string) {
-	if !s.asks.yes || !AwaitsYes(answer) {
+	if !s.asks.yes || !codeanswers.AwaitsYes(answer) {
 		return
 	}
 	s.send(awaitsYesFrame)

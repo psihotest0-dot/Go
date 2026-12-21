@@ -131,6 +131,19 @@ class Reporting(unittest.TestCase):
         self.assertNotIn("Двойки", text)
 
 
+class Sources(unittest.TestCase):
+    def test_the_agent_and_the_answers_of_the_code_have_the_clock_of_the_exam(self):
+        with tempfile.TemporaryDirectory() as d:
+            built = {Path(k).relative_to(exam.REPO).as_posix(): Path(v).read_text(encoding="utf-8") for k, v in exam.exam_sources(Path(d)).items()}
+        agent = "internal/agent/"
+        self.assertRegex(built[agent + "code_answers.go"], r"Now:\s*promptClock,", "the desk of the reminders")
+        self.assertIn("package codeanswers\n", built[agent + "codeanswers/zz_exam_clock.go"])
+        for f in (exam.REPO / agent / "codeanswers").glob("*.go"):
+            name = f.relative_to(exam.REPO).as_posix()
+            if not name.endswith("_test.go"):
+                self.assertNotIn("time.Now()", built.get(name, f.read_text(encoding="utf-8")), name)
+
+
 class Safety(unittest.TestCase):
     """The server of the exam must not reach a person, the live data or money."""
 

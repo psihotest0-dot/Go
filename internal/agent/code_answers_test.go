@@ -2,61 +2,69 @@ package agent
 
 import (
 	"context"
-	"slices"
+	"reflect"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
+	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+
+	"go-monolith/internal/attachments"
+	"go-monolith/internal/bills"
+	"go-monolith/internal/db"
+	"go-monolith/internal/future"
+	"go-monolith/internal/jobs"
+	"go-monolith/internal/llm"
+	"go-monolith/internal/retrieval"
+	"go-monolith/internal/taskplan"
 )
 
-// The order of the answers of the code is part of their rules (P96): an answer that would take
-// the message of another must come after it. Most of them answer messages no other one takes,
-// and their order does not matter; these do.
-func TestTheAnswersOfTheCodeKeepTheirOrder(t *testing.T) {
-	names := make([]string, 0, len(codeAnswers))
-	for _, a := range codeAnswers {
-		require.NotEmpty(t, a.name)
-		require.NotContains(t, names, a.name, "every answer has a name of its own, for the log")
-		names = append(names, a.name)
+type noWaker struct{}
+
+func (noWaker) Wake() {}
+
+// What is on in the orchestrator is on for the answers of the code: a field nobody fills here would
+// put an answer off without a word.
+func TestTheAnswersOfTheCodeGetAllThatIsOn(t *testing.T) {
+	o := &Orchestrator{
+		db: &db.Database{}, retrieval: &retrieval.RetrievalService{}, llmClient: &llm.MockLLM{}, tools: &fakeToolRegistry{},
+		attachments: &attachments.Service{}, bot: &fakeBotReporter{}, bills: &bills.Service{}, future: &future.Store{},
+		runPlans: &taskplan.Store{}, runner: noWaker{}, paid: &llm.MockLLM{}, version: &db.CodeVersion{},
+		distillation: func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return nil, nil },
 	}
-	before := []struct{ first, then, why string }{
-		{"memory_forget", "task_run", "the task would take the yes to „Да го забравя ли?“ as one for itself"},
-		{"yes_after_notice", "bill", "a yes after a notice of the server is asked again, not taken by the bill that waited"},
-		{"yes_after_notice", "reminder", "a yes after a notice of the server is asked again, not taken by the reminder that waited"},
-		{"yes_after_notice", "task_run", "a yes after a notice of the server is asked again, not taken by the task that waited"},
-		{"distillation", "work_status", "„докъде стигна дистилацията“ is not a question about the work on the files"},
-		{"bill", "reminder", "„всеки месец на 1-во … плащам …“ is a standing bill, not a reminder that repeats (TestAStandingBillHasALastDay)"},
+	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithRelationLevels().WithReminders(nil, nil, nil)
+	on := reflect.ValueOf(*o.codeAnswers())
+	for i := range on.NumField() {
+		assert.False(t, on.Field(i).IsZero(), on.Type().Field(i).Name)
 	}
-	for _, b := range before {
-		first, then := slices.Index(names, b.first), slices.Index(names, b.then)
-		require.GreaterOrEqual(t, first, 0, b.first)
-		require.GreaterOrEqual(t, then, 0, b.then)
-		assert.Less(t, first, then, "%s before %s: %s", b.first, b.then, b.why)
+
+	off := reflect.ValueOf(*(&Orchestrator{}).codeAnswers())
+	for i := range off.NumField() {
+		if name := off.Type().Field(i).Name; name != "Say" {
+			assert.True(t, off.Field(i).IsZero(), name)
+		}
 	}
 }
 
-// The first answer given is the answer of the turn, and the ones after it are not asked: some of
-// them act as they answer (a bill kept, a task started).
-func TestTheFirstAnswerOfTheCodeIsTheOnlyOneAsked(t *testing.T) {
-	saved := codeAnswers
-	t.Cleanup(func() { codeAnswers = saved })
-	var asked []string
-	answer := func(name, text string) codeAnswer {
-		return codeAnswer{name, func(*Orchestrator, context.Context, codeAnswerInput) string {
-			asked = append(asked, name)
-			return text
-		}}
+func TestWhatAnAnswerOfTheCodeSaysMeanwhileReachesThePerson(t *testing.T) {
+	ctx, _, rec := statusStream(true)
+	(&Orchestrator{}).codeAnswers().Say(ctx, "Търся източниците: 1 от 2…")
+	assert.Equal(t, []string{"Търся източниците: 1 от 2…"}, statusesIn(t, rec.Body.String()))
+}
+
+// The notes next to the message of the turn are for the model: the answers of the code read the
+// person's words.
+func TestTheAnswersOfTheCodeReadWhatThePersonWrote(t *testing.T) {
+	user := func(text string) openai.ChatCompletionMessage {
+		return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: text}
 	}
-	codeAnswers = []codeAnswer{answer("none", ""), answer("first", "отговор"), answer("later", "друг")}
+	her := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: "Добре."}
+	history := []openai.ChatCompletionMessage{user("здравей"), her, user("какво можеш?" + closingNoteStatement)}
 
-	name, text := (&Orchestrator{}).firstCodeAnswer(context.Background(), codeAnswerInput{message: "да"})
-	assert.Equal(t, "first", name)
-	assert.Equal(t, "отговор", text)
-	assert.Equal(t, []string{"none", "first"}, asked, "the answer after the one given is not asked")
-
-	codeAnswers = []codeAnswer{answer("none", "")}
-	asked = nil
-	name, text = (&Orchestrator{}).firstCodeAnswer(context.Background(), codeAnswerInput{message: "здравей"})
-	assert.Empty(t, name)
-	assert.Empty(t, text, "a message none of them answers goes to the model")
+	got := asWritten(history)
+	assert.Equal(t, []openai.ChatCompletionMessage{user("здравей"), her, user("какво можеш?")}, got)
+	assert.Equal(t, "какво можеш?"+closingNoteStatement, history[2].Content, "the history of the turn keeps its note")
+	assert.Equal(t, history[:2], asWritten(history[:2]))
+	assert.Empty(t, asWritten(nil))
 }

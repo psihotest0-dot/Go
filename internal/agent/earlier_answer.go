@@ -2,14 +2,13 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
 
-	"go-monolith/internal/api"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
 )
@@ -27,18 +26,6 @@ const earlierAnswerTurns = 2
 // passages of that answer are shown too.
 const minFoundPassages = 3
 
-// earlierAnswer is the last answer of the conversation that rested on passages of the library:
-// the question it answered and its sources (chunk ids; a memory among them matches no chunk).
-type earlierAnswer struct {
-	question string
-	chunkIDs []uuid.UUID
-	// newest: it is the last answer before the message; searched: its record of tools has a
-	// search_documents (books_more.go).
-	newest, searched bool
-	// olderIDs are the sources of the answers before it, up to moreSeenAnswers answers back.
-	olderIDs []uuid.UUID
-}
-
 // searchDocumentsRecord is the record of a search of the library next to an answer (tool_log.go).
 const searchDocumentsRecord = searchDocumentsTool + ` "`
 
@@ -54,7 +41,7 @@ var asksForMore = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:` +
 // earlierAnswerOf finds the earlier answer in the history (the newest first; its first message of
 // the person is the one of this turn): the newest of the last earlierAnswerTurns answers that has
 // sources, and the message of the person it answered.
-func earlierAnswerOf(history []db.Message) earlierAnswer {
+func earlierAnswerOf(history []db.Message) codeanswers.EarlierAnswer {
 	answers := 0
 	for i, m := range history {
 		if m.Role != "assistant" {
@@ -64,15 +51,15 @@ func earlierAnswerOf(history []db.Message) earlierAnswer {
 		if answers > earlierAnswerTurns {
 			break
 		}
-		ids := chunkIDsOf(m)
+		ids := codeanswers.ChunkIDsOf(m)
 		if len(ids) == 0 {
 			continue
 		}
-		found := earlierAnswer{chunkIDs: ids, newest: answers == 1,
-			searched: m.ToolLog.Valid && strings.Contains(m.ToolLog.String, searchDocumentsRecord)}
+		found := codeanswers.EarlierAnswer{ChunkIDs: ids, Newest: answers == 1,
+			Searched: m.ToolLog.Valid && strings.Contains(m.ToolLog.String, searchDocumentsRecord)}
 		for _, before := range history[i+1:] {
 			if before.Role == "user" {
-				found.question = before.Content
+				found.Question = before.Content
 				break
 			}
 		}
@@ -84,35 +71,15 @@ func earlierAnswerOf(history []db.Message) earlierAnswer {
 			if older++; older > moreSeenAnswers {
 				break
 			}
-			found.olderIDs = append(found.olderIDs, chunkIDsOf(before)...)
+			found.OlderIDs = append(found.OlderIDs, codeanswers.ChunkIDsOf(before)...)
 		}
 		return found
 	}
-	return earlierAnswer{}
-}
-
-// chunkIDsOf are the sources of a stored answer, in their order, each once.
-func chunkIDsOf(m db.Message) []uuid.UUID {
-	if !m.SourceChunkIds.Valid {
-		return nil
-	}
-	var stored []api.DBChunkInfo
-	if json.Unmarshal(m.SourceChunkIds.RawMessage, &stored) != nil {
-		return nil
-	}
-	ids := make([]uuid.UUID, 0, len(stored))
-	seen := map[uuid.UUID]bool{}
-	for _, s := range stored {
-		if s.ChunkID != uuid.Nil && !seen[s.ChunkID] {
-			seen[s.ChunkID] = true
-			ids = append(ids, s.ChunkID)
-		}
-	}
-	return ids
+	return codeanswers.EarlierAnswer{}
 }
 
 // setEarlierAnswer records the earlier answer of the conversation for the tools of the turn.
-func (t *turnState) setEarlierAnswer(a earlierAnswer) {
+func (t *turnState) setEarlierAnswer(a codeanswers.EarlierAnswer) {
 	if t == nil {
 		return
 	}
@@ -122,9 +89,9 @@ func (t *turnState) setEarlierAnswer(a earlierAnswer) {
 }
 
 // earlierAnswerOfTurn is the earlier answer recorded by setEarlierAnswer.
-func (t *turnState) earlierAnswerOfTurn() earlierAnswer {
+func (t *turnState) earlierAnswerOfTurn() codeanswers.EarlierAnswer {
 	if t == nil {
-		return earlierAnswer{}
+		return codeanswers.EarlierAnswer{}
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -158,10 +125,10 @@ type earlierPassage struct {
 func (r *DefaultToolRegistry) withEarlierAnswer(ctx context.Context, userID uuid.UUID, query string, scoped bool, limit int,
 	results []retrieval.SearchResult) ([]retrieval.SearchResult, []earlierPassage) {
 	earlier := turnFrom(ctx).earlierAnswerOfTurn()
-	if q := currentQuery(ctx); len(earlier.chunkIDs) == 0 || scoped || r.db == nil || !(asksForMore.MatchString(q) || asksForMoreOfBook(q)) {
+	if q := currentQuery(ctx); len(earlier.ChunkIDs) == 0 || scoped || r.db == nil || !(asksForMore.MatchString(q) || asksForMoreOfBook(q)) {
 		return results, nil
 	}
-	chunks, err := r.db.Queries.GetDocumentChunksWithFile(ctx, db.GetDocumentChunksWithFileParams{ChunkIds: earlier.chunkIDs, UserID: userID})
+	chunks, err := r.db.Queries.GetDocumentChunksWithFile(ctx, db.GetDocumentChunksWithFileParams{ChunkIds: earlier.ChunkIDs, UserID: userID})
 	if err != nil {
 		slog.WarnContext(ctx, "the passages of the earlier answer could not be read", "error", err)
 		return results, nil
@@ -175,7 +142,7 @@ func (r *DefaultToolRegistry) withEarlierAnswer(ctx context.Context, userID uuid
 	var passages []earlierPassage
 	files := map[uuid.UUID]int{}
 	var order []uuid.UUID
-	for _, id := range earlier.chunkIDs {
+	for _, id := range earlier.ChunkIDs {
 		c, ok := byID[id]
 		if !ok {
 			continue
@@ -205,7 +172,7 @@ func (r *DefaultToolRegistry) withEarlierAnswer(ctx context.Context, userID uuid
 		return results, nil
 	}
 	var fresh []retrieval.SearchResult
-	for _, q := range []string{earlier.question, query} {
+	for _, q := range []string{earlier.Question, query} {
 		if strings.TrimSpace(q) == "" {
 			continue
 		}

@@ -178,51 +178,11 @@ func TestAFailedLookAtTheAgendaAddsNothing(t *testing.T) {
 	assert.Empty(t, e.o.agendaNote(ctx, e.userID, "какво ми предстои"))
 	assert.NotEmpty(t, e.o.agendaNote(context.Background(), e.userID, "какво ми предстои"), "nothing noted is told too")
 	assert.Empty(t, (&Orchestrator{}).agendaNote(ctx, e.userID, "какво ми предстои"))
-	assert.Contains(t, e.o.helpText(), "„Какво ми предстои?“")
+	assert.Contains(t, helpOf(e.o), "„Какво ми предстои?“")
 }
 
 func said(role, content string) openai.ChatCompletionMessage {
 	return openai.ChatCompletionMessage{Role: role, Content: content}
-}
-
-func TestAYesToHerOfferToNote(t *testing.T) {
-	const her = "Не намирам информация за час за зъболекар в паметта си. Ако си го записал някъде или искаш да го добавим в твоите планове, кажи ми и ще го запиша веднага.\n\nИмаш ли вече записана дата за тази процедура?"
-	take := func(before, her, message string) ([]reminders.Turn, bool) {
-		return offeredToNote([]openai.ChatCompletionMessage{said("user", before), said("assistant", her), said("user", message)}, message, reminderNow, reminders.Location())
-	}
-	turns, ok := take("Кога ми е часът за зъболекар"+closingNoteQuestion, her, "Да ,за утре в 9:00")
-	require.True(t, ok)
-	require.Len(t, turns, 2)
-	assert.Equal(t, reminders.Turn{Role: "user", Content: "Кога ми е часът за зъболекар"}, turns[0], "his words, without the notes")
-
-	for _, c := range [][2]string{
-		{"Искаш ли да ти напомня?", "в 8 вечерта"},
-		{"Мога да ти напомня за нея точно една седмица преди срока, ако предпочиташ.", "Една седмица по рано"},
-	} {
-		_, ok := take("утре съм на зъболекар в 9", c[0], c[1])
-		assert.True(t, ok, c)
-	}
-	_, ok = take("утре съм на зъболекар в 9", "Искаш ли да ти напомня?", "да")
-	assert.True(t, ok, "the day was in his message before")
-	for _, c := range [][3]string{
-		{"скучно ми е", "Искаш ли да ти напомня?", "да"}, // no day anywhere
-		{"x", her, "не"}, //
-		{"x", her, "не, утре в 9 ставам"},                         //
-		{"x", her, "не, утре в 9 съм на работа, какво да правя?"}, // a question
-		{"x", her, "добре"}, //
-		{"x", "Утре ще е хубав ден.", "да, утре в 9 ставам"},                    // no offer
-		{"x", "Ще го запиша веднага.", "за утре в 9"},                           // said, not offered: the checks see it
-		{"x", "Искаш ли да го запиша във файла бележки.md?", "да, утре в 9:00"}, // a file
-		{"x", "Искаш ли да запиша сметката?", "да, за утре"},                    // a bill
-		{"x", her, "утре в 9 " + strings.Repeat("дълго ", 30)},                  // a story
-	} {
-		_, ok := take(c[0], c[1], c[2])
-		assert.False(t, ok, c)
-	}
-	_, ok = offeredToNote([]openai.ChatCompletionMessage{said("user", "утре в 9")}, "утре в 9", reminderNow, reminders.Location())
-	assert.False(t, ok, "the first message of a conversation")
-	_, ok = offeredToNote(nil, "утре в 9", reminderNow, reminders.Location())
-	assert.False(t, ok)
 }
 
 func TestTheOfferTakenIsProposedAndKeptOnlyOnce(t *testing.T) {
@@ -238,7 +198,7 @@ func TestTheOfferTakenIsProposedAndKeptOnlyOnce(t *testing.T) {
 	assert.Contains(t, out, "Ще ти напомня: „час за зъболекар“")
 	assert.Contains(t, out, "Така ли?")
 	asked := e.reader.LastRequest.Messages
-	assert.Equal(t, offerTaken+"Да ,за утре в 9:00", asked[len(asked)-1].Content)
+	assert.Equal(t, "Да, напомни ми за това, за което говорим. Да ,за утре в 9:00", asked[len(asked)-1].Content)
 	assert.Equal(t, "Кога ми е часът за зъболекар", asked[len(asked)-3].Content)
 	assert.Contains(t, e.say(t, "да"), "Записах ✅")
 

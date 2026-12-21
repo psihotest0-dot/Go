@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/prompts"
@@ -79,7 +80,7 @@ func TestToolLogKeepsTenCallsAndCountsTheRest(t *testing.T) {
 		turn.addToolLog("web_search \"q\": results read (1.0 KB)")
 	}
 	turn.addToolLog("")
-	lines := strings.Split(turn.storedToolLog(), toolLogSeparator)
+	lines := strings.Split(turn.storedToolLog(), codeanswers.ToolLogSeparator)
 	require.Len(t, lines, maxToolLogLines+1)
 	assert.Equal(t, "and 3 more calls", lines[maxToolLogLines])
 	assert.Len(t, turn.toolLog, 13, "storing does not cut the record of the turn")
@@ -90,11 +91,11 @@ func TestToolLogKeepsTenCallsAndCountsTheRest(t *testing.T) {
 }
 
 func TestHistoryToolNoteIsOnlyForAnswersWithTools(t *testing.T) {
-	assert.Empty(t, historyToolNote(""), "an answer without tools gets no note")
-	note := historyToolNote("write_file \"a.txt\": saved\nweb_fetch x.org/a: failed (server error), nothing done")
-	assert.True(t, strings.HasPrefix(note, "\n\n"+toolLogNotePrefix))
+	assert.Empty(t, codeanswers.HistoryToolNote(""), "an answer without tools gets no note")
+	note := codeanswers.HistoryToolNote("write_file \"a.txt\": saved\nweb_fetch x.org/a: failed (server error), nothing done")
+	assert.True(t, strings.HasPrefix(note, "\n\n"+codeanswers.ToolLogNoteHead))
 	assert.Contains(t, note, `write_file "a.txt": saved; web_fetch x.org/a: failed (server error), nothing done.]`)
-	assert.True(t, strings.HasPrefix(toolLogNotePrefix, copiedToolRecord), "what the model reads is what is cut when it copies it")
+	assert.True(t, strings.HasPrefix(codeanswers.ToolLogNoteHead, copiedToolRecord), "what the model reads is what is cut when it copies it")
 }
 
 func TestAnAnswerThatCopiesTheRecordIsCut(t *testing.T) {
@@ -164,7 +165,7 @@ func TestTheToolsOfATurnAreStoredAndShownToTheModelInTheHistory(t *testing.T) {
 	require.Len(t, stored, 1)
 	assert.Equal(t, "Запомних, че живееш в Пловдив.", stored[0].Content, "the person's history has the answer only")
 	require.True(t, stored[0].ToolLog.Valid)
-	lines := strings.Split(stored[0].ToolLog.String, toolLogSeparator)
+	lines := strings.Split(stored[0].ToolLog.String, codeanswers.ToolLogSeparator)
 	require.Len(t, lines, 3)
 	assert.Equal(t, "create_memory: saved", lines[0])
 	assert.True(t, strings.HasPrefix(lines[1], "web_fetch: refused ("), lines[1])
@@ -188,7 +189,7 @@ func TestTheToolsOfATurnAreStoredAndShownToTheModelInTheHistory(t *testing.T) {
 			old = m.Content
 		}
 	}
-	assert.Contains(t, withNote, toolLogNotePrefix)
+	assert.Contains(t, withNote, codeanswers.ToolLogNoteHead)
 	assert.Contains(t, withNote, "create_memory: saved; web_fetch: refused (")
 	assert.Equal(t, "Стар отговор.", old, "an answer without a record gets no note")
 

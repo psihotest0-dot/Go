@@ -13,8 +13,8 @@
 // list - nothing else, and no address or name of the person (OpenAlex asks for an e-mail for its
 // faster pool; none is given). Only metadata comes back; no document is opened before the yes.
 //
-// Which work is the reference and which of its PDFs may be fetched is decided in internal/agent
-// (web_openalex.go): it needs the rules of the addresses and of the titles of the search.
+// Which work is the reference and which of its PDFs may be fetched is decided in
+// internal/agent/codeanswers (openalex.go): it needs the rules of the addresses and of the titles of the search.
 package scholar
 
 import (

@@ -94,7 +94,7 @@ func TestARuleSaysWhatIsWrongWithIt(t *testing.T) {
 	assert.Equal(t, "the repeat is not one of the repeats", Rule{First: Day{2026, 11, 25}, Minute: 60, Repeat: "hourly"}.Valid())
 }
 
-// P99: the answer of the code to a request it cannot keep (code_answer_reminder.go sends it as it is).
+// P99: the answer of the code to a request it cannot keep (codeanswers/reminder.go sends it as it is).
 func TestTheAnswerToARequestWithAProblem(t *testing.T) {
 	assert.Contains(t, ProblemText(NoText, Draft{}, berlin), "За какво да ти напомня?")
 

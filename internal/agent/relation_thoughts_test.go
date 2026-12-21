@@ -60,21 +60,6 @@ func TestTheWordsOfTheReproach(t *testing.T) {
 	}
 }
 
-func TestTheWordsOfTheSwitch(t *testing.T) {
-	for _, m := range []string{"включи упреците", "Включи упреците.", "пусни упреците и негативното мнение", ReproachOnQuestion} {
-		assert.True(t, reproachOnWords.MatchString(m), m)
-	}
-	for _, m := range []string{"изключи упреците", "Спри упреците!", ReproachOffQuestion} {
-		assert.True(t, reproachOffWords.MatchString(m), m)
-	}
-	for _, m := range []string{"нулирай връзката", "Рестартирай всички нива", "започни отначало връзката", RelationResetAsk} {
-		assert.True(t, relationResetWords.MatchString(m), m)
-	}
-	for _, m := range []string{"как да включа упреците?", "включи упреците и после ми кажи за времето", "нулирай таймера", "мразя упреците"} {
-		assert.False(t, reproachOnWords.MatchString(m) || reproachOffWords.MatchString(m) || relationResetWords.MatchString(m), m)
-	}
-}
-
 // ---------------------------------------------------------------- the whole way (test database)
 
 type relationThoughtsEnv struct {
@@ -231,7 +216,7 @@ func TestTheSwitchAndTheResetByWords(t *testing.T) {
 	setRelationLevel(t, e.attachmentEnv, e.userID, 2)
 	e.thought(t, personDay(time.Now()), "A thought.")
 	body, _ = e.chat(t, "sw", "нулирай връзката")
-	assert.Contains(t, body, relationResetAskHead)
+	assert.Contains(t, body, "Да нулирам ли връзката ни?")
 	body, _ = e.chat(t, "sw", "не")
 	assert.Contains(t, body, "нищо не пипам")
 	_, err = e.db.Queries.GetRelationLevel(e.ctx, e.userID)

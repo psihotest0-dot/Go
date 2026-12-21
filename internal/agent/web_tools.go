@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
@@ -25,9 +26,6 @@ const (
 	// be arbitrarily large and the result is cut to the tool budget anyway.
 	maxWebResponseBytes = 1 << 20
 
-	// maxWebQueryRunes is the limit the search API documents for a query.
-	maxWebQueryRunes = 128
-
 	// maxWebErrorChars bounds the part of an error response that is logged and
 	// shown to the model.
 	maxWebErrorChars = 200
@@ -39,8 +37,8 @@ const (
 
 // webSearchQuery checks the query of web_search.
 func webSearchQuery(query string) error {
-	if n := utf8.RuneCountInString(query); n > maxWebQueryRunes {
-		return &toolArgumentError{tool: "web_search", reason: fmt.Sprintf("the query is %d characters; the limit is %d, make it shorter", n, maxWebQueryRunes)}
+	if n := utf8.RuneCountInString(query); n > codeanswers.MaxWebQueryRunes {
+		return &toolArgumentError{tool: "web_search", reason: fmt.Sprintf("the query is %d characters; the limit is %d, make it shorter", n, codeanswers.MaxWebQueryRunes)}
 	}
 	return nil
 }

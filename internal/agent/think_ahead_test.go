@@ -64,8 +64,8 @@ func TestThinkAheadTurnLeavesOtherRoadsAlone(t *testing.T) {
 }
 
 func TestTheHelpSaysSheThinksAheadOnlyWhenItIsOn(t *testing.T) {
-	assert.NotContains(t, (&Orchestrator{}).helpText(), "си те представям след малко")
-	assert.Contains(t, (&Orchestrator{}).WithThinkAhead().helpText(), "си те представям след малко")
+	assert.NotContains(t, helpOf(&Orchestrator{}), "си те представям след малко")
+	assert.Contains(t, helpOf((&Orchestrator{}).WithThinkAhead()), "си те представям след малко")
 }
 
 func TestReadPlan(t *testing.T) {

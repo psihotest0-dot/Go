@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/reminders"
 )
@@ -54,7 +55,7 @@ func TestTheReminderOfAKeptBillIsTurnedOffAndOnByTheCode(t *testing.T) {
 	assert.Contains(t, out, bills.EditHead)
 	assert.Contains(t, out, "Nordwind Kranken Versicherung AG (застраховки), 31,40 € всеки месец на 26-о число (постоянна)")
 	assert.Contains(t, out, "сега: напомням в 09:00 ден преди всяко плащане → ще е: без напомняне (и за плащанията, които идват)")
-	assert.True(t, AwaitsYes(out), "the buttons of the clients")
+	assert.True(t, codeanswers.AwaitsYes(out), "the buttons of the clients")
 	assert.Len(t, e.activeReminders(t), 2, "nothing changes before the yes")
 
 	out = e.say(t, "да")
@@ -161,9 +162,9 @@ func TestAReminderTakenAwayIsGivenBackAfterTheYes(t *testing.T) {
 	require.NoError(t, err)
 
 	out := e.say(t, "върни напомнянето за зъболекаря")
-	assert.Contains(t, out, restoreHead)
+	assert.Contains(t, out, "Махнато напомняне:")
 	assert.Contains(t, out, "„да се обадя на зъболекаря“")
-	assert.True(t, AwaitsYes(out))
+	assert.True(t, codeanswers.AwaitsYes(out))
 	assert.Empty(t, e.activeReminders(t))
 
 	assert.Contains(t, e.say(t, "да"), "Върнах напомнянето ✅ „да се обадя на зъболекаря“")

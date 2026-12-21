@@ -11,6 +11,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
@@ -259,7 +260,7 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 	}
 	// A conversation pinned to a book (books_pinned.go): the summaries of the other books are not
 	// what it is about.
-	if chatCtx.Book, chatCtx.HasBook = o.sessionBook(ctx, userID, req.SessionID); chatCtx.HasBook {
+	if chatCtx.Book, chatCtx.HasBook = o.codeAnswers().SessionBook(ctx, userID, req.SessionID); chatCtx.HasBook {
 		conceptChunks = onlyBookConcepts(conceptChunks, chatCtx.Book)
 	}
 
@@ -332,7 +333,7 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 		if msg.Role == "assistant" && m.ToolLog.Valid {
 			// What the tools of that turn did, written by the server (tool_log.go): the
 			// words of the answer alone do not tell work done from work only claimed.
-			msg.Content += historyToolNote(m.ToolLog.String)
+			msg.Content += codeanswers.HistoryToolNote(m.ToolLog.String)
 		}
 		chatCtx.History = append(chatCtx.History, msg)
 		chatCtx.HistoryAt = append(chatCtx.HistoryAt, m.CreatedAt.Time)

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/db"
@@ -145,14 +146,14 @@ func TestTheModelDoesNotSeeTheRecordOfAnAnswerOfTheCode(t *testing.T) {
 	require.Contains(t, e.say(t, "да"), "Записах сметката ✅")
 	msgs, err := e.db.Queries.GetMessagesBySession(context.Background(), db.GetMessagesBySessionParams{UserID: e.userID, SessionID: e.session, Limit: 1})
 	require.NoError(t, err)
-	require.Equal(t, codeAnswerLog, msgs[0].ToolLog.String, "the answer is marked as the code's")
+	require.Equal(t, codeanswers.CodeAnswerLog, msgs[0].ToolLog.String, "the answer is marked as the code's")
 
 	e.say(t, "здравей")
 	require.Len(t, e.chat.Requests, 1)
 	for _, m := range e.chat.Requests[0].Messages {
-		assert.NotContains(t, m.Content, codeAnswerLog)
+		assert.NotContains(t, m.Content, codeanswers.CodeAnswerLog)
 		if strings.HasPrefix(m.Content, "Записах сметката") {
-			assert.NotContains(t, m.Content, toolLogNotePrefix, "no record under the answer of the code")
+			assert.NotContains(t, m.Content, copiedToolRecord, "no record under the answer of the code")
 		}
 	}
 }

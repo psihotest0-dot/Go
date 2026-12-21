@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
@@ -70,7 +71,7 @@ var noteOpening = regexp.MustCompile(`^\s*\[(?:Note for|For the|Plan of)[^\]]{10
 func TestEveryNoteForTheModelHasItsStep(t *testing.T) {
 	seen := map[string]bool{}
 	notes := 0
-	for _, dir := range []string{".", "../answerplan", "../taskplan"} {
+	for _, dir := range []string{".", "codeanswers", "../answerplan", "../taskplan"} {
 		for name, f := range sourceFiles(t, dir) {
 			if name == "turn_way.go" {
 				continue
@@ -158,22 +159,25 @@ func TestEveryFeatureHasItsStep(t *testing.T) {
 
 // questionSteps ties each file that asks the local model something aside from the answer to its step.
 var questionSteps = map[string]wayStepID{
-	"analyze.go":        stepAnalysis,
-	"books_lift.go":     stepBooksLift,
-	"books_miss.go":     stepBooksMiss,
-	"note_raise.go":     stepRaise,
-	"route_by_model.go": stepRoute,
-	"think_ahead.go":    stepThinkAhead,
-	"summary.go":        stepSummary, // written after the answer, read by the next
-	"web_research.go":   "",          // a task of the server, outside a turn
+	"analyze.go":              stepAnalysis,
+	"books_lift.go":           stepBooksLift,
+	"books_miss.go":           stepBooksMiss,
+	"note_raise.go":           stepRaise,
+	"route_by_model.go":       stepRoute,
+	"think_ahead.go":          stepThinkAhead,
+	"summary.go":              stepSummary, // written after the answer, read by the next
+	"codeanswers/research.go": "",          // a task of the server, outside a turn
 }
 
 func TestEveryQuestionToTheLocalModelHasItsStep(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)
-	asks := regexp.MustCompile(`llmClient\.(?:Chat|ChatWithJSONSchema)\(`)
+	answers, err := filepath.Glob("codeanswers/*.go")
+	require.NoError(t, err)
+	asks := regexp.MustCompile(`(?:llmClient|\.LLM)\.(?:Chat|ChatWithJSONSchema)\(`)
 	n := 0
-	for _, name := range files {
+	for _, name := range append(files, answers...) {
+		name = filepath.ToSlash(name)
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
@@ -245,10 +249,7 @@ func TestTheListOfStepsIsWhole(t *testing.T) {
 // What a step chose has a name for the person: a new answer of the code, check, tool, button, road or
 // kind of a note needs one in wayTitles.
 func TestEveryChoiceHasAName(t *testing.T) {
-	var choices []string
-	for _, a := range codeAnswers {
-		choices = append(choices, a.name)
-	}
+	choices := codeanswers.Names()
 	for _, c := range answerChecks {
 		choices = append(choices, c.name)
 	}

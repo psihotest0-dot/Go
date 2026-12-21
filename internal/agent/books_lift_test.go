@@ -130,8 +130,8 @@ func TestBooksLiftTurnLeavesOtherRoadsAlone(t *testing.T) {
 }
 
 func TestTheHelpNamesTheBooksOfTheConversationOnlyWhenTheyAreOn(t *testing.T) {
-	assert.NotContains(t, (&Orchestrator{}).helpText(), "сама поглеждам в тях")
-	assert.Contains(t, (&Orchestrator{}).WithBooksLift().helpText(), "Без да питаш: когато пишеш как се чувстваш")
+	assert.NotContains(t, helpOf(&Orchestrator{}), "сама поглеждам в тях")
+	assert.Contains(t, helpOf((&Orchestrator{}).WithBooksLift()), "Без да питаш: когато пишеш как се чувстваш")
 }
 
 func liftModel(t *testing.T, d any) *llm.MockLLM {

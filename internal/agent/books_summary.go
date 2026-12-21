@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/taskplan"
@@ -82,19 +83,19 @@ func (o *Orchestrator) analysisBooks(ctx context.Context, userID uuid.UUID, sess
 			return named
 		}
 	}
-	if book, ok := o.sessionBook(ctx, userID, session); ok {
+	if book, ok := o.codeAnswers().SessionBook(ctx, userID, session); ok {
 		return []retrieval.NamedFile{book}
 	}
 	if !saysBook {
 		return nil
 	}
-	if book, ok := o.earlierBook(ctx, userID, turn.earlierAnswerOfTurn()); ok {
+	if book, ok := o.codeAnswers().EarlierBook(ctx, userID, turn.earlierAnswerOfTurn()); ok {
 		return []retrieval.NamedFile{book}
 	}
 	if o.db == nil {
 		return nil
 	}
-	steps, names, err := o.newestAddedDocument(ctx, userID, time.Now().AddDate(0, 0, -bookRecentDays))
+	steps, names, err := o.codeAnswers().NewestAddedDocument(ctx, userID, time.Now().AddDate(0, 0, -bookRecentDays))
 	if err != nil || len(steps) == 0 {
 		return nil
 	}
@@ -138,11 +139,11 @@ func (o *Orchestrator) proposeBookSummary(ctx context.Context, userID uuid.UUID,
 	metrics.TaskRuns.WithLabelValues(taskrun.KindBook, "proposed").Inc()
 	metrics.Analyses.WithLabelValues("book_proposed").Inc()
 	// The "да" that follows is for the summary, not for a bill or a reminder that waited.
-	o.dropOtherProposals(ctx, userID, session, proposalTask)
+	o.codeAnswers().DropOtherProposals(ctx, userID, session, codeanswers.ProposalTask)
 	slog.InfoContext(ctx, "the summary of a book is proposed", "summaries", len(texts), "parts", len(parts))
 	return fmt.Sprintf("Ще направя обобщение на „%s“ от кратките бележки на дистилацията: %d бележки в %d части (≈ %s). %s"+
 		"Работя на заден план; накрая пиша обобщението тук, а цялото — с темите по части — е във файл в папката ти. Да започна ли?",
-		book.Name, len(texts), len(parts), estimateSeconds(taskrun.BookSeconds(len(parts))), note)
+		book.Name, len(texts), len(parts), codeanswers.EstimateSeconds(taskrun.BookSeconds(len(parts))), note)
 }
 
 // distillationShare says how much of the book the distillation has covered, when it is not all of

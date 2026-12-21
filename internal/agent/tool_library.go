@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/textutil"
 )
 
@@ -25,8 +26,6 @@ const (
 	// maxListedDocuments bounds the answer, which the model reads in full. The
 	// library had 56 files on 2026-11-06 (about 1 500 tokens listed).
 	maxListedDocuments = 200
-	// maxListedNameRunes bounds one name: the names come from uploaded files.
-	maxListedNameRunes = 150
 	// maxLibraryQuestionRunes: a long message is a story or a task, not the
 	// question "do you have this book".
 	maxLibraryQuestionRunes = 200
@@ -138,7 +137,7 @@ func (r *DefaultToolRegistry) executeListDocuments(ctx context.Context, userID u
 		if f.Status != "completed" {
 			continue
 		}
-		listed = append(listed, entry{name: textutil.Fit(f.FileName, maxListedNameRunes), category: f.Category})
+		listed = append(listed, entry{name: textutil.Fit(f.FileName, codeanswers.MaxListedNameRunes), category: f.Category})
 	}
 	sort.Slice(listed, func(i, j int) bool {
 		a, b := strings.ToLower(listed[i].name), strings.ToLower(listed[j].name)

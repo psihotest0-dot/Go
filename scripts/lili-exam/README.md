@@ -27,9 +27,10 @@ py -X utf8 scripts\lili-exam\exam.py refresh                            # a new 
   a difference comes from the code, the settings, the prompts or the model, not from what he told her since.
   `refresh` makes a new copy; the first exam after it is a new beginning (the report says so).
 * **The clock is the one of the message.** "Добро утро" is asked in the morning of its day. The server is built
-  with `go build -overlay`: `exam_clock.go.txt` and `time.Now()` -> `promptClock()` in package `agent`; the
-  database gets its own `now()` (`db.sql`). Nothing of the repository is changed. The reminders the agent reads
-  live in the hour of the message too; what the package of the bills takes for "today" is the real day.
+  with `go build -overlay`: `exam_clock.go.txt` and `time.Now()` -> `promptClock()` in the packages `agent` and
+  `agent/codeanswers`; the database gets its own `now()` (`db.sql`). Nothing of the repository is changed.
+  The reminders the agent reads live in the hour of the message too; what the package of the bills takes for
+  "today" is the real day.
 * **A proxy before the local model** writes down every request: the notes next to the message, the short
   yes/no calls, the tools, the rounds, the time. The internet is canned (the proxy answers `web_search`).
 * **Talks are replayed with her NEW replies** in the history (a tic feeds itself through it). A message marked

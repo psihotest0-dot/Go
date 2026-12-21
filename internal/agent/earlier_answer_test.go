@@ -8,6 +8,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/assert"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
@@ -31,7 +32,7 @@ func TestTheEarlierAnswerIsTheLastOneWithSources(t *testing.T) {
 		answerWith("Марк Аврелий пише…", a, b, a),
 		user("Какво казва Марк Аврелий за смъртта?"),
 	})
-	assert.Equal(t, earlierAnswer{question: "Какво казва Марк Аврелий за смъртта?", chunkIDs: []uuid.UUID{a, b}, newest: true}, got, "each source once, in order")
+	assert.Equal(t, codeanswers.EarlierAnswer{Question: "Какво казва Марк Аврелий за смъртта?", ChunkIDs: []uuid.UUID{a, b}, Newest: true}, got, "each source once, in order")
 
 	got = earlierAnswerOf([]db.Message{
 		user("а още?"),
@@ -40,14 +41,14 @@ func TestTheEarlierAnswerIsTheLastOneWithSources(t *testing.T) {
 		answerWith("Рецептата е…", c),
 		user("Как се приготвя баница?"),
 	})
-	assert.Equal(t, []uuid.UUID{c}, got.chunkIDs, "the answer before a small talk still counts")
-	assert.Equal(t, "Как се приготвя баница?", got.question)
+	assert.Equal(t, []uuid.UUID{c}, got.ChunkIDs, "the answer before a small talk still counts")
+	assert.Equal(t, "Как се приготвя баница?", got.Question)
 
 	assert.Empty(t, earlierAnswerOf([]db.Message{
 		user("а още?"), answerWith("три"), user("x"), answerWith("две"), user("y"), answerWith("едно", c), user("z"),
-	}).chunkIDs, "only the last two answers are looked at")
-	assert.Empty(t, earlierAnswerOf([]db.Message{user("здравей")}).chunkIDs)
-	assert.Empty(t, earlierAnswerOf([]db.Message{user("а?"), {Role: "assistant", Content: "стар запис"}}).chunkIDs, "an answer stored without sources")
+	}).ChunkIDs, "only the last two answers are looked at")
+	assert.Empty(t, earlierAnswerOf([]db.Message{user("здравей")}).ChunkIDs)
+	assert.Empty(t, earlierAnswerOf([]db.Message{user("а?"), {Role: "assistant", Content: "стар запис"}}).ChunkIDs, "an answer stored without sources")
 }
 
 func TestAMessageThatAsksForMore(t *testing.T) {

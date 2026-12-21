@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -18,37 +19,29 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/webfetch"
 )
 
-func TestTheLinksAreTheOnesOfTheNewestMessageThatHasAny(t *testing.T) {
-	history := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleUser, Content: "старо: https://old.example/a.pdf"},
-		{Role: openai.ChatMessageRoleUser, Content: "ето ги: https://a.example/x.pdf, https://b.example/y и пак https://a.example/x.pdf."},
-		{Role: openai.ChatMessageRoleAssistant, Content: "виж https://assistant.example/z"},
-		{Role: openai.ChatMessageRoleUser, Content: "какво са тези линкове?"},
-	}
-	links, more := lastUserLinks(history)
-	assert.Equal(t, []string{"https://a.example/x.pdf", "https://b.example/y"}, links, "once each, in order; not the older message nor the assistant's")
-	assert.False(t, more)
-
-	var long strings.Builder
-	for i := range maxProbeLinks + 3 {
-		long.WriteString(" https://many.example/p" + strings.Repeat("x", i+1))
-	}
-	links, more = lastUserLinks([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: long.String()}})
-	assert.Len(t, links, maxProbeLinks)
-	assert.True(t, more)
-
-	links, _ = lastUserLinks([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "няма линкове"}})
-	assert.Empty(t, links)
-}
-
 func htmlDoc(title, text string) *webfetch.Document {
 	page := "<html><head><title>" + title + "</title></head><body><p>" + text + "</p></body></html>"
 	return &webfetch.Document{Name: title + ".html", Title: title, Kind: webfetch.KindHTML, Body: strings.NewReader(page)}
+}
+
+// whatLinksAre is the answer of the code to "какво са тези линкове?" with the links under it. The
+// documents of the fetcher are read again from their beginning.
+func whatLinksAre(t *testing.T, tools ToolRegistry, f *fakeFetcher, userID uuid.UUID, links ...string) string {
+	t.Helper()
+	for _, d := range f.docs {
+		_, err := d.Body.(io.Seeker).Seek(0, io.SeekStart)
+		require.NoError(t, err)
+	}
+	message := "Какво са тези линкове?\n" + strings.Join(links, "\n")
+	history := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}
+	_, text := (&Orchestrator{tools: tools}).codeAnswers().First(context.Background(), codeanswers.Input{UserID: userID, Message: message, History: history})
+	return text
 }
 
 func TestEachLinkIsOpenedAndSaidWhatItIs(t *testing.T) {
@@ -67,7 +60,7 @@ func TestEachLinkIsOpenedAndSaidWhatItIs(t *testing.T) {
 	r := addTool(f, &fakeAdder{})
 	links := []string{"https://a.example/paper.pdf", "https://b.example/article", "https://c.example/abstract", "https://d.example/blocked", "https://e.example/huge.pdf"}
 
-	probes := r.probeLinks(context.Background(), uuid.New(), links)
+	probes := r.ProbeLinks(context.Background(), uuid.New(), links)
 
 	require.Len(t, probes, 5)
 	assert.Equal(t, webfetch.KindPDF, probes[0].Kind)
@@ -81,7 +74,7 @@ func TestEachLinkIsOpenedAndSaidWhatItIs(t *testing.T) {
 		assert.Equal(t, links[i], p.Link, "in the order given")
 	}
 
-	text := linkProbeText(probes, false, 50<<20)
+	text := whatLinksAre(t, r, f, uuid.New(), links...)
 	assert.Contains(t, text, "нищо не е записано")
 	assert.Contains(t, text, "1. paper.pdf — PDF, 3 KB")
 	assert.Contains(t, text, "2. A Tug of War — статия (уеб страница), ≈ 7 000 думи", "in hundreds (the title has 4 more)")
@@ -103,7 +96,7 @@ func TestTheLinkCheckMakesOnePDFExtractor(t *testing.T) {
 	}
 	r := addTool(&fakeFetcher{docs: map[string]*webfetch.Document{"https://a.example/1.pdf": pdf(), "https://a.example/2.pdf": pdf()}}, &fakeAdder{})
 
-	probes := r.probeLinks(context.Background(), uuid.New(), []string{"https://a.example/1.pdf", "https://a.example/2.pdf"})
+	probes := r.ProbeLinks(context.Background(), uuid.New(), []string{"https://a.example/1.pdf", "https://a.example/2.pdf"})
 
 	require.Len(t, probes, 2)
 	assert.LessOrEqual(t, strings.Count(logs.String(), "PDF OCR settings"), 1, logs.String())
@@ -123,14 +116,14 @@ func TestALinkWhoseDocumentIsInTheLibraryIsSaidToBeThere(t *testing.T) {
 	}}
 	e.reg.WithLibraryAdd(f, &fakeAdder{})
 
-	probes := e.reg.probeLinks(context.Background(), e.userID, []string{"https://a.example/paper.pdf"})
+	probes := e.reg.ProbeLinks(context.Background(), e.userID, []string{"https://a.example/paper.pdf"})
 	require.Len(t, probes, 1)
 	assert.Equal(t, "Lou_Polk_Skouras.pdf", probes[0].InLibrary)
-	text := linkProbeText(probes, false, 50<<20)
+	text := whatLinksAre(t, e.reg, f, e.userID, "https://a.example/paper.pdf")
 	assert.Contains(t, text, "вече е в библиотеката като „Lou_Polk_Skouras.pdf“")
 	assert.Contains(t, text, "Нищо ново за добавяне")
 
-	other := e.reg.probeLinks(context.Background(), uuid.New(), []string{"https://a.example/paper.pdf"})
+	other := e.reg.ProbeLinks(context.Background(), uuid.New(), []string{"https://a.example/paper.pdf"})
 	assert.Empty(t, other[0].InLibrary, "another user's library is not looked into")
 }
 
@@ -139,7 +132,7 @@ func TestASlowSiteTakesNoLongerThanItsTime(t *testing.T) {
 	r := addTool(f, &fakeAdder{})
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	probes := r.probeLinks(ctx, uuid.New(), []string{"https://slow.example/a"})
+	probes := r.ProbeLinks(ctx, uuid.New(), []string{"https://slow.example/a"})
 	assert.Equal(t, string(webfetch.ReasonTimeout), probes[0].Reason)
 }
 
@@ -175,7 +168,7 @@ func TestWithoutLinksTheCodeSaysWhereToPutThem(t *testing.T) {
 
 func TestTheHelpListNamesTheLinkCheck(t *testing.T) {
 	e := newAttachmentEnv(t)
-	assert.Contains(t, orchestratorWith(t, e, answeringModel()).helpText(), "За всеки линк ми кажи какво е")
+	assert.Contains(t, helpOf(orchestratorWith(t, e, answeringModel())), "За всеки линк ми кажи какво е")
 }
 
 // askAboutFilesWith sends one message of the person in a conversation, as Flet does.
@@ -198,14 +191,13 @@ func TestTheEPUBOfABookPageIsSaidToBeABook(t *testing.T) {
 	}}
 	r := addTool(f, &fakeAdder{})
 
-	probes := r.probeLinks(context.Background(), uuid.New(), []string{"https://chitanka.info/book/12100-staeno-zlo"})
+	probes := r.ProbeLinks(context.Background(), uuid.New(), []string{"https://chitanka.info/book/12100-staeno-zlo"})
 
 	require.Len(t, probes, 1)
 	assert.Equal(t, webfetch.KindEPUB, probes[0].Kind)
 	assert.Equal(t, int64(len(book)), probes[0].Bytes)
 	assert.Zero(t, probes[0].Words, "an EPUB is not read as a page")
-	assert.Equal(t, "електронна книга (EPUB), 5 KB", probeLine(probes[0], 50<<20))
-	assert.Equal(t, "TXT файл, 5 KB", probeLine(linkProbe{Kind: webfetch.KindTXT, Bytes: 5000}, 50<<20))
+	assert.Contains(t, whatLinksAre(t, r, f, uuid.New(), "https://chitanka.info/book/12100-staeno-zlo"), "електронна книга (EPUB), 5 KB")
 }
 
 func TestTheKindOfALibraryFileIsItsExtension(t *testing.T) {
@@ -214,20 +206,4 @@ func TestTheKindOfALibraryFileIsItsExtension(t *testing.T) {
 	assert.Equal(t, webfetch.KindDOCX, kindOfFile("notes.docx"))
 	assert.Equal(t, webfetch.KindTXT, kindOfFile("notes.txt"))
 	assert.Equal(t, webfetch.KindHTML, kindOfFile("A Tug of War.html"))
-}
-
-func TestACopyOfTheWaybackMachineIsSaidToBeOne(t *testing.T) {
-	p := linkProbe{Link: "https://alpha.example/a", Title: "Trading Costs", Kind: webfetch.KindHTML, Words: 3128,
-		Archived: time.Date(2026, 7, 16, 0, 0, 0, 0, time.UTC), Because: string(webfetch.ReasonBlocked)}
-	line := probeLine(p, 50<<20)
-	assert.Equal(t, "статия (уеб страница), ≈ 3 100 думи; сайтът не пуска програми, затова прочетох копието от 16.07.2026 в Wayback Machine", line)
-}
-
-func TestSizesAndCountsAreSaidTheWayAPersonReadsThem(t *testing.T) {
-	assert.Equal(t, "1 KB", sizeWords(10))
-	assert.Equal(t, "600 KB", sizeWords(600<<10))
-	assert.Equal(t, "8,5 MB", sizeWords(8912896))
-	assert.Equal(t, "53 700", thousands(roundWords(53731)))
-	assert.Equal(t, "640", thousands(roundWords(640)))
-	assert.Equal(t, "1 200 000", thousands(1200000))
 }

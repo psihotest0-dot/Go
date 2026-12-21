@@ -329,20 +329,27 @@ def server_env(run_dir):
     return env
 
 
-def build(run_dir):
-    """The server from the working copy, with the clock of the exam in package agent (nothing of the repository is changed)."""
+def exam_sources(run_dir):
+    """The files of the agent and of the answers of the code with the clock and the internet of the exam: {file: what is built}."""
     overlay, agent = {}, REPO / "internal" / "agent"
+    answers = agent / "codeanswers"
     changed = run_dir / "overlay"
     shutil.rmtree(changed, ignore_errors=True)
     changed.mkdir(parents=True)
+    (changed / "codeanswers").mkdir()
     overlay[str(agent / "zz_exam_clock.go")] = str(HERE / "exam_clock.go.txt")
-    for f in agent.glob("*.go"):
+    clock = (HERE / "exam_clock.go.txt").read_text(encoding="utf-8").replace("package agent\n", "package codeanswers\n", 1)
+    own = changed / "codeanswers" / "zz_exam_clock.go"
+    own.write_text(clock + "\nvar promptClock = time.Now // the package of the answers has no clock of its own\n", encoding="utf-8")
+    overlay[str(answers / "zz_exam_clock.go")] = str(own)
+    desk = False
+    for f in [*agent.glob("*.go"), *answers.glob("*.go")]:
         # The passport of an answer (turn_way*.go) only measures times.
         if f.name.endswith("_test.go") or f.name in ("outside_queue.go", "session_lock.go", "turn_way.go", "turn_way_store.go"):
             continue
         src = f.read_text(encoding="utf-8")
         # A moment of the conversation, not the measuring of a time.
-        new = "\n".join(line if re.search(r"start(?:ed)? := ", line) else line.replace("time.Now()", "promptClock()").replace("now: time.Now,", "now: promptClock,") for line in src.split("\n"))
+        new = "\n".join(line if re.search(r"start(?:ed)? := ", line) else re.sub(r"\b([Nn]ow:\s*)time\.Now,", r"\1promptClock,", line.replace("time.Now()", "promptClock()")) for line in src.split("\n"))
         if f.name == "tool_registry_impl.go":
             anchor = "httpClient: &http.Client{Timeout: 30 * time.Second},"
             if new.count(anchor) != 1:
@@ -350,9 +357,18 @@ def build(run_dir):
             new = new.replace(anchor, anchor + "\n\t\twebBaseURL: examWebURL,")
         if new != src:
             new += "\nvar _ time.Time // the import may have lost its last use\n"
-            (changed / f.name).write_text(new, encoding="utf-8")
-            overlay[str(f)] = str(changed / f.name)
-    (run_dir / "overlay.json").write_text(json.dumps({"Replace": overlay}), encoding="utf-8")
+            own = changed / f.relative_to(agent)
+            own.write_text(new, encoding="utf-8")
+            overlay[str(f)] = str(own)
+            desk = desk or bool(re.search(r"\bNow:\s*promptClock,", new))
+    if not desk:
+        die("the clock of the reminders has changed: exam.py cannot put its own in")
+    return overlay
+
+
+def build(run_dir):
+    """The server from the working copy, with the clock of the exam (nothing of the repository is changed)."""
+    (run_dir / "overlay.json").write_text(json.dumps({"Replace": exam_sources(run_dir)}), encoding="utf-8")
     exe = run_dir / ("server.exe" if os.name == "nt" else "server")
     sh("go", "build", "-overlay", str(run_dir / "overlay.json"), "-o", str(exe), ".")
     return exe

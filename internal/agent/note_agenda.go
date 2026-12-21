@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/future"
 	"go-monolith/internal/reminders"
 )
@@ -52,11 +53,6 @@ var (
 	agendaAnything = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:имам|нямам)\s+ли\s+(?:\p{L}+\s+){0,3}?(?:нещо|работа|задачи)|какво\s+имам)(?:[^\p{L}]|$)`)
 	// agendaWhen: the question asks for the time of something, which an entry may name.
 	agendaWhen = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:кога|(?:в|за|от)\s+колко|коя\s+дата|кой\s+ден|колко\s+часа?|имам\s+ли|нямах?\s+ли)(?:[^\p{L}]|$)`)
-	// agendaCommon are the stems (reminderStems) of an entry that do not name it.
-	agendaCommon = map[string]bool{"час": true, "часа": true, "часът": true, "ден": true, "деня": true, "денят": true, "запаз": true,
-		"имам": true, "има": true, "утре": true, "днес": true, "кога": true, "колко": true, "всеки": true, "всяка": true, "ново": true, "нещо": true,
-		"напом": true, "отида": true, "ходя": true, "взема": true, "купя": true, "пари": true, "сметк": true, "лили": true, "още": true,
-		"дата": true, "път": true, "при": true, "след": true, "преди": true, "годин": true, "месец": true, "седми": true}
 )
 
 // agendaEntry is a thing noted ahead: its text, the next time it is for, and how it repeats.
@@ -101,23 +97,12 @@ func asksAboutAgenda(message string, entries []agendaEntry, now time.Time, loc *
 	if agendaAnything.MatchString(message) && reminders.Read(message, now, loc).DateSaid {
 		return true
 	}
-	return agendaWhen.MatchString(message) && slices.ContainsFunc(entries, func(e agendaEntry) bool { return namesEntry(message, e.text) })
+	return agendaWhen.MatchString(message) && slices.ContainsFunc(entries, func(e agendaEntry) bool { return codeanswers.NamesEntry(message, e.text) })
 }
 
 // agendaQuestion tells whether a message is a short question at all: only then are the entries read.
 func agendaQuestion(message string) bool {
 	return message != "" && utf8.RuneCountInString(message) <= agendaMaxRunes && (strings.Contains(message, "?") || agendaOpening.MatchString(message))
-}
-
-// namesEntry tells whether the message has a word that names the text of an entry ("зъболекар").
-func namesEntry(message, text string) bool {
-	want := reminderStems(message)
-	for s := range reminderStems(text) {
-		if want[s] && !agendaCommon[s] {
-			return true
-		}
-	}
-	return false
 }
 
 // agendaNote is the note with what is noted ahead for a message that asks about it, "" for any other.
@@ -126,7 +111,7 @@ func (o *Orchestrator) agendaNote(ctx context.Context, userID uuid.UUID, message
 	if o.reminders == nil || !agendaQuestion(message) {
 		return ""
 	}
-	now, loc := o.reminders.now(), o.reminders.loc
+	now, loc := o.reminders.Now(), o.reminders.Loc
 	entries, err := o.agenda(ctx, userID, now)
 	if err != nil {
 		slog.WarnContext(ctx, "what is noted ahead could not be read; no note", "err", err)
@@ -140,8 +125,8 @@ func (o *Orchestrator) agendaNote(ctx context.Context, userID uuid.UUID, message
 
 // agenda is what is noted ahead of now, the next first.
 func (o *Orchestrator) agenda(ctx context.Context, userID uuid.UUID, now time.Time) ([]agendaEntry, error) {
-	loc := o.reminders.loc
-	active, err := o.reminders.store.Active(ctx, userID)
+	loc := o.reminders.Loc
+	active, err := o.reminders.Store.Active(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +166,7 @@ func agendaNoteFor(message string, entries []agendaEntry, now time.Time, loc *ti
 		if onDay {
 			fmt.Fprintf(&that, " „%s“", strings.NewReplacer("[", "", "]", "", "\n", " ").Replace(e.text))
 		}
-		if onDay || namesEntry(message, e.text) {
+		if onDay || codeanswers.NamesEntry(message, e.text) {
 			first = append(first, e)
 		} else {
 			rest = append(rest, e)

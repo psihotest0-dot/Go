@@ -10,6 +10,7 @@ import (
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 )
 
@@ -22,12 +23,6 @@ import (
 // What can be checked is the folder: every file has the time of its last change. A file
 // that nothing has changed since the user's earlier messages cannot have been written by
 // the work the answer says is done (the words: claims/status.go).
-
-const (
-	// minRequestRunes: a message of the user shorter than this ("ok", "добре", "да оставим
-	// това") is not a request for work; the check goes back past it.
-	minRequestRunes = 20
-)
 
 // filesChangeChecker is a tool registry that can tell whether the user's files changed.
 type filesChangeChecker interface {
@@ -58,7 +53,7 @@ func (r *DefaultToolRegistry) FilesChangedSince(userID uuid.UUID, since time.Tim
 // the messages. (First tried: two messages back; on the real chat of 2026-11-20 that went back
 // to the request that had made the file, 18:00, and the claim of 19:06 passed.)
 func requestSince(history []openai.ChatCompletionMessage, at []time.Time) time.Time {
-	if i := statusRequestIndex(history, at); i >= 0 {
+	if i := codeanswers.StatusRequestIndex(history, at); i >= 0 {
 		return at[i]
 	}
 	return time.Time{}

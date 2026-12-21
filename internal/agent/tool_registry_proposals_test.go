@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/dbtest"
@@ -411,11 +412,11 @@ func TestWebSearchQueryLimit(t *testing.T) {
 	e := newToolEnv(t)
 	ctx, _ := e.turn("s", false)
 
-	_, err := e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": strings.Repeat("я", maxWebQueryRunes+1)})
+	_, err := e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": strings.Repeat("я", codeanswers.MaxWebQueryRunes+1)})
 	requireArgError(t, err, "limit is 128")
 	assert.Zero(t, e.web.hits.Load())
 
-	_, err = e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": strings.Repeat("я", maxWebQueryRunes)})
+	_, err = e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": strings.Repeat("я", codeanswers.MaxWebQueryRunes)})
 	assert.NoError(t, err, "128 characters is allowed, counted as characters and not bytes")
 }
 

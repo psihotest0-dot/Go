@@ -3,14 +3,15 @@ package agent
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"testing"
 
 	"github.com/google/uuid"
 	pgvector "github.com/pgvector/pgvector-go"
-	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
@@ -61,9 +62,9 @@ func TestAMemoryIsShownAndForgottenAfterTheYes(t *testing.T) {
 	e := newForgetEnv(t, "Ивайло обича кафе", "Ивайло живее във Варна")
 
 	out := e.tell(t, "Забрави, че обичам кафе")
-	assert.Contains(t, out, forgetOneHead+"\n„Ивайло обича кафе“")
+	assert.Contains(t, out, "Намерих този спомен:\n„Ивайло обича кафе“")
 	assert.NotContains(t, out, "Варна")
-	assert.True(t, AwaitsYes(out), "Telegram puts the buttons under it")
+	assert.True(t, codeanswers.AwaitsYes(out), "Telegram puts the buttons under it")
 	assert.Empty(t, e.chat.Requests, "the chat model was not asked")
 	assert.Len(t, e.memories(t), 2, "nothing is deleted before the yes")
 
@@ -110,13 +111,14 @@ func TestOfSeveralMemoriesOnlyTheChosenAreForgotten(t *testing.T) {
 	e := newForgetEnv(t, "Ивайло има куче на име Рекс", "Ивайло има котка", "Ивайло живее във Варна")
 
 	out := e.tell(t, "забрави, че имам")
-	require.Contains(t, out, forgetManyHead)
+	require.Contains(t, out, "Намерих тези спомени:")
 	assert.NotContains(t, out, "Варна", "only the memories with the most words in common")
-	assert.False(t, AwaitsYes(out), "no yes or no: the numbers")
-	shown, many, ok := forgetQuestion([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleAssistant, Content: out}})
-	require.True(t, ok)
-	require.True(t, many)
-	require.Len(t, shown, 2)
+	assert.False(t, codeanswers.AwaitsYes(out), "no yes or no: the numbers")
+	var shown []string
+	for _, m := range regexp.MustCompile(`(?m)^\d+\. „(.+)“$`).FindAllStringSubmatch(out, -1) {
+		shown = append(shown, m[1])
+	}
+	require.Len(t, shown, 2, out)
 
 	assert.Contains(t, e.tell(t, "да"), "Кои от тях?", "a yes to several does not say which")
 	assert.Contains(t, e.tell(t, "7"), "Номерата са от 1 до 2.")
@@ -131,7 +133,7 @@ func TestOfSeveralMemoriesOnlyTheChosenAreForgotten(t *testing.T) {
 func TestOnlyTheBestMatchIsShown(t *testing.T) {
 	e := newForgetEnv(t, "Ивайло има куче", "Ивайло има котка")
 	out := e.tell(t, "забрави, че имам куче")
-	assert.Contains(t, out, forgetOneHead+"\n„Ивайло има куче“")
+	assert.Contains(t, out, "Намерих този спомен:\n„Ивайло има куче“")
 	assert.NotContains(t, out, "котка")
 }
 
@@ -172,12 +174,12 @@ func TestAMemoryGoneMeanwhileIsSaidSo(t *testing.T) {
 
 func TestAQuestionShowsAFewMemoriesAtMost(t *testing.T) {
 	var memories []string
-	for i := range forgetListed + 2 {
+	for i := range 5 + 2 {
 		memories = append(memories, fmt.Sprintf("Ивайло има книга номер %d", i))
 	}
 	e := newForgetEnv(t, memories...)
 	out := e.tell(t, "забрави, че имам книга")
-	assert.Contains(t, out, fmt.Sprintf("%d. „", forgetListed))
-	assert.NotContains(t, out, fmt.Sprintf("%d. „", forgetListed+1))
+	assert.Contains(t, out, "5. „")
+	assert.NotContains(t, out, "6. „")
 	assert.Contains(t, out, "(още 2 със същите думи")
 }

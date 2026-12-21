@@ -13,7 +13,7 @@ import (
 )
 
 // DistillationFile is how far the distillation of one file of a person is: what "докъде стигна
-// дистилацията" is answered from (agent/code_answer_distillation.go).
+// дистилацията" is answered from (agent/codeanswers/distillation.go).
 type DistillationFile struct {
 	ID   uuid.UUID
 	Name string

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
@@ -92,10 +93,10 @@ type Orchestrator struct {
 	// explainCloud is EXPLAIN_LLM=deepseek: an explanation from the library (explain.go) goes to
 	// the paid model.
 	explainCloud bool
-	// distillation reads how far the distillation of the files is (code_answer_distillation.go); nil: the
+	// distillation reads how far the distillation of the files is (codeanswers/distillation.go); nil: the
 	// model answers.
-	distillation distillationReader
-	// diaryOn: the diary job writes new entries (DIARY_ENABLED, code_answer_diary.go); the entries
+	distillation codeanswers.DistillationReader
+	// diaryOn: the diary job writes new entries (DIARY_ENABLED, codeanswers/diary.go); the entries
 	// there are read and used either way.
 	diaryOn bool
 	// booksLift: the code puts passages of the books next to a message they can lift (BOOKS_LIFT_ENABLED,
@@ -131,16 +132,16 @@ type Orchestrator struct {
 	// (P154, note_future.go); nil: off.
 	future       *future.Store
 	futureReader *future.Reader
-	// bot answers "какво прави ботът?" (code_answer_bot.go, Р4); nil: the model answers.
-	bot BotReporter
-	// reminders: the reminders of the chat (code_answer_reminder.go); nil means off.
-	reminders *reminderDesk
-	// bills: the answers of the code about the bills (code_answer_bill.go); nil means off.
+	// bot answers "какво прави ботът?" (codeanswers/bot.go, Р4); nil: the model answers.
+	bot codeanswers.BotReporter
+	// reminders: the reminders of the chat (codeanswers/reminder.go); nil means off.
+	reminders *codeanswers.ReminderDesk
+	// bills: the answers of the code about the bills (codeanswers/bill.go); nil means off.
 	bills *bills.Service
 	// runPlans keeps the plans of the tasks the server walks itself and runner walks them
-	// (task_run.go); nil: off (the folder of the files cannot be opened, or a test).
+	// (codeanswers/task_run.go); nil: off (the folder of the files cannot be opened, or a test).
 	runPlans *taskplan.Store
-	runner   taskRunWaker
+	runner   codeanswers.TaskRunWaker
 	// questionEvery is CHAT_QUESTION_EVERY: every this-many-th reply of a conversation ends
 	// with a question; 0, the value of an Orchestrator built without NewOrchestrator, puts
 	// the dose off. See note_closing.go.
@@ -371,9 +372,9 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 			lastUserContent, lastUserMode = m.Content, m.Mode.String
 			break
 		}
-		if m.Role == "assistant" && !isServerNotice(m.ToolLog.String) {
+		if m.Role == "assistant" && !codeanswers.IsServerNotice(m.ToolLog.String) {
 			replaced = append(replaced, m.ID)
-			if codeAnswer == "" && m.ToolLog.String == codeAnswerLog {
+			if codeAnswer == "" && m.ToolLog.String == codeanswers.CodeAnswerLog {
 				codeAnswer = m.Content
 			}
 		}
@@ -385,7 +386,7 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// An answer of the code (codeAnswerLog) is said again as it is: what it did (a bill kept, one
+	// An answer of the code (codeanswers.CodeAnswerLog) is said again as it is: what it did (a bill kept, one
 	// marked paid, a reminder removed) is done, and the same message through the code once more
 	// would do it again or to another one; the model would answer a "да" it cannot act on.
 	if codeAnswer != "" {

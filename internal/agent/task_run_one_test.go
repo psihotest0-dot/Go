@@ -10,30 +10,6 @@ import (
 	"go-monolith/internal/taskrun"
 )
 
-func TestWhichMessagesAskForOneWholeDocument(t *testing.T) {
-	yes := []string{
-		"прочети цялата статия и запиши подробни бележки във файл",
-		"извлечи всичко от документа подробно в един файл",
-		"прочети изцяло книгата и ми запиши бележки по нея във файл",
-		"read the whole paper and save detailed notes to a file",
-		"запиши подробни бележки по статията във файл", // detailed notes need the whole text
-	}
-	no := []string{
-		"Запиши цялата статия във файл: https://arxiv.org/abs/1706.03762",            // the page word for word
-		"прочети цялата статия и запиши подробни бележки: https://example.org/a.pdf", // a link: still to be added
-		"прочети цялата статия и ми кажи за какво е",                                 // no file, no notes
-		"запиши кратки бележки по статията във файл",                                 // not the whole
-		"прочети целия файл бележки.md",                                              // no document
-	}
-	for _, m := range yes {
-		assert.True(t, wholeOneDocument(m), m)
-		assert.Empty(t, taskRunKind(m), "one document is not a task over many: %s", m)
-	}
-	for _, m := range no {
-		assert.False(t, wholeOneDocument(m), m)
-	}
-}
-
 // One document: the one added last in the conversation, whatever else was added before it.
 func TestOneWholeDocumentIsTheNewestAdded(t *testing.T) {
 	e := newTaskRunEnv(t)

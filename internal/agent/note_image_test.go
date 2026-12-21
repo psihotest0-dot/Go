@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"go-monolith/internal/bills"
 	"go-monolith/internal/llm"
 )
 
@@ -48,13 +47,4 @@ func TestTheNoteAboutPicturesGoesToTheModelOnly(t *testing.T) {
 	assert.True(t, strings.HasSuffix(last, imageNote))
 	assert.Equal(t, "обясни ми как виждаш снимката от камерата", history[0].Content, "the note is not stored")
 	assert.Equal(t, "обясни ми как виждаш снимката от камерата", lastUserContent(mock.Requests[0].Messages), "the checks see the person's words")
-}
-
-func TestTheHelpSaysThatPicturesAreReadAsText(t *testing.T) {
-	o := &Orchestrator{}
-	o.bills = nil
-	assert.NotContains(t, o.helpText(), "OCR", "with the bills off the line is not there")
-	o.bills = &bills.Service{}
-	assert.Contains(t, o.helpText(), "Самата картина не я виждам: снимката се чете с OCR")
-	assert.Contains(t, o.helpText(), "прикачвам прочетения текст към разговора")
 }

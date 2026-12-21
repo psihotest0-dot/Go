@@ -15,7 +15,7 @@ import (
 	"go-monolith/metrics"
 )
 
-// The book a conversation is pinned to (plan item R4; agent/books_pinned.go): the button of Flet
+// The book a conversation is pinned to (plan item R4; agent/codeanswers/pinned_book.go): the button of Flet
 // pins and unpins it here, the words of the chat do the same through the code of the agent.
 //
 //	GET    /chat/sessions/{id}/book  {"book": null} or {"book": {...}}

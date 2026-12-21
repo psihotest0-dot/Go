@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/webfetch"
@@ -290,7 +291,7 @@ func TestTheArgumentsAreChecked(t *testing.T) {
 	_, err = r.ExecuteTool(ctx, addToLibraryTool, map[string]interface{}{"urls": []interface{}{"", "  "}})
 	assert.ErrorAs(t, err, &argErr, "only blanks")
 
-	many := make([]interface{}, maxAddURLs+1)
+	many := make([]interface{}, codeanswers.MaxAddURLs+1)
 	for i := range many {
 		many[i] = "https://a.org/" + string(rune('a'+i))
 	}

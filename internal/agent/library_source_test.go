@@ -96,7 +96,7 @@ func TestAPageAddedTwiceIsFetchedAndAddedOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, first[0].File, name)
 	assert.NotEqual(t, uuid.Nil, id)
-	probes := e.reg.probeLinks(context.Background(), e.userID, []string{link})
+	probes := e.reg.ProbeLinks(context.Background(), e.userID, []string{link})
 	assert.Equal(t, first[0].File, probes[0].InLibrary)
 	assert.Equal(t, id, probes[0].InLibraryID)
 	assert.Equal(t, int32(1), f.calls.Load(), "neither fetches it")

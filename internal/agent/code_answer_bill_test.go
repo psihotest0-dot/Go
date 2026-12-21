@@ -547,7 +547,7 @@ func TestVaguelyEarlierKeepsTheBillProposal(t *testing.T) {
 	e.reads(t, madeUpFields)
 	_, err := e.svc.Read(ctx, e.userID, e.session, "rechnung.pdf", []byte("%PDF-1.4 one"))
 	require.NoError(t, err)
-	assert.Contains(t, e.say(t, "Малко по рано"), howMuchEarlier)
+	assert.Contains(t, e.say(t, "Малко по рано"), "С колко по-рано?")
 	assert.Empty(t, e.chat.Requests, "the chat model was not asked")
 	assert.Contains(t, e.say(t, "да"), "Записах сметката ✅")
 }
@@ -557,7 +557,7 @@ func TestVaguelyEarlierKeepsTheStandingBillProposal(t *testing.T) {
 	e := newBillEnv(t)
 	e.readsStanding(t, bills.StandingFields{Issuer: "Beispiel Spiele Club", Kind: "subscription", Summary: "Абонамент за игри"})
 	require.Contains(t, e.say(t, "запиши че на всяка 28 дата имам сметка от 14 евро към beispeil spiele club"), "Постоянна сметка:")
-	assert.Contains(t, e.say(t, "малко по-рано"), howMuchEarlier)
+	assert.Contains(t, e.say(t, "малко по-рано"), "С колко по-рано?")
 	waiting, err := e.svc.ProposedStanding(ctx, e.userID, e.session)
 	require.NoError(t, err)
 	assert.NotNil(t, waiting, "the standing bill still waits")
@@ -1029,19 +1029,6 @@ func TestTheMissingAmountComesInTheNextMessage(t *testing.T) {
 	e.say(t, "какви сметки имам")
 	e.say(t, "14 евро")
 	assert.NotEmpty(t, e.chat.Requests)
-}
-
-func TestOnlyTheLastAnswerCanAskForTheMissingPiece(t *testing.T) {
-	msg := func(role, content string) openai.ChatCompletionMessage {
-		return openai.ChatCompletionMessage{Role: role, Content: content}
-	}
-	asked := msg(openai.ChatMessageRoleAssistant, bills.StandingIncomplete+"сумата.")
-	request := msg(openai.ChatMessageRoleUser, "запиши, че всеки месец на 5-то плащам наем")
-	assert.Equal(t, "запиши, че всеки месец на 5-то плащам наем", incompleteStandingRequest([]openai.ChatCompletionMessage{request, asked}))
-	assert.Empty(t, incompleteStandingRequest([]openai.ChatCompletionMessage{
-		request, asked, msg(openai.ChatMessageRoleUser, "какво ново"), msg(openai.ChatMessageRoleAssistant, "Нищо особено."),
-	}), "another answer came after it")
-	assert.Empty(t, incompleteStandingRequest(nil))
 }
 
 // 2026-11-25, 17:35 and 17:37: four bills in one message became one; "всяко първо число" was not read.

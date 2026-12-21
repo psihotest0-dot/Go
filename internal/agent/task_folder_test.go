@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/taskrun"
 	"go-monolith/internal/userfiles"
 )
@@ -55,13 +56,17 @@ func TestOnlyATaskThatNamesTheFolderIsAboutIt(t *testing.T) {
 	files := folderOf(t, e)
 	_, err := files.Create(e.userID, "навици.md", "текст")
 	require.NoError(t, err)
+	answer := func(message string) string {
+		_, text := e.o.codeAnswers().First(context.Background(), codeanswers.Input{UserID: e.userID, SessionID: "f", Message: message})
+		return text
+	}
 	for _, m := range []string{
-		"за всеки от добавените източници направи отделен файл с резюме", // the library (task_run.go)
+		"за всеки от добавените източници направи отделен файл с резюме", // the library (codeanswers/task_run.go)
 		"за всеки файл в папката извлечи всичко подробно",                // the reading of a whole text: not for the folder
 	} {
-		assert.Empty(t, e.o.folderTaskAnswer(context.Background(), e.userID, "f", m), m)
+		assert.NotContains(t, answer(m), "в папката ти", m)
 	}
-	assert.NotEmpty(t, e.o.folderTaskAnswer(context.Background(), e.userID, "f", "направи файл с ключовите факти за всеки от моите файлове"))
+	assert.Contains(t, answer("направи файл с ключовите факти за всеки от моите файлове"), "файла в папката ти")
 }
 
 // folderOf is the folder of the files of the task-run env.

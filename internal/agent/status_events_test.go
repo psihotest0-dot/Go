@@ -289,7 +289,7 @@ func TestTheLinksAreCountedAsTheyAreChecked(t *testing.T) {
 	r := addTool(&fakeFetcher{docs: docs}, &fakeAdder{})
 	ctx, _, rec := statusStream(true)
 
-	probes := r.probeLinks(ctx, uuid.New(), links)
+	probes := r.ProbeLinks(ctx, uuid.New(), links)
 
 	require.Len(t, probes, 6)
 	var want []string
@@ -297,43 +297,6 @@ func TestTheLinksAreCountedAsTheyAreChecked(t *testing.T) {
 		want = append(want, fmt.Sprintf(statusCheckingLinks, i, 6))
 	}
 	assert.Equal(t, want, statusesIn(t, rec.Body.String()))
-}
-
-type ownLinksWork struct{}
-
-func (ownLinksWork) canProbeLinks() bool { return true }
-func (ownLinksWork) probeLinks(_ context.Context, _ uuid.UUID, links []string) []linkProbe {
-	out := make([]linkProbe, len(links))
-	for i, l := range links {
-		out[i].Link = l
-	}
-	return out
-}
-
-type searchFindsNothing struct{}
-
-func (searchFindsNothing) canResearch() bool                                   { return true }
-func (searchFindsNothing) searchWeb(context.Context, string) ([]webHit, error) { return nil, nil }
-
-// The sources of a list: only those looked for are counted (a working link of the person's is not).
-func TestTheSearchesForSourcesAreCounted(t *testing.T) {
-	refs := []reference{
-		{Title: "A Tug of War", Link: "https://a.example/paper.pdf"},
-		{Title: "Maxing out"},
-		{Title: "Data-Snooping"},
-	}
-	ctx, _, rec := statusStream(true)
-
-	finds := (&Orchestrator{}).findSources(ctx, uuid.New(), refs, ownLinksWork{}, searchFindsNothing{}, nil)
-
-	require.Len(t, finds, 3)
-	assert.Equal(t, []string{
-		fmt.Sprintf(statusSearchingSources, 0, 2), fmt.Sprintf(statusSearchingSources, 1, 2), fmt.Sprintf(statusSearchingSources, 2, 2),
-	}, statusesIn(t, rec.Body.String()))
-
-	ctx, _, rec = statusStream(true)
-	(&Orchestrator{}).findSources(ctx, uuid.New(), refs[:1], ownLinksWork{}, searchFindsNothing{}, nil)
-	assert.Empty(t, rec.Body.String(), "nothing to look for, nothing to count")
 }
 
 // A question to the books: the forced search, the search with its query, then the check of the

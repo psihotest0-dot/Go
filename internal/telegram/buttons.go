@@ -11,11 +11,11 @@ import (
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 
-	"go-monolith/internal/agent"
+	"go-monolith/internal/agent/codeanswers"
 )
 
 // Buttons under a question (P100). In Telegram "да", "не", "/approve 12" were typed; now an answer
-// that ends with a question of the code waiting for a yes (agent.AwaitsYes: a bill, a reminder, a
+// that ends with a question of the code waiting for a yes (codeanswers.AwaitsYes: a bill, a reminder, a
 // task the server walks, the internet after the books) has the buttons "Да" and "Не" under it, and
 // the list of proposals has "Одобри" and "Отхвърли" under each. A press is a message of the person
 // with that word or command: it takes its place in the queue of the chat and goes the road a typed
@@ -33,7 +33,7 @@ var callbackDecision = regexp.MustCompile(`^(approve|reject):([1-9][0-9]{0,17})$
 
 // yesNoMarkup is the keyboard of an answer that waits for a yes; nil for any other.
 func yesNoMarkup(answer string) any {
-	if !agent.AwaitsYes(answer) {
+	if !codeanswers.AwaitsYes(answer) {
 		return nil
 	}
 	return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(

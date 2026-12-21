@@ -39,7 +39,7 @@ const (
 	editMaxRunes = 120
 	// editNameMaxRunes bounds the name in it.
 	editNameMaxRunes = 60
-	// EditHead begins the question; the answer to it is read against it (agent/code_answer_bill_edit.go).
+	// EditHead begins the question; the answer to it is read against it (agent/codeanswers/bill_edit.go).
 	EditHead = "Промяна на напомнянето:"
 )
 

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/textutil"
 )
 
@@ -29,8 +30,6 @@ const (
 	maxToolLogArgRunes = 60
 	// maxToolLogReasonRunes cuts the reason a call was refused.
 	maxToolLogReasonRunes = 90
-	// toolLogSeparator joins the lines of a record when it is stored.
-	toolLogSeparator = "\n"
 )
 
 // silentTools leave no line: their call does nothing for the person (a stub that only unlocks a
@@ -206,38 +205,10 @@ func (t *turnState) storedToolLog() string {
 	defer t.mu.Unlock()
 	lines := t.toolLog
 	if len(lines) == 0 && t.statusText != "" {
-		return codeAnswerLog
+		return codeanswers.CodeAnswerLog
 	}
 	if len(lines) > maxToolLogLines {
 		lines = append(lines[:maxToolLogLines:maxToolLogLines], fmt.Sprintf("and %d more calls", len(t.toolLog)-maxToolLogLines))
 	}
-	return strings.Join(lines, toolLogSeparator)
-}
-
-// toolLogNotePrefix starts the note; an answer of the model that copies it is cut there
-// (sanitizeAssistantText), so the model cannot write a record of its own.
-const toolLogNotePrefix = "[System record of the tools of this answer"
-
-// toolLogNoteHead is the note up to the record itself (see historyToolNote).
-const toolLogNoteHead = toolLogNotePrefix + ", not written by you and not seen by the user: "
-
-// codeAnswerLog is the record of an answer the code wrote with no model (turnState.statusAnswerText:
-// a kept bill, "платих 1", a reminder, "успя ли?"). "Регенерирай" on such an answer says it again
-// instead of running the message through the code a second time (HandleRegenerate): on 2026-11-26
-// the regeneration of "платих 1" marked the next unpaid bill, which had become the first. The
-// model does not see it: the prompt stays what it was (historyToolNote).
-const codeAnswerLog = "code: answered by the server, no model"
-
-// historyToolNote is what the model reads after one of its answers in the history: what the tools
-// of that turn did. log is the stored record ("" when the turn called no tool). An answer stored
-// before the record existed has none (NULL) and gets no note: what its tools did is not known.
-// An answer without tools gets none either: a note "no tool was called" under every answer was
-// measured (2026-11-21) and helped one of six points, on a small sample, for the room of the
-// history it takes; the empty record is kept so that it can be shown later.
-func historyToolNote(log string) string {
-	log = strings.TrimSpace(log)
-	if log == "" || log == codeAnswerLog {
-		return ""
-	}
-	return "\n\n" + toolLogNoteHead + strings.Join(strings.Split(log, toolLogSeparator), "; ") + ".]"
+	return strings.Join(lines, codeanswers.ToolLogSeparator)
 }

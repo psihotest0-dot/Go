@@ -10,82 +10,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/retrieval"
 )
-
-func TestPinNameOf(t *testing.T) {
-	cases := []struct {
-		message, name string
-		bare, ok      bool
-	}{
-		{"закачи книгата Python Cookbook", "Python Cookbook", false, true},
-		{"Закачи книгата „Дао дъ дзин“ към разговора.", "Дао дъ дзин", false, true},
-		{"закачи към разговора книгата Сенека", "Сенека", false, true},
-		{"моля, закачи ми книга: Сенека - Писма", "Сенека - Писма", false, true},
-		{"закачи Дао дъ дзин към този чат", "Дао дъ дзин", false, true},
-		{"pin the book Clean Code", "Clean Code", false, true},
-		{"pin Clean Code to this conversation", "Clean Code", false, true},
-		{"закачи книгата", "", false, true},
-		{"закачи тази книга", "тази книга", true, true},
-		{"закачи я", "я", true, true},
-		{"закачи Python Cookbook", "Python Cookbook", true, true},
-		{"закачих снимката на стената", "", false, false},
-		{"закачалка за дрехи", "", false, false},
-		{"какво значи закачи книгата", "", false, false},
-		{"pinterest", "", false, false},
-		{"закачи книгата " + longName(), "", false, false},
-	}
-	for _, c := range cases {
-		t.Run(c.message, func(t *testing.T) {
-			name, bare, ok := pinNameOf(c.message)
-			assert.Equal(t, c.ok, ok)
-			assert.Equal(t, c.name, name)
-			assert.Equal(t, c.bare, bare)
-		})
-	}
-}
-
-func longName() string {
-	s := ""
-	for len([]rune(s)) <= maxPinMessageRunes {
-		s += "дълго име "
-	}
-	return s
-}
-
-func TestUnpinAndPinQuestionWords(t *testing.T) {
-	for _, m := range []string{"откачи книгата", "Откачи я от разговора!", "откачи", "махни закачената книга", "unpin", "unpin the book", "моля, откачи книгата"} {
-		assert.True(t, unpinRequest.MatchString(m), m)
-	}
-	for _, m := range []string{"откачи ми се колелото на колата", "откачих", "махни книгата от библиотеката"} {
-		assert.False(t, unpinRequest.MatchString(m), m)
-	}
-	for _, m := range []string{"коя книга е закачена?", "Има ли закачена книга", "закачена ли е някоя книга?", "which book is pinned?"} {
-		assert.True(t, pinQuestion.MatchString(m), m)
-	}
-	assert.False(t, pinQuestion.MatchString("коя книга е най-добра?"))
-}
-
-// Whether the book was pinned is asked in many words, and the model answers from what it has said.
-func TestPinQuestionAfterARequest(t *testing.T) {
-	for _, m := range []string{
-		"закачи ли я?", "Закачи ли?", "закачи ли книгата", "закачи ли книгата Artificial Intelligence?", "закачи ли се?",
-		"закачила ли си я?", "книгата закачи ли се?", "а закачи ли я към разговора?", "закачи ли я вече?",
-		"закачена ли е?", "закачена ли е вече?", "закачена ли е книгата Python Cookbook?", "закачена ли е тази книга",
-		"закачена ли е към този разговор?", "успя ли да я закачиш?", "успя ли да закачиш книгата?", "коя книга закачи?",
-		"is it pinned?", "did you pin the book?", "which book did you pin?",
-	} {
-		assert.True(t, pinQuestion.MatchString(m), m)
-	}
-	for _, m := range []string{
-		"закачи ли колата на ремонт?", "закачи книгата Python Cookbook", "закачи я", "закачена ли е картината?",
-		"успя ли?", "успя ли да прочетеш книгата?", "закачи ли обявата и какво каза шефът?", "did you pin the photo?",
-	} {
-		assert.False(t, pinQuestion.MatchString(m), m)
-	}
-}
 
 // answerThen is a conversation whose last answer is answer and whose last message is message.
 func answerThen(answer, message string) []openai.ChatCompletionMessage {
@@ -96,71 +25,15 @@ func answerThen(answer, message string) []openai.ChatCompletionMessage {
 	}
 }
 
-func TestPinNameAfter(t *testing.T) {
-	which := pinWhichIntro + " Напиши името ѝ."
-	list := pinChoiceIntro + "„python“ в името:\n1. Python Cookbook.pdf\n2. Python Crash Course.pdf\nНапиши номера."
-	notFound := pinNotFoundIntro + "„Pithon“ в името, затова не закачих нищо."
-	cases := []struct {
-		answer, message, name string
-		sure                  bool
-	}{
-		{which, "Artificial Intelligence", "Artificial Intelligence", true},
-		{which, "книгата Artificial Intelligence към разговора.", "Artificial Intelligence", true},
-		{which, "„Дао дъ дзин“", "Дао дъ дзин", true},
-		{which, "Сенека", "Сенека", true},
-		{which, "закачи Сенека", "Сенека", true},
-		{which, "книгата за силата на навика от онзи автор", "за силата на навика от онзи автор", true},
-		{which, "разкажи ми виц за двама програмисти", "разкажи ми виц за двама програмисти", false},
-		{which, "Go Programming", "Go Programming", true},
-		{which, "какво е pinning?", "какво е pinning", false},
-		{which, "Какво е това", "Какво е това", false},
-		{list, "crash course", "crash course", true},
-		{notFound, "Python Cookbook", "Python Cookbook", true},
-		{notFound, "Сенека", "Сенека", false},
-		{which, "2", "", false},
-		{which, "не", "", false},
-		{which, "няма нужда", "", false},
-		{which, "стоп", "", false},
-		{which, "да", "", false},
-		{which, "хайде", "", false},
-		{which, "благодаря", "", false},
-		{which, "тази книга", "", false},
-		{which, "Сенека\nи още нещо", "", false},
-		{which, "книга " + longName(), "", false},
-		{which, strings.Repeat("Python ", 20), "", false},
-		{notFound, "„Дао дъ дзин“", "Дао дъ дзин", true},
-		{which, "Python Cookbook?", "Python Cookbook", false},
-		{"Коя книга искаш да прочета?", "Artificial Intelligence", "", false},
-		{"Има няколко книги, които ми харесват.", "Artificial Intelligence", "", false},
-	}
-	for _, c := range cases {
-		t.Run(c.message, func(t *testing.T) {
-			name, sure := pinNameAfter(c.message, answerThen(c.answer, c.message))
-			assert.Equal(t, c.name, name)
-			assert.Equal(t, c.sure, sure)
-		})
-	}
-
-	name, _ := pinNameAfter("Сенека", []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleAssistant, Content: which},
-		{Role: openai.ChatMessageRoleUser, Content: "няма значение"},
-		{Role: openai.ChatMessageRoleAssistant, Content: "Добре."},
-		{Role: openai.ChatMessageRoleUser, Content: "Сенека"},
-	})
-	assert.Equal(t, "", name, "the question is an answer ago")
-	name, _ = pinNameAfter("Сенека", nil)
-	assert.Equal(t, "", name)
-}
-
 // pinnedTurn is the state of a turn of a conversation pinned to a book.
-func pinnedTurn(book sessionBook) (context.Context, *turnState) {
+func pinnedTurn(book codeanswers.SessionBook) (context.Context, *turnState) {
 	ctx, turn := withTurn(context.Background(), "s", false)
 	turn.setPinnedBook(book, true)
 	return ctx, turn
 }
 
 func TestPinnedBookTurn(t *testing.T) {
-	_, turn := pinnedTurn(sessionBook{ID: uuid.New(), Name: "Сенека - Писма.pdf"})
+	_, turn := pinnedTurn(codeanswers.SessionBook{ID: uuid.New(), Name: "Сенека - Писма.pdf"})
 	for _, m := range []string{
 		"Какво казва за гнева?",
 		"А защо?",
@@ -203,7 +76,7 @@ func TestAPinnedConversationSearchesTheBookFirst(t *testing.T) {
 	mock := run(free)
 	assert.Nil(t, mock.Requests[0].ToolChoice, "without a pin the model chooses")
 
-	ctx, _ := pinnedTurn(sessionBook{ID: uuid.New(), Name: "Сенека - Писма.pdf"})
+	ctx, _ := pinnedTurn(codeanswers.SessionBook{ID: uuid.New(), Name: "Сенека - Писма.pdf"})
 	mock = run(ctx)
 	require.Len(t, mock.Requests, 2)
 	first, second := mock.Requests[0], mock.Requests[1]
@@ -220,38 +93,12 @@ func TestARoadAskedForWinsOverThePinnedBook(t *testing.T) {
 		{textChunk("Цената е …")},
 	}}
 	o := newGenerateOrchestrator(mock, &fakeToolRegistry{result: map[string]interface{}{"status": "success"}})
-	ctx, _ := pinnedTurn(sessionBook{ID: uuid.New(), Name: "Сенека - Писма.pdf"})
+	ctx, _ := pinnedTurn(codeanswers.SessionBook{ID: uuid.New(), Name: "Сенека - Писма.pdf"})
 	_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: "потърси в интернет цената на златото днес"},
 	}, toolDefinitions(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"web_search"}, toolNames(mock.Requests[0].Tools))
-}
-
-func TestPinChoiceOf(t *testing.T) {
-	list := pinChoiceIntro + "„python“ в името:\n1. Python Cookbook.pdf\n2. Python Crash Course.pdf\nНапиши номера на книгата, която да закача, или по-точно името ѝ."
-	history := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleUser, Content: "закачи книгата python"},
-		{Role: openai.ChatMessageRoleAssistant, Content: list},
-		{Role: openai.ChatMessageRoleUser, Content: "2"},
-	}
-	name, ok := pinChoiceOf("2", history)
-	assert.True(t, ok)
-	assert.Equal(t, "Python Crash Course.pdf", name)
-	name, ok = pinChoiceOf("номер 1.", history)
-	assert.True(t, ok)
-	assert.Equal(t, "Python Cookbook.pdf", name)
-
-	_, ok = pinChoiceOf("3", history)
-	assert.False(t, ok, "not in the list")
-	_, ok = pinChoiceOf("2 ябълки", history)
-	assert.False(t, ok, "not a number alone")
-	other := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleAssistant, Content: "Ето три идеи:\n1. разходка\n2. книга"},
-		{Role: openai.ChatMessageRoleUser, Content: "2"},
-	}
-	_, ok = pinChoiceOf("2", other)
-	assert.False(t, ok, "a list of something else")
 }
 
 // fileIDOf is the id of the user's file of that name.
@@ -270,7 +117,7 @@ func TestTheSearchStaysInThePinnedBook(t *testing.T) {
 	e.book(t, "Сенека - Писма.pdf", 4)
 	e.book(t, "Марк Аврелий - Към себе си.pdf", 6)
 	e.book(t, "Готварска книга.pdf", 6)
-	seneca := sessionBook{ID: e.fileIDOf(t, "Сенека - Писма.pdf"), Name: "Сенека - Писма.pdf"}
+	seneca := codeanswers.SessionBook{ID: e.fileIDOf(t, "Сенека - Писма.pdf"), Name: "Сенека - Писма.pdf"}
 
 	search := func(message string) ([]string, map[string]interface{}) {
 		ctx, turn := e.turn("s", false)
@@ -308,6 +155,12 @@ func bookOrchestrator(e *toolEnv) *Orchestrator {
 	return NewOrchestrator(e.db, retrieval.NewRetrievalService(e.db, &llm.MockEmbedder{}), &llm.MockLLM{}, e.reg)
 }
 
+// pinSays is what the code answers to a message about the book of the conversation.
+func pinSays(o *Orchestrator, userID uuid.UUID, session, message string, earlier codeanswers.EarlierAnswer, history ...openai.ChatCompletionMessage) string {
+	_, text := o.codeAnswers().First(context.Background(), codeanswers.Input{UserID: userID, SessionID: session, Message: message, History: history, Earlier: earlier})
+	return text
+}
+
 func TestTheWordsPinListAndUnpinTheBook(t *testing.T) {
 	e := newToolEnv(t)
 	e.book(t, "Python Cookbook, 3rd Edition.pdf", 1)
@@ -316,10 +169,10 @@ func TestTheWordsPinListAndUnpinTheBook(t *testing.T) {
 	o := bookOrchestrator(e)
 	ctx := context.Background()
 	answer := func(message string, history ...openai.ChatCompletionMessage) string {
-		return o.bookPinAnswer(ctx, e.userID, "s", message, history, earlierAnswer{})
+		return pinSays(o, e.userID, "s", message, codeanswers.EarlierAnswer{}, history...)
 	}
 	pinned := func() string {
-		b, ok := o.sessionBook(ctx, e.userID, "s")
+		b, ok := o.codeAnswers().SessionBook(ctx, e.userID, "s")
 		if !ok {
 			return ""
 		}
@@ -354,7 +207,7 @@ func TestTheWordsPinListAndUnpinTheBook(t *testing.T) {
 	assert.Contains(t, answer("откачи книгата"), "няма закачена книга")
 
 	// Another conversation has its own pin.
-	assert.Contains(t, o.bookPinAnswer(ctx, e.userID, "other", "закачи книгата сенека", nil, earlierAnswer{}), "Закачих")
+	assert.Contains(t, pinSays(o, e.userID, "other", "закачи книгата сенека", codeanswers.EarlierAnswer{}), "Закачих")
 	assert.Equal(t, "", pinned())
 }
 
@@ -367,20 +220,24 @@ func TestANameAfterTheQuestionPinsTheBook(t *testing.T) {
 	e.book(t, "Сенека - Писма.pdf", 1)
 	o := bookOrchestrator(e)
 	ctx := context.Background()
+	// first is what the answer about the pin says, last what is said when no answer took the message.
 	say := func(answer, message string) (first, last string) {
-		history := answerThen(answer, message)
-		return o.bookPinAnswer(ctx, e.userID, "s", message, history, earlierAnswer{}), o.pinNameNotFound(message, history)
+		by, text := o.codeAnswers().First(ctx, codeanswers.Input{UserID: e.userID, SessionID: "s", Message: message, History: answerThen(answer, message)})
+		if by == "pin_not_found" {
+			return "", text
+		}
+		return text, ""
 	}
 	pinned := func() string {
-		b, ok := o.sessionBook(ctx, e.userID, "s")
+		b, ok := o.codeAnswers().SessionBook(ctx, e.userID, "s")
 		if !ok {
 			return ""
 		}
 		return b.Name
 	}
 
-	which := o.bookPinAnswer(ctx, e.userID, "s", "закачи книгата в разговора", nil, earlierAnswer{})
-	require.True(t, strings.HasPrefix(which, pinWhichIntro), which)
+	which, _ := say("Добре.", "закачи книгата в разговора")
+	require.True(t, strings.HasPrefix(which, "Коя книга да закача към разговора?"), which)
 
 	first, _ := say(which, "сенека")
 	assert.Contains(t, first, "📌 Закачих „Сенека - Писма.pdf“ към този разговор")
@@ -390,14 +247,14 @@ func TestANameAfterTheQuestionPinsTheBook(t *testing.T) {
 	assert.Equal(t, "Сенека - Писма.pdf", pinned())
 
 	list, _ := say(which, "Python")
-	require.True(t, strings.HasPrefix(list, pinChoiceIntro), list)
+	require.True(t, strings.HasPrefix(list, "Има няколко книги с "), list)
 	assert.Equal(t, "Сенека - Писма.pdf", pinned(), "a list pins nothing")
 	first, _ = say(list, "crash course")
 	assert.Contains(t, first, "Закачих „Python Crash Course.pdf“")
 
 	first, last := say(which, "Artificial Inteligence")
 	assert.Equal(t, "", first, "the other answers of the code come first")
-	require.True(t, strings.HasPrefix(last, pinNotFoundIntro+"„Artificial Inteligence“"), last)
+	require.True(t, strings.HasPrefix(last, "Не намерих в библиотеката книга с „Artificial Inteligence“"), last)
 	assert.Contains(t, last, "не закачих нищо")
 	first, _ = say(last, "Cookbook")
 	assert.Contains(t, first, "Закачих „Python Cookbook, 3rd Edition.pdf“")
@@ -415,21 +272,21 @@ func TestTheTurnSaysThatNoBookHasTheName(t *testing.T) {
 	e.book(t, "Сенека - Писма.pdf", 1)
 	o := orchestratorWith(t, e, answeringModel())
 	ask := func(session, message string) string {
-		for _, m := range answerThen(pinWhichIntro+" Напиши името ѝ.", message) {
+		for _, m := range answerThen("Коя книга да закача към разговора? Напиши името ѝ.", message) {
 			storeTurnMessages(t, e, session, [2]string{m.Role, m.Content})
 		}
 		prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: session, Content: message}, false)
 		require.NoError(t, err)
 		return prep.turn.statusAnswerText()
 	}
-	assert.Contains(t, ask("a", "Artificial Intelligence"), pinNotFoundIntro+"„Artificial Intelligence“")
+	assert.Contains(t, ask("a", "Artificial Intelligence"), "Не намерих в библиотеката книга с „Artificial Intelligence“")
 	assert.Contains(t, ask("b", "сенека"), "Закачих „Сенека - Писма.pdf“")
 	assert.Contains(t, ask("c", "закачена ли е?"), "няма закачена книга")
 	help := ask("d", "какво можеш")
 	assert.NotEmpty(t, help)
-	assert.NotContains(t, help, pinNotFoundIntro)
+	assert.NotContains(t, help, "Не намерих в библиотеката книга с ")
 	help = ask("e", "покажи какво можеш")
-	assert.NotContains(t, help, pinNotFoundIntro)
+	assert.NotContains(t, help, "Не намерих в библиотеката книга с ")
 }
 
 // "Закачи тази книга" after an answer from a book pins that book.
@@ -439,10 +296,10 @@ func TestPinThisBookPinsTheBookOfTheEarlierAnswer(t *testing.T) {
 	aurelius := e.book(t, "Марк Аврелий - Към себе си.pdf", 3)
 	o := bookOrchestrator(e)
 
-	got := o.bookPinAnswer(context.Background(), e.userID, "s", "закачи тази книга към разговора", nil,
-		earlierAnswer{chunkIDs: []uuid.UUID{aurelius[0], seneca[0], aurelius[1]}})
+	got := pinSays(o, e.userID, "s", "закачи тази книга към разговора",
+		codeanswers.EarlierAnswer{ChunkIDs: []uuid.UUID{aurelius[0], seneca[0], aurelius[1]}})
 	assert.Contains(t, got, "Закачих „Марк Аврелий - Към себе си.pdf“")
-	got = o.bookPinAnswer(context.Background(), e.userID, "s2", "закачи я", nil, earlierAnswer{})
+	got = pinSays(o, e.userID, "s2", "закачи я", codeanswers.EarlierAnswer{})
 	assert.Contains(t, got, "Коя книга да закача", "no earlier answer from a book")
 }
 
@@ -493,11 +350,11 @@ func TestOnlyTheConceptsOfThePinnedBookStay(t *testing.T) {
 		{Content: "b", FileName: "Готварска книга.pdf"},
 		{Content: "c", FileName: "Сенека - Писма.pdf"},
 	}
-	got := onlyBookConcepts(chunks, sessionBook{Name: "Сенека - Писма.pdf"})
+	got := onlyBookConcepts(chunks, codeanswers.SessionBook{Name: "Сенека - Писма.pdf"})
 	require.Len(t, got, 2)
 	assert.Equal(t, "a", got[0].Content)
 	assert.Equal(t, "c", got[1].Content)
-	assert.Empty(t, onlyBookConcepts(chunks, sessionBook{Name: "Дао.pdf"}))
+	assert.Empty(t, onlyBookConcepts(chunks, codeanswers.SessionBook{Name: "Дао.pdf"}))
 }
 
 // "А какво още има в нея?" in a pinned conversation goes on in the book of the earlier answer, which
@@ -506,11 +363,11 @@ func TestAskingForMoreInAPinnedConversationGoesOnInTheBookOfTheAnswer(t *testing
 	e := newToolEnv(t)
 	e.book(t, "Сенека - Писма.pdf", 4)
 	aurelius := e.book(t, "Марк Аврелий - Към себе си.pdf", 6)
-	seneca := sessionBook{ID: e.fileIDOf(t, "Сенека - Писма.pdf"), Name: "Сенека - Писма.pdf"}
+	seneca := codeanswers.SessionBook{ID: e.fileIDOf(t, "Сенека - Писма.pdf"), Name: "Сенека - Писма.pdf"}
 
 	ctx, turn := e.turn("s", false)
 	turn.setPinnedBook(seneca, true)
-	turn.setEarlierAnswer(earlierAnswer{question: "Какво пише Марк Аврелий за смъртта?", chunkIDs: aurelius[:2]})
+	turn.setEarlierAnswer(codeanswers.EarlierAnswer{Question: "Какво пише Марк Аврелий за смъртта?", ChunkIDs: aurelius[:2]})
 	res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, "А какво още има в нея?"), searchDocumentsTool, map[string]interface{}{"query": "още"})
 	require.NoError(t, err)
 	rows := res.(map[string]interface{})["results"].([]map[string]interface{})

@@ -10,6 +10,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 	"go-monolith/internal/proposals"
@@ -147,7 +148,7 @@ type turnState struct {
 	calls map[string]struct{}
 	// earlier is the last answer of the conversation that rested on passages of the library
 	// (earlier_answer.go).
-	earlier earlierAnswer
+	earlier codeanswers.EarlierAnswer
 	// more: the turn asks for more of the book of the earlier answer (books_more.go).
 	more moreKind
 	// explain is the subject of an explanation from the library, "" for most turns; explainDone:
@@ -155,17 +156,17 @@ type turnState struct {
 	explain     string
 	explainDone bool
 	// statusText is the answer of the code to a question about the work, "" for most turns
-	// (code_answer_status.go): the model is not asked.
+	// (codeanswers/status.go): the model is not asked.
 	statusText string
 	// codeAnswer names the answer of the code that gave statusText ("reminder", "bill" …; see
-	// code_answers.go), "" when the model answers: a reminder or a bill is no fact to remember.
+	// codeanswers/codeanswers.go), "" when the model answers: a reminder or a bill is no fact to remember.
 	codeAnswer string
 	// taskRunning: the server walks a task of this conversation in the background (task_run.go).
 	taskRunning bool
 	// mode is the button of the message (turn_mode.go), "" for none.
 	mode string
 	// book is the book the conversation is pinned to, when hasBook (books_pinned.go).
-	book    sessionBook
+	book    codeanswers.SessionBook
 	hasBook bool
 	// askedAgain: the turn was asked again after the person had seen its first answer (a write or
 	// a search no tool made); what is stored is not what was shown (event: replace, P101).

@@ -15,7 +15,7 @@ import (
 	"go-monolith/internal/taskrun"
 )
 
-// The tests of waiting_proposals.go: a "да" is for the question asked last.
+// The tests of codeanswers/waiting.go: a "да" is for the question asked last.
 
 // withTasks lets o walk tasks over many documents, as main does.
 func withTasks(e *attachmentEnv, o *Orchestrator) *taskplan.Store {
@@ -163,17 +163,13 @@ func TestAStandingBillProposedAfterATaskTakesTheYes(t *testing.T) {
 	assert.Zero(t, count)
 }
 
-// The daily curve (migration 00058) tells the messages of the server from those of the model by the
-// start of the record: a new kind of notice must be in its list, and no tool may look like one.
-func TestTheDailyCurveKnowsTheMessagesOfTheServer(t *testing.T) {
+// The record of a tool is not one of a message of the server.
+func TestTheDailyCurveTakesNoToolForTheServer(t *testing.T) {
 	views, err := os.ReadFile("../../migrations/00058_answer_days.sql")
 	require.NoError(t, err)
 	found := regexp.MustCompile(`m\.tool_log ~ '([^']+)'`).FindSubmatch(views)
 	require.NotNil(t, found)
 	byServer := regexp.MustCompile(string(found[1]))
-	for _, log := range append([]string{codeAnswerLog, "bills: read an uploaded bill"}, serverNoticeLogs...) {
-		assert.True(t, byServer.MatchString(log+" "), log)
-	}
 	for tool := range knownTools {
 		assert.False(t, byServer.MatchString(tool+": "), tool)
 	}

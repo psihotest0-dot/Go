@@ -223,7 +223,7 @@ func (s *Service) read(ctx context.Context, userID uuid.UUID, session, name stri
 }
 
 // dropWaitingTask forgets a task over many documents that waits for its yes in the conversation
-// (agent/waiting_proposals.go: a "да" is for the question asked last, and an upload asks a new
+// (agent/codeanswers/waiting.go: a "да" is for the question asked last, and an upload asks a new
 // one). It gives the kind of the task it dropped, "" when none waited.
 func dropWaitingTask(ctx context.Context, q *db.Queries, userID uuid.UUID, session string) (string, error) {
 	task, err := q.GetProposedTaskPlan(ctx, db.GetProposedTaskPlanParams{UserID: userID, SessionID: session})

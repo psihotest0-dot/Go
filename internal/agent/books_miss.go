@@ -14,6 +14,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -191,9 +192,9 @@ func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string) (tex
 	}
 	slog.InfoContext(ctx, "the books have nothing on the subject; the internet is offered", "passages", len(passages))
 	way.mark(stepBooksMiss, wayUsed, "", len(passages), start)
-	// A yes is for the question asked last (waiting_proposals.go).
+	// A yes is for the question asked last (codeanswers/waiting.go).
 	if userID, ok := ctx.Value(api.ParsedUserIDKey).(uuid.UUID); ok {
-		o.dropOtherProposals(ctx, userID, turnFrom(ctx).sessionID, "")
+		o.codeAnswers().DropOtherProposals(ctx, userID, turnFrom(ctx).sessionID, "")
 	}
 	return booksMissText(subject, passages), true
 }
@@ -301,7 +302,7 @@ func yesToWebOffer(tools []openai.Tool, messages []openai.ChatCompletionMessage)
 				continue
 			}
 			answer := messages[i].Content
-			if at := strings.Index(answer, toolLogNoteHead); at >= 0 {
+			if at := strings.Index(answer, codeanswers.ToolLogNoteHead); at >= 0 {
 				answer = answer[:at]
 			}
 			return webOfferWords.MatchString(lastSentence(answer))

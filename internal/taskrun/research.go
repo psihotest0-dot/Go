@@ -26,7 +26,7 @@ import (
 // was written; twice the guide was in the chat, from the snippets of the search ("Създадох
 // справочник" once, with no file).
 //
-// Here the code searches and shows the pages it found (agent/web_research.go); after the person's yes
+// Here the code searches and shows the pages it found (agent/codeanswers/research.go); after the person's yes
 // the runner reads each page from this machine (the local fetch, its copy in the Wayback Machine),
 // and the model gets only that page's text, in a request with no tools, with the subject of the
 // research: it writes the notes of the page on that subject, or "НЯМА". Every number of the notes

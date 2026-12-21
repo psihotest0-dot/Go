@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/llm"
 )
 
@@ -42,31 +43,11 @@ func matchesHistory(message string) []openai.ChatCompletionMessage {
 	return []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: "Провери в интернет какви мачове има днес от шампионската лига"},
 		{Role: openai.ChatMessageRoleAssistant, Content: "Днес има няколко мача: …" +
-			historyToolNote(`web_search "Champions League matches today November 25 2026": results read (4.9 KB)`)},
+			codeanswers.HistoryToolNote(`web_search "Champions League matches today November 25 2026": results read (4.9 KB)`)},
 		{Role: openai.ChatMessageRoleUser, Content: "Това ли са всички за днес?"},
 		{Role: openai.ChatMessageRoleAssistant, Content: "Да, това са основните мачове."},
 		{Role: openai.ChatMessageRoleUser, Content: message},
 	}
-}
-
-func TestRecentAnswerSearchedWeb(t *testing.T) {
-	assert.True(t, recentAnswerSearchedWeb(matchesHistory("изброй всички")), "two answers back")
-	assert.False(t, recentAnswerSearchedWeb([]openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleUser, Content: "колко е часът?"},
-		{Role: openai.ChatMessageRoleAssistant, Content: "Не знам точно."},
-		{Role: openai.ChatMessageRoleUser, Content: "изброй всички"},
-	}), "no search")
-	long := matchesHistory("изброй всички")
-	for range webFollowupAnswers {
-		long = append(long[:len(long)-1], openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: "друго"},
-			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: "изброй всички"})
-	}
-	assert.False(t, recentAnswerSearchedWeb(long), "the search is too far back")
-	// The model cannot write the record itself: an answer that only says "web_search" is not one.
-	assert.False(t, recentAnswerSearchedWeb([]openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleAssistant, Content: `I used web_search "x" before.`},
-		{Role: openai.ChatMessageRoleUser, Content: "изброй всички"},
-	}))
 }
 
 // 21:26: "Искам да ми изброиш всички мачове" - the first round must search again.

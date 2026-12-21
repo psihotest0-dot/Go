@@ -4,7 +4,7 @@ package agent
 // answers of the code, the checks, the tools, the buttons, the roads and the kinds of a note.
 // turn_way_test.go fails when a new one has no name here.
 var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credentials
-	// The answers of the code (code_answers.go).
+	// The answers of the code (codeanswers/codeanswers.go).
 	"future_remove":      "маха запомнено събитие",
 	"future_remove_ask":  "пита дали да махне събитие",
 	"book_pin":           "закачена книга",

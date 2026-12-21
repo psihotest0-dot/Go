@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
@@ -128,8 +129,8 @@ const (
 // moreOf is the kind of a message right after an earlier answer: a request for more right after
 // an answer from search_documents (the newest answer, with passages of the library) is moreNext
 // or moreSearched; anything else is moreNone.
-func moreOf(message string, earlier earlierAnswer) moreKind {
-	if !earlier.newest || !earlier.searched || len(earlier.chunkIDs) == 0 || !asksForMoreOfBook(message) {
+func moreOf(message string, earlier codeanswers.EarlierAnswer) moreKind {
+	if !earlier.Newest || !earlier.Searched || len(earlier.ChunkIDs) == 0 || !asksForMoreOfBook(message) {
 		return moreNone
 	}
 	if moreWithoutSubject(message) {
@@ -199,10 +200,10 @@ func endOfDocumentNote(file string) string {
 // false when the earlier passages could not be read: the turn then searches as any other does.
 func (r *DefaultToolRegistry) nextPassages(ctx context.Context, userID uuid.UUID, limit int) (map[string]interface{}, bool) {
 	earlier := turnFrom(ctx).earlierAnswerOfTurn()
-	if len(earlier.chunkIDs) == 0 || r.db == nil {
+	if len(earlier.ChunkIDs) == 0 || r.db == nil {
 		return nil, false
 	}
-	all := append(append([]uuid.UUID{}, earlier.chunkIDs...), earlier.olderIDs...)
+	all := append(append([]uuid.UUID{}, earlier.ChunkIDs...), earlier.OlderIDs...)
 	chunks, err := r.db.Queries.GetDocumentChunksWithFile(ctx, db.GetDocumentChunksWithFileParams{ChunkIds: all, UserID: userID})
 	if err != nil {
 		slog.WarnContext(ctx, "the passages of the earlier answer could not be read", "error", err)
@@ -216,7 +217,7 @@ func (r *DefaultToolRegistry) nextPassages(ctx context.Context, userID uuid.UUID
 	count := map[uuid.UUID]int{}
 	var order []uuid.UUID
 	var ranked []db.GetDocumentChunksWithFileRow
-	for _, id := range earlier.chunkIDs {
+	for _, id := range earlier.ChunkIDs {
 		c, ok := byID[id]
 		if !ok || c.ChunkType != "raw_text" {
 			continue

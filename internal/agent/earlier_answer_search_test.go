@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
@@ -61,7 +62,7 @@ type searchedPassage struct {
 }
 
 // askAfter runs search_documents for message, with earlier as the answer before it.
-func (e *toolEnv) askAfter(t *testing.T, message string, earlier earlierAnswer) ([]searchedPassage, *turnState, map[string]interface{}) {
+func (e *toolEnv) askAfter(t *testing.T, message string, earlier codeanswers.EarlierAnswer) ([]searchedPassage, *turnState, map[string]interface{}) {
 	t.Helper()
 	ctx, turn := e.turn("s", false)
 	turn.setEarlierAnswer(earlier)
@@ -83,9 +84,9 @@ func TestAskingForMoreSearchesTheBookOfTheEarlierAnswer(t *testing.T) {
 	seneca := e.book(t, "Сенека - Писма.pdf", 4)
 	e.book(t, "Готварска книга.pdf", 6)
 
-	got, turn, out := e.askAfter(t, "А какво още има в нея?", earlierAnswer{
-		question: "Какво казва Марк Аврелий за смъртта?",
-		chunkIDs: []uuid.UUID{aurelius[0], aurelius[1], seneca[0]},
+	got, turn, out := e.askAfter(t, "А какво още има в нея?", codeanswers.EarlierAnswer{
+		Question: "Какво казва Марк Аврелий за смъртта?",
+		ChunkIDs: []uuid.UUID{aurelius[0], aurelius[1], seneca[0]},
 	})
 	require.Len(t, got, 4, "the four passages of the book the answer did not use")
 	for _, p := range got {
@@ -104,9 +105,9 @@ func TestTheEarlierPassagesComeMarkedWhenTheBookHasLittleLeft(t *testing.T) {
 	seneca := e.book(t, "Сенека - Писма.pdf", 4)
 	aurelius := e.book(t, "Марк Аврелий - Към себе си.pdf", 6)
 
-	got, turn, out := e.askAfter(t, "разкажи ми още", earlierAnswer{
-		question: "Какво казва Сенека за гнева?",
-		chunkIDs: []uuid.UUID{seneca[0], aurelius[0], seneca[1], aurelius[1]},
+	got, turn, out := e.askAfter(t, "разкажи ми още", codeanswers.EarlierAnswer{
+		Question: "Какво казва Сенека за гнева?",
+		ChunkIDs: []uuid.UUID{seneca[0], aurelius[0], seneca[1], aurelius[1]},
 	})
 	var fresh, marked []searchedPassage
 	for _, p := range got {
@@ -132,7 +133,7 @@ func TestANewQuestionIsNotTiedToTheEarlierBook(t *testing.T) {
 	aurelius := e.book(t, "Марк Аврелий - Към себе си.pdf", 6)
 	e.book(t, "Готварска книга.pdf", 6)
 
-	got, _, out := e.askAfter(t, "Как се приготвя баница?", earlierAnswer{question: "Какво казва Марк Аврелий за смъртта?", chunkIDs: aurelius[:2]})
+	got, _, out := e.askAfter(t, "Как се приготвя баница?", codeanswers.EarlierAnswer{Question: "Какво казва Марк Аврелий за смъртта?", ChunkIDs: aurelius[:2]})
 	files := map[string]bool{}
 	for _, p := range got {
 		files[p.file] = true
@@ -170,7 +171,7 @@ func TestATurnThatAsksForMoreGetsTheNewPassagesOfTheBook(t *testing.T) {
 
 	stored := assistantMessages(t, e, session)
 	require.Len(t, stored, 2)
-	ids := chunkIDsOf(stored[len(stored)-1])
+	ids := codeanswers.ChunkIDsOf(stored[len(stored)-1])
 	require.Len(t, ids, 4, "the four passages of the book the earlier answer did not use")
 	assert.ElementsMatch(t, aurelius[2:], ids)
 	// Telegram shows the book under the answer, which names none (P159).

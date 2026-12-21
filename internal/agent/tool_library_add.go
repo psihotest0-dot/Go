@@ -18,6 +18,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/textutil"
 	"go-monolith/internal/webfetch"
@@ -35,10 +36,6 @@ import (
 const addToLibraryTool = "add_to_library"
 
 const (
-	// maxAddURLs is how many links one call takes; a longer list is made in two calls.
-	maxAddURLs = 25
-	// addConcurrency is how many downloads run at once: a polite number for the sites.
-	addConcurrency = 4
 	// addDeadline bounds a whole call (a turn of Telegram has 3 minutes).
 	addDeadline = 2 * time.Minute
 	// addOneDeadline bounds one link.
@@ -74,7 +71,7 @@ func addToLibraryDefinition() openai.Tool {
 					"urls": map[string]any{
 						"type":        "array",
 						"items":       map[string]any{"type": "string"},
-						"description": fmt.Sprintf("The links to add, exactly as the user wrote them (at most %d at a time).", maxAddURLs),
+						"description": fmt.Sprintf("The links to add, exactly as the user wrote them (at most %d at a time).", codeanswers.MaxAddURLs),
 					},
 					"name": map[string]any{
 						"type":        "string",
@@ -207,7 +204,7 @@ func (r *DefaultToolRegistry) executeAddToLibrary(ctx context.Context, userID uu
 
 	rows := make([]addRow, len(targets))
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, addConcurrency)
+	slots := make(chan struct{}, codeanswers.AddConcurrency)
 	for i, tg := range targets {
 		link, name := tg.link, tg.name
 		rows[i] = addRow{URL: asks.ShortURL(link)}
@@ -384,9 +381,9 @@ func urlListArg(args map[string]interface{}) ([]string, map[string]string, error
 	if len(links) == 0 {
 		return nil, nil, missingArgError(addToLibraryTool, "urls", `{"urls": ["https://…"]}`)
 	}
-	if len(links) > maxAddURLs {
+	if len(links) > codeanswers.MaxAddURLs {
 		return nil, nil, &toolArgumentError{tool: addToLibraryTool, reason: fmt.Sprintf(
-			"%d links is too many for one call; call again with at most %d, then with the rest", len(links), maxAddURLs)}
+			"%d links is too many for one call; call again with at most %d, then with the rest", len(links), codeanswers.MaxAddURLs)}
 	}
 	return links, names, nil
 }

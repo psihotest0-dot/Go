@@ -100,7 +100,3 @@ func TestTheBooksAndTheInternetStayAtHomeUnlessTheButtonSaysCloud(t *testing.T) 
 		assert.Empty(t, local.Requests)
 	})
 }
-
-func TestTheHelpListNamesTheBooksAndTheNews(t *testing.T) {
-	assert.Contains(t, (&Orchestrator{}).helpText(), "Според книгите и новините")
-}

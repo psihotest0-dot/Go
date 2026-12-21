@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
@@ -54,13 +55,13 @@ func TestARequestForMoreWithASubjectIsSearched(t *testing.T) {
 
 func TestOnlyTheAnswerRightBeforeFromASearchIsReadOn(t *testing.T) {
 	ids := []uuid.UUID{uuid.New()}
-	searched := earlierAnswer{chunkIDs: ids, newest: true, searched: true}
+	searched := codeanswers.EarlierAnswer{ChunkIDs: ids, Newest: true, Searched: true}
 	assert.Equal(t, moreNext, moreOf("още", searched))
 	assert.Equal(t, moreSearched, moreOf("още за смъртта", searched))
 	assert.Equal(t, moreNone, moreOf("Как се прави баница?", searched))
-	assert.Equal(t, moreNone, moreOf("още", earlierAnswer{chunkIDs: ids, newest: false, searched: true}), "an answer in between")
-	assert.Equal(t, moreNone, moreOf("още", earlierAnswer{chunkIDs: ids, newest: true}), "sources without a search (memories)")
-	assert.Equal(t, moreNone, moreOf("още", earlierAnswer{newest: true, searched: true}), "no passages")
+	assert.Equal(t, moreNone, moreOf("още", codeanswers.EarlierAnswer{ChunkIDs: ids, Newest: false, Searched: true}), "an answer in between")
+	assert.Equal(t, moreNone, moreOf("още", codeanswers.EarlierAnswer{ChunkIDs: ids, Newest: true}), "sources without a search (memories)")
+	assert.Equal(t, moreNone, moreOf("още", codeanswers.EarlierAnswer{Newest: true, Searched: true}), "no passages")
 }
 
 func TestTheEarlierAnswerSaysWhetherItSearchedTheLibrary(t *testing.T) {
@@ -70,27 +71,27 @@ func TestTheEarlierAnswerSaysWhetherItSearchedTheLibrary(t *testing.T) {
 	searchedAnswer.ToolLog.String, searchedAnswer.ToolLog.Valid = `search_documents "Германия": 8 passages`, true
 
 	got := earlierAnswerOf([]db.Message{user("още"), searchedAnswer, user("Какво пише за Германия?")})
-	assert.True(t, got.newest)
-	assert.True(t, got.searched)
+	assert.True(t, got.Newest)
+	assert.True(t, got.Searched)
 
 	got = earlierAnswerOf([]db.Message{user("още"), answerWith("Добре съм."), user("как си"), searchedAnswer, user("Какво пише за Германия?")})
-	assert.False(t, got.newest, "the answer with sources is not the last one")
-	assert.True(t, got.searched)
+	assert.False(t, got.Newest, "the answer with sources is not the last one")
+	assert.True(t, got.Searched)
 
 	b, c, d := uuid.New(), uuid.New(), uuid.New()
 	got = earlierAnswerOf([]db.Message{user("още"), searchedAnswer, user("q4"), answerWith("3", b), user("q3"),
 		answerWith("2"), user("q2"), answerWith("1", c), user("q1"), answerWith("0", d), user("q0")})
-	assert.Equal(t, []uuid.UUID{b, c}, got.olderIDs, "the sources of the answers before it, four answers back")
+	assert.Equal(t, []uuid.UUID{b, c}, got.OlderIDs, "the sources of the answers before it, four answers back")
 
 	got = earlierAnswerOf([]db.Message{user("още"), answerWith("Помня, че…", a), user("какво помниш")})
-	assert.True(t, got.newest)
-	assert.False(t, got.searched, "sources without a search of the library")
+	assert.True(t, got.Newest)
+	assert.False(t, got.Searched, "sources without a search of the library")
 }
 
 // askNext runs search_documents for a request for more, with earlier as the answer right before it.
-func (e *toolEnv) askNext(t *testing.T, message string, earlier earlierAnswer) ([]searchedPassage, *turnState, map[string]interface{}) {
+func (e *toolEnv) askNext(t *testing.T, message string, earlier codeanswers.EarlierAnswer) ([]searchedPassage, *turnState, map[string]interface{}) {
 	t.Helper()
-	earlier.newest, earlier.searched = true, true
+	earlier.Newest, earlier.Searched = true, true
 	ctx, turn := e.turn("s", false)
 	turn.setEarlierAnswer(earlier)
 	turn.setMore(moreOf(message, earlier))
@@ -121,8 +122,8 @@ func TestARequestForMoreReadsOnFromBothPlacesOfTheBook(t *testing.T) {
 	factbook := e.book(t, "Factbook_europe.md", 40)
 	other := e.book(t, "Factbook_africa.md", 10)
 
-	got, turn, out := e.askNext(t, "още", earlierAnswer{question: "Какво пише за Франция?",
-		chunkIDs: []uuid.UUID{factbook[30], other[0], factbook[3], other[1]}})
+	got, turn, out := e.askNext(t, "още", codeanswers.EarlierAnswer{Question: "Какво пише за Франция?",
+		ChunkIDs: []uuid.UUID{factbook[30], other[0], factbook[3], other[1]}})
 
 	want := []uuid.UUID{factbook[4], factbook[5], factbook[6], factbook[7], factbook[31], factbook[32], factbook[33], factbook[34]}
 	assert.Equal(t, want, passageIDs(got), "four after each place, in the order of the book")
@@ -146,15 +147,15 @@ func TestEachRequestForMoreGoesOnUntilTheEndOfTheBook(t *testing.T) {
 	e := newToolEnv(t)
 	book := e.book(t, "Марк Аврелий - Към себе си.pdf", 18)
 
-	first, _, out := e.askNext(t, "още", earlierAnswer{chunkIDs: []uuid.UUID{book[3]}})
+	first, _, out := e.askNext(t, "още", codeanswers.EarlierAnswer{ChunkIDs: []uuid.UUID{book[3]}})
 	assert.Equal(t, book[4:12], passageIDs(first))
 	assert.NotContains(t, out["note"], "ends")
 
-	second, _, out := e.askNext(t, "продължи", earlierAnswer{chunkIDs: passageIDs(first)})
+	second, _, out := e.askNext(t, "продължи", codeanswers.EarlierAnswer{ChunkIDs: passageIDs(first)})
 	assert.Equal(t, book[12:18], passageIDs(second), "the six that are left")
 	assert.Equal(t, nextPassagesNote("Марк Аврелий - Към себе си.pdf", true), out["note"], "the end of the book is said")
 
-	third, turn, out := e.askNext(t, "още", earlierAnswer{chunkIDs: passageIDs(second)})
+	third, turn, out := e.askNext(t, "още", codeanswers.EarlierAnswer{ChunkIDs: passageIDs(second)})
 	assert.Empty(t, third)
 	assert.Equal(t, endOfDocumentNote("Марк Аврелий - Към себе си.pdf"), out["note"])
 	assert.Empty(t, turn.foundSources())
@@ -167,9 +168,9 @@ func TestThePlaceWithTheMostPassagesIsReadOnFromItsStart(t *testing.T) {
 	e := newToolEnv(t)
 	book := e.book(t, "Factbook_europe.md", 120)
 
-	got, _, out := e.askNext(t, "Няма ли повече подробности ?", earlierAnswer{
-		chunkIDs: []uuid.UUID{book[10], book[100], book[41], book[30], book[44], book[70]},
-		olderIDs: []uuid.UUID{book[35]},
+	got, _, out := e.askNext(t, "Няма ли повече подробности ?", codeanswers.EarlierAnswer{
+		ChunkIDs: []uuid.UUID{book[10], book[100], book[41], book[30], book[44], book[70]},
+		OlderIDs: []uuid.UUID{book[35]},
 	})
 	assert.Equal(t, []uuid.UUID{book[31], book[32], book[33], book[34], book[36], book[37], book[38], book[39]}, passageIDs(got),
 		"the place of 30, 41 and 44; 35 was shown before")
@@ -182,12 +183,12 @@ func TestThePassagesShownAreNotGivenAgainAndASubjectIsSearched(t *testing.T) {
 	e := newToolEnv(t)
 	book := e.book(t, "Марк Аврелий - Към себе си.pdf", 12)
 
-	got, _, out := e.askNext(t, "още", earlierAnswer{chunkIDs: []uuid.UUID{book[2], book[5], book[3]}})
+	got, _, out := e.askNext(t, "още", codeanswers.EarlierAnswer{ChunkIDs: []uuid.UUID{book[2], book[5], book[3]}})
 	assert.Equal(t, []uuid.UUID{book[4], book[6], book[7], book[8], book[9], book[10], book[11]}, passageIDs(got),
 		"after the place of 2-3 comes 4; 5 was shown")
 	assert.Equal(t, nextPassagesNote("Марк Аврелий - Към себе си.pdf", true), out["note"], "11 is the last passage")
 
-	searched, _, out := e.askNext(t, "още за смъртта", earlierAnswer{question: "Какво казва за гнева?", chunkIDs: []uuid.UUID{book[2], book[3]}})
+	searched, _, out := e.askNext(t, "още за смъртта", codeanswers.EarlierAnswer{Question: "Какво казва за гнева?", ChunkIDs: []uuid.UUID{book[2], book[3]}})
 	assert.NotContains(t, out, "continues_file")
 	assert.NotContains(t, passageIDs(searched), book[2])
 	assert.NotContains(t, passageIDs(searched), book[3])

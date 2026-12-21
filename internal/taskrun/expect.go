@@ -11,7 +11,7 @@ import (
 )
 
 // A document a step expects (taskplan.Step.Expect): the link of a reference that the search found
-// (agent/source_search.go). The search may give another work about it - a thesis or slides that cite
+// (agent/codeanswers/sources.go). The search may give another work about it - a thesis or slides that cite
 // it - so before its file is made, the start of the document must have the reference's title. On the
 // real list of 2026-11-28, 8 of the 10 documents an early rule took were such other works.
 

@@ -115,7 +115,7 @@ type Step struct {
 	About string `json:"about,omitempty"`
 	Query string `json:"query,omitempty"`
 	// Expect is the title the document of a step must begin with: a link the search found for a
-	// reference (agent/source_search.go) may be another work that cites it, and such a step fails.
+	// reference (agent/codeanswers/sources.go) may be another work that cites it, and such a step fails.
 	Expect string `json:"expect,omitempty"`
 	// Title is the name the document of a step over a link gets in the library: the title of the
 	// work of a reference; "" keeps the name of the file on the site.
