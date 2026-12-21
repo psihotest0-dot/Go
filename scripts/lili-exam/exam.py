@@ -6,6 +6,7 @@
     py -X utf8 scripts/lili-exam/exam.py compare OLD NEW         two snapshots again
     py -X utf8 scripts/lili-exam/exam.py blame                   which part of the request a red light comes from
     py -X utf8 scripts/lili-exam/exam.py try FILE                another text of the prompt, before the code is touched
+    py -X utf8 scripts/lili-exam/exam.py case add "her words" --why "..."   a bad answer becomes a question of the exam
     py -X utf8 scripts/lili-exam/exam.py list                    the snapshots
     py -X utf8 scripts/lili-exam/exam.py tics                    what she has begun to repeat in the living chat
 
@@ -13,7 +14,7 @@ It runs the server itself, built from the working copy, next to the live one: on
 container with a frozen copy), port and folder of files, without Telegram, without a paid model and
 with canned answers of the internet. A proxy before the local model writes down every request, so the
 whole way of a message is seen: the notes next to it, the road, the tools, the time, the reply.
-Talks are replayed with her NEW replies in the history. The live database is only read, by refresh and tics.
+Talks are replayed with her NEW replies in the history. The live database is only read: by refresh, tics, case and for the new 👎 of a run.
 
 The messages are private: they and the snapshots are in LILI_EXAM_HOME (by default
 ~/go-monolith-backups/lili-exam), never in the repository. See README.md here.
@@ -40,6 +41,7 @@ from collections import Counter
 from pathlib import Path
 
 import blame
+import cases
 import tics
 import tryout
 
@@ -228,7 +230,7 @@ NOTES = [
     ("raise", "one of his things that you remember"), ("ahead", "picture him a little later"), ("thoughts", "your own private thoughts about him"), ("level", "how close the two of you are now"),
     ("reproach", "he hurt you "), ("question", "end this reply with ONE short question"), ("light question", "you may end with ONE short question back"),
     ("light", "this is light talk."), ("statement", "end this reply with a statement"), ("plan of the answer", "telling you something personal"),
-    ("archive", "asks about an earlier conversation"), ("whole file", "the attached file"), ("pictures", "you do not see pictures"),
+    ("archive", "asks about an earlier conversation"), ("agenda", "all that is noted ahead for him"), ("whole file", "the attached file"), ("pictures", "you do not see pictures"),
 ]
 # The short calls of the local model, by the fields of their schema.
 HELPERS = {"plan": "ahead?", "fits": "raise?", "road": "road?", "route": "road?", "books": "books?"}
@@ -340,7 +342,7 @@ def build(run_dir):
             continue
         src = f.read_text(encoding="utf-8")
         # A moment of the conversation, not the measuring of a time.
-        new = "\n".join(line if re.search(r"start(?:ed)? := ", line) else line.replace("time.Now()", "promptClock()") for line in src.split("\n"))
+        new = "\n".join(line if re.search(r"start(?:ed)? := ", line) else line.replace("time.Now()", "promptClock()").replace("now: time.Now,", "now: promptClock,") for line in src.split("\n"))
         if f.name == "tool_registry_impl.go":
             anchor = "httpClient: &http.Client{Timeout: 30 * time.Second},"
             if new.count(anchor) != 1:
@@ -459,6 +461,14 @@ def one_message(run_dir, user, session, at, text):
             "sources": (stored or {}).get("sources", 0), "tool_log": (stored or {}).get("tool_log"), **way, "requests": written_by(calls)}
 
 
+TOOL_CHECKS = ("tool", "no_tool")
+
+
+def about_tools(expect):
+    """A tool is chosen in the first round of a turn, the words are written in the last one."""
+    return any(k in expect for k in TOOL_CHECKS)
+
+
 def check(task, row):
     """What a task must do: a list of what is wrong, empty when it is right."""
     wrong, tools = [], [t["name"] for t in row["tools"]]
@@ -473,6 +483,10 @@ def check(task, row):
         wrong.append(f"the answer does not hold /{want['answer']}/")
     if "not_answer" in want and re.search(want["not_answer"], row["answer"], re.I):
         wrong.append(f"the answer holds /{want['not_answer']}/")
+    if "question" in want and want["question"] != ("?" in row["answer"]):
+        wrong.append("no question" if want["question"] else "a question")
+    if "longest" in want and len(row["answer"]) > want["longest"]:
+        wrong.append(f"{len(row['answer'])} characters, more than {want['longest']}")
     return wrong
 
 
@@ -488,6 +502,11 @@ def run(args):
         talks = [t for t in talks if t["id"] in args.only.split(",")]
         tasks = [t for t in tasks if t["id"] in args.only.split(",")]
         picked = "only " + args.only
+    else:
+        take_thumbs(user)
+    bad_ones = [c for c in cases.asked(cases.read(HOME / "cases.json")) if not args.only or c["id"] in args.only.split(",")]
+    if not talks and not tasks and not bad_ones:
+        die(f"nothing is called {args.only}")
     reps = args.reps or (1 if args.short else 2)
     for one in args.set or []:
         name, _, value = one.partition("=")
@@ -537,6 +556,9 @@ def run(args):
                         out.append({"id": task["id"], "kind": "task", "rep": rep, "wrong": check(task, row), **row})
                         show(out[-1])
                     wait_quiet()
+        # A mistake that comes in one answer of two is not to be missed: one repetition more than the rest.
+        ask_cases(exe, run_dir, user, bad_ones, reps + (reps > 1), out)
+        sql("SELECT exam.reset();")
     finally:
         proxy.shutdown()
         stop_database()
@@ -569,6 +591,103 @@ def back_to(user, at):
     t = f"to_timestamp({at.timestamp():.3f})"
     return (f"DELETE FROM public.messages WHERE user_id = {quote(user)} AND created_at >= {t};"
             f"DELETE FROM public.session_summaries WHERE user_id = {quote(user)} AND covered_until_at >= {t};")
+
+
+# ---------------------------------------------------------------- the bad answers (cases.py)
+
+KEPT = ("id", "session_id", "role", "content", "created_at", "source_chunk_ids", "tool_log", "answer_plan", "mode")
+
+
+def ask_cases(exe, run_dir, user, bad_ones, reps, out):
+    """The bad answers asked again, each as it was; a new server for every repetition, as for the tasks."""
+    for rep in range(1, reps + 1) if bad_ones else ():
+        with Server(exe, run_dir):
+            for case in bad_ones:
+                sql("SELECT exam.reset();" + back_to(user, local(case["at"])) + said_before(user, case))
+                row = one_message(run_dir, user, case["session"], local(case["at"]), case["q"])
+                out.append({"id": case["id"], "kind": "case", "rep": rep, "wrong": check(case, row), **row})
+                show(out[-1])
+                wait_quiet()
+
+
+def said_before(user, case):
+    """What was said before a bad answer and is not in the frozen copy: the case brings it itself, so a new one needs no
+    new copy. The conversation may have been put away since: its messages go back under the name they had."""
+    if not case["talk"]:
+        return ""
+    names = ", ".join(KEPT)
+    return (f"INSERT INTO public.messages (user_id, is_analyzed, diary_checked, {names}) SELECT {quote(user)}, true, true, {names} "
+            f"FROM json_populate_recordset(NULL::public.messages, {quote(json.dumps(case['talk'], ensure_ascii=False))}) "
+            "ON CONFLICT (id) DO UPDATE SET session_id = EXCLUDED.session_id;")
+
+
+def living_answers(user, only_thumbs_down=False):
+    """Her answers in the living chat, each with the message it answers and its passport."""
+    thumbs = "JOIN message_ratings r ON r.message_id = a.id AND r.rating < 0" if only_thumbs_down else ""
+    return living(f"""SELECT a.id AS answer_id, replace(a.session_id, 'archived:', '') AS session, a.session_id AS kept_in, u.created_at AS at, u.content AS q, a.content AS bad, w.way
+        FROM messages a {thumbs} LEFT JOIN answer_ways w ON w.message_id = a.id
+        LEFT JOIN LATERAL (SELECT content, created_at FROM messages u WHERE u.user_id = a.user_id AND u.session_id = a.session_id AND u.role = 'user'
+            AND u.created_at < a.created_at ORDER BY u.created_at DESC LIMIT 1) u ON true
+        WHERE a.user_id = {quote(user)} AND a.role = 'assistant' ORDER BY a.created_at""")
+
+
+def talk_before(user, answer):
+    """The messages before the one a bad answer answers, oldest first (both channels: they are one conversation)."""
+    found = living(f"""SELECT {', '.join(KEPT)} FROM messages WHERE user_id = {quote(user)} AND created_at < {quote(answer['at'])}::timestamptz
+        ORDER BY created_at DESC LIMIT {cases.TALK_BEFORE}""")
+    return [{**m, "session_id": answer["session"] if m["session_id"] == answer["kept_in"] else m["session_id"]} for m in reversed(found)]
+
+
+def take_thumbs(user):
+    """Every answer with a new 👎 goes into the list by itself."""
+    known = cases.read(HOME / "cases.json")
+    ids = {c["answer_id"] for c in known}
+    new = cases.with_thumbs(known, [(a, talk_before(user, a)) for a in living_answers(user, only_thumbs_down=True) if a["answer_id"] not in ids and a["q"]], today())
+    if new:
+        cases.write(HOME / "cases.json", known + new)
+        print(f"{len(new)} нови отговора с 👎 влизат в изпита: " + ", ".join(c["id"] for c in new) + " (exam.py case: списъкът)", flush=True)
+
+
+def today():
+    return f"{dt.date.today():%Y-%m-%d}"
+
+
+def earlier(name):
+    """(name, answers) of the snapshots before one, oldest first: what a case did then. A trial says nothing of the code."""
+    return [(p.name, load(p)) for p in snapshots() if p.name < name and not json.loads((p / "meta.json").read_text(encoding="utf-8")).get("trial")]
+
+
+def list_cases(_):
+    known, last = cases.read(HOME / "cases.json"), snapshots()[-1:]
+    print(cases.listing(known, load(last[0]) if last else [], earlier(last[0].name) if last else [], check))
+
+
+def add_case(args):
+    known, user = cases.read(HOME / "cases.json"), json.loads((HOME / "exam.json").read_text(encoding="utf-8"))["user"]
+    answer = cases.picked(living_answers(user), args.answer_words)
+    case, blind = cases.made(answer, talk_before(user, answer) if answer["q"] else [], known, args.why, cases.expect_of(args), today(), check)
+    cases.write(HOME / "cases.json", [*known, case])
+    print(cases.listing([case], [], [], check))
+    if blind:
+        print(f"     {', '.join(blind)}: не е проверено върху лошия отговор, той няма паспорт")
+
+
+def change_case(args):
+    known, user = cases.read(HOME / "cases.json"), json.loads((HOME / "exam.json").read_text(encoding="utf-8"))["user"]
+    case = next((c for c in known if c["id"] == args.id), None)
+    if case is None:
+        raise cases.Wrong(f"няма {args.id} в списъка")
+    if args.drop:
+        case["dropped"], case["talk"] = today(), []
+    else:
+        case["expect"], case["why"] = cases.expect_of(args) or case["expect"], args.why or case["why"]
+        case.pop("dropped", None)
+        way = next((a["way"] for a in living_answers(user) if a["answer_id"] == case["answer_id"]), None)
+        blind = cases.tried(case, way, check)
+        if blind:
+            print(f"{', '.join(blind)}: не е проверено върху лошия отговор, той няма паспорт")
+    cases.write(HOME / "cases.json", known)
+    print(cases.listing([case], [], [], check) if not args.drop else f"{args.id} вече не се пита")
 
 
 def show(r):
@@ -666,9 +785,12 @@ def start_of(text):
     return " ".join(re.findall(r"\w+", text.lower())[:2])
 
 
+TALKS = ("talk", "low")  # the kinds of the replies that are counted; a task and a bad answer are asked for one thing
+
+
 def judges(answers):
     """The things that are counted in a text: name -> (in which kinds of talk, is it in this text)."""
-    both = ("talk", "low")
+    both = TALKS
     out = {
         "отговори с въпрос (обикновен разговор)": (("talk",), lambda t: "?" in t),
         "отговори с въпрос (оплакване)": (("low",), lambda t: "?" in t),
@@ -752,6 +874,14 @@ def broken(a):
     return next((name for name, holds in BROKEN.items() if holds(a["answer"]) and (a["rounds"] or name == "празен отговор")), "")
 
 
+def returned(new_dir, new):
+    """id -> case, of the bad answers that had been repaired and are back."""
+    if not any(a["kind"] == "case" for a in new):
+        return {}
+    before = earlier(new_dir.name)
+    return {c["id"]: c for c in cases.asked(cases.read(HOME / "cases.json")) if cases.state(c, new, before, check)[0] == cases.RETURNED}
+
+
 def red_lights(new_dir, old_dir):
     """The red lights of a report as blame.py asks for them: (the lights, what cannot be asked again and why)."""
     new, old = load(new_dir), load(old_dir) or []
@@ -767,7 +897,13 @@ def red_lights(new_dir, old_dir):
         elif what:
             out.append(blame.Light(f"{a['id']} (повторение {a['rep']}): {what}", lambda text, tools, h=BROKEN[what]: h(text) and not tools, True, [(a["id"], a["rep"])]))
     tasks = {t["id"]: t for t in json.loads((HOME / "exam.json").read_text(encoding="utf-8"))["tasks"]} if any(a["kind"] == "task" for a in new) else {}
+    back = returned(new_dir, new)
+    tasks |= back
     for id_, group in new_by.items():
+        if group[0]["kind"] == "case":
+            if id_ not in back:
+                continue
+            group = [{**a, "wrong": check(back[id_], a)} for a in group if not a["error"]]
         if not all(a.get("wrong") for a in group):
             continue
         name, want = f"{id_} „{group[0]['q'][:60]}“: {group[0]['wrong'][0]}", tasks.get(id_, {}).get("expect", {})
@@ -793,7 +929,7 @@ def red_lights(new_dir, old_dir):
         # Where it is now what it was not: the replies that differ most from the older snapshot go first.
         bad = sorted((a for a in mine if holds(a["answer"]) == up), key=lambda a: was.get(a["id"], 0.5) if up else -was.get(a["id"], 0.5))
         out.append(blame.Light(name, of_talk(holds), up, [(a["id"], a["rep"]) for a in bad]))
-    chat_new, chat_old = [a for a in new if a["kind"] != "task"], [a for a in old if a["kind"] != "task"]
+    chat_new, chat_old = [a for a in new if a["kind"] in TALKS], [a for a in old if a["kind"] in TALKS]
     z = mean_z([len(a["answer"]) for a in chat_old], [len(a["answer"]) for a in chat_new])
     if light(z) == "🔴":
         was = {id_: sum(len(a["answer"]) for a in group) / len(group) for id_, group in old_by.items()}
@@ -859,7 +995,8 @@ def try_text(args):
 
     def parts(a):
         asked = kept[f"{a['id']}/{a['rep']}"]
-        return blame.parts_of(tryout.unforced(asked[0], all_tools) if a["kind"] == "task" else asked[-1], lambda note: (notes_of(note) or ["план на задачата"])[0])
+        request = tryout.unforced(asked[0], all_tools) if a["kind"] == "task" else asked[0] if a["kind"] == "case" and about_tools(known[a["id"]]["expect"]) else asked[-1]
+        return blame.parts_of(request, lambda note: (notes_of(note) or ["план на задачата"])[0])
     first = [a for a in answers if a["rep"] == 1 and kept.get(f"{a['id']}/1")]
     if args.write:
         Path(args.write).write_text(tryout.prompt_text(parts(first[0])), encoding="utf-8")
@@ -872,17 +1009,20 @@ def try_text(args):
         raise tryout.Wrong(f"трябва поне един нов текст, най-много {len(tryout.LETTERS) - 1}, с различни имена")
 
     ids = args.only.split(",") if args.only else None
-    talk = [a for a in first if a["kind"] != "task" and (not ids or a["id"] in ids or re.sub(r"\d+$", "", a["id"]) in ids)]
+    talk = [a for a in first if a["kind"] in TALKS and (not ids or a["id"] in ids or re.sub(r"\d+$", "", a["id"]) in ids)]
     talk = tryout.spread(talk, 24) if args.quick else talk
     # The tools: a prompt that talks better and no longer searches is no better prompt.
     expect = {t["id"]: {k: v for k, v in t.get("expect", {}).items() if k in ("tool", "no_tool")} for t in json.loads((HOME / "exam.json").read_text(encoding="utf-8"))["tasks"]}
     tasks = [a for a in first if a["kind"] == "task" and expect.get(a["id"]) and (not ids or a["id"] in ids)]
+    # The bad answers with a check: is the mistake gone with the new text? Asked with the conversation they had.
+    known = {c["id"]: c for c in cases.asked(cases.read(HOME / "cases.json")) if c["expect"]}
+    bad_ones = [a for a in first if a["kind"] == "case" and a["rounds"] and a["id"] in known and (not ids or a["id"] in ids)]
     say, model = (lambda line: print(line, flush=True)), blame.ask_model(lambda: http.client.HTTPConnection(*MODEL, timeout=600))
     started, said = time.time(), {("talk", a["id"], 1): a["q"] for a in talk}
-    if not talk:
+    if not talk and not tasks and not bad_ones:
         raise tryout.Wrong("няма такива съобщения")
-    say(f"{len(talk)} съобщения и {len(tasks)} задачи от {folder.name}, {len(changes) + 1} вида, по {args.reps} отговора ...")
-    got = tryout.ask({("task" if a["kind"] == "task" else "talk", a["id"], 1): parts(a) for a in talk + tasks}, changes, args.reps, model, say)
+    say(f"{len(talk)} съобщения и {len(tasks)} задачи{f' и {len(bad_ones)} лоши отговора' if bad_ones else ''} от {folder.name}, {len(changes) + 1} вида, по {args.reps} отговора ...")
+    got = tryout.ask({(a["kind"] if a["kind"] not in TALKS else "talk", a["id"], 1): parts(a) for a in talk + tasks + bad_ones}, changes, args.reps, model, say)
 
     names = [tryout.NOW, *(c.name for c in changes)]
     replies = {name: {k: v for k, v in by_case.items() if k[0] == "talk"} for name, by_case in got.items()}
@@ -899,13 +1039,21 @@ def try_text(args):
         risen = tics.hunt(new, old)
         out.append(f"**{c.name}**, нови повторени изрази: " + ("малко отговори за преценка" if risen is None else ", ".join(f"„{t.text}“ ({share((t.old, t.of_old))} → {share((t.new, t.of_new))})" for t in risen) or "няма") + ".")
     out += ["", "## Инструментите", "", "Питано в начало на разговор и без подкана от кода: така е, когато той не разпознае молбата. Гледа се разликата със „сега“.", ""]
+
+    def right(name, case, want):
+        of = got[name].get(case, [])
+        return f"{sum(not check({'expect': want}, {'tools': [{'name': t} for t in tools], 'rounds': 1, 'answer': text}) for text, tools in of)} от {len(of)}"
     for a in tasks:
-        def right(name, case=("task", a["id"], 1), want=expect[a["id"]]):
-            of = got[name].get(case, [])
-            return f"{sum(not check({'expect': want}, {'tools': [{'name': t} for t in tools], 'rounds': 1, 'answer': text}) for text, tools in of)} от {len(of)}"
-        out.append(f"- {a['id']} „{a['q'][:60]}“: верни " + ", ".join(f"{n} – {right(n)}" for n in names))
+        out.append(f"- {a['id']} „{a['q'][:60]}“: верни " + ", ".join(f"{n} – {right(n, ('task', a['id'], 1), expect[a['id']])}" for n in names))
     calls = {name: [bool(tools) for v in by_case.values() for _, tools in v] for name in names for by_case in [replies[name]]}
-    out += ["- инструмент в обикновен разговор (не трябва): " + ", ".join(f"{n} – {sum(v)} от {len(v)}" for n, v in calls.items()), "", "Това са единични отговори върху старата история. Преди включване: целият изпит (`run`), където новите ѝ отговори влизат в историята.", ""]
+    out += ["- инструмент в обикновен разговор (не трябва): " + ", ".join(f"{n} – {sum(v)} от {len(v)}" for n, v in calls.items()), ""]
+    if bad_ones:
+        out += ["## Лошите отговори", ""]
+        for a in bad_ones:
+            want = {k: v for k, v in known[a["id"]]["expect"].items() if k in TOOL_CHECKS or not about_tools(known[a["id"]]["expect"])}
+            out.append(f"- {a['id']} „{a['q'][:60]}“ (беше: {known[a['id']]['why']}): верни " + ", ".join(f"{n} – {right(n, ('case', a['id'], 1), want)}" for n in names))
+        out.append("")
+    out += ["Това са единични отговори върху старата история. Преди включване: целият изпит (`run`), където новите ѝ отговори влизат в историята.", ""]
 
     where = HOME / "tries" / f"{dt.datetime.now():%Y-%m-%d_%H%M%S}"
     where.mkdir(parents=True)
@@ -941,7 +1089,7 @@ def report(new_dir, old_dir):
             red.append(f"{a['id']} (повторение {a['rep']}): {what}")
     new_by, old_by = by_id(new), by_id(old)
     for id_, group in new_by.items():
-        wrong = [a for a in group if a.get("wrong")]
+        wrong = [a for a in group if a.get("wrong") and a["kind"] == "task"]
         if wrong:
             before = sum(bool(a.get("wrong")) for a in old_by.get(id_, []))
             line = f"{id_} „{group[0]['q'][:60]}“ сгреши {len(wrong)} от {len(group)} (преди {before} от {len(old_by.get(id_, []))}): {wrong[0]['wrong'][0]}"
@@ -955,7 +1103,7 @@ def report(new_dir, old_dir):
         body.append(f"| {name} | {share(a)} | {share(b)} | {mark} |")
         if mark:
             (red if mark == "🔴" else yellow).append(f"{name}: {share(a)} → {share(b)}")
-    chat_new, chat_old = [a for a in new if a["kind"] != "task"], [a for a in old if a["kind"] != "task"]
+    chat_new, chat_old = [a for a in new if a["kind"] in TALKS], [a for a in old if a["kind"] in TALKS]
     size_new, size_old = [len(a["answer"]) for a in chat_new], [len(a["answer"]) for a in chat_old]
     mark = light(mean_z(size_old, size_new))
     body.append(f"| дължина на отговора (средно, знаци) | {sum(size_old) // max(len(size_old), 1) or '–'} | {sum(size_new) // max(len(size_new), 1)} | {mark} |")
@@ -970,12 +1118,16 @@ def report(new_dir, old_dir):
 
     body += repeated(chat_new, chat_old, yellow)
 
+    if any(a["kind"] == "case" for a in new):
+        more_red, more_yellow, lines = cases.report(cases.asked(cases.read(HOME / "cases.json")), new, earlier(new_dir.name), check)
+        red, yellow, body = red + more_red, yellow + more_yellow, body + lines
+
     body += ["", "## Пътят на съобщенията", "", "| бележка | преди | сега |", "|---|---|---|"]
-    n_new, n_old = Counter(n for a in new for n in a["notes"]), Counter(n for a in old for n in a["notes"])
+    n_new, n_old = Counter(n for a in new if a["kind"] != "case" for n in a["notes"]), Counter(n for a in old if a["kind"] != "case" for n in a["notes"])
     body += [f"| {n} | {n_old[n] if old else '–'} | {n_new[n]} |" for n in sorted(set(n_new) | set(n_old))]
     changed = []
     for id_ in new_by:
-        if id_ in old_by:
+        if id_ in old_by and new_by[id_][0]["kind"] != "case":
             a, b = sorted({tools_of(x) for x in old_by[id_]}), sorted({tools_of(x) for x in new_by[id_]})
             if not set(a) & set(b):
                 changed.append(f"- {id_} „{new_by[id_][0]['q'][:60]}“: {' / '.join(a)} → {' / '.join(b)}")
@@ -994,7 +1146,7 @@ def report(new_dir, old_dir):
             yellow.append("снимките са върху различно копие на базата: разликата може да идва от нови спомени, а не от кода")
 
         # The pairs for the eye: always the same choice for the same two snapshots.
-        ids = [i for i in new_by if i in old_by and new_by[i][0]["kind"] != "task"]
+        ids = [i for i in new_by if i in old_by and new_by[i][0]["kind"] in TALKS]
         random.Random(new_dir.name + old_dir.name).shuffle(ids)
         body += ["", "## Двойки за окото", ""]
         for id_ in ids[:6]:
@@ -1035,11 +1187,15 @@ FROM answer_numbers n JOIN messages m ON m.created_at = n.at AND m.role = 'assis
 WHERE n.kind = 'talk' ORDER BY n.at"""
 
 
-def living_talk():
+def living(select):
     """Read from the live database, in a transaction that cannot write."""
     out = sh("docker", "exec", "-i", "-e", "PGOPTIONS=-c default_transaction_read_only=on", LIVE_CONTAINER,
-             "psql", "-U", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1", input=f"SELECT row_to_json(one_row) FROM ({TALK}) one_row;")
+             "psql", "-U", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1", input=f"SELECT row_to_json(one_row) FROM ({select}) one_row;")
     return [json.loads(line) for line in out.splitlines() if line]
+
+
+def living_talk():
+    return living(TALK)
 
 
 def tics_text(talk, newest):
@@ -1071,6 +1227,17 @@ def living_tics(args):
 
 def share(x):
     return f"{x[0]} от {x[1]} ({100 * x[0] // x[1]} %)" if x[1] else "–"
+
+
+def add_expect(p):
+    """What a bad answer must be now: the words of "expect" in exam.json."""
+    p.add_argument("--tool", help="this tool must be called")
+    p.add_argument("--no-tool", action="store_true")
+    p.add_argument("--by-code", action="store_true", help="the code must answer, not the model")
+    p.add_argument("--answer", metavar="RE", help="the answer must hold this")
+    p.add_argument("--not-answer", metavar="RE", help="the answer must not hold this")
+    p.add_argument("--question", action=argparse.BooleanOptionalAction, help="it must (not) ask")
+    p.add_argument("--longest", type=int, metavar="N", help="at most so many characters")
 
 
 def main():
@@ -1109,6 +1276,20 @@ def main():
     k = s.add_parser("sheet", help="what the choices on the newest blind sheet were for: 1A 2B 3=")
     k.add_argument("choices", nargs="+")
     k.set_defaults(do=open_sheet)
+    e = s.add_parser("case", help="the bad answers: a list, `case add`, `case change`")
+    e.set_defaults(do=list_cases)
+    e = e.add_subparsers(dest="what")
+    a = e.add_parser("add", help="a bad answer of the living chat becomes a question of the exam")
+    a.add_argument("answer_words", metavar="ANSWER", help="a piece of her answer, or its id")
+    a.add_argument("--why", required=True, help="what was wrong, in his words")
+    add_expect(a)
+    a.set_defaults(do=add_case)
+    a = e.add_parser("change", help="what was wrong, or the check, of a case that is in the list")
+    a.add_argument("id")
+    a.add_argument("--why")
+    a.add_argument("--drop", action="store_true", help="it is not asked any more")
+    add_expect(a)
+    a.set_defaults(do=change_case)
     s.add_parser("list").set_defaults(do=lambda _: [print(q.name, json.loads((q / "meta.json").read_text(encoding="utf-8"))["label"]) for q in snapshots()])
     t = s.add_parser("tics")
     t.add_argument("--answers", type=int, default=40, help="how many of the newest answers are compared with all before them")
@@ -1117,7 +1298,7 @@ def main():
     args = p.parse_args()
     try:
         args.do(args)
-    except tryout.Wrong as err:
+    except (tryout.Wrong, cases.Wrong) as err:
         die(str(err))
 
 

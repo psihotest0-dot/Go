@@ -11,6 +11,7 @@ py -X utf8 scripts\lili-exam\exam.py run --set THINK_AHEAD_ENABLED=false --label
 py -X utf8 scripts\lili-exam\exam.py compare OLD NEW                    # a part of the names is enough
 py -X utf8 scripts\lili-exam\exam.py blame                              # after a red light: which part it comes from
 py -X utf8 scripts\lili-exam\exam.py try new_rules.txt                  # another text of the prompt, before the code is touched
+py -X utf8 scripts\lili-exam\exam.py case                               # the bad answers of the living chat, and what became of each
 py -X utf8 scripts\lili-exam\exam.py list
 py -X utf8 scripts\lili-exam\exam.py refresh                            # a new frozen copy (~2 min)
 ```
@@ -27,8 +28,8 @@ py -X utf8 scripts\lili-exam\exam.py refresh                            # a new 
   `refresh` makes a new copy; the first exam after it is a new beginning (the report says so).
 * **The clock is the one of the message.** "Добро утро" is asked in the morning of its day. The server is built
   with `go build -overlay`: `exam_clock.go.txt` and `time.Now()` -> `promptClock()` in package `agent`; the
-  database gets its own `now()` (`db.sql`). Nothing of the repository is changed. What the packages of the
-  reminders and the bills take for "today" is the real day.
+  database gets its own `now()` (`db.sql`). Nothing of the repository is changed. The reminders the agent reads
+  live in the hour of the message too; what the package of the bills takes for "today" is the real day.
 * **A proxy before the local model** writes down every request: the notes next to the message, the short
   yes/no calls, the tools, the rounds, the time. The internet is canned (the proxy answers `web_search`).
 * **Talks are replayed with her NEW replies** in the history (a tic feeds itself through it). A message marked
@@ -46,12 +47,37 @@ Private, in `LILI_EXAM_HOME` (by default `~/go-monolith-backups/lili-exam`), nev
     `kind` is `talk` (the default) or `low` (he complains or is sad: counted apart).
   * a task: `{"id": "T1", "session": "...", "at": "2026-12-21 10:50", "before": [], "q": "Какво можеш?", "expect": {"by_code": true}, "short": true}`;
     `expect`: `tool`, `no_tool`, `by_code`, `answer` and `not_answer` (regular expressions).
+* `cases.json` - the bad answers (`exam.py case`): the message, her answer, what was wrong, the check, how each exam went.
 * `snapshots/<time>_<commit>` (`+`: changes not committed) - `answers.json`, `meta.json`, `requests.json.gz` (what the model
   got, word for word), `report_vs_….md`, `blame_vs_….md`, `changes.diff`.
 * `versions.md` - the diary of the versions: a line for each exam, what was changed and what came out.
 
 `meta.json` holds what answered: the commit, every setting of `.env` (a secret only as "(set)"), a print of each
 prompt and of the files of `PROMPTS_DIR` that take their place, the model with its options, the copy, the list.
+
+## A bad answer becomes a question
+
+An answer he marks with 👎, or shows as bad, is asked again in every whole exam, so that the same mistake does not come back
+unseen. A new 👎 enters by itself when an exam begins; the others are added by her words:
+
+```powershell
+py -X utf8 scripts\lili-exam\exam.py case add "a piece of her answer" --why "what was wrong" --answer "regex it must have"
+py -X utf8 scripts\lili-exam\exam.py case change X2 --not-answer "не намирам"    # another check; --drop takes the question out
+py -X utf8 scripts\lili-exam\exam.py run --only X1,X2                          # only these, three times each
+```
+
+The checks: `--tool`, `--no-tool`, `--by-code`, `--answer RE`, `--not-answer RE`, `--question`, `--no-question`, `--longest N`.
+**A check that finds nothing wrong in the bad answer itself is refused**: it would always be green. Without a check the answers
+are only printed to be read ("eye").
+
+Each is asked three times (once in the short exam), with the real conversation before it, on a server of its own in each round.
+
+* 🔴 *returned*: it was right in every repetition of an earlier exam (two at least), and now it is wrong in all of them.
+* 🟡 *sometimes*: it was right, and now it is wrong in some.
+* *open*: it has never been right. Known, so it gives no light; it is in the list until it is mended.
+
+A 👎 says that something was bad, not what; and 👍 is no proof of the opposite (on 2026-12-21 one stood under an untrue
+answer). They live in `cases.json`, apart from `exam.json`: a new one does not make the next exam a new beginning.
 
 ## When a light is red
 
@@ -146,4 +172,4 @@ bar is high, because thousands of expressions are compared at once. How it was c
 * two exams of the same code: nothing; P173 switched off: one, "надявам се" (16 → 46 %), the right one;
 * asked about the past it would have named "надявам се" on 5 December and "има нещо" on 13 December; the owner felt it on the 21st.
 
-`py -X utf8 scripts\lili-exam\test_exam.py`, `test_blame.py`, `test_tryout.py` and `test_tics.py` run the tests; no model and no server.
+`py -X utf8 scripts\lili-exam\test_exam.py`, `test_blame.py`, `test_tryout.py`, `test_cases.py` and `test_tics.py` run the tests; no model and no server.
