@@ -5,12 +5,13 @@
     py -X utf8 scripts/lili-exam/exam.py run --short             the short one
     py -X utf8 scripts/lili-exam/exam.py compare OLD NEW         two snapshots again
     py -X utf8 scripts/lili-exam/exam.py list                    the snapshots
+    py -X utf8 scripts/lili-exam/exam.py tics                    what she has begun to repeat in the living chat
 
 It runs the server itself, built from the working copy, next to the live one: on its own database (a
 container with a frozen copy), port and folder of files, without Telegram, without a paid model and
 with canned answers of the internet. A proxy before the local model writes down every request, so the
 whole way of a message is seen: the notes next to it, the road, the tools, the time, the reply.
-Talks are replayed with her NEW replies in the history. The live database is only read, by refresh.
+Talks are replayed with her NEW replies in the history. The live database is only read, by refresh and tics.
 
 The messages are private: they and the snapshots are in LILI_EXAM_HOME (by default
 ~/go-monolith-backups/lili-exam), never in the repository. See README.md here.
@@ -34,6 +35,8 @@ import urllib.error
 import urllib.request
 from collections import Counter
 from pathlib import Path
+
+import tics
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -742,6 +745,8 @@ def report(new_dir, old_dir):
         if mark:
             yellow.append(f"{name}: {a} → {b}")
 
+    body += repeated(chat_new, chat_old, yellow)
+
     body += ["", "## Пътят на съобщенията", "", "| бележка | преди | сега |", "|---|---|---|"]
     n_new, n_old = Counter(n for a in new for n in a["notes"]), Counter(n for a in old for n in a["notes"])
     body += [f"| {n} | {n_old[n] if old else '–'} | {n_new[n]} |" for n in sorted(set(n_new) | set(n_old))]
@@ -781,6 +786,66 @@ def report(new_dir, old_dir):
     return text
 
 
+def repeated(new, old, yellow):
+    """The tics between two snapshots, found without a list; a new expression is a yellow light."""
+    new, old = [(a["answer"], a["q"]) for a in new], [(a["answer"], a["q"]) for a in old]
+    risen = tics.hunt(new, old)
+    if risen is None:
+        return []
+    out = [f"| ↑ {t.text} | {share((t.old, t.of_old))} | {share((t.new, t.of_new))} |" for t in risen]
+    out += [f"| ↓ {t.text} | {share((t.new, t.of_new))} | {share((t.old, t.of_old))} |" for t in tics.hunt(old, new)]
+    for t in risen:
+        # A phrase of the list has its own light in the table above.
+        if not t.is_word and not any(re.search(p, t.example) for p in TICS.values()):
+            yellow.append(f"нов израз „{t.text}“: {share((t.old, t.of_old))} → {share((t.new, t.of_new))}")
+    return ["", "## Какво повтаря (намерено без списък)", ""] + (["| | преди | сега |", "|---|---|---|", *out] if out else ["Нищо ново."])
+
+
+# ---------------------------------------------------------------- the tics of the living chat
+
+# Her answers of plain talk, each with what he wrote in the day before it (the view of migration 58).
+TALK = """
+SELECT to_char(n.at AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD') AS day, m.content AS answer,
+       (SELECT string_agg(u.content, E'\\n') FROM messages u
+        WHERE u.user_id = m.user_id AND u.role = 'user' AND u.created_at BETWEEN m.created_at - INTERVAL '1 day' AND m.created_at) AS said
+FROM answer_numbers n JOIN messages m ON m.created_at = n.at AND m.role = 'assistant'
+WHERE n.kind = 'talk' ORDER BY n.at"""
+
+
+def living_talk():
+    """Read from the live database, in a transaction that cannot write."""
+    out = sh("docker", "exec", "-i", "-e", "PGOPTIONS=-c default_transaction_read_only=on", LIVE_CONTAINER,
+             "psql", "-U", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1", input=f"SELECT row_to_json(one_row) FROM ({TALK}) one_row;")
+    return [json.loads(line) for line in out.splitlines() if line]
+
+
+def tics_text(talk, newest):
+    """What she has begun to repeat in the newest answers, for the eye of a person."""
+    pairs = [(r["answer"], r["said"] or "") for r in talk]
+    new, old = pairs[-newest:], pairs[:-newest]
+    risen = tics.hunt(new, old)
+    if risen is None:
+        return f"Малко отговори за сравнение: {len(new)} нови и {len(old)} стари, трябват поне по {tics.LEAST_ANSWERS}."
+    blocks = [pairs[max(0, end - newest):end] for end in range(len(pairs), 0, -newest)][:5][::-1]
+
+    def line(t):
+        course = " → ".join(f"{100 * sum(tics.holds(t.text, a) for a, _ in b) // len(b)}" for b in blocks)
+        return f"  {100 * t.new // t.of_new:3d} %  {t.text}   (по {newest} отговора: {course} %)" + (f"\n         „{t.example[:110]}“" if t.example and not t.is_word else "")
+    out = [f"Последните {len(new)} отговора в разговор ({talk[-len(new)]['day']} – {talk[-1]['day']}) срещу {len(old)} преди тях."]
+    for title, found in (("Започнала е да повтаря:", [t for t in risen if not t.is_word]),
+                         ("Думи, които зачестиха (често са от темата):", [t for t in risen if t.is_word]),
+                         ("Казва го често, но и преди:", tics.habits(new, old)),
+                         ("Отзвучава:", [t for t in tics.hunt(old, new) if not t.is_word])):
+        if found:
+            out += ["", title, *(line(t) for t in found)]
+    return "\n".join(out if len(out) > 1 else [*out, "", "Нищо ново."])
+
+
+def living_tics(args):
+    talk = [r for r in living_talk() if not args.until or r["day"] <= args.until]
+    print(tics_text(talk, args.answers) if talk else "Няма отговори.")
+
+
 def share(x):
     return f"{x[0]} от {x[1]} ({100 * x[0] // x[1]} %)" if x[1] else "–"
 
@@ -802,6 +867,10 @@ def main():
     c.add_argument("new")
     c.set_defaults(do=lambda a: report(find(a.new), find(a.old)))
     s.add_parser("list").set_defaults(do=lambda _: [print(q.name, json.loads((q / "meta.json").read_text(encoding="utf-8"))["label"]) for q in snapshots()])
+    t = s.add_parser("tics")
+    t.add_argument("--answers", type=int, default=40, help="how many of the newest answers are compared with all before them")
+    t.add_argument("--until", metavar="YYYY-MM-DD", help="as it was on that day")
+    t.set_defaults(do=living_tics)
     args = p.parse_args()
     args.do(args)
 

@@ -71,4 +71,26 @@ A light says "look here", not "bad": a change that was wanted is red too. With a
 yellow by chance in every two or three exams is expected. The replies of a talk feed each other, so the real chance of
 a false light is higher than the formula's: two exams of the same code show how much (see the diary).
 
-`py -X utf8 scripts\lili-exam\test_exam.py` runs the tests of the counting.
+## The hunter of tics
+
+The table of the report counts six phrases somebody already noticed. `tics.py` finds the others: the expressions that stand
+in many more of the new answers than of the ones before them. Pure counting, no model. Every report has its part "Какво
+повтаря (намерено без списък)" (a new expression is a yellow light), and the living chat is asked with
+
+```powershell
+py -X utf8 scripts\lili-exam\exam.py tics                       # the newest 40 answers of plain talk against all before
+py -X utf8 scripts\lili-exam\exam.py tics --until 2026-12-05    # as it was on that day
+```
+
+It only reads the live database. It tells what she has begun to repeat (with the share in every 40 answers so far), the single
+words that became frequent (often only the subject of the talk), what she says often but always did, and what is fading.
+What he himself wrote in the day before an answer is not counted as hers.
+
+An expression is told when it stands in at least 5 answers and 12 % of the new ones and has risen by 3.5 standard errors: the
+bar is high, because thousands of expressions are compared at once. How it was checked (2026-12-21, on 261 real answers):
+
+* with the answers shuffled, so that nothing had changed, 40 hunts named 0.2 expressions each;
+* two exams of the same code: nothing; P173 switched off: one, "надявам се" (16 → 46 %), the right one;
+* asked about the past it would have named "надявам се" on 5 December and "има нещо" on 13 December; the owner felt it on the 21st.
+
+`py -X utf8 scripts\lili-exam\test_exam.py` and `test_tics.py` run the tests of the counting.
