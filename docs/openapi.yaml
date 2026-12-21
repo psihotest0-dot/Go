@@ -194,6 +194,38 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
+  /messages/{id}/way:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: The id of an answer (a message with the role `assistant`) of the user.
+      schema:
+        type: string
+        format: uuid
+    - $ref: '#/components/parameters/UserId'
+    get:
+      summary: The way a message went to its answer
+      description: >-
+        The passport of an answer (P174): every step of the server in its order, also those
+        that were skipped or are switched off, the tools and the rounds of the model with
+        their times, and the version of the server that gave the answer. Names and numbers
+        only, no text. An answer older than the passports has none (404).
+      responses:
+        '200':
+          description: The passport
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnswerWay'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /memories:
     post:
       summary: Create a new memory
@@ -2376,6 +2408,75 @@ components:
             Only on the answer to a message that told an event of the person's
             future the server kept and the person did not take back ("махни го"):
             the line "📅 Запомних: …" the `event: noted` frame showed under it.
+    AnswerWay:
+      type: object
+      required: [version, at, parts, prepare_ms, whole_ms]
+      properties:
+        version:
+          type: object
+          description: The commit and the switched-on settings of the server that answered.
+          properties:
+            id: {type: string}
+            commit: {type: string}
+            uncommitted: {type: boolean}
+            settings: {type: array, items: {type: string}}
+        at: {type: string, format: date-time}
+        code: {type: string, description: The answer of the code that took the place of the model.}
+        tool: {type: string, description: The tool the code forced in the first round.}
+        model: {type: string}
+        facts:
+          type: array
+          description: What decides which roads are open.
+          items:
+            type: string
+            enum: [files, task, pinned_book, explain, more_of_book, light_talk, asked_again, regenerated, telegram]
+        parts:
+          type: array
+          description: The parts of the path in their order, with their steps.
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              title: {type: string}
+              steps:
+                type: array
+                items:
+                  type: object
+                  required: [id, title, part, state]
+                  properties:
+                    id: {type: string}
+                    title: {type: string}
+                    part: {type: string}
+                    state: {type: string, enum: [used, 'no', failed, skipped, 'off']}
+                    what: {type: string, description: 'The choice of the step (a tool, a check), never a text.'}
+                    n: {type: integer, description: How many things the step gave.}
+                    ms: {type: integer}
+        rounds:
+          type: array
+          description: The requests to the model that writes the answer.
+          items:
+            type: object
+            properties:
+              ms: {type: integer}
+              first_ms: {type: integer}
+              offered: {type: integer, description: Tools on offer.}
+              must: {type: boolean, description: One of them had to be called.}
+              calls: {type: array, items: {type: string}}
+              thinking: {type: boolean}
+              in: {type: integer, description: Tokens of the prompt.}
+              out: {type: integer, description: Tokens of the answer.}
+              end: {type: string}
+        tools:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              result: {type: string}
+              ms: {type: integer}
+        prepare_ms: {type: integer}
+        first_text_ms: {type: integer}
+        whole_ms: {type: integer}
     RateAnswerRequest:
       type: object
       required: [rating]

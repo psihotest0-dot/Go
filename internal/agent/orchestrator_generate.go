@@ -173,7 +173,10 @@ func bringsProgress(resp openai.ChatCompletionStreamResponse) bool {
 // A stream that has started and then sends nothing for silentStreamTimeout is cut
 // off (closing the connection also stops the generation in llama-server) and
 // errSilentStream is returned with what had arrived.
-func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletionRequest, onDelta deltaFunc) (streamResult, error) {
+func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletionRequest, onDelta deltaFunc) (result streamResult, err error) {
+	seen := newStreamSeen(ctx, o, req)
+	defer func() { seen.done(result, err) }()
+
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -227,6 +230,7 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 			}
 			return snapshot(), recvErr
 		}
+		seen.chunk(resp)
 		// The first chunk of any kind starts the clock; after that only a chunk that
 		// brings something pushes the cut-off back. A stream of chunks with an empty
 		// delta is the same silence as no chunks at all.
@@ -294,6 +298,7 @@ func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatComp
 			return result, err
 		}
 		slog.WarnContext(ctx, "the stream broke before it showed anything; asking again", "error", err)
+		wayFrom(ctx).used(stepRescue, "broken")
 		metrics.LLMBrokenStreams.WithLabelValues("retried").Inc()
 		result, err = o.streamOnce(ctx, req, tracked)
 		if errors.Is(err, llm.ErrBrokenChunk) {
@@ -307,6 +312,7 @@ func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatComp
 	// 6-14 s). After a third the cut call is left to the usual handling of arguments that are not JSON.
 	if errors.Is(err, errRunawayCall) && ctx.Err() == nil && sanitizeAssistantText(result.content) == "" {
 		slog.WarnContext(ctx, "the arguments of a tool call ran away; asking again", "max_runes", maxQueryArgsRunes)
+		wayFrom(ctx).used(stepRescue, "runaway")
 		metrics.LLMRunawayCalls.WithLabelValues("retried").Inc()
 		result, err = o.streamOnce(ctx, req, tracked)
 		if errors.Is(err, errRunawayCall) && ctx.Err() == nil && sanitizeAssistantText(result.content) == "" {
@@ -327,6 +333,7 @@ func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatComp
 		slog.WarnContext(ctx, "the model went silent after part of its answer; the part is kept",
 			"silent_after", silentStreamTimeout, "kept_bytes", len(result.content))
 		metrics.LLMSilentStreams.WithLabelValues("kept_partial").Inc()
+		wayFrom(ctx).used(stepRescue, "kept_partial")
 		result.toolCalls = nil
 		return result, nil
 	}
@@ -340,6 +347,7 @@ func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatComp
 	slog.WarnContext(ctx, "the model went silent before it showed anything; asking again with thinking on",
 		"silent_after", silentStreamTimeout)
 	metrics.LLMSilentStreams.WithLabelValues("retried").Inc()
+	wayFrom(ctx).used(stepRescue, "silent")
 	return o.streamOnce(ctx, withThinkingOn(req), onDelta)
 }
 
@@ -420,12 +428,12 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 	for i, tc := range calls {
 		var content string
 
-		turn := turnFrom(ctx)
+		turn, started := turnFrom(ctx), time.Now()
 		if tc.Function.Name == "" {
 			// The conversation still needs a tool message for this call ID,
 			// otherwise the next request is rejected as malformed.
 			slog.WarnContext(ctx, "tool call without a name", "id", tc.ID)
-			countToolCall("", toolResultBadArgs)
+			noteToolCall(ctx, "", toolResultBadArgs, started)
 			content = "Error: tool name missing"
 		} else {
 			args := map[string]interface{}{}
@@ -452,11 +460,11 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 					"raw_runes", utf8.RuneCountInString(rawArgs))
 				content = fmt.Sprintf("Error: %v. Call %s again with a JSON object that matches its schema.",
 					parseErr, tc.Function.Name)
-				countToolCall(tc.Function.Name, toolResultBadArgs)
+				noteToolCall(ctx, tc.Function.Name, toolResultBadArgs, started)
 				turn.addToolLog(toolLogFailure(tc.Function.Name, "the arguments were not a JSON object", true))
 			} else if key := callKey(tc.Function.Name, args); turn.ranBefore(key) {
 				slog.WarnContext(ctx, "the same tool call again in one turn; not run", "tool", tc.Function.Name)
-				countToolCall(tc.Function.Name, toolResultDuplicate)
+				noteToolCall(ctx, tc.Function.Name, toolResultDuplicate, started)
 				turn.addToolLog(toolLogRepeat(tc.Function.Name))
 				content = repeatedCallResult(tc.Function.Name)
 			} else {
@@ -470,11 +478,11 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 						// The model got the call wrong, the server did not fail;
 						// the reason goes back to the model as tool output.
 						slog.WarnContext(ctx, "tool call rejected", "tool", tc.Function.Name, "err", err)
-						countToolCall(tc.Function.Name, toolResultRefused)
+						noteToolCall(ctx, tc.Function.Name, toolResultRefused, started)
 						turn.addToolLog(toolLogFailure(tc.Function.Name, argErr.reason, true))
 					} else {
 						slog.ErrorContext(ctx, "tool execution failed", "tool", tc.Function.Name, "err", err)
-						countToolCall(tc.Function.Name, toolResultFailed)
+						noteToolCall(ctx, tc.Function.Name, toolResultFailed, started)
 						turn.addToolLog(toolLogFailure(tc.Function.Name, "", false))
 					}
 					content = fmt.Sprintf("Error: %v", err)
@@ -482,7 +490,7 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 					resBytes, marshalErr := json.Marshal(res)
 					if marshalErr != nil {
 						slog.ErrorContext(ctx, "failed to marshal tool result", "tool", tc.Function.Name, "err", marshalErr)
-						countToolCall(tc.Function.Name, toolResultFailed)
+						noteToolCall(ctx, tc.Function.Name, toolResultFailed, started)
 						turn.addToolLog(toolLogFailure(tc.Function.Name, "", false))
 						content = fmt.Sprintf("Error: %v", marshalErr)
 						break
@@ -493,7 +501,7 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 						notes[i] = toolNoteSeparator + note
 					}
 					slog.Info("tool execution succeeded", "tool", tc.Function.Name, "result_bytes", len(resBytes))
-					countToolCall(tc.Function.Name, toolResultOK)
+					noteToolCall(ctx, tc.Function.Name, toolResultOK, started)
 					turn.addToolLog(toolLogLine(tc.Function.Name, args, res, len(resBytes)))
 					turn.noteBookSearch(tc.Function.Name, res)
 					turn.rememberCall(tc.Function.Name, key)
@@ -655,6 +663,7 @@ func (o *Orchestrator) runRounds(
 			forced = searchDocumentsTool
 			metrics.SessionBookSearches.Inc()
 		}
+		wayFrom(ctx).forced(forced)
 	}
 	// A question to the books: whether any passage of its search is on the subject is checked after
 	// the round of the search, and when none is the code answers (books_miss.go).

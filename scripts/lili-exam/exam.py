@@ -322,7 +322,8 @@ def build(run_dir):
     changed.mkdir(parents=True)
     overlay[str(agent / "zz_exam_clock.go")] = str(HERE / "exam_clock.go.txt")
     for f in agent.glob("*.go"):
-        if f.name.endswith("_test.go") or f.name in ("outside_queue.go", "session_lock.go"):
+        # The passport of an answer (turn_way*.go) only measures times.
+        if f.name.endswith("_test.go") or f.name in ("outside_queue.go", "session_lock.go", "turn_way.go", "turn_way_store.go"):
             continue
         src = f.read_text(encoding="utf-8")
         # A moment of the conversation, not the measuring of a time.

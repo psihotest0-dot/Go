@@ -49,8 +49,9 @@ func (o *Orchestrator) skipForMemory(ctx context.Context, userID, msgID uuid.UUI
 // persistAssistantMessage writes the answer through q, which is the orchestrator's
 // own queries or those of a transaction. toolLog is what the tools of the turn did
 // (turnState.storedToolLog; "" when none was called), shown to the model in the history;
-// answerPlan is the plan of the answer (turnState.planReply; not Valid without one).
-func (o *Orchestrator) persistAssistantMessage(ctx context.Context, q *db.Queries, userID uuid.UUID, sessionID string, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string, answerPlan pqtype.NullRawMessage) error {
+// answerPlan is the plan of the answer (turnState.planReply; not Valid without one). It returns the
+// id of the stored answer, uuid.Nil when there was nothing to store.
+func (o *Orchestrator) persistAssistantMessage(ctx context.Context, q *db.Queries, userID uuid.UUID, sessionID string, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string, answerPlan pqtype.NullRawMessage) (uuid.UUID, error) {
 	// Raw model output can carry <think> blocks and tool markup that the live
 	// stream hides; they must not end up in the history either.
 	contentToSave := sanitizeAssistantText(content)
@@ -58,7 +59,7 @@ func (o *Orchestrator) persistAssistantMessage(ctx context.Context, q *db.Querie
 		if len(toolCalls) == 0 {
 			slog.WarnContext(ctx, "assistant answer is empty once hidden reasoning is removed; not stored",
 				"session_id", sessionID)
-			return nil
+			return uuid.Nil, nil
 		}
 		tcBytes, _ := json.Marshal(toolCalls)
 		contentToSave = fmt.Sprintf("ToolCalls: %s", string(tcBytes))
@@ -74,7 +75,7 @@ func (o *Orchestrator) persistAssistantMessage(ctx context.Context, q *db.Querie
 	}
 	dbSourcesBytes, _ := json.Marshal(dbSources)
 
-	_, err := q.CreateMessage(ctx, db.CreateMessageParams{
+	msg, err := q.CreateMessage(ctx, db.CreateMessageParams{
 		UserID:    userID,
 		SessionID: sessionID,
 		Role:      "assistant",
@@ -86,7 +87,7 @@ func (o *Orchestrator) persistAssistantMessage(ctx context.Context, q *db.Querie
 		ToolLog:    sql.NullString{String: toolLog, Valid: true},
 		AnswerPlan: answerPlan,
 	})
-	return err
+	return msg.ID, err
 }
 
 // answerSources are the sources a stored answer is based on: those of the prompt,
@@ -124,11 +125,15 @@ func answerBooks(sources []api.SourceInfo) []string {
 
 // storeAnswer saves the finished answer. The user already has the text on
 // screen, so a failure is not returned, but it must not pass silently: the
-// answer is then missing from the history and from every later context.
-func (o *Orchestrator) storeAnswer(ctx context.Context, userID uuid.UUID, sessionID string, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string, answerPlan pqtype.NullRawMessage) {
-	if err := o.persistAssistantMessage(ctx, o.db.Queries, userID, sessionID, content, toolCalls, sources, toolLog, answerPlan); err != nil {
+// answer is then missing from the history and from every later context. It returns
+// the id of the stored answer, uuid.Nil for none.
+func (o *Orchestrator) storeAnswer(ctx context.Context, userID uuid.UUID, sessionID string, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string, answerPlan pqtype.NullRawMessage) uuid.UUID {
+	id, err := o.persistAssistantMessage(ctx, o.db.Queries, userID, sessionID, content, toolCalls, sources, toolLog, answerPlan)
+	if err != nil {
 		slog.ErrorContext(ctx, "failed to store the assistant answer", "err", err, "session_id", sessionID)
+		return uuid.Nil
 	}
+	return id
 }
 
 // errAnswerAlreadyReplaced means that an answer a regeneration was to replace is no
@@ -141,11 +146,11 @@ var errAnswerAlreadyReplaced = errors.New("the answer was already replaced")
 // both answers. By id, a turn sent meanwhile keeps its answer: "the newest answer of the
 // session" deleted that one. With no replaced answer (the turn had failed) the new one is
 // only added. When one of them is gone already, nothing is written, so the turn does not
-// end up with two answers.
-func (o *Orchestrator) replaceAnswer(ctx context.Context, userID uuid.UUID, sessionID string, replaced []uuid.UUID, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string, answerPlan pqtype.NullRawMessage) error {
+// end up with two answers. It returns the id of the new answer.
+func (o *Orchestrator) replaceAnswer(ctx context.Context, userID uuid.UUID, sessionID string, replaced []uuid.UUID, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string, answerPlan pqtype.NullRawMessage) (uuid.UUID, error) {
 	tx, err := o.db.SqlDB.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin: %w", err)
+		return uuid.Nil, fmt.Errorf("begin: %w", err)
 	}
 	// A no-op after Commit.
 	defer func() { _ = tx.Rollback() }()
@@ -158,19 +163,20 @@ func (o *Orchestrator) replaceAnswer(ctx context.Context, userID uuid.UUID, sess
 			Ids:       replaced,
 		})
 		if err != nil {
-			return fmt.Errorf("delete the previous answer: %w", err)
+			return uuid.Nil, fmt.Errorf("delete the previous answer: %w", err)
 		}
 		if deleted != int64(len(replaced)) {
-			return errAnswerAlreadyReplaced
+			return uuid.Nil, errAnswerAlreadyReplaced
 		}
 	}
-	if err := o.persistAssistantMessage(ctx, q, userID, sessionID, content, toolCalls, sources, toolLog, answerPlan); err != nil {
-		return fmt.Errorf("store the new answer: %w", err)
+	id, err := o.persistAssistantMessage(ctx, q, userID, sessionID, content, toolCalls, sources, toolLog, answerPlan)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("store the new answer: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit: %w", err)
+		return uuid.Nil, fmt.Errorf("commit: %w", err)
 	}
-	return nil
+	return id, nil
 }
 
 // trace writes a diagnostic step. The trace is for debugging only, so a failure

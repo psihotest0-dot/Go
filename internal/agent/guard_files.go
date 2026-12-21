@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -159,16 +160,21 @@ func (o *Orchestrator) generateGuarded(
 	if err != nil {
 		return content, executed, err
 	}
+	// The retries are seen by their notes (turnWay.notes); a checked answer without one was fine.
+	way := wayFrom(ctx)
+	way.no(stepRetryFiles, time.Time{})
 	// "Търсих в библиотеката…" and no tool called: asked again with the tools of that place (guard_lookup.go).
 	content, executed, err = o.retryUnbackedLookup(ctx, finalMessages, tools, content, executed, onDelta)
 	if err != nil {
 		return content, executed, err
 	}
+	way.no(stepRetryLookup, time.Time{})
 	// "Запомних го" and create_memory not called: asked again with it (claim_memory.go).
 	content, executed, err = o.retryUnbackedMemory(ctx, finalMessages, tools, content, executed, onDelta)
 	if err != nil {
 		return content, executed, err
 	}
+	way.no(stepRetryMemory, time.Time{})
 	userMessage := lastUserContent(finalMessages)
 	note := o.checkAnswer(ctx, answerFacts{
 		content: content, executed: executed, turn: turnFrom(ctx),
@@ -183,6 +189,13 @@ func (o *Orchestrator) generateGuarded(
 	// An attached file the turn wanted to read on and did not read to the end (attachment_whole.go):
 	// on 2026-11-29 the answer analysed lines 1-327 of 501 as the file.
 	unread := turnFrom(ctx).attachmentReport()
+	reports := 0
+	for _, line := range []string{report, copies, unread} {
+		if line != "" {
+			reports++
+		}
+	}
+	way.count(stepReports, reports)
 	for _, line := range []string{note, report, copies, unread} {
 		if line == "" {
 			continue

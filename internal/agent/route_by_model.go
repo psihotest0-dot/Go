@@ -176,6 +176,7 @@ func (o *Orchestrator) routeTurn(ctx context.Context, message string, last *db.M
 	message = strings.TrimSpace(withoutClosingNote(message))
 	if !routeCandidate(message, last) {
 		turn.setRouted("")
+		wayFrom(ctx).no(stepRoute, time.Time{})
 		return
 	}
 	prev := ""
@@ -187,10 +188,12 @@ func (o *Orchestrator) routeTurn(ctx context.Context, message string, last *db.M
 	if err != nil {
 		slog.WarnContext(ctx, "could not read the road of the message; the words decide", "err", err)
 		metrics.RouteByModel.WithLabelValues(routeFailed).Inc()
+		wayFrom(ctx).failed(stepRoute, start)
 		return
 	}
 	metrics.RouteByModel.WithLabelValues(route).Inc()
 	slog.InfoContext(ctx, "the local model chose the road of the message (P171)", "route", route, "ms", time.Since(start).Milliseconds())
+	wayFrom(ctx).mark(stepRoute, wayUsed, route, 0, start)
 	turn.setRouted(routeTools[route])
 }
 

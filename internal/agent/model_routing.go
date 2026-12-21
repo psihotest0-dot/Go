@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strings"
+	"time"
 
 	openai "github.com/sashabaranov/go-openai"
 
@@ -120,7 +121,9 @@ func (o *Orchestrator) generateResponse(
 	turn := turnFrom(ctx)
 	// A question about the work that the code answers from the folder or the plan: no model at
 	// all, and so none of the checks of a model's answer (code_answer_status.go).
+	way := wayFrom(ctx)
 	if text := turn.statusAnswerText(); text != "" {
+		way.used(stepCodeAnswer, turn.codeAnswerName())
 		if onDelta != nil {
 			if err := onDelta(text, ""); err != nil {
 				return "", nil, err
@@ -131,6 +134,7 @@ func (o *Orchestrator) generateResponse(
 	paid, reason := o.routeToPaid(ctx, finalMessages, tools)
 	if !paid {
 		if o.paid != nil {
+			way.mark(stepPaidModel, wayNo, reason, 0, time.Time{})
 			metrics.ChatRoutes.WithLabelValues("local", reason).Inc()
 			turn.setAnsweredBy(answeredBy{Provider: "local"})
 		}
@@ -141,6 +145,7 @@ func (o *Orchestrator) generateResponse(
 	content, executed, err := o.generateGuarded(paidCtx, finalMessages, tools, onDelta)
 	if err == nil {
 		metrics.ChatRoutes.WithLabelValues("paid", reason).Inc()
+		way.used(stepPaidModel, reason)
 		turn.setAnsweredBy(answeredBy{Provider: "deepseek", Model: o.paidName})
 		return content, executed, nil
 	}
@@ -153,6 +158,7 @@ func (o *Orchestrator) generateResponse(
 	slog.WarnContext(ctx, "the paid model failed before it did anything; the local model answers this turn",
 		slog.String("reason", reason), slog.Any("error", err))
 	metrics.ChatRoutes.WithLabelValues("local", "fallback").Inc()
+	way.mark(stepPaidModel, wayFailed, reason, 0, time.Time{})
 	turn.setAnsweredBy(answeredBy{Provider: "local"})
 	return o.generateGuarded(ctx, finalMessages, tools, onDelta)
 }

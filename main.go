@@ -275,6 +275,8 @@ func run() error {
 	attachmentService := attachments.NewService(database).WithDocuments(ingest.NewManager(documentOptions...))
 	toolRegistry := agent.NewDefaultToolRegistry(retrievalService, database, proposalService).WithAttachments(attachmentService)
 	orchestrator := agent.NewOrchestrator(database, retrievalService, llmClient, toolRegistry).WithAttachments(attachmentService)
+	// The passport of every answer: the way its message went, names and numbers only (P174).
+	orchestrator.WithPassports(cfg.SwitchedOn())
 	distillationNotice.Set(orchestrator.NotifyPerson)
 
 	// The user's own text files (plan item P44). If the folder
@@ -496,6 +498,7 @@ func run() error {
 	apiService.RegisterSessionRoutes(protectedMux)
 	apiService.RegisterTaskPlanRoutes(protectedMux)
 	apiService.RegisterRatingRoutes(protectedMux)
+	orchestrator.RegisterWayRoutes(protectedMux)
 	attachmentService.RegisterRoutes(protectedMux)
 	if billService != nil {
 		billService.RegisterRoutes(protectedMux)

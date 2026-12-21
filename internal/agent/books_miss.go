@@ -154,6 +154,7 @@ func (t *turnState) takeBookSearch() (passages []bookPassage, earlier int, searc
 // false while the books were not searched yet; text is "" when the model is to answer: some passage
 // is on the subject, or the check failed.
 func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string) (text string, decided bool) {
+	way, start := wayFrom(ctx), time.Now()
 	passages, earlier, searched := turnFrom(ctx).takeBookSearch()
 	if !searched {
 		return "", false
@@ -162,6 +163,7 @@ func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string) (tex
 	// answer - so the model answers from them, and no "nothing in the books" is said.
 	if len(passages) == 0 && earlier > 0 {
 		metrics.BooksMiss.WithLabelValues(booksMissEarlier).Inc()
+		way.no(stepBooksMiss, start)
 		return "", true
 	}
 	subject := ""
@@ -173,18 +175,21 @@ func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string) (tex
 		if err != nil {
 			slog.WarnContext(ctx, "could not check whether the passages are on the subject; the model answers", "err", err)
 			metrics.BooksMiss.WithLabelValues(booksMissFailed).Inc()
+			way.failed(stepBooksMiss, start)
 			return "", true
 		}
 		// Any number, even one outside the list, keeps the answer of the model: only an empty list
 		// says that nothing is on the subject.
 		if len(verdict.About) > 0 {
 			metrics.BooksMiss.WithLabelValues(booksMissFound).Inc()
+			way.no(stepBooksMiss, start)
 			return "", true
 		}
 		metrics.BooksMiss.WithLabelValues(booksMissOffered).Inc()
 		subject = verdict.Subject
 	}
 	slog.InfoContext(ctx, "the books have nothing on the subject; the internet is offered", "passages", len(passages))
+	way.mark(stepBooksMiss, wayUsed, "", len(passages), start)
 	// A yes is for the question asked last (waiting_proposals.go).
 	if userID, ok := ctx.Value(api.ParsedUserIDKey).(uuid.UUID); ok {
 		o.dropOtherProposals(ctx, userID, turnFrom(ctx).sessionID, "")

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
@@ -57,6 +58,15 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		}
 	}
 
+	way := wayFrom(ctx)
+	way.fact(factRegen, regenerate)
+	way.count(stepFiles, len(plan.files))
+	way.count(stepRules, len(chatCtx.Rules)+len(chatCtx.StyleNotes))
+	way.count(stepProfile, len(chatCtx.TopMemories))
+	way.count(stepMemories, len(chatCtx.Memories))
+	way.count(stepBookSummaries, len(chatCtx.Chunks))
+	way.count(stepDiary, len(chatCtx.Diary))
+
 	// The dose of questions (P49): a note next to the message, in the copy the model reads.
 	// It goes in before the history is pruned, so that its tokens come out of the history
 	// budget, not out of the room of the answer.
@@ -76,6 +86,17 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	if o.answerPlanner != nil {
 		chatCtx, answerPlan = o.withAnswerPlan(ctx, userID, req.SessionID, chatCtx,
 			o.planSignals(ctx, req.Content, len(plan.files) > 0, taskPlan != nil))
+	}
+
+	// The notes above are seen in the request to the model (turnWay.notes); without one the step had
+	// nothing to do.
+	for _, s := range waySteps {
+		switch s.id {
+		case stepTimeGap, stepFutureAsk, stepTaskPlan, stepClosing, stepAnswerPlan:
+			if s.on == nil || s.on(o) {
+				way.no(s.id, time.Time{})
+			}
+		}
 	}
 
 	// The tools of this turn share its state: what untrusted text it has read and
@@ -129,6 +150,16 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		})
 		turn.setStatusAnswer(text)
 		turn.setCodeAnswer(name)
+		way.no(stepCodeAnswer, time.Time{})
+	}
+	way.fact(factFiles, len(plan.files) > 0)
+	way.fact(factTask, statusPlan != nil)
+	way.fact(factBook, chatCtx.HasBook)
+	way.fact(factExplain, turn.explaining())
+	way.fact(factMore, turn.asksMoreOfBook())
+	way.fact(factLight, isLightTalk(req.Content))
+	if req.Mode != "" {
+		way.used(stepMode, req.Mode)
 	}
 	// The event is asked about only when the model answers; a message the code answers leaves it
 	// for the next one.
@@ -219,6 +250,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		}
 		// "За какво говорихме миналата седмица за …": the code searches the archived conversations and
 		// puts what it found next to the message (archive_recall.go, P107).
+		way.no(stepArchive, time.Time{})
 		if note := o.archiveRecallNote(ctx, userID, req.Content); note != "" {
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 		} else if o.booksLiftTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
@@ -249,6 +281,11 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// turn the code sends to a tool.
 		reproach := false
 		if o.relationTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+			for _, s := range []wayStepID{stepRelationLevel, stepRelationThinks, stepReproach} {
+				if s == stepRelationLevel || o.relationThoughts {
+					way.no(s, time.Time{})
+				}
+			}
 			for _, note := range o.relationNotes(ctx, userID, req.SessionID, req.Content, chatCtx) {
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 				reproach = reproach || strings.HasPrefix(note, relationReproachNoteStart)
@@ -259,6 +296,9 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// reproach.
 		if askAbout == nil && answerPlan == nil && !reproach &&
 			chatTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+			if o.curiousReplies {
+				way.no(stepCurious, time.Time{})
+			}
 			if note := o.curiousNote(req.Content, chatCtx.History); note != "" {
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			}
@@ -274,6 +314,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// without her stock phrases (note_curious.go, P173).
 	if o.curiousReplies {
 		chatCtx.Curious = true
+		way.used(stepStockPhrases, "")
 		chatCtx.History = withoutStockPhrases(chatCtx.History)
 	}
 	windowKey := summaryKey(userID, req.SessionID)
@@ -286,6 +327,12 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// What has left the window and the summary does not have yet goes after it, in the room
 	// the window does not use (summary.go, withGap).
 	summary, gap := o.summaryAndGap(ctx, userID, req.SessionID, chatCtx.windowStart(len(history)))
+	way.count(stepHistory, len(history))
+	if summary != "" {
+		way.count(stepSummary, 1)
+	} else {
+		way.count(stepSummary, 0)
+	}
 	chatCtx.RollingSum = withGap(summary, gap, historyTokens-historyTokensOf(history))
 	// search_memories looks there too: an empty search outweighed the summary in the prompt.
 	turn.setConversation(conversationLines(summary, gap))
@@ -312,5 +359,6 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		"pruned_to":      len(messages),
 	})
 
+	way.ready()
 	return preparedTurn{ctx: ctx, turn: turn, messages: messages, tools: tools, sources: chatCtx.Sources}, nil
 }

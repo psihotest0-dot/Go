@@ -124,6 +124,9 @@ type Orchestrator struct {
 	// after two replies without one, and a history without her stock phrases
 	// (CURIOUS_REPLIES_ENABLED, note_curious.go, P173).
 	curiousReplies bool
+	// version is the code and the settings the passports of the answers name (turn_way_store.go,
+	// P174); nil: no passports are kept.
+	version *db.CodeVersion
 	// future keeps the events of the person's future and futureReader reads them in a message
 	// (P154, note_future.go); nil: off.
 	future       *future.Store

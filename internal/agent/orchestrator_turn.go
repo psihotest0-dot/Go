@@ -74,6 +74,9 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 	// The choice of the model, for all three: without it in Telegram TELEGRAM_LLM=local did
 	// nothing (the code review of 2026-11-27).
 	ctx = WithLLMChoice(ctx, req.UsePaid)
+	// The passport of the answer (turn_way.go): the time of the turn is counted from here.
+	ctx, way := o.startWay(ctx)
+	way.fact(factTelegram, run.stream == nil)
 
 	prep, err := o.startTurn(ctx, userID, run)
 	if err != nil {
@@ -87,6 +90,7 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 	var books []string
 	var noted string
 	keep := func(content string, toolCalls []openai.ToolCall) {
+		way.written()
 		storeCtx, cancel := context.WithTimeout(context.Background(), persistTimeout)
 		defer cancel()
 		content, answerPlan := prep.turn.planReply(content)
@@ -94,11 +98,15 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 		sources, toolLog := answerSources(prep.turn, prep.sources), prep.turn.storedToolLog()
 		books = answerBooks(sources)
 		if !run.regenerate {
-			o.storeAnswer(storeCtx, userID, req.SessionID, content, toolCalls, sources, toolLog, answerPlan)
+			answerID := o.storeAnswer(storeCtx, userID, req.SessionID, content, toolCalls, sources, toolLog, answerPlan)
 			// An event of the future the message told (P154): read after the answer, so the answer
 			// never waits for it; the line goes under it.
 			noted = o.noteFutureEvent(userID, req.SessionID, prep.userMessageID, req.Content, time.Now())
 			prep.turn.setNoted(noted)
+			if noted != "" {
+				way.used(stepFutureKeep, "")
+			}
+			o.keepWay(answerID, way, prep.turn)
 			return
 		}
 		// A model that only "thought" leaves nothing to show: the old answer stays rather than
@@ -108,9 +116,12 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 			return
 		}
 		// The old answer goes only now that a complete new one exists, in the same transaction.
-		if err := o.replaceAnswer(storeCtx, userID, req.SessionID, run.replaced, content, toolCalls, sources, toolLog, answerPlan); err != nil {
+		answerID, err := o.replaceAnswer(storeCtx, userID, req.SessionID, run.replaced, content, toolCalls, sources, toolLog, answerPlan)
+		if err != nil {
 			slog.ErrorContext(ctx, "failed to replace the previous answer; it is kept", "err", err, "session_id", req.SessionID)
+			return
 		}
+		o.keepWay(answerID, way, prep.turn)
 	}
 
 	if run.stream != nil {
