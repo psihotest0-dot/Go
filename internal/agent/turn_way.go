@@ -262,8 +262,9 @@ type wayRound struct {
 	Must     bool     `json:"must,omitempty"`
 	Calls    []string `json:"calls,omitempty"`
 	Thinking bool     `json:"thinking,omitempty"`
-	In       int      `json:"in,omitempty"`
-	Out      int      `json:"out,omitempty"`
+	// TokensIn are the tokens of the prompt, TokensOut those of the answer.
+	TokensIn  int `json:"tokens_in,omitempty"`
+	TokensOut int `json:"tokens_out,omitempty"`
 	// End is why it ended: the reason of the server, or "silent", "runaway", "error".
 	End string `json:"end,omitempty"`
 }

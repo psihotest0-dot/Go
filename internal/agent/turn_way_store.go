@@ -112,7 +112,7 @@ func (s *streamSeen) chunk(resp openai.ChatCompletionStreamResponse) {
 		s.model = resp.Model
 	}
 	if resp.Usage != nil {
-		s.round.In, s.round.Out = resp.Usage.PromptTokens, resp.Usage.CompletionTokens
+		s.round.TokensIn, s.round.TokensOut = resp.Usage.PromptTokens, resp.Usage.CompletionTokens
 	}
 	if s.first.IsZero() && bringsProgress(resp) {
 		s.first = time.Now()
@@ -156,6 +156,20 @@ type shownStep struct {
 	wayStepState
 	Title string `json:"title"`
 	Part  string `json:"part"`
+	// WhatTitle is the name of What.
+	WhatTitle string `json:"what_title,omitempty"`
+}
+
+// shownFact is a fact of the turn with its name.
+type shownFact struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// shownTool is a call of a tool with its name.
+type shownTool struct {
+	wayTool
+	Title string `json:"title"`
 }
 
 // shownPart is a part of the path with its steps.
@@ -171,8 +185,10 @@ type shownWay struct {
 	At      time.Time      `json:"at"`
 	Parts   []shownPart    `json:"parts"`
 	wayRecord
-	// Steps of the record are in Parts.
+	// Steps of the record are in Parts; the facts and the tools get their names.
 	Steps []wayStepState `json:"steps,omitempty"`
+	Facts []shownFact    `json:"facts,omitempty"`
+	Tools []shownTool    `json:"tools,omitempty"`
 }
 
 // showWay puts the steps of a record in their parts, with the names of today. A step the code has no
@@ -183,6 +199,12 @@ func showWay(v db.CodeVersion, at time.Time, rec wayRecord) shownWay {
 		known[s.id] = s
 	}
 	out := shownWay{Version: v, At: at, wayRecord: rec}
+	for _, f := range rec.Facts {
+		out.Facts = append(out.Facts, shownFact{ID: f, Title: wayTitle(f)})
+	}
+	for _, t := range rec.Tools {
+		out.Tools = append(out.Tools, shownTool{wayTool: t, Title: wayTitle(t.Name)})
+	}
 	place := map[string]int{}
 	for _, s := range rec.Steps {
 		step, ok := known[s.ID]
@@ -199,7 +221,7 @@ func showWay(v db.CodeVersion, at time.Time, rec wayRecord) shownWay {
 			}
 			out.Parts = append(out.Parts, shownPart{ID: step.part, Title: title})
 		}
-		out.Parts[i].Steps = append(out.Parts[i].Steps, shownStep{wayStepState: s, Title: step.title, Part: step.part})
+		out.Parts[i].Steps = append(out.Parts[i].Steps, shownStep{wayStepState: s, Title: step.title, Part: step.part, WhatTitle: wayTitle(s.What)})
 	}
 	return out
 }

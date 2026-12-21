@@ -2412,71 +2412,147 @@ components:
       type: object
       required: [version, at, parts, prepare_ms, whole_ms]
       properties:
+        v:
+          type: integer
+          description: The version of the shape of the record.
         version:
-          type: object
-          description: The commit and the switched-on settings of the server that answered.
-          properties:
-            id: {type: string}
-            commit: {type: string}
-            uncommitted: {type: boolean}
-            settings: {type: array, items: {type: string}}
-        at: {type: string, format: date-time}
-        code: {type: string, description: The answer of the code that took the place of the model.}
-        tool: {type: string, description: The tool the code forced in the first round.}
-        model: {type: string}
+          $ref: '#/components/schemas/CodeVersion'
+        at:
+          type: string
+          format: date-time
+        code:
+          type: string
+          description: The answer of the code that took the place of the model.
+        tool:
+          type: string
+          description: The tool the code forced in the first round.
+        model:
+          type: string
+          description: The model that wrote the answer; absent when the code answered.
         facts:
           type: array
-          description: What decides which roads are open.
+          description: What decided which roads were open.
           items:
-            type: string
-            enum: [files, task, pinned_book, explain, more_of_book, light_talk, asked_again, regenerated, telegram]
+            $ref: '#/components/schemas/WayFact'
         parts:
           type: array
-          description: The parts of the path in their order, with their steps.
+          description: The parts of the path in their order, with all their steps.
           items:
-            type: object
-            properties:
-              id: {type: string}
-              title: {type: string}
-              steps:
-                type: array
-                items:
-                  type: object
-                  required: [id, title, part, state]
-                  properties:
-                    id: {type: string}
-                    title: {type: string}
-                    part: {type: string}
-                    state: {type: string, enum: [used, 'no', failed, skipped, 'off']}
-                    what: {type: string, description: 'The choice of the step (a tool, a check), never a text.'}
-                    n: {type: integer, description: How many things the step gave.}
-                    ms: {type: integer}
+            $ref: '#/components/schemas/WayPart'
         rounds:
           type: array
           description: The requests to the model that writes the answer.
           items:
-            type: object
-            properties:
-              ms: {type: integer}
-              first_ms: {type: integer}
-              offered: {type: integer, description: Tools on offer.}
-              must: {type: boolean, description: One of them had to be called.}
-              calls: {type: array, items: {type: string}}
-              thinking: {type: boolean}
-              in: {type: integer, description: Tokens of the prompt.}
-              out: {type: integer, description: Tokens of the answer.}
-              end: {type: string}
+            $ref: '#/components/schemas/WayRound'
         tools:
           type: array
           items:
-            type: object
-            properties:
-              name: {type: string}
-              result: {type: string}
-              ms: {type: integer}
-        prepare_ms: {type: integer}
-        first_text_ms: {type: integer}
-        whole_ms: {type: integer}
+            $ref: '#/components/schemas/WayTool'
+        prepare_ms:
+          type: integer
+        first_text_ms:
+          type: integer
+        whole_ms:
+          type: integer
+    CodeVersion:
+      type: object
+      description: The commit and the switched-on settings of the server that answered.
+      required: [id, commit, settings]
+      properties:
+        id:
+          type: string
+        commit:
+          type: string
+        uncommitted:
+          type: boolean
+        settings:
+          type: array
+          items:
+            type: string
+    WayFact:
+      type: object
+      required: [id, title]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+    WayPart:
+      type: object
+      required: [id, title, steps]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/WayStep'
+    WayStep:
+      type: object
+      required: [id, title, part, state]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        part:
+          type: string
+        state:
+          type: string
+          enum: ['used', 'no', 'failed', 'skipped', 'off']
+        what:
+          type: string
+          description: The choice of the step (a tool, a check), never a text.
+        what_title:
+          type: string
+          description: The name of `what` in Bulgarian.
+        n:
+          type: integer
+          description: How many things the step gave.
+        ms:
+          type: integer
+    WayRound:
+      type: object
+      required: [ms]
+      properties:
+        ms:
+          type: integer
+        first_ms:
+          type: integer
+        offered:
+          type: integer
+          description: Tools on offer.
+        must:
+          type: boolean
+          description: One of them had to be called.
+        calls:
+          type: array
+          items:
+            type: string
+        thinking:
+          type: boolean
+        tokens_in:
+          type: integer
+        tokens_out:
+          type: integer
+        end:
+          type: string
+          description: The reason of the server, or silent, runaway, error.
+    WayTool:
+      type: object
+      required: [name, title, result, ms]
+      properties:
+        name:
+          type: string
+        title:
+          type: string
+        result:
+          type: string
+          enum: ['ok', 'refused', 'failed', 'bad_args', 'duplicate']
+        ms:
+          type: integer
     RateAnswerRequest:
       type: object
       required: [rating]

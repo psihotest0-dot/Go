@@ -242,6 +242,48 @@ func TestTheListOfStepsIsWhole(t *testing.T) {
 	assert.Len(t, parts, len(wayPartTitles))
 }
 
+// What a step chose has a name for the person: a new answer of the code, check, tool, button, road or
+// kind of a note needs one in wayTitles.
+func TestEveryChoiceHasAName(t *testing.T) {
+	var choices []string
+	for _, a := range codeAnswers {
+		choices = append(choices, a.name)
+	}
+	for _, c := range answerChecks {
+		choices = append(choices, c.name)
+	}
+	for _, tool := range knownTools {
+		choices = append(choices, tool)
+	}
+	choices = append(choices, knownModes()...)
+	for route := range routeTools {
+		choices = append(choices, route)
+	}
+	for _, n := range wayNotes {
+		if n.what != "" {
+			choices = append(choices, n.what)
+		}
+	}
+	choices = append(choices, factFiles, factTask, factBook, factExplain, factMore, factLight, factAgain, factRegen, factTelegram)
+	// The reasons of the router and of a rescue, read from the source.
+	for name, pattern := range map[string]string{
+		"model_routing.go":         `return (?:true|false), "([a-z_]+)"`,
+		"orchestrator_generate.go": `used\(stepRescue, "([a-z_]+)"\)`,
+	} {
+		src, err := os.ReadFile(name)
+		require.NoError(t, err)
+		found := regexp.MustCompile(pattern).FindAllStringSubmatch(string(src), -1)
+		assert.NotEmpty(t, found, name)
+		for _, m := range found {
+			choices = append(choices, m[1])
+		}
+	}
+	for _, c := range choices {
+		assert.NotEqual(t, c, wayTitle(c), "%q has no name in wayTitles", c)
+	}
+	assert.Equal(t, "нещо_ново", wayTitle("нещо_ново"))
+}
+
 func TestMarkingAStep(t *testing.T) {
 	_, w := withWay(context.Background())
 	started := time.Now().Add(-50 * time.Millisecond)
@@ -306,6 +348,14 @@ func TestAnUnknownStepOfAnOldPassportIsShownByItsID(t *testing.T) {
 	require.Len(t, out.Parts, 2)
 	assert.Equal(t, "Прикачени файлове", out.Parts[0].Steps[0].Title)
 	assert.Equal(t, "long_gone", out.Parts[1].Steps[0].Title)
+
+	out = showWay(db.CodeVersion{}, time.Now(), wayRecord{Facts: []string{factLight}, Tools: []wayTool{{Name: "web_search", Result: toolResultOK, MS: 3}},
+		Steps: []wayStepState{{ID: stepCodeAnswer, State: wayUsed, What: "help"}}})
+	assert.Equal(t, "какво може", out.Parts[0].Steps[0].WhatTitle)
+	raw, err := json.Marshal(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"facts":[{"id":"light_talk","title":"лек разговор"}]`)
+	assert.Contains(t, string(raw), `"tools":[{"name":"web_search","result":"ok","ms":3,"title":"търсене в интернет"}]`)
 }
 
 // passportOf is the stored passport of the newest answer of a conversation, with the raw text.
@@ -355,8 +405,8 @@ func TestThePassportOfATalk(t *testing.T) {
 	assert.Equal(t, wayNo, stepOf(t, rec, stepCheck).State)
 	assert.Equal(t, "gemma.gguf", rec.Model)
 	require.Len(t, rec.Rounds, 1)
-	assert.Equal(t, 900, rec.Rounds[0].In)
-	assert.Equal(t, 7, rec.Rounds[0].Out)
+	assert.Equal(t, 900, rec.Rounds[0].TokensIn)
+	assert.Equal(t, 7, rec.Rounds[0].TokensOut)
 	assert.Equal(t, "stop", rec.Rounds[0].End)
 	assert.Positive(t, rec.Rounds[0].Offered)
 	assert.False(t, rec.Rounds[0].Must)
