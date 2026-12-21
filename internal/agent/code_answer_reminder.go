@@ -218,8 +218,13 @@ func (o *Orchestrator) reminderAnswer(ctx context.Context, userID uuid.UUID, ses
 			forced, button = true, true
 		}
 	}
-	if !forced && !asksForReminderAt(message, now, desk.loc) {
-		return ""
+	// "Да, за утре в 9:00" after "кажи ми и ще го запиша" (reminder_offer.go).
+	offered := false
+	if earlier == nil && !forced && !asksForReminderAt(message, now, desk.loc) {
+		if earlier, offered = offeredToNote(history, message, now, desk.loc); !offered {
+			return ""
+		}
+		toRead = offerTaken + message
 	}
 
 	fields, err := desk.extractor.Extract(ctx, toRead, earlier, now, desk.loc)
@@ -248,6 +253,11 @@ func (o *Orchestrator) reminderAnswer(ctx context.Context, userID uuid.UUID, ses
 				"например „промени напомнянето за " + base.Text + " — в 10:30“. Нищо не е променено."
 		}
 	}
+	if offered && problem != "" {
+		// What she offered to note was no reminder, or its day is over: the model answers.
+		metrics.Reminders.WithLabelValues("problem_" + problem).Inc()
+		return ""
+	}
 	if problem == reminders.NotReminder && !button {
 		// "напомни ми …" that asks for something else, or a message after a proposal that is no
 		// correction of it ("а какво е времето?"): the model answers, and the proposal is dropped.
@@ -267,6 +277,12 @@ func (o *Orchestrator) reminderAnswer(ctx context.Context, userID uuid.UUID, ses
 	if len(draft.Corrected) > 0 {
 		slog.InfoContext(ctx, "the code corrected the reminder the model read", "corrected", draft.Corrected,
 			"model_date", fields.Date, "model_time", fields.Time, "model_minutes_from_now", fields.MinutesFromNow)
+	}
+	if base == nil {
+		if kept, ok := desk.keptAlready(ctx, userID, draft); ok {
+			metrics.Reminders.WithLabelValues("kept_already").Inc()
+			return fmt.Sprintf("Това вече ти е записано: „%s“ — %s. Ще ти напомня тогава, второ не добавям.", kept.Text, reminders.WhenText(kept.Rule, kept.Next, now, desk.loc))
+		}
 	}
 	if _, err := desk.store.Propose(ctx, userID, session, draft); err != nil {
 		slog.WarnContext(ctx, "the proposed reminder could not be stored", "err", err)

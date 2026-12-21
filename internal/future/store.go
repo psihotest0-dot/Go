@@ -55,6 +55,23 @@ func (s *Store) OfDay(ctx context.Context, userID uuid.UUID, day reminders.Day) 
 	return events, nil
 }
 
+// Ahead are the events of the chat that wait and are not over at now, the first of them first.
+func (s *Store) Ahead(ctx context.Context, userID uuid.UUID, now time.Time) ([]Event, error) {
+	rows, err := s.d.Queries.PendingFutureEventsUpTo(ctx, db.PendingFutureEventsUpToParams{
+		UserID: userID, UpTo: reminders.DayOf(now, s.loc).AddDays(AheadDays + 1).UTC(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	var events []Event
+	for _, r := range rows {
+		if e := eventOf(r); e.OverAt(s.loc).After(now) {
+			events = append(events, e)
+		}
+	}
+	return events, nil
+}
+
 // ToAsk is the event Lili is to ask about at a message written at at: the first one over (OverAt)
 // and not longer ago than AskWithin, of the chat or of a reminder of an appointment; ok false for
 // none. Events of the chat over longer ago are let go (expired) on the way.

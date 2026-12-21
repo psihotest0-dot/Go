@@ -68,6 +68,7 @@ func withoutClosingNote(content string) string {
 	content = strings.Replace(content, "\n\n"+removeNothingNote, "", 1)
 	content = withoutTimeGapNote(content)
 	content = withoutFutureNote(content)
+	content = withoutAgendaNote(content)
 	content = withoutThinkAheadNote(content)
 	content = withoutRelationNote(content)
 	content = withoutRaiseNote(content)

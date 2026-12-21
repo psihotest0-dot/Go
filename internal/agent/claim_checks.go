@@ -170,6 +170,13 @@ var answerChecks = []answerCheck{
 		name: "bill_claim", op: "bill_claim", result: "corrected",
 		logMsg: "the answer says a bill or a reminder was kept, and the model keeps neither; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
+			if f.turn.hasAgenda() {
+				// The answer tells of what is kept; only "Записах го" with a day is no telling.
+				if !claims.NotedFor(f.content) {
+					return ""
+				}
+				return claims.BillCorrection
+			}
 			if claims.BillOrReminder(f.content, len(f.executed) > 0) {
 				return claims.BillCorrection
 			}

@@ -80,6 +80,13 @@ func TestUnbackedMemoryClaim(t *testing.T) {
 	assert.True(t, unbackedMemoryClaim(realParkingClaim, question, nil))
 	assert.True(t, unbackedMemoryClaim(realParkingClaim, question, looked), "a search saves nothing")
 	assert.False(t, unbackedMemoryClaim(realParkingClaim, question, saved))
+	// "Записах го" with no tool at all, of something with no day: a memory that was not saved.
+	assert.True(t, unbackedMemoryClaim("Записах го, мили.", "обичам кафето без захар", nil))
+	assert.False(t, unbackedMemoryClaim("Записах го, мили.", "обичам кафето без захар", looked), "a tool may have written it")
+	assert.False(t, unbackedMemoryClaim("Не записах го.", "обичам кафето без захар", nil))
+	assert.False(t, unbackedMemoryClaim("Записах го, мили.", "запиши го в бележки.md", nil), "the check of the files is for it")
+	assert.False(t, unbackedMemoryClaim("Записах го във файла.", "запиши го", nil))
+	assert.False(t, unbackedMemoryClaim("Записах го — утре в 9:00.", "да, за утре в 9", nil), "a reminder: the line of the reminders")
 	// "Запомни ли…?" - the yes may be about a memory of an earlier turn.
 	for _, m := range []string{"Запомни ли къде паркирах?", "Помниш ли кой ме помоли?", "какво помниш за мен", "do you remember my car?"} {
 		assert.False(t, unbackedMemoryClaim("Да, запомних го.", m, nil), m)

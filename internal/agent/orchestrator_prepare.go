@@ -234,7 +234,21 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// The local model chooses the road of a question (route_by_model.go, P171) before the roads
 		// that ask whether a tool is forced (the books lift, thinking ahead). Not with a file of the
 		// conversation, a task, a pinned book, an explanation or more of a book: they have their own.
-		if o.routeByModel && len(plan.files) == 0 && statusPlan == nil && !chatCtx.HasBook && !turn.explaining() && !turn.asksMoreOfBook() {
+		//
+		// A question about what he has ahead gets the list next to it (note_agenda.go, P175): there is
+		// nothing to search, so no road is chosen and no other note about the subject is added.
+		agenda := ""
+		if len(plan.files) == 0 && statusPlan == nil {
+			if o.reminders != nil {
+				way.no(stepAgenda, time.Time{})
+			}
+			agenda = o.agendaNote(ctx, userID, req.Content)
+		}
+		if agenda != "" {
+			chatCtx.History = withNoteOnLastUser(chatCtx.History, strings.TrimSpace(agenda))
+			turn.setRouted("")
+			turn.showAgenda(agenda)
+		} else if o.routeByModel && len(plan.files) == 0 && statusPlan == nil && !chatCtx.HasBook && !turn.explaining() && !turn.asksMoreOfBook() {
 			o.routeTurn(ctx, req.Content, chatCtx.LastAnswer, turn)
 		}
 		if len(plan.files) > 0 && asksToAnalyseByTheBooks(req.Content, attached) {
@@ -251,7 +265,9 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// "За какво говорихме миналата седмица за …": the code searches the archived conversations and
 		// puts what it found next to the message (archive_recall.go, P107).
 		way.no(stepArchive, time.Time{})
-		if note := o.archiveRecallNote(ctx, userID, req.Content); note != "" {
+		if agenda != "" {
+			// The list is the answer.
+		} else if note := o.archiveRecallNote(ctx, userID, req.Content); note != "" {
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 		} else if o.booksLiftTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
 			// His mood, his health, a question of knowledge no other road took: the code reads the message
@@ -262,7 +278,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		}
 		// A plan he tells: the local model says whether it is one, and Lili pictures him doing it
 		// (think_ahead.go, P157). Never a complaint, a joke or going to sleep.
-		if o.thinkAheadTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+		if agenda == "" && o.thinkAheadTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
 			if note := o.thinkAheadFor(ctx, req.Content); note != "" {
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			}
@@ -271,7 +287,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// local model says a friend would mention it now (note_raise.go, P155): after the books and
 		// thinking ahead. A regeneration gets none: the thing was kept as raised by the answer it
 		// replaces.
-		if !regenerate &&
+		if !regenerate && agenda == "" &&
 			o.raiseTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
 			if note := o.raiseNoteFor(ctx, userID, req.Content, promptClock()); note != "" {
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)

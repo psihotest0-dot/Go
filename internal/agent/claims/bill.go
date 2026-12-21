@@ -22,7 +22,7 @@ var (
 		`(?:записах|запазих|съхраних)\s+(?:\p{L}+\s+){0,6}?в\s+(?:базата|системата|сметките)|` +
 		`ще\s+(?:(?:ти|те|ви)\s+)?напомн|напомнянето\s+ще|ще\s+те\s+предупредя|` +
 		`ще\s+(?:получиш|получаваш)\s+(?:\p{L}+\s+){0,2}?(?:напомн|известие|известия|съобщение)|` +
-		`(?:добавям|добавих|актуализирам|актуализирах|променям|промених|обнових|обновявам)\s+(?:\p{L}+\s+){0,3}?(?:срок|сума|дата)\p{L}*|` +
+		`(?:добавям|добавих|актуализирам|актуализирах|променям|промених|обнових|обновявам)\s+(?:\p{L}+\s+){0,3}?(?:срок|сума|дата|данни)\p{L}*|` +
 		// "Махнах напомнянето за …", "Върнах напомнянето…", "Записах ✅ Промених напомнянето…",
 		// "Ще променя напомнянето…" (2026-12-01 and 12-05): a reminder changed by words alone.
 		`(?:махнах|премахнах|изтрих|отмених|спрях|върнах|възстанових|промених|смених|преместих|поправих|обнових|нагласих|настроих|записах|добавих|създадох|включих|изключих)\s+(?:\p{L}+\s+){0,3}?напомнян|` +
@@ -34,6 +34,13 @@ var (
 	// said to be done. With a tool called the same words may be true of a file.
 	billClaimDone   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:добавих|включих|промених|записах|запазих|обнових|отбелязах|маркирах|отразих)(?:[^\p{L}]|$)`)
 	billClaimObject = regexp.MustCompile(`(?i)(?:сметк|наем|плащан|разход|списъ|статус|баз[аи])`)
+	// notedClaim / notedWhen: "Записах го — утре в 9:00 си на зъболекар" with no tool called and
+	// nothing kept (2026-12-21): something with a day or an hour is said to be noted.
+	notedClaim = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(не\s+)?(?:записах|отбелязах|запазих|добавих)\s+(?:си\s+)?(?:го|я|ги|това|часа|часът|срещата|датата)(?:[^\p{L}]|$)`)
+	notedWhen  = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(?:днес|довечера|утре|вдругиден|понеделник|вторник|сряда|четвъртък|петък|събота|неделя|\d{1,2}[:.]\d{2}|\d{1,2}\s+(?:часа|ч\.)|` +
+		`\d{1,2}(?:-\p{L}{1,3})?\s+(?:януари|февруари|март|април|май|юни|юли|август|септември|октомври|ноември|декември))(?:[^\p{L}\p{N}]|$)`)
+	// allNoted: "Всичко е записано правилно" (the replay of 2026-12-21).
+	allNoted = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:всичко|вече)\s+е\s+записано(?:[^\p{L}]|$)`)
 	// billClaimOffer: the sentence offers or asks ("ако искаш, ще ти напомня").
 	billClaimOffer = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ако|искаш\s+ли|желаеш\s+ли|if)(?:[^\p{L}]|$)`)
 )
@@ -50,6 +57,31 @@ func BillOrReminder(answer string, toolCalled bool) bool {
 			return true
 		}
 		if !toolCalled && billClaimDone.MatchString(sentence) && billClaimObject.MatchString(sentence) {
+			return true
+		}
+	}
+	return !toolCalled && (NotedFor(answer) || allNoted.MatchString(answer))
+}
+
+// Noted tells whether an answer says "Записах го" of something with no day and no hour: with no
+// tool called it can only be meant as a memory (agent/claim_memory.go). With a day or an hour it is
+// a reminder that was not made (BillOrReminder).
+func Noted(answer string) bool {
+	if BillOrReminder(answer, false) || MentionsFile(answer) {
+		return false
+	}
+	for _, m := range notedClaim.FindAllStringSubmatch(answer, -1) {
+		if m[1] == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// NotedFor tells whether the answer says that something was noted, with a day or an hour in the same line.
+func NotedFor(answer string) bool {
+	for _, line := range strings.Split(answer, "\n") {
+		if m := notedClaim.FindStringSubmatch(line); m != nil && m[1] == "" && notedWhen.MatchString(line) {
 			return true
 		}
 	}

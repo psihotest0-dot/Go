@@ -81,6 +81,9 @@ type turnState struct {
 	// routedSet says that it chose at all - without it the words of forcedFirstTool decide.
 	routed    string
 	routedSet bool
+	// listsAgenda: what is noted ahead stands next to the message (note_agenda.go), so "ще ти
+	// напомня" and "вече е записано" in the answer are true.
+	listsAgenda bool
 	// writesProposed counts the writes of a file the turn left for the person to confirm: the file is
 	// not written, but an answer that says so and asks to confirm says no false thing (tool_files.go).
 	writesProposed int

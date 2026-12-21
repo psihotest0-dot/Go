@@ -56,6 +56,7 @@ const (
 	stepRoute          wayStepID = "route"
 	stepAnalysis       wayStepID = "analysis"
 	stepWholeFile      wayStepID = "whole_file"
+	stepAgenda         wayStepID = "agenda"
 	stepArchive        wayStepID = "archive"
 	stepBooksLift      wayStepID = "books_lift"
 	stepBooksRerank    wayStepID = "books_rerank"
@@ -134,6 +135,7 @@ var waySteps = []wayStep{
 	{id: stepAnswerPlan, part: partRead, title: "План на отговора (лично съобщение)", on: func(o *Orchestrator) bool { return o.answerPlanner != nil }},
 	{id: stepCodeAnswer, part: partCode, title: "Кодът отговаря вместо модела"},
 	{id: stepMode, part: partRoad, title: "Бутон, избран от човека"},
+	{id: stepAgenda, part: partRoad, title: "Какво му е записано напред", on: func(o *Orchestrator) bool { return o.reminders != nil }},
 	{id: stepRoute, part: partRoad, title: "Моделът избира пътя", on: func(o *Orchestrator) bool { return o.routeByModel }},
 	{id: stepAnalysis, part: partRoad, title: "Анализ на файл с книгите"},
 	{id: stepWholeFile, part: partRoad, title: "Прочитане на целия файл"},
@@ -178,6 +180,7 @@ var wayNotes = []wayNote{
 	{"not from the user: time has passed. ", stepTimeGap, "gap"},
 	{"not from the user: it is now ", stepTimeGap, "now"},
 	{"something the person told you of earlier has passed", stepFutureAsk, ""},
+	{"this is all that is noted ahead for him", stepAgenda, ""},
 	{"[Plan of the task, kept by the system", stepTaskPlan, ""},
 	{"end this reply with a statement (", stepClosing, "statement"},
 	{"end this reply with ONE short question about a specific detail", stepClosing, "question"},

@@ -978,7 +978,16 @@ func TestAClaimedReminderIsCorrected(t *testing.T) {
 		"Напомнянето за фризьора вече е преместено в 10:30.":                                                                 true,
 		"Не мога да променя напомнянето сама — кажи „махни …“ и после „напомни ми …“.":                                       false,
 		"Ако искаш, ще променя напомнянето.":                                                                                 false,
-		"Напомнянето е полезно нещо.":                                                                                        false,
+		// 2026-12-21, 20:48: noted by words alone, with a day and an hour.
+		"Записах го — утре в 9:00 си чакат за зъболекар. 🦷":                        true,
+		"Разбрах, актуализирам данните за Омега. Следващото плащане е 10,00 евро.": true,
+		"Всичко е записано правилно.":                                              true,
+		"Отбелязах си го за петък.":                                                true,
+		"Не го записах за утре.":                                                   false,
+		"Не записах го, защото утре е неделя.":                                     false,
+		"Записах го в сърцето си.":                                                 false,
+		"Ти каза, че утре в 9:00 си на работа.":                                    false,
+		"Напомнянето е полезно нещо.":                                              false,
 	} {
 		assert.Equal(t, want, claims.BillOrReminder(answer, false), answer)
 	}
@@ -994,6 +1003,7 @@ func TestAClaimedReminderIsCorrected(t *testing.T) {
 	// With a tool called, "добавих … в списъка" may be true of a file.
 	assert.False(t, claims.BillOrReminder("Добавих реда в списъка във файла бележки.md.", true))
 	assert.True(t, claims.BillOrReminder("Записах в базата сметката.", true), "the plain claims count either way")
+	assert.False(t, claims.BillOrReminder("Записах го — утре в 9:00 го четеш.", true), "a file tool may have written it")
 }
 
 // 2026-11-25, 17:54-17:55: the request lacked the amount and the next message was "14 евро"; the

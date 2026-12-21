@@ -38,9 +38,13 @@ func calledTool(calls []openai.ToolCall, name string) bool {
 }
 
 // unbackedMemoryClaim tells whether an answer says something was remembered and the turn saved
-// nothing, after a message that does not ask what she remembers.
+// nothing, after a message that does not ask what she remembers. "Записах го" counts only where the
+// message does not ask for a file: there the checks of the files speak (guard_files.go).
 func unbackedMemoryClaim(answer, message string, executed []openai.ToolCall) bool {
-	return !calledTool(executed, createMemoryTool) && !memoryQuestion.MatchString(message) && claims.ToRemember(answer)
+	if calledTool(executed, createMemoryTool) || memoryQuestion.MatchString(message) {
+		return false
+	}
+	return claims.ToRemember(answer) || len(executed) == 0 && !claims.MentionsFile(message) && !asksToWrite(message) && claims.Noted(answer)
 }
 
 // createMemoryTool is the name of the tool that saves a memory.
