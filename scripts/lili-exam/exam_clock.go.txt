@@ -1,0 +1,37 @@
+package agent
+
+// Added to package agent by scripts/lili-exam/exam.py with `go build -overlay`, for the server of the
+// exam only. It is not part of the ordinary build (its name ends with .txt).
+
+import (
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// examWebURL answers web_search and web_fetch in the place of the paid API.
+var examWebURL = os.Getenv("EXAM_WEB_URL")
+
+func init() {
+	if os.Getenv("EXAM_CLOCK") == "" || examWebURL == "" {
+		panic("this is the server of the exam: EXAM_CLOCK and EXAM_WEB_URL are required")
+	}
+	promptClock = examNow
+}
+
+// examNow is the moment of the message being asked, going on from when it was set: the file holds
+// "<the moment> <the real time it was set at>", both in milliseconds.
+func examNow() time.Time {
+	raw, err := os.ReadFile(os.Getenv("EXAM_CLOCK"))
+	if err != nil {
+		panic(err)
+	}
+	parts := strings.Fields(string(raw))
+	at, err1 := strconv.ParseInt(parts[0], 10, 64)
+	set, err2 := strconv.ParseInt(parts[1], 10, 64)
+	if err1 != nil || err2 != nil {
+		panic("EXAM_CLOCK holds no clock: " + string(raw))
+	}
+	return time.UnixMilli(at).Add(time.Since(time.UnixMilli(set)))
+}
