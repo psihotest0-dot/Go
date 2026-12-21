@@ -1,0 +1,20 @@
+apiVersion: 1
+datasources:
+  # The numbers of Lili's answers day by day (dashboards/lili-days.json, P174 part 2). The user can
+  # read two views and nothing else (scripts/grafana-reader.sql); scripts\grafana.ps1 makes it and
+  # keeps its password (GRAFANA_DB_PASSWORD) in .env.
+  - name: Lili
+    uid: lili-db
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: db:5432
+    user: grafana_reader
+    editable: false
+    jsonData:
+      database: postgres
+      sslmode: disable
+      postgresVersion: 1500
+      maxOpenConns: 4
+      maxIdleConns: 1
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD

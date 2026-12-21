@@ -1,0 +1,183 @@
+{
+  "uid": "lili-days",
+  "title": "Лили по дни",
+  "schemaVersion": 39,
+  "tags": ["lili"],
+  "timezone": "browser",
+  "time": { "from": "now-45d", "to": "now" },
+  "graphTooltip": 1,
+  "annotations": {
+    "list": [
+      {
+        "name": "Нова версия",
+        "datasource": { "type": "grafana-postgresql-datasource", "uid": "lili-db" },
+        "enable": true,
+        "iconColor": "blue",
+        "target": {
+          "refId": "versions",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT at AS time, 'версия ' || commit || coalesce(E'\\nвключено: ' || nullif(array_to_string(turned_on, ', '), ''), '') || coalesce(E'\\nизключено: ' || nullif(array_to_string(turned_off, ', '), ''), '') AS text FROM answer_version_changes WHERE $__timeFilter(at) ORDER BY at"
+        }
+      },
+      {
+        "name": "По-важните промени",
+        "datasource": { "type": "grafana-postgresql-datasource", "uid": "lili-db" },
+        "enable": true,
+        "iconColor": "orange",
+        "target": {
+          "refId": "changes",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT at AS time, what AS text FROM (VALUES (timestamptz '2026-12-12 17:03+01', 'бележка за края на отговора при лек разговор'), (timestamptz '2026-12-13 14:43+01', 'книгите подпомагат разговора (П153)'), (timestamptz '2026-12-14 12:00+01', 'Лили като близък приятел'), (timestamptz '2026-12-17 17:48+01', 'бележката за края е спряна, примерните начала са махнати'), (timestamptz '2026-12-18 21:53+01', 'мисли напред за плановете му'), (timestamptz '2026-12-19 22:04+01', 'нивата на връзката (П163)'), (timestamptz '2026-12-20 17:27+01', 'нейните мисли за него'), (timestamptz '2026-12-20 22:59+01', 'сеща се за леко негово нещо (П155)'), (timestamptz '2026-12-21 12:16+01', 'по-живи отговори (П173)')) AS changes (at, what) WHERE $__timeFilter(at) ORDER BY at"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 2 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Плътната линия** е за последните 7 дни – по нея се съди. **Точките** са само за деня и при малко съобщения скачат. Отвесните черти са промените: посочи ги, за да видиш какво е сменено. Тонът се мери само по обикновения разговор – без отговори на кода и без отговори с инструменти."
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Колко често пита",
+      "description": "Дял на отговорите, в които има въпрос. Ниско – отклончива; много високо – разпит.",
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "lili-db" },
+      "gridPos": { "x": 0, "y": 3, "w": 12, "h": 9 },
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "min": 0, "max": 1, "custom": { "lineWidth": 2, "spanNulls": true, "showPoints": "never" } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "за деня" }, "properties": [ { "id": "custom.drawStyle", "value": "points" }, { "id": "custom.pointSize", "value": 6 }, { "id": "custom.showPoints", "value": "always" } ] }
+        ]
+      },
+      "options": { "tooltip": { "mode": "multi" }, "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT at AS time, asks_week AS \"с въпрос\", asks_twice_week AS \"с два и повече въпроса\", asks_day AS \"за деня\" FROM answer_days WHERE $__timeFilter(at) AND talk > 0 ORDER BY at"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Любими фрази",
+      "description": "Дял на отговорите за последните 7 дни, в които е фразата. „Повторено начало“: третият или следващ отговор за седмица, който започва със същите две думи.",
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "lili-db" },
+      "gridPos": { "x": 12, "y": 3, "w": 12, "h": 9 },
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "min": 0, "custom": { "lineWidth": 2, "spanNulls": true, "showPoints": "never" } },
+        "overrides": []
+      },
+      "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT at AS time, hope_week AS \"Надявам се\", something_week AS \"Има нещо\", openings_week AS \"повторено начало\", calm_week AS \"спокой…\", understand_week AS \"Разбирам те (в началото)\", here_week AS \"тук съм за теб\", see_week AS \"виждам те\" FROM answer_days WHERE $__timeFilter(at) AND talk > 0 ORDER BY at"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Дължина на отговора",
+      "description": "Средният по ред отговор (медиана) в букви.",
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "lili-db" },
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "min": 0, "custom": { "lineWidth": 2, "spanNulls": true, "showPoints": "never" } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "за деня" }, "properties": [ { "id": "custom.drawStyle", "value": "points" }, { "id": "custom.pointSize", "value": 6 }, { "id": "custom.showPoints", "value": "always" } ] }
+        ]
+      },
+      "options": { "tooltip": { "mode": "multi" }, "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT at AS time, letters_week AS \"букви\", letters_day AS \"за деня\" FROM answer_days WHERE $__timeFilter(at) AND talk > 0 ORDER BY at"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Бързина",
+      "description": "Медиана в секунди за отговорите, писани от модел. Мери се от 21.12.2026, когато започнаха паспортите на отговорите.",
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "lili-db" },
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": { "unit": "s", "decimals": 1, "min": 0, "custom": { "lineWidth": 2, "spanNulls": true, "showPoints": "auto" } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "първите думи за деня" }, "properties": [ { "id": "custom.drawStyle", "value": "points" }, { "id": "custom.pointSize", "value": 6 }, { "id": "custom.showPoints", "value": "always" } ] }
+        ]
+      },
+      "options": { "tooltip": { "mode": "multi" }, "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT at AS time, first_text_week AS \"до първите думи\", whole_week AS \"целият отговор\", first_text_day AS \"първите думи за деня\" FROM answer_days WHERE $__timeFilter(at) ORDER BY at"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Отговори на ден",
+      "description": "Колко отговора стоят зад линиите. „Без запис“: отпреди 24.11.2026, когато не се е записвало кой отговаря.",
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "lili-db" },
+      "gridPos": { "x": 0, "y": 20, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "min": 0, "custom": { "drawStyle": "bars", "fillOpacity": 70, "lineWidth": 0, "stacking": { "mode": "normal", "group": "A" } } },
+        "overrides": []
+      },
+      "options": { "tooltip": { "mode": "multi" }, "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT at AS time, talk AS \"разговор\", task AS \"с инструмент\", code AS \"от кода\", unknown AS \"без запис\" FROM answer_days WHERE $__timeFilter(at) ORDER BY at"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Оценки",
+      "description": "👍 и 👎 на отговорите от този ден.",
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "lili-db" },
+      "gridPos": { "x": 12, "y": 20, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "min": 0, "custom": { "drawStyle": "bars", "fillOpacity": 70, "lineWidth": 0, "stacking": { "mode": "normal", "group": "A" } } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "👎" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      },
+      "options": { "tooltip": { "mode": "multi" }, "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT at AS time, thumbs_up AS \"👍\", thumbs_down AS \"👎\" FROM answer_days WHERE $__timeFilter(at) ORDER BY at"
+        }
+      ]
+    }
+  ]
+}

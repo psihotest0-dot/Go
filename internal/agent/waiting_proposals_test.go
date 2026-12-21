@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"os"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -159,4 +161,20 @@ func TestAStandingBillProposedAfterATaskTakesTheYes(t *testing.T) {
 	var count int
 	require.NoError(t, e.db.SqlDB.QueryRow(`SELECT count(*) FROM task_plans WHERE user_id = $1`, e.userID).Scan(&count))
 	assert.Zero(t, count)
+}
+
+// The daily curve (migration 00058) tells the messages of the server from those of the model by the
+// start of the record: a new kind of notice must be in its list, and no tool may look like one.
+func TestTheDailyCurveKnowsTheMessagesOfTheServer(t *testing.T) {
+	views, err := os.ReadFile("../../migrations/00058_answer_days.sql")
+	require.NoError(t, err)
+	found := regexp.MustCompile(`m\.tool_log ~ '([^']+)'`).FindSubmatch(views)
+	require.NotNil(t, found)
+	byServer := regexp.MustCompile(string(found[1]))
+	for _, log := range append([]string{codeAnswerLog, "bills: read an uploaded bill"}, serverNoticeLogs...) {
+		assert.True(t, byServer.MatchString(log+" "), log)
+	}
+	for tool := range knownTools {
+		assert.False(t, byServer.MatchString(tool+": "), tool)
+	}
 }

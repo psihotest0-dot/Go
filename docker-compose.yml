@@ -97,6 +97,10 @@ services:
       # Changing it later does nothing: `docker compose exec grafana grafana cli
       # admin reset-admin-password <new>` changes the stored one.
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      # The read-only database user of the dashboard "Лили по дни" (provisioning/datasources/
+      # lili-db.yaml). scripts\grafana.ps1 makes the user and this password; without them the other
+      # dashboards work and that one is empty.
+      - GRAFANA_DB_PASSWORD=${GRAFANA_DB_PASSWORD:-}
 
 volumes:
   alertmanager_data:
