@@ -9,6 +9,8 @@ py -X utf8 scripts\lili-exam\exam.py run --short --label "..."          # ~3 min
 py -X utf8 scripts\lili-exam\exam.py run --only A,T3                    # a look at a few messages, no snapshot
 py -X utf8 scripts\lili-exam\exam.py run --set THINK_AHEAD_ENABLED=false --label "..."
 py -X utf8 scripts\lili-exam\exam.py compare OLD NEW                    # a part of the names is enough
+py -X utf8 scripts\lili-exam\exam.py blame                              # after a red light: which part it comes from
+py -X utf8 scripts\lili-exam\exam.py try new_rules.txt                  # another text of the prompt, before the code is touched
 py -X utf8 scripts\lili-exam\exam.py list
 py -X utf8 scripts\lili-exam\exam.py refresh                            # a new frozen copy (~2 min)
 ```
@@ -44,7 +46,8 @@ Private, in `LILI_EXAM_HOME` (by default `~/go-monolith-backups/lili-exam`), nev
     `kind` is `talk` (the default) or `low` (he complains or is sad: counted apart).
   * a task: `{"id": "T1", "session": "...", "at": "2026-12-21 10:50", "before": [], "q": "Какво можеш?", "expect": {"by_code": true}, "short": true}`;
     `expect`: `tool`, `no_tool`, `by_code`, `answer` and `not_answer` (regular expressions).
-* `snapshots/<time>_<commit>` (`+`: changes not committed) - `answers.json`, `meta.json`, `report_vs_….md`, `changes.diff`.
+* `snapshots/<time>_<commit>` (`+`: changes not committed) - `answers.json`, `meta.json`, `requests.json.gz` (what the model
+  got, word for word), `report_vs_….md`, `blame_vs_….md`, `changes.diff`.
 * `versions.md` - the diary of the versions: a line for each exam, what was changed and what came out.
 
 `meta.json` holds what answered: the commit, every setting of `.env` (a secret only as "(set)"), a print of each
@@ -71,6 +74,56 @@ A light says "look here", not "bad": a change that was wanted is red too. With a
 yellow by chance in every two or three exams is expected. The replies of a talk feed each other, so the real chance of
 a false light is higher than the formula's: two exams of the same code show how much (see the diary).
 
+## Who is to blame
+
+A red light says that something changed, not what did it. After a red exam `blame.py` looks for it by itself (`--no-blame`: not
+now; `exam.py blame [NEW] [--against OLD]`: later). The replies behind the light are asked again, straight to the local model,
+with one part of the request changed at a time: a section of the prompt, what was found for the message, the history, a note.
+
+* **"както преди" (as before)**: the part as it was in the older snapshot. If the light goes back, the change of this part is
+  the cause. A note that is no longer there is put back too: taking parts out would never find it.
+* **"без" (without)**: the part is taken out. If it was there before as well, it only feeds the thing. `blame --quick`
+  leaves these out when a changed part explains the light: it is shorter and does not say what feeds it.
+
+Her own earlier replies ("историята") are always different in two exams, because they come from the same change. When putting
+the old ones back helps, the report says that it **piles up** through them ("натрупва се"), not that they began it.
+
+1. *Did it happen at all?* Up to 12 replies are asked again as they are now and as they were, at least 24 answers for each light. When these do
+   not differ by z ≥ 2.0 any more, the light was chance, or it is not in the request, and nobody is blamed.
+2. *A first try* of every change, once each. It only chooses: at most 3 suspects for a light, 5 together.
+3. *The deciding try*: the suspects with at least 24 fresh answers for each light, against all the answers of the unchanged request. 🔴 z ≥ 2.6,
+   🟡 z ≥ 2.0. The best of a dozen first tries always looks better than it is, so the first answers decide nothing.
+
+What it cannot see: a part that is in too few of these replies (the report names it), an answer the code wrote itself (its way is
+in the passport), an error of the server, and what works only over several replies - each reply is asked with the history it had.
+Snapshots older than 2026-12-21 16:00 hold no requests: against them only "without" is possible. While it runs, both slots of
+the local model are busy, as in an exam.
+
+## Another text, tried before the code is touched
+
+```powershell
+py -X utf8 scripts\lili-exam\exam.py try --write new.txt                 # the fixed prompt as it is now, to be edited
+py -X utf8 scripts\lili-exam\exam.py try new.txt other.txt               # each file is a variant against today's text
+py -X utf8 scripts\lili-exam\exam.py try --whole prompt.txt              # a prompt with other headings, in the place of the whole one
+py -X utf8 scripts\lili-exam\exam.py try --replace "old words" "new words"  # one expression of the prompt or of a note
+py -X utf8 scripts\lili-exam\exam.py sheet 1A 2B 3=                      # what the choices on the blind sheet were for
+```
+
+The kept requests of the newest exam are asked again as they are and with the new text: every reply of the talks, twice
+(`--reps`, `--only`; `--quick`: 24 of them, which shows only a large difference), and the tasks that need a tool. The code
+forces the tool of what it recognises, so these are asked without that, as when it does not, and as the first message of a
+conversation: after a long talk Gemma hardly calls a tool by herself (1 of 14 on 2026-12-21), which is why the code does it. A file holds one or more sections with
+their headings (`REPLY RULES …`); a section that is not in it stays as it is. A file that begins with `[Note for the answer`
+is a new note after the message. What he and she said is never changed.
+
+It writes into `tries/<time>`: `report.md` (the counts of the exam side by side, new repeated expressions, the tools),
+`sheet.md` (a blind sheet: the same message, the answers in a mixed order), `key.json` and the texts.
+
+These are single replies over the old history: they show the direction, and less than the whole size of it (the first real try,
+2026-12-21: the old ending rule took the questions from 58 to 31 %, "Надявам се" only from 21 to 31 %, and from 13 to 55 % in
+the whole exam). A tic grows through her own replies, and several notes come from the code, so
+the words that win here still go through the whole exam before they are turned on.
+
 ## The hunter of tics
 
 The table of the report counts six phrases somebody already noticed. `tics.py` finds the others: the expressions that stand
@@ -93,4 +146,4 @@ bar is high, because thousands of expressions are compared at once. How it was c
 * two exams of the same code: nothing; P173 switched off: one, "надявам се" (16 → 46 %), the right one;
 * asked about the past it would have named "надявам се" on 5 December and "има нещо" on 13 December; the owner felt it on the 21st.
 
-`py -X utf8 scripts\lili-exam\test_exam.py` and `test_tics.py` run the tests of the counting.
+`py -X utf8 scripts\lili-exam\test_exam.py`, `test_blame.py`, `test_tryout.py` and `test_tics.py` run the tests; no model and no server.

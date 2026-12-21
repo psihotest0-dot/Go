@@ -4,6 +4,8 @@
     py -X utf8 scripts/lili-exam/exam.py run --label "..."       the whole exam, compared with the last one
     py -X utf8 scripts/lili-exam/exam.py run --short             the short one
     py -X utf8 scripts/lili-exam/exam.py compare OLD NEW         two snapshots again
+    py -X utf8 scripts/lili-exam/exam.py blame                   which part of the request a red light comes from
+    py -X utf8 scripts/lili-exam/exam.py try FILE                another text of the prompt, before the code is touched
     py -X utf8 scripts/lili-exam/exam.py list                    the snapshots
     py -X utf8 scripts/lili-exam/exam.py tics                    what she has begun to repeat in the living chat
 
@@ -18,6 +20,7 @@ The messages are private: they and the snapshots are in LILI_EXAM_HOME (by defau
 """
 import argparse
 import datetime as dt
+import gzip
 import hashlib
 import http.client
 import http.server
@@ -36,7 +39,9 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
+import blame
 import tics
+import tryout
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -287,6 +292,11 @@ def way_of(calls):
     return way
 
 
+def written_by(calls):
+    """The requests of a turn that wrote the answer, as the model got them: what `blame` asks again."""
+    return [c["request"] for c in calls if "chat/completions" in c["path"] and c["request"].get("stream") and not c["request"].get("response_format")]
+
+
 # ---------------------------------------------------------------- the server of the exam
 
 
@@ -446,7 +456,7 @@ def one_message(run_dir, user, session, at, text):
     if not stored and not error:
         error = "no answer was stored"
     return {"q": text, "answer": (stored or {}).get("content", ""), "error": error, "first": first and round(first, 2), "seconds": round(seconds, 2),
-            "sources": (stored or {}).get("sources", 0), "tool_log": (stored or {}).get("tool_log"), **way}
+            "sources": (stored or {}).get("sources", 0), "tool_log": (stored or {}).get("tool_log"), **way, "requests": written_by(calls)}
 
 
 def check(task, row):
@@ -538,6 +548,9 @@ def run(args):
         where = HOME / "looks" / name
     where.mkdir(parents=True)
     (where / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    asked = {f"{a['id']}/{a['rep']}": a.pop("requests") for a in out}
+    with gzip.open(where / "requests.json.gz", "wt", encoding="utf-8") as f:
+        json.dump(asked, f, ensure_ascii=False)
     (where / "answers.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     if meta["dirty"]:
         (where / "changes.diff").write_text(sh("git", "diff", "HEAD"), encoding="utf-8")
@@ -547,6 +560,8 @@ def run(args):
     previous = args.against and find(args.against) or last_before(name, picked)
     text = report(where, previous)
     diary(name, meta, text)
+    if not args.no_blame and red_lights(where, previous):
+        find_blame(where, previous)
 
 
 def back_to(user, at):
@@ -647,18 +662,31 @@ def looped(s):
     return len(s) > 6000 or bool(c) and max(c.values()) >= 3
 
 
+def start_of(text):
+    return " ".join(re.findall(r"\w+", text.lower())[:2])
+
+
+def judges(answers):
+    """The things that are counted in a text: name -> (in which kinds of talk, is it in this text)."""
+    both = ("talk", "low")
+    out = {
+        "отговори с въпрос (обикновен разговор)": (("talk",), lambda t: "?" in t),
+        "отговори с въпрос (оплакване)": (("low",), lambda t: "?" in t),
+        "два и повече въпроса": (both, lambda t: t.count("?") > 1),
+    }
+    for name, pattern in TICS.items():
+        out[name] = (both, lambda t, p=pattern: bool(re.search(p, t)))
+    starts = Counter(start_of(a["answer"]) for a in answers if a["kind"] in both)
+    out["начала, повторени 3+ пъти"] = (both, lambda t: starts[start_of(t)] >= 3)
+    return out
+
+
 def rates(answers):
     """The shares that are compared: name -> (how many, of how many)."""
-    talk, low = [a for a in answers if a["kind"] == "talk"], [a for a in answers if a["kind"] == "low"]
-    n, out = len(talk), {}
-    out["отговори с въпрос (обикновен разговор)"] = (sum("?" in a["answer"] for a in talk), n)
-    out["отговори с въпрос (оплакване)"] = (sum("?" in a["answer"] for a in low), len(low))
-    both = talk + low
-    out["два и повече въпроса"] = (sum(a["answer"].count("?") > 1 for a in both), len(both))
-    for name, pattern in TICS.items():
-        out[name] = (sum(bool(re.search(pattern, a["answer"])) for a in both), len(both))
-    starts = Counter(" ".join(re.findall(r"\w+", a["answer"].lower())[:2]) for a in both)
-    out["начала, повторени 3+ пъти"] = (sum(c for c in starts.values() if c >= 3), len(both))
+    out = {}
+    for name, (kinds, holds) in judges(answers).items():
+        of = [a for a in answers if a["kind"] in kinds]
+        out[name] = (sum(holds(a["answer"]) for a in of), len(of))
     return out
 
 
@@ -705,6 +733,201 @@ def tools_of(a):
     return " + ".join(t["name"] for t in a["tools"]) or ("кодът" if not a["rounds"] else "без инструмент")
 
 
+def load(folder, name="answers.json"):
+    if folder is None or not (folder / name).exists():
+        return None
+    if name.endswith(".gz"):
+        with gzip.open(folder / name, "rt", encoding="utf-8") as f:
+            return json.load(f)
+    return json.loads((folder / name).read_text(encoding="utf-8"))
+
+
+# What an answer is by itself, whatever was before: the words of the report and how it is seen in a text.
+BROKEN = {"празен отговор": lambda t: not t.strip(), "зациклен текст": looped}
+
+
+def broken(a):
+    if a["error"]:
+        return "грешка: " + a["error"][:120]
+    return next((name for name, holds in BROKEN.items() if holds(a["answer"]) and (a["rounds"] or name == "празен отговор")), "")
+
+
+def red_lights(new_dir, old_dir):
+    """The red lights of a report as blame.py asks for them: (the lights, what cannot be asked again and why)."""
+    new, old = load(new_dir), load(old_dir) or []
+    new_by, old_by, out, unasked = by_id(new), by_id(old), [], []
+
+    def of_talk(holds):
+        # An answer that is only a call of a tool says nothing about her words.
+        return lambda text, tools: None if tools and not text.strip() else holds(text)
+    for a in new:
+        what = broken(a)
+        if what.startswith("грешка"):
+            unasked.append((f"{a['id']} (повторение {a['rep']}): {what}", "сървърът спря преди отговора, виж run/server.log и backend.log"))
+        elif what:
+            out.append(blame.Light(f"{a['id']} (повторение {a['rep']}): {what}", lambda text, tools, h=BROKEN[what]: h(text) and not tools, True, [(a["id"], a["rep"])]))
+    tasks = {t["id"]: t for t in json.loads((HOME / "exam.json").read_text(encoding="utf-8"))["tasks"]} if any(a["kind"] == "task" for a in new) else {}
+    for id_, group in new_by.items():
+        if not all(a.get("wrong") for a in group):
+            continue
+        name, want = f"{id_} „{group[0]['q'][:60]}“: {group[0]['wrong'][0]}", tasks.get(id_, {}).get("expect", {})
+        if want.get("by_code") or not want or not any(a["rounds"] for a in group):
+            unasked.append((name, "отговора го решава кодът, не моделът: виж пътя на съобщението (паспорта)"))
+            continue
+        # A tool is chosen in the first round, the words are written in the last one.
+        about_tool = {k: v for k, v in want.items() if k in ("tool", "no_tool")}
+        first = bool(about_tool and any(check({"expect": about_tool}, a) for a in group))
+        part = about_tool if first else {k: v for k, v in want.items() if k not in about_tool}
+        out.append(blame.Light(name, lambda text, tools, p=part: bool(check({"expect": p}, {"tools": [{"name": t} for t in tools], "rounds": 1, "answer": text})),
+                               True, [(id_, a["rep"]) for a in group], first_round=first))
+    if not old:
+        return (out, unasked) if out or unasked else None
+
+    r_new, r_old = rates(new), rates(old)
+    for name, (kinds, holds) in judges(new).items():
+        z = z_of(r_old[name], r_new[name])
+        if light(z) != "🔴":
+            continue
+        up, mine = z > 0, [a for a in new if a["kind"] in kinds and a["rounds"]]
+        was = {id_: sum(holds(a["answer"]) for a in group) / len(group) for id_, group in old_by.items()}
+        # Where it is now what it was not: the replies that differ most from the older snapshot go first.
+        bad = sorted((a for a in mine if holds(a["answer"]) == up), key=lambda a: was.get(a["id"], 0.5) if up else -was.get(a["id"], 0.5))
+        out.append(blame.Light(name, of_talk(holds), up, [(a["id"], a["rep"]) for a in bad]))
+    chat_new, chat_old = [a for a in new if a["kind"] != "task"], [a for a in old if a["kind"] != "task"]
+    z = mean_z([len(a["answer"]) for a in chat_old], [len(a["answer"]) for a in chat_new])
+    if light(z) == "🔴":
+        was = {id_: sum(len(a["answer"]) for a in group) / len(group) for id_, group in old_by.items()}
+        moved = sorted((a for a in chat_new if a["rounds"] and a["id"] in was), key=lambda a: (was[a["id"]] - len(a["answer"])) * (1 if z > 0 else -1))
+        out.append(blame.Light("дължина на отговора", of_talk(len), z > 0, [(a["id"], a["rep"]) for a in moved], is_share=False))
+    return (out, unasked) if out or unasked else None
+
+
+def parts_for(folder, lights):
+    """case -> the parts of its request, for the replies of the lights that the snapshot has requests of."""
+    kept, out = load(folder, "requests.json.gz") or {}, {}
+    for one in lights:
+        for id_, rep in one.bad:
+            asked = kept.get(f"{id_}/{rep}") or kept.get(f"{id_}/1")
+            if asked:
+                out[(one.first_round, id_, rep)] = blame.parts_of(asked[0 if one.first_round else -1], lambda note: (notes_of(note) or ["план на задачата"])[0])
+    return out
+
+
+def find_blame(new_dir, old_dir, quick=False):
+    """Asks the replies behind the red lights again, part by part, and writes who is to blame."""
+    found = red_lights(new_dir, old_dir)
+    if not found:
+        print("Няма червени светлини: няма кого да се обвинява.")
+        return
+    lights, unasked = found
+    if load(new_dir, "requests.json.gz") is None:
+        die(f"{new_dir.name} was made before the requests were kept: run the exam again")
+    started, new, old = time.time(), parts_for(new_dir, lights), parts_for(old_dir, lights) if old_dir else {}
+    unasked += [(one.name, "няма запазена заявка към модела") for one in lights if not any((one.first_round, *c) in new for c in one.bad)]
+    notes = []
+    if old_dir and not old:
+        notes.append("старата снимка няма запазени заявки: личи само какво помага, когато се махне, не и какво е сменено.")
+    if old_dir and json.loads((old_dir / "meta.json").read_text(encoding="utf-8")).get("model") != json.loads((new_dir / "meta.json").read_text(encoding="utf-8")).get("model"):
+        notes.append("моделът или настройките му са сменени между снимките; тук всичко е питано с днешния модел.")
+    print("\nКой е виновен:", flush=True)
+    verdicts, rare = blame.blame(lights, new, old, blame.ask_model(lambda: http.client.HTTPConnection(*MODEL, timeout=600)), lambda line: print(line, flush=True), quick)
+    text = blame.text_of(verdicts, rare, unasked, old_dir.name if old_dir else "нищо", notes)
+    (new_dir / (f"blame_vs_{old_dir.name}.md" if old_dir else "blame.md")).write_text(text, encoding="utf-8")
+    print(f"\n{text}\n({(time.time() - started) / 60:.1f} min)")
+
+
+def blame_command(args):
+    new_dir = find(args.new) if args.new else (snapshots() or [die("no snapshots yet")])[-1]
+    meta = json.loads((new_dir / "meta.json").read_text(encoding="utf-8"))
+    find_blame(new_dir, find(args.against) if args.against else last_before(new_dir.name, meta["exam"]), args.quick)
+
+
+# ---------------------------------------------------------------- another text, tried
+
+
+def try_text(args):
+    """New words for the prompt or a note, on the requests of the newest exam. Writes a table and a blind sheet."""
+    folder = find(args.snapshot) if args.snapshot else next((p for p in reversed(snapshots()) if (p / "requests.json.gz").exists()
+                                                             and not json.loads((p / "meta.json").read_text(encoding="utf-8")).get("trial")), None)
+    if folder is None:
+        die("no snapshot holds the requests to the model: run the exam once")
+    answers, kept = load(folder), load(folder, "requests.json.gz")
+    if kept is None:
+        die(f"{folder.name} was made before the requests were kept")
+
+    all_tools = max((r.get("tools") or [] for asked in kept.values() for r in asked), key=len, default=[])
+
+    def parts(a):
+        asked = kept[f"{a['id']}/{a['rep']}"]
+        return blame.parts_of(tryout.unforced(asked[0], all_tools) if a["kind"] == "task" else asked[-1], lambda note: (notes_of(note) or ["план на задачата"])[0])
+    first = [a for a in answers if a["rep"] == 1 and kept.get(f"{a['id']}/1")]
+    if args.write:
+        Path(args.write).write_text(tryout.prompt_text(parts(first[0])), encoding="utf-8")
+        print(f"{args.write}: промптът, както е сега. Смени каквото искаш и го дай на `try` (секция, която я няма във файла, остава стара).")
+        return
+    changes = [tryout.of_file(Path(f).name, Path(f).read_text(encoding="utf-8")) for f in args.file]
+    changes += [tryout.of_file(Path(f).name, Path(f).read_text(encoding="utf-8"), everything=True) for f in args.whole or []]
+    changes += [tryout.of_words(*pair) for pair in args.replace or []]
+    if not changes or len({c.name for c in changes}) != len(changes) or len(changes) >= len(tryout.LETTERS):
+        raise tryout.Wrong(f"трябва поне един нов текст, най-много {len(tryout.LETTERS) - 1}, с различни имена")
+
+    ids = args.only.split(",") if args.only else None
+    talk = [a for a in first if a["kind"] != "task" and (not ids or a["id"] in ids or re.sub(r"\d+$", "", a["id"]) in ids)]
+    talk = tryout.spread(talk, 24) if args.quick else talk
+    # The tools: a prompt that talks better and no longer searches is no better prompt.
+    expect = {t["id"]: {k: v for k, v in t.get("expect", {}).items() if k in ("tool", "no_tool")} for t in json.loads((HOME / "exam.json").read_text(encoding="utf-8"))["tasks"]}
+    tasks = [a for a in first if a["kind"] == "task" and expect.get(a["id"]) and (not ids or a["id"] in ids)]
+    say, model = (lambda line: print(line, flush=True)), blame.ask_model(lambda: http.client.HTTPConnection(*MODEL, timeout=600))
+    started, said = time.time(), {("talk", a["id"], 1): a["q"] for a in talk}
+    if not talk:
+        raise tryout.Wrong("няма такива съобщения")
+    say(f"{len(talk)} съобщения и {len(tasks)} задачи от {folder.name}, {len(changes) + 1} вида, по {args.reps} отговора ...")
+    got = tryout.ask({("task" if a["kind"] == "task" else "talk", a["id"], 1): parts(a) for a in talk + tasks}, changes, args.reps, model, say)
+
+    names = [tryout.NOW, *(c.name for c in changes)]
+    replies = {name: {k: v for k, v in by_case.items() if k[0] == "talk"} for name, by_case in got.items()}
+    kinds = {("talk", a["id"], 1): a["kind"] for a in talk}
+    # An opening is worn out when it is so in the answers of today or of any change.
+    texts = [{"kind": kinds[k], "answer": t} for by_case in replies.values() for k, v in by_case.items() for t, _ in v]
+    counters = {name: ({k for k in kinds if kinds[k] in of}, holds) for name, (of, holds) in judges(texts).items() if "начала" not in name}
+    counters |= {name: (None, holds) for name, holds in BROKEN.items()}
+    out = [f"# Проба на нов текст: {', '.join(c.name for c in changes)}", "", f"Заявките са от {folder.name}. ↑↓ = по-голямо от случайното (z ≥ 2,0), удебелено = сигурно (z ≥ 2,6).", "",
+           *tryout.table(replies, changes, counters, "дължина (средно, знаци)"), ""]
+    for c in changes:
+        mine = list(replies[c.name])
+        new, old = ([(t, said[k]) for k in mine for t, _ in replies[v][k]] for v in (c.name, tryout.NOW))
+        risen = tics.hunt(new, old)
+        out.append(f"**{c.name}**, нови повторени изрази: " + ("малко отговори за преценка" if risen is None else ", ".join(f"„{t.text}“ ({share((t.old, t.of_old))} → {share((t.new, t.of_new))})" for t in risen) or "няма") + ".")
+    out += ["", "## Инструментите", "", "Питано в начало на разговор и без подкана от кода: така е, когато той не разпознае молбата. Гледа се разликата със „сега“.", ""]
+    for a in tasks:
+        def right(name, case=("task", a["id"], 1), want=expect[a["id"]]):
+            of = got[name].get(case, [])
+            return f"{sum(not check({'expect': want}, {'tools': [{'name': t} for t in tools], 'rounds': 1, 'answer': text}) for text, tools in of)} от {len(of)}"
+        out.append(f"- {a['id']} „{a['q'][:60]}“: верни " + ", ".join(f"{n} – {right(n)}" for n in names))
+    calls = {name: [bool(tools) for v in by_case.values() for _, tools in v] for name in names for by_case in [replies[name]]}
+    out += ["- инструмент в обикновен разговор (не трябва): " + ", ".join(f"{n} – {sum(v)} от {len(v)}" for n, v in calls.items()), "", "Това са единични отговори върху старата история. Преди включване: целият изпит (`run`), където новите ѝ отговори влизат в историята.", ""]
+
+    where = HOME / "tries" / f"{dt.datetime.now():%Y-%m-%d_%H%M%S}"
+    where.mkdir(parents=True)
+    page, key = tryout.sheet(replies, changes, said, args.pairs, where.name)
+    for name, text in {"report.md": "\n".join(out), "sheet.md": page, "key.json": json.dumps(key, ensure_ascii=False, indent=1), "answers.json": tryout.saved(got)}.items():
+        (where / name).write_text(text, encoding="utf-8")
+    for i, f in enumerate([*args.file, *(args.whole or [])], 1):
+        shutil.copy(f, where / f"text_{i}_{Path(f).name}")
+    print("\n" + "\n".join(out) + f"\nСляп лист: {where / 'sheet.md'}  ({(time.time() - started) / 60:.1f} min)")
+
+
+def open_sheet(args):
+    """The choices of the person on the newest blind sheet."""
+    where = sorted(p for p in (HOME / "tries").glob("*") if (p / "key.json").exists())
+    if not where:
+        die("no blind sheet yet")
+    counts = tryout.opened(json.loads((where[-1] / "key.json").read_text(encoding="utf-8")), " ".join(args.choices))
+    line = ", ".join(f"{name}: {n}" for name, n in counts.items())
+    (where[-1] / "choices.txt").write_text(f"{' '.join(args.choices)}\n{line}\n", encoding="utf-8")
+    print(line)
+
+
 def report(new_dir, old_dir):
     new, meta = json.loads((new_dir / "answers.json").read_text(encoding="utf-8")), json.loads((new_dir / "meta.json").read_text(encoding="utf-8"))
     old = json.loads((old_dir / "answers.json").read_text(encoding="utf-8")) if old_dir else []
@@ -713,7 +936,7 @@ def report(new_dir, old_dir):
 
     # What is broken by itself, whatever was before.
     for a in new:
-        what = a["error"] and "грешка: " + a["error"][:120] or not a["answer"].strip() and "празен отговор" or a["rounds"] and looped(a["answer"]) and "зациклен текст"
+        what = broken(a)
         if what:
             red.append(f"{a['id']} (повторение {a['rep']}): {what}")
     new_by, old_by = by_id(new), by_id(old)
@@ -861,18 +1084,41 @@ def main():
     r.add_argument("--set", action="append", metavar="NAME=VALUE", help="another value of a setting of .env, for this run only")
     r.add_argument("--only", help="the ids of a few talks or tasks, for a look; no snapshot is kept")
     r.add_argument("--against", help="a part of the name of the snapshot to compare with (the last one)")
+    r.add_argument("--no-blame", action="store_true", help="after a red light do not look for the part that is to blame")
     r.set_defaults(do=run)
+    b = s.add_parser("blame", help="after a red light: which part of the request it comes from")
+    b.add_argument("new", nargs="?", help="a part of the name of the snapshot (the newest)")
+    b.add_argument("--against", help="the snapshot it was compared with (the last one before it)")
+    b.add_argument("--quick", action="store_true", help="only the parts that have changed, when one of them explains the light")
+    b.set_defaults(do=blame_command)
     c = s.add_parser("compare")
     c.add_argument("old")
     c.add_argument("new")
     c.set_defaults(do=lambda a: report(find(a.new), find(a.old)))
+    y = s.add_parser("try", help="another text of the prompt or a note, before the code is touched")
+    y.add_argument("file", nargs="*", help="sections of the prompt with their headings, or a new note ([Note for the answer...); each file is a variant")
+    y.add_argument("--write", metavar="FILE", help="only write the prompt as it is now into a file, to be edited")
+    y.add_argument("--whole", action="append", metavar="FILE", help="a prompt with other headings, in the place of the whole fixed prompt")
+    y.add_argument("--replace", action="append", nargs=2, metavar=("OLD", "NEW"), help="other words, wherever the code wrote the old ones (not in the conversation)")
+    y.add_argument("--snapshot", help="whose requests (the newest exam)")
+    y.add_argument("--only", help="the ids of talks, replies or tasks")
+    y.add_argument("--quick", action="store_true", help="24 replies of the talks, not all: sees only a large difference")
+    y.add_argument("--reps", type=int, default=2)
+    y.add_argument("--pairs", type=int, default=10, help="messages on the blind sheet")
+    y.set_defaults(do=try_text)
+    k = s.add_parser("sheet", help="what the choices on the newest blind sheet were for: 1A 2B 3=")
+    k.add_argument("choices", nargs="+")
+    k.set_defaults(do=open_sheet)
     s.add_parser("list").set_defaults(do=lambda _: [print(q.name, json.loads((q / "meta.json").read_text(encoding="utf-8"))["label"]) for q in snapshots()])
     t = s.add_parser("tics")
     t.add_argument("--answers", type=int, default=40, help="how many of the newest answers are compared with all before them")
     t.add_argument("--until", metavar="YYYY-MM-DD", help="as it was on that day")
     t.set_defaults(do=living_tics)
     args = p.parse_args()
-    args.do(args)
+    try:
+        args.do(args)
+    except tryout.Wrong as err:
+        die(str(err))
 
 
 if __name__ == "__main__":
