@@ -60,6 +60,7 @@ const (
 	stepArchive        wayStepID = "archive"
 	stepBooksLift      wayStepID = "books_lift"
 	stepBooksRerank    wayStepID = "books_rerank"
+	stepLibraryRerank  wayStepID = "library_rerank"
 	stepPlaces         wayStepID = "places"
 	stepNothingToAdd   wayStepID = "nothing_to_add"
 	stepThinkAhead     wayStepID = "think_ahead"
@@ -165,6 +166,7 @@ var waySteps = []wayStep{
 	{id: stepNothingToAdd, part: partModel, title: "Няма такъв списък или бележка"},
 	{id: stepForcedTool, part: partModel, title: "Кодът задължава инструмент"},
 	{id: stepTools, part: partModel, title: "Инструменти"},
+	{id: stepLibraryRerank, part: partModel, title: "Подреждане на откъсите от библиотеката"},
 	{id: stepBooksMiss, part: partModel, title: "В книгите няма нищо по темата"},
 	{id: stepRescue, part: partModel, title: "Спасяване на заседнал отговор"},
 	{id: stepRoundsOver, part: partModel, title: "Край на стъпките с инструменти"},

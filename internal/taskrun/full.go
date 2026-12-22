@@ -73,8 +73,9 @@ func init() {
 }
 
 // documentText is the text of a document as the ingest cut it, put together again: its passages of
-// raw text in their order, the overlap of two neighbours (the ingest repeats up to 100 characters)
-// taken out. The summaries of concepts are not the document's text and are left out.
+// raw text in their order, the overlap of two neighbours (the sentence a long paragraph is continued
+// with) taken out. Neighbours with none are whole paragraphs, an empty line apart. The summaries of
+// concepts are not the document's text and are left out.
 func documentText(chunks []db.DocumentChunk) string {
 	var b strings.Builder
 	prev := ""
@@ -85,6 +86,8 @@ func documentText(chunks []db.DocumentChunk) string {
 		text := c.Text
 		if k := overlap(prev, text); k > 0 {
 			text = text[k:]
+		} else if prev != "" {
+			b.WriteString("\n\n")
 		}
 		b.WriteString(text)
 		prev = c.Text
@@ -92,10 +95,10 @@ func documentText(chunks []db.DocumentChunk) string {
 	return b.String()
 }
 
-// overlap is the length in bytes of the longest end of a that b begins with, up to 160 runes and
+// overlap is the length in bytes of the longest end of a that b begins with, up to 260 runes and
 // from 20 bytes on (a shorter one is a coincidence).
 func overlap(a, b string) int {
-	const most, least = 160 * 4, 20
+	const most, least = 260 * 4, 20
 	for k := min(len(a), len(b), most); k >= least; k-- {
 		if k < len(b) && !utf8.RuneStart(b[k]) {
 			continue // b[:k] would end inside a letter

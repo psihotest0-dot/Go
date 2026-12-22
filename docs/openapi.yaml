@@ -2571,6 +2571,14 @@ components:
           type: string
         page_number:
           type: integer
+          description: >-
+            The printed number of the page the passage begins on; absent when the
+            book has none or it is not certain.
+        chapter:
+          type: string
+          description: >-
+            The heading over the passage ("Писмо XII. Сенека поздравява Луцилий",
+            "ГЛАВА VII › 7.2 Начало"); absent when it is not known.
         content_snippet:
           type: string
         score:

@@ -14,6 +14,7 @@ import (
 	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
 )
@@ -48,8 +49,6 @@ const (
 	// read from the start of a place, so a passage between those of an older answer could come
 	// again.
 	moreSeenAnswers = 4
-	// moreRunes bounds the content of one passage, as the search does.
-	moreRunes = 1500
 )
 
 // moreOfBookWords: a request for more of what was told, beyond asksForMore - the bare "още", "Няма
@@ -290,21 +289,23 @@ func (r *DefaultToolRegistry) nextPassages(ctx context.Context, userID uuid.UUID
 	end := false
 	for _, p := range picked {
 		end = end || p.ChunkIndex == lastOfBook
-		res := retrieval.SearchResult{ID: p.ID, Content: p.Text, FileName: file}
+		res := retrieval.SearchResult{ID: p.ID, Content: p.Text, FileName: file, Place: ingest.PlaceOf(p.Metadata)}
 		found = append(found, passageSource(res))
-		results = append(results, map[string]interface{}{
+		results = append(results, withPlace(map[string]interface{}{
 			"id":        p.ID,
-			"content":   textutil.Cut(p.Text, moreRunes, "..."),
+			"content":   textutil.Cut(p.Text, maxPassageRunes, "..."),
 			"file_name": told,
-		})
+		}, res.Place))
 	}
 	turn.addSources(found)
-	return map[string]interface{}{
+	out := map[string]interface{}{
 		"status":         "success",
 		"results":        results,
 		"continues_file": told,
 		"note":           nextPassagesNote(told, end),
-	}, true
+	}
+	tellPlaces(out, results)
+	return out, true
 }
 
 // placesOf are the places of the book the earlier answer showed (inBook, in the order of the

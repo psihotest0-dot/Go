@@ -350,6 +350,7 @@ func pickRanked(pool []retrieval.SearchResult, scores []float64) []retrieval.Sea
 // the order of the two searches (pickLiftPassages) without it or when it fails or is slow - the
 // books never wait on it.
 func (o *Orchestrator) liftPassages(ctx context.Context, message string, en, bg []retrieval.SearchResult, sections []string, category map[string]string) []retrieval.SearchResult {
+	en, bg = withoutListings(en), withoutListings(bg)
 	if o.booksRerank == nil {
 		return pickLiftPassages(en, bg, sections, category)
 	}

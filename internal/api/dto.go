@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 
 	"github.com/google/uuid"
 )
@@ -75,13 +76,23 @@ func RoundDistance(d float64) float64 {
 type SourceInfo struct {
 	ChunkID        uuid.UUID `json:"chunk_id"`
 	FileName       string    `json:"file_name"`
-	PageNumber     *int      `json:"page_number,omitempty"`
+	PageNumber     *int      `json:"page_number,omitempty"` // the printed number, when the book has one
+	Chapter        string    `json:"chapter,omitempty"`
 	ContentSnippet string    `json:"content_snippet"`
 	// Score is measured as ScoreType says; a source with no ScoreType (a memory)
 	// has no measure and Score is 0.
 	Score      float64 `json:"score"`
 	ScoreType  string  `json:"score_type,omitempty"`
 	SourceType string  `json:"source_type"` // "ocr" | "text" | "concept" | "memory"
+}
+
+// At is the source with the place of its passage in the book.
+func (s SourceInfo) At(p ingest.Place) SourceInfo {
+	s.Chapter = p.Chapter
+	if p.Page > 0 {
+		s.PageNumber = &p.Page
+	}
+	return s
 }
 
 // historicSourceScore is the Score and ScoreType the history shows for a stored

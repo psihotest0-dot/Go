@@ -17,6 +17,7 @@ import (
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/dbtest"
+	"go-monolith/internal/ingest"
 )
 
 // batchEmbedder returns one vector per text, as the real embedder does.
@@ -130,6 +131,26 @@ func TestIngestWorkerStoresTextWithNULBytes(t *testing.T) {
 		`SELECT count(*) FROM document_chunks WHERE file_id = $1 AND embedding_model IS DISTINCT FROM $2`,
 		file.ID, config.DefaultEmbedModel).Scan(&wrong))
 	assert.Zero(t, wrong, "every chunk must be marked with the current embedding model")
+}
+
+// A new book is stored with the chapter of each of its passages (P181).
+func TestIngestWorkerStoresThePlaceOfThePassages(t *testing.T) {
+	e := newIngestEnv(t)
+	line := "Животът е дълъг, ако умееш да го използваш, и кратък за онзи, който го губи. "
+	text := "# Писма\n\n## Писмо I\n\n" + strings.Repeat(line, 20) + "\n\n## Писмо II\n\n" + strings.Repeat(line, 20)
+	file := e.addFile(t, "писма.md", []byte(text))
+	require.NoError(t, e.worker.Work(context.Background(), ingestJob(file.ID, 1, 25)))
+
+	chunks, err := e.database.Queries.GetDocumentChunksByFile(context.Background(), db.GetDocumentChunksByFileParams{FileID: file.ID, UserID: e.user.ID})
+	require.NoError(t, err)
+	want := ingest.Cut(text)
+	require.Len(t, chunks, len(want))
+	for i, c := range chunks {
+		assert.Equal(t, want[i].Text, c.Text)
+		assert.Equal(t, want[i].Place, ingest.PlaceOf(c.Metadata))
+	}
+	assert.Equal(t, "Писмо I", want[0].Chapter)
+	assert.Equal(t, "Писмо II", want[len(want)-1].Chapter)
 }
 
 // An empty result used to leave a "completed" file with zero chunks, which looks

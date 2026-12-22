@@ -19,10 +19,13 @@ func TestTheTextOfADocumentIsPutTogetherWithoutTheOverlaps(t *testing.T) {
 		{ChunkType: "raw_text", Text: "Първото изречение е тук. Второто изречение продължава нататък"},
 		{ChunkType: "concept_summary", Text: "резюме на понятие, не е текстът"},
 		{ChunkType: "raw_text", Text: "Второто изречение продължава нататък и свършва. Третото."},
-		{ChunkType: "raw_text", Text: " Без застъпване."},
+		{ChunkType: "raw_text", Text: "Нов абзац без застъпване."},
 	}
-	assert.Equal(t, "Първото изречение е тук. Второто изречение продължава нататък и свършва. Третото. Без застъпване.", documentText(chunks))
+	assert.Equal(t, "Първото изречение е тук. Второто изречение продължава нататък и свършва. Третото.\n\nНов абзац без застъпване.", documentText(chunks))
 	assert.Equal(t, 0, overlap("abc", "abd"), "a short coincidence is no overlap")
+	// The longest sentence the cutting repeats, 200 characters, is found.
+	sentence := strings.Repeat("ж", 199) + "."
+	assert.Equal(t, len(sentence), overlap("Начало. "+sentence, sentence+" Край."))
 }
 
 func TestPartsEndAtAParagraphOrASentence(t *testing.T) {

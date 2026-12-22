@@ -52,7 +52,9 @@ func searchThenAnswer(judge openai.ChatCompletionResponse) *llm.MockLLM {
 
 func TestNoPassageOnTheSubjectIsSaidByTheCodeWithAnOfferOfTheInternet(t *testing.T) {
 	model := searchThenAnswer(verdict(`{"subject": "отглеждане на домати в градината", "about": []}`))
-	o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: cookbookPassages()}}
+	found, long := cookbookPassages(), strings.Repeat("лукът се реже ", 60)+"и накрая доматите."
+	found["results"].([]map[string]interface{})[2]["content"] = long
+	o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: found}}
 	before := booksMissCount(booksMissOffered)
 	var streamed strings.Builder
 	ctx, _ := withTurn(context.Background(), "s", false)
@@ -70,6 +72,7 @@ func TestNoPassageOnTheSubjectIsSaidByTheCodeWithAnOfferOfTheInternet(t *testing
 	judged := model.LastRequest.Messages[1].Content
 	assert.Contains(t, judged, "Question: "+tomatoQuestion)
 	assert.Contains(t, judged, "[2] Avtor Dve Retsepti za vseki den\nзаливаме с вода")
+	assert.Contains(t, judged, long, "a whole paragraph")
 }
 
 func TestAPassageOnTheSubjectLeavesTheAnswerToTheModel(t *testing.T) {
@@ -88,6 +91,55 @@ func TestAPassageOnTheSubjectLeavesTheAnswerToTheModel(t *testing.T) {
 			assert.Len(t, model.Requests, 2)
 		})
 	}
+}
+
+// scoringTools is a search whose best passage the reranking model gave a score.
+type scoringTools struct {
+	*fakeToolRegistry
+	score float64
+}
+
+func (s scoringTools) ExecuteTool(ctx context.Context, name string, args map[string]interface{}) (interface{}, error) {
+	turnFrom(ctx).noteBestPassage(s.score)
+	return s.fakeToolRegistry.ExecuteTool(ctx, name, args)
+}
+
+// A passage the reranking model is sure of is not judged (P181): the judge could only be wrong about it.
+func TestAPassageTheRerankerIsSureOfIsNotJudged(t *testing.T) {
+	for _, c := range []struct {
+		score   float64
+		content string
+	}{
+		{2.9, "отговорът на модела"},
+		{0, "отговорът на модела"},
+		{-0.1, "Търсенето в книгите ти не намери нищо за „домати“ — "},
+	} {
+		model := searchThenAnswer(verdict(`{"subject": "домати", "about": []}`))
+		o := &Orchestrator{llmClient: model, tools: scoringTools{&fakeToolRegistry{result: cookbookPassages()}, c.score}}
+		before := booksMissCount(booksMissFound)
+
+		content, _, err := ask(t, o, context.Background(), tomatoQuestion)
+
+		require.NoError(t, err)
+		assert.True(t, strings.HasPrefix(content, c.content), "%v: %s", c.score, content)
+		assert.Equal(t, c.score < booksMissSure, model.LastSchema != nil, "judged: %v", c.score)
+		assert.InDelta(t, booksMissCount(booksMissFound)-before, map[bool]float64{true: 1, false: 0}[c.score >= booksMissSure], 0)
+	}
+
+	// The score of a search after the first one, or in a turn that is not checked, says nothing.
+	_, turn := withTurn(context.Background(), "s", false)
+	turn.noteBestPassage(3)
+	assert.False(t, turn.sureOfBooks())
+	turn.watchBookSearch()
+	turn.noteBestPassage(-3)
+	turn.noteBookSearch(searchDocumentsTool, cookbookPassages())
+	turn.noteBestPassage(3)
+	assert.False(t, turn.sureOfBooks())
+	turn.watchBookSearch()
+	turn.noteBestPassage(3)
+	assert.True(t, turn.sureOfBooks())
+	turn.watchBookSearch()
+	assert.False(t, turn.sureOfBooks(), "a new watch begins without it")
 }
 
 // failingJudge streams as its mock does, and its short call fails.

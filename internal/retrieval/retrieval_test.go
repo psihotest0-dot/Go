@@ -85,8 +85,8 @@ func TestRetrieval_SearchSimilar_Mock(t *testing.T) {
 			AddRow(uuid.New(), "This is a test fact.", 1))
 
 	mock.ExpectQuery(`(?i)chunk_vector_search AS`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "score", "vector_match", "distance"}).
-			AddRow(uuid.New(), "Chunk fact.", "file.txt", 1, true, 0.1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score", "vector_match", "distance"}).
+			AddRow(uuid.New(), "Chunk fact.", "file.txt", []byte(`{"chapter":"Глава 2"}`), 1, true, 0.1))
 
 	memories, err := svc.SearchMemories(context.Background(), userID, query, 10)
 	require.NoError(t, err)
@@ -118,13 +118,14 @@ func TestRetrieval_SearchChunks_Mock(t *testing.T) {
 			AddRow(uuid.New(), "This is a test fact.", 1))
 
 	mock.ExpectQuery(`(?i)chunk_vector_search AS`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "score", "vector_match", "distance"}).
-			AddRow(uuid.New(), "Chunk fact.", "file.txt", 1, true, 0.1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score", "vector_match", "distance"}).
+			AddRow(uuid.New(), "Chunk fact.", "file.txt", []byte(`{"chapter":"Глава 2"}`), 1, true, 0.1))
 
 	chunks, err := svc.SearchChunks(context.Background(), userID, query, 10)
 	require.NoError(t, err)
 	assert.Len(t, chunks, 1)
 	assert.Equal(t, "Chunk fact.", chunks[0].Content)
+	assert.Equal(t, "Глава 2", chunks[0].Place.Chapter)
 }
 
 func TestRetrieval_SearchAll_Fallback_EmptyResult(t *testing.T) {
@@ -152,8 +153,8 @@ func TestRetrieval_SearchAll_Fallback_EmptyResult(t *testing.T) {
 			AddRow(uuid.New(), "Text fallback fact", 0.9))
 
 	mock.ExpectQuery(`(?i)SELECT c.id, c.text as content, f.file_name`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "score"}).
-			AddRow(uuid.New(), "Text fallback chunk", "file2.txt", 0.8))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score"}).
+			AddRow(uuid.New(), "Text fallback chunk", "file2.txt", []byte(`{"chapter":"Глава 2"}`), 0.8))
 
 	memories, chunks, err := svc.SearchAll(context.Background(), userID, query, 10)
 	require.NoError(t, err)
@@ -161,6 +162,7 @@ func TestRetrieval_SearchAll_Fallback_EmptyResult(t *testing.T) {
 	assert.Equal(t, "Text fallback fact", memories[0].Content)
 	assert.Len(t, chunks, 1)
 	assert.Equal(t, "Text fallback chunk", chunks[0].Content)
+	assert.Equal(t, "Глава 2", chunks[0].Place.Chapter)
 }
 
 func TestRetrieval_SearchAll_Fallback_Error(t *testing.T) {
@@ -186,8 +188,8 @@ func TestRetrieval_SearchAll_Fallback_Error(t *testing.T) {
 			AddRow(uuid.New(), "Text fallback fact", 0.9))
 
 	mock.ExpectQuery(`(?i)SELECT c.id, c.text as content, f.file_name`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "score"}).
-			AddRow(uuid.New(), "Text fallback chunk", "file2.txt", 0.8))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score"}).
+			AddRow(uuid.New(), "Text fallback chunk", "file2.txt", []byte(`{"chapter":"Глава 2"}`), 0.8))
 
 	memories, chunks, err := svc.SearchAll(context.Background(), userID, query, 10)
 	require.NoError(t, err)
@@ -316,8 +318,8 @@ func TestRetrieval_SearchAll_MemoriesAndChunks(t *testing.T) {
 			AddRow(uuid.New(), "This is a test fact.", 1))
 
 	mock.ExpectQuery(`(?i)chunk_vector_search AS`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "score", "vector_match", "distance"}).
-			AddRow(uuid.New(), "Chunk fact.", "file.txt", 1, true, 0.1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score", "vector_match", "distance"}).
+			AddRow(uuid.New(), "Chunk fact.", "file.txt", []byte(`{"chapter":"Глава 2"}`), 1, true, 0.1))
 
 	memories, chunks, err := svc.SearchAll(context.Background(), userID, query, 10)
 	require.NoError(t, err)
@@ -347,9 +349,9 @@ func TestRetrieval_SearchAll_IncludesConceptChunks(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "score"}))
 
 	mock.ExpectQuery(`(?i)chunk_vector_search AS`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "score", "vector_match", "distance"}).
-			AddRow(uuid.New(), "Chunk fact.", "file.txt", 1, true, 0.1).
-			AddRow(conceptID, "Concept summary.", "book.txt", 1, true, 0.1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score", "vector_match", "distance"}).
+			AddRow(uuid.New(), "Chunk fact.", "file.txt", []byte(`{"chapter":"Глава 2"}`), 1, true, 0.1).
+			AddRow(conceptID, "Concept summary.", "book.txt", []byte(`{"chapter":"Глава 2"}`), 1, true, 0.1))
 
 	_, chunks, err := svc.SearchAll(context.Background(), uuid.New(), "query", 10)
 	require.NoError(t, err)
@@ -401,7 +403,7 @@ func TestRetrieval_SearchAll_Fallback_TextSearchError(t *testing.T) {
 		WillReturnError(fmt.Errorf("text fallback fail"))
 
 	mock.ExpectQuery(`(?i)SELECT c.id, c.text as content, f.file_name`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "score"}))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score"}))
 
 	_, _, err = svc.SearchAll(context.Background(), userID, query, 10)
 	require.ErrorContains(t, err, "text fallback fail")

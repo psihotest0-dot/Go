@@ -199,6 +199,10 @@ type Config struct {
 	// must hold pinned: a load that fails there unloads the chat model too). Empty (the default): the
 	// order of the search, as before.
 	BooksLiftRerankModel string
+	// LibraryRerankEnabled (LIBRARY_RERANK_ENABLED): the same model reads the first passages the
+	// search of the library finds and chooses the ones the answer is written from (P181,
+	// internal/agent/library_rerank.go). It needs BOOKS_LIFT_RERANK_MODEL. Off by default.
+	LibraryRerankEnabled bool
 	// ThinkAheadEnabled (THINK_AHEAD_ENABLED): a message that tells a plan of his gets a note to
 	// picture him a little later doing it (P157, internal/agent/think_ahead.go); the words pick the
 	// candidates and one short call of the local model says yes or no. Off by default.
@@ -501,6 +505,7 @@ func Load() *Config {
 		FutureEventsEnabled:   boolEnv("FUTURE_EVENTS_ENABLED", false),
 		BooksLiftEnabled:      boolEnv("BOOKS_LIFT_ENABLED", false),
 		BooksLiftRerankModel:  strings.TrimSpace(os.Getenv("BOOKS_LIFT_RERANK_MODEL")),
+		LibraryRerankEnabled:  boolEnv("LIBRARY_RERANK_ENABLED", false),
 		ThinkAheadEnabled:     boolEnv("THINK_AHEAD_ENABLED", false),
 		ToneNotesEnabled:      boolEnv("TONE_NOTES_ENABLED", false),
 		RouteByModelEnabled:   boolEnv("ROUTE_BY_MODEL_ENABLED", false),

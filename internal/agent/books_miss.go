@@ -33,14 +33,22 @@ import (
 // are about the subject of the question. On those 32 questions (3 times each, the same answer each time):
 // 0 wrongly "none" where a passage was on the subject, "none" on 12 of the 14 subjects the library has no
 // book on (one of the two others is right: a textbook of psychology on training dogs), about a second a
-// call. When none is, the code answers: what the search found nothing on, the nearest books, and whether
+// call. Since 2026-12-22 (P181) a passage that the reranking model is sure of (booksMissSure) is not
+// judged, and the judge reads the passages whole: they are paragraphs now, and with 500 characters of each
+// it said "nothing" to 3 of 42 questions whose answer was among them, with 1000 to 1; on 26 of 30 subjects
+// the library does not have it says so either way. When none is, the code answers: what the search found nothing on, the nearest books, and whether
 // to search the internet; a yes searches it (yesToWebOffer).
 
 const (
 	// booksMissTimeout bounds the short call; past it the model answers as before.
 	booksMissTimeout = 20 * time.Second
 	// booksMissPassageRunes is how much of each passage the call reads (as measured).
-	booksMissPassageRunes = 500
+	booksMissPassageRunes = 1000
+	// booksMissSure is the score of the reranking model from which a passage is on the subject for certain:
+	// the best passage of 30 subjects the library does not have got -1.7 at most, and that of 105 of 131
+	// questions whose answer was found got more than this. A low score says nothing: a query of two words got
+	// -5.6 with the right page in the library.
+	booksMissSure = 0.0
 	// booksMissPassages is how many passages it reads at most: those of one search.
 	booksMissPassages = 8
 	// booksMissQuestion ends the answer of the code; a yes to it searches the internet.
@@ -106,7 +114,29 @@ func (t *turnState) watchBookSearch() {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.bookWatch, t.bookSearched, t.bookPassages, t.bookEarlier = true, false, nil, 0
+	t.bookWatch, t.bookSearched, t.bookPassages, t.bookEarlier, t.bookSure = true, false, nil, 0, false
+}
+
+// noteBestPassage takes the reranker's score of the best passage of a search that runs now.
+func (t *turnState) noteBestPassage(score float64) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.bookWatch && !t.bookSearched && score >= booksMissSure {
+		t.bookSure = true
+	}
+}
+
+// sureOfBooks tells whether the first search of the books gave a passage that is on the subject for certain.
+func (t *turnState) sureOfBooks() bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.bookSure
 }
 
 // noteBookSearch keeps the passages of the first search of the books in a turn that is checked.
@@ -165,6 +195,11 @@ func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string) (tex
 	// answer - so the model answers from them, and no "nothing in the books" is said.
 	if len(passages) == 0 && earlier > 0 {
 		metrics.BooksMiss.WithLabelValues(booksMissEarlier).Inc()
+		way.no(stepBooksMiss, start)
+		return "", true
+	}
+	if len(passages) > 0 && turnFrom(ctx).sureOfBooks() {
+		metrics.BooksMiss.WithLabelValues(booksMissFound).Inc()
 		way.no(stepBooksMiss, start)
 		return "", true
 	}

@@ -374,7 +374,7 @@ func passageSource(res retrieval.SearchResult) api.SourceInfo {
 		FileName:       res.FileName,
 		ContentSnippet: sourceSnippet(content),
 		SourceType:     sourceType,
-	}
+	}.At(res.Place)
 }
 
 // contextSources are the sources of the prompt for the memories and concept

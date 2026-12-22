@@ -329,6 +329,13 @@ func run() error {
 		reranker := llm.NewReranker(cfg.LLMBaseURL, cfg.BooksLiftRerankModel)
 		orchestrator.WithPlaceRank(reranker)
 		toolRegistry.WithPlaceRank(reranker)
+		// And it chooses the passages a question to the library is answered from (P181).
+		if cfg.LibraryRerankEnabled {
+			toolRegistry.WithLibraryRerank(reranker)
+			logger.Info("a reranker chooses the passages of the library", "model", cfg.BooksLiftRerankModel)
+		}
+	} else if cfg.LibraryRerankEnabled {
+		logger.Warn("LIBRARY_RERANK_ENABLED does nothing without BOOKS_LIFT_RERANK_MODEL")
 	}
 	if cfg.ToneNotesEnabled {
 		orchestrator.WithToneNotes()

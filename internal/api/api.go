@@ -16,6 +16,7 @@ import (
 
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/textutil"
 
@@ -311,7 +312,7 @@ func (a *API) GetMessagesHandler(w http.ResponseWriter, r *http.Request) {
 							Score:          score,
 							ScoreType:      scoreType,
 							SourceType:     sourceType,
-						})
+						}.At(ingest.PlaceOf(chunk.Metadata)))
 					}
 				}
 				dto.Sources = sources

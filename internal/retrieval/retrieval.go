@@ -18,6 +18,7 @@ import (
 
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/llm"
 	"go-monolith/metrics"
 )
@@ -188,6 +189,8 @@ type SearchResult struct {
 	// Score is (1 - Distance) there, which is not a similarity worth showing.
 	Distance float64
 	FileName string
+	// Place is where in the book a passage stands (empty for one cut before P181).
+	Place ingest.Place
 }
 
 // embedQuery embeds a search query. A nil vector with a nil error means the
@@ -272,7 +275,7 @@ func observeSearch(search string, results int, nearest float64, measured bool) {
 // the topics of the concept summaries that matched - are what the lexical half
 // looks for in the chunk text. search names the search in the metrics (see
 // observeSearch).
-func (s *RetrievalService) searchChunks(ctx context.Context, search string, userID uuid.UUID, query string, themes []string, limit int, queryVec []float32) ([]SearchResult, error) {
+func (s *RetrievalService) searchChunks(ctx context.Context, search string, userID uuid.UUID, query string, themes []string, limit, perFile int, queryVec []float32) ([]SearchResult, error) {
 	var res []SearchResult
 	tsQuery := lexicalQuery(query, themes)
 
@@ -291,7 +294,7 @@ func (s *RetrievalService) searchChunks(ctx context.Context, search string, user
 			return nil, fmt.Errorf("failed to search text chunks during fallback: %w", err)
 		}
 		for _, m := range rows {
-			res = append(res, SearchResult{ID: m.ID, Content: m.Content, SourceType: "chunk", Score: m.Score, FileName: m.FileName})
+			res = append(res, SearchResult{ID: m.ID, Content: m.Content, SourceType: "chunk", Score: m.Score, FileName: m.FileName, Place: ingest.PlaceOf(m.Metadata)})
 		}
 		observeSearch(search, len(res), 0, false)
 		return res, nil
@@ -302,6 +305,7 @@ func (s *RetrievalService) searchChunks(ctx context.Context, search string, user
 		rows, err = q.SearchHybridChunks(ctx, db.SearchHybridChunksParams{
 			UserID:              userID,
 			MatchCount:          int32(limit),
+			PerFile:             int32(perFile),
 			Embedding:           pgvector.NewVector(queryVec),
 			VectorLimit:         db.SearchVectorCandidates,
 			MaxDistance:         chunkMaxDistance,
@@ -317,7 +321,7 @@ func (s *RetrievalService) searchChunks(ctx context.Context, search string, user
 	}
 	nearest, measured := 0.0, false
 	for _, row := range rows {
-		res = append(res, SearchResult{ID: row.ID, Content: row.Content, SourceType: "chunk", Score: row.Score, FileName: row.FileName})
+		res = append(res, SearchResult{ID: row.ID, Content: row.Content, SourceType: "chunk", Score: row.Score, FileName: row.FileName, Place: ingest.PlaceOf(row.Metadata)})
 		if row.VectorMatch && (!measured || row.Distance < nearest) {
 			nearest, measured = row.Distance, true
 		}
@@ -400,7 +404,7 @@ func (s *RetrievalService) SearchAll(ctx context.Context, userID uuid.UUID, quer
 		return err
 	})
 	eg.Go(func() (err error) {
-		chunks, err = s.searchChunks(childCtx, "", userID, query, themes, limit, queryVec)
+		chunks, err = s.searchChunks(childCtx, "", userID, query, themes, limit, DefaultPerFile, queryVec)
 		return err
 	})
 	if err := eg.Wait(); err != nil {
@@ -495,6 +499,16 @@ func (s *RetrievalService) SearchForContext(ctx context.Context, userID uuid.UUI
 // answer it put a chunk of the right book into the first five results 9 times,
 // against 6 times without the themes. The summaries themselves are not returned.
 func (s *RetrievalService) SearchRawChunks(ctx context.Context, userID uuid.UUID, query string, limit int) ([]SearchResult, error) {
+	return s.SearchRawPool(ctx, userID, query, limit, DefaultPerFile)
+}
+
+// DefaultPerFile is how many passages of one book an answer from the whole library has at most, when
+// there are enough books.
+const DefaultPerFile = 2
+
+// SearchRawPool is SearchRawChunks with perFile passages of one book instead of DefaultPerFile: a wide
+// pool for a reranker to choose from (P181).
+func (s *RetrievalService) SearchRawPool(ctx context.Context, userID uuid.UUID, query string, limit, perFile int) ([]SearchResult, error) {
 	start := time.Now()
 	defer func() {
 		metrics.StageLatency.WithLabelValues("search_raw_chunks").Observe(time.Since(start).Seconds())
@@ -513,7 +527,7 @@ func (s *RetrievalService) SearchRawChunks(ctx context.Context, userID uuid.UUID
 			themes = nil
 		}
 	}
-	return s.searchChunks(ctx, metrics.RetrievalSearchChunks, userID, query, themes, limit, queryVec)
+	return s.searchChunks(ctx, metrics.RetrievalSearchChunks, userID, query, themes, limit, perFile, queryVec)
 }
 
 // queryIsCyrillic reports whether text is written mostly in Cyrillic, which is

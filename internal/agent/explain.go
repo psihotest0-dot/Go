@@ -56,8 +56,8 @@ const (
 	// explainWithNeighbours is how many of the best passages bring the text around them.
 	explainWithNeighbours = 3
 	// explainRunes and explainNeighbourRunes bound the content of a passage in the dossier:
-	// a passage alone, and one with its neighbours (as measured).
-	explainRunes          = 1500
+	// a whole passage alone, and one with its neighbours (as measured).
+	explainRunes          = maxPassageRunes
 	explainNeighbourRunes = 4500
 	// explainSearchesAtOnce: the searches of the dossier run side by side, this many at a time
 	// (each embeds its query and asks the database).
@@ -236,11 +236,11 @@ func explainRecipe(bulgarian bool, picked []retrieval.SearchResult, names retrie
 }
 
 // pickDossier is the dossier of the merged results of its searches (the best score first): at
-// most explainPerFile passages of a file, explainPassages in all.
+// most explainPerFile passages of a file, explainPassages in all, none of a table of contents.
 func pickDossier(merged []retrieval.SearchResult) []retrieval.SearchResult {
 	perFile := map[string]int{}
 	var out []retrieval.SearchResult
-	for _, r := range merged {
+	for _, r := range withoutListings(merged) {
 		if perFile[r.FileName] >= explainPerFile {
 			continue
 		}

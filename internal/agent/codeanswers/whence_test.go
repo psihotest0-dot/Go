@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 )
 
 func TestAsksWhence(t *testing.T) {
@@ -33,11 +34,19 @@ func TestAsksWhence(t *testing.T) {
 		"откъде да знам",
 		"Откъде да купя книгата?",
 		"източник на витамин D",
+		"От коя книга е?", // the model reads the places of the passages (P181)
+		"А на коя страница го пише?",
 		"",
 		"от къде взе инфото и после ми напиши дълъг разказ за Германия, нейната история, икономика и култура, моля те подробно",
 	} {
 		assert.False(t, asksWhence(no), no)
 	}
+}
+
+func TestThePlacesOfABook(t *testing.T) {
+	assert.Equal(t, "Писмо I, стр. 5, 7–8; Писмо II; стр. 90", placesText([]ingest.Place{
+		{Chapter: "Писмо I", Page: 5}, {Chapter: "Писмо II"}, {Chapter: "Писмо I", Page: 7, PageTo: 8}, {Page: 90}}))
+	assert.Equal(t, "Писмо I", placesText([]ingest.Place{{Chapter: "Писмо I"}}))
 }
 
 func storedAnswer(content string, toolLog *string) *db.Message {

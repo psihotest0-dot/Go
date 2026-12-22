@@ -16,6 +16,7 @@ import (
 
 	"go-monolith/internal/bookcard"
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
@@ -384,7 +385,7 @@ func (s *RetrievalService) SearchFileChunks(ctx context.Context, userID, fileID 
 		return nil, err
 	}
 	if queryVec == nil {
-		return s.searchChunks(ctx, metrics.RetrievalSearchChunks, userID, query, nil, limit, nil)
+		return s.searchChunks(ctx, metrics.RetrievalSearchChunks, userID, query, nil, limit, DefaultPerFile, nil)
 	}
 
 	var rows []db.SearchFileChunksRow
@@ -403,7 +404,7 @@ func (s *RetrievalService) SearchFileChunks(ctx context.Context, userID, fileID 
 	}
 	res := make([]SearchResult, 0, len(rows))
 	for _, r := range rows {
-		res = append(res, SearchResult{ID: r.ID, Content: r.Content, SourceType: "chunk", Score: r.Score, FileName: r.FileName})
+		res = append(res, SearchResult{ID: r.ID, Content: r.Content, SourceType: "chunk", Score: r.Score, FileName: r.FileName, Place: ingest.PlaceOf(r.Metadata)})
 	}
 	return res, nil
 }

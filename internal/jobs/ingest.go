@@ -8,10 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"go-monolith/internal/config"
@@ -212,22 +209,7 @@ func (w *IngestFileWorker) work(ctx context.Context, job *river.Job[IngestFileAr
 		return w.fail(ctx, job, file, fmt.Errorf("failed to extract text: %w", err))
 	}
 
-	cyrillicCount := 0
-	runes := []rune(text)
-	for _, r := range text {
-		if unicode.Is(unicode.Cyrillic, r) {
-			cyrillicCount++
-		}
-	}
-
-	chunkSize := 800
-	overlap := 100
-	if len(runes) > 0 && float64(cyrillicCount)/float64(len(runes)) > 0.15 {
-		chunkSize = 400
-		overlap = 50
-	}
-
-	chunks := w.chunkText(text, chunkSize, overlap)
+	chunks := ingest.Cut(text)
 	if len(chunks) == 0 {
 		// Text that is all noise (a table of contents of dots) filters down to
 		// nothing; a "completed" file with no chunks cannot be searched.
@@ -246,7 +228,7 @@ func (w *IngestFileWorker) work(ctx context.Context, job *river.Job[IngestFileAr
 
 		var enrichedBatch []string
 		for k, chunk := range batchChunks {
-			enrichedBatch = append(enrichedBatch, ingest.EmbeddingText(ingest.ChunkTypeRaw, file.FileName, i+k, chunk))
+			enrichedBatch = append(enrichedBatch, ingest.EmbeddingText(ingest.ChunkTypeRaw, file.FileName, i+k, chunk.Text))
 		}
 
 		vectors, embedErr := w.embedder.EmbedTexts(ctx, enrichedBatch, false)
@@ -273,9 +255,9 @@ func (w *IngestFileWorker) work(ctx context.Context, job *river.Job[IngestFileAr
 			fileIDs = append(fileIDs, file.ID)
 			userIDs = append(userIDs, file.UserID)
 			chunkIndices = append(chunkIndices, int32(i+j))
-			texts = append(texts, chunk)
+			texts = append(texts, chunk.Text)
 			chunkTypes = append(chunkTypes, ingest.ChunkTypeRaw)
-			metadatas = append(metadatas, "{}")
+			metadatas = append(metadatas, chunk.Metadata())
 
 			if len(vectors[j]) != config.VectorDimension {
 				return w.fail(ctx, job, file, fmt.Errorf("invalid vector dimension at chunk %d: %d", i+j, len(vectors[j])))
@@ -387,53 +369,4 @@ func originalExists(path string) bool {
 	}
 	_, err := os.Stat(path)
 	return err == nil || !errors.Is(err, os.ErrNotExist)
-}
-
-func (w *IngestFileWorker) chunkText(text string, chunkSize, overlap int) []string {
-	runes := []rune(text)
-	var chunks []string
-
-	if len(runes) == 0 {
-		return chunks
-	}
-
-	if chunkSize <= overlap {
-		chunkSize = overlap + 1 // Prevent infinite loop
-	}
-
-	// Pre-process runes to strip pure noise
-	for i := 0; i < len(runes); i += (chunkSize - overlap) {
-		end := i + chunkSize
-		if end > len(runes) {
-			end = len(runes)
-		}
-
-		chunkStr := string(runes[i:end])
-
-		// Soft filter: if chunk is predominantly dots/noise and lacks alpha chars, it's likely a ToC or filler.
-		dotCount := strings.Count(chunkStr, ".")
-		alphaCount := 0
-		for _, c := range chunkStr {
-			if unicode.IsLetter(c) {
-				alphaCount++
-			}
-		}
-
-		// If more than half the chunk is dots and there are very few letters, we drop it (noise)
-		isNoise := false
-		if utf8.RuneCountInString(chunkStr) > 0 {
-			if float64(dotCount)/float64(utf8.RuneCountInString(chunkStr)) > 0.5 && alphaCount < 10 {
-				isNoise = true
-			}
-		}
-
-		if !isNoise {
-			chunks = append(chunks, chunkStr)
-		}
-
-		if end == len(runes) {
-			break
-		}
-	}
-	return chunks
 }

@@ -71,7 +71,7 @@ func (e *searchEnv) hybrid(t *testing.T, tsQuery string, queryVec pgvector.Vecto
 	var rows []db.SearchHybridChunksRow
 	require.NoError(t, e.d.WithSearchSettings(e.ctx, func(q *db.Queries) (err error) {
 		rows, err = q.SearchHybridChunks(e.ctx, db.SearchHybridChunksParams{
-			UserID: e.user.ID, MatchCount: matchCount, Embedding: queryVec,
+			UserID: e.user.ID, MatchCount: matchCount, PerFile: 2, Embedding: queryVec,
 			VectorLimit: db.SearchVectorCandidates, MaxDistance: 0.45, TsQuery: tsQuery,
 		})
 		return err

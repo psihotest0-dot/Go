@@ -213,7 +213,7 @@ func (q *Queries) GetChunkNeighbours(ctx context.Context, arg GetChunkNeighbours
 }
 
 const getChunksAfter = `-- name: GetChunksAfter :many
-SELECT c.id, c.chunk_index, c.text
+SELECT c.id, c.chunk_index, c.text, c.metadata
 FROM document_chunks c
 JOIN ingested_files f ON f.id = c.file_id
 WHERE c.file_id = $1 AND c.user_id = $2 AND c.chunk_type = 'raw_text'
@@ -230,9 +230,10 @@ type GetChunksAfterParams struct {
 }
 
 type GetChunksAfterRow struct {
-	ID         uuid.UUID `json:"id"`
-	ChunkIndex int32     `json:"chunk_index"`
-	Text       string    `json:"text"`
+	ID         uuid.UUID       `json:"id"`
+	ChunkIndex int32           `json:"chunk_index"`
+	Text       string          `json:"text"`
+	Metadata   json.RawMessage `json:"metadata"`
 }
 
 // GetChunksAfter are the passages of a file that come right after a place in it, in their order
@@ -253,7 +254,12 @@ func (q *Queries) GetChunksAfter(ctx context.Context, arg GetChunksAfterParams) 
 	items := []GetChunksAfterRow{}
 	for rows.Next() {
 		var i GetChunksAfterRow
-		if err := rows.Scan(&i.ID, &i.ChunkIndex, &i.Text); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ChunkIndex,
+			&i.Text,
+			&i.Metadata,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -807,6 +813,7 @@ text_search AS (
 SELECT c.id,
        c.text AS content,
        f.file_name,
+       c.metadata,
        CAST(GREATEST(COALESCE(1.0 - v.distance, 0.0), COALESCE(t.sim_score, 0.0)) AS FLOAT8) AS score
 FROM vector_search v
 FULL OUTER JOIN text_search t ON v.id = t.id
@@ -828,10 +835,11 @@ type SearchFileChunksParams struct {
 }
 
 type SearchFileChunksRow struct {
-	ID       uuid.UUID `json:"id"`
-	Content  string    `json:"content"`
-	FileName string    `json:"file_name"`
-	Score    float64   `json:"score"`
+	ID       uuid.UUID       `json:"id"`
+	Content  string          `json:"content"`
+	FileName string          `json:"file_name"`
+	Metadata json.RawMessage `json:"metadata"`
+	Score    float64         `json:"score"`
 }
 
 // The search inside ONE file, for a question that names the file ("what does CLBSV2.pdf say").
@@ -862,6 +870,7 @@ func (q *Queries) SearchFileChunks(ctx context.Context, arg SearchFileChunksPara
 			&i.ID,
 			&i.Content,
 			&i.FileName,
+			&i.Metadata,
 			&i.Score,
 		); err != nil {
 			return nil, err
@@ -896,7 +905,7 @@ WITH nearest AS (
     LIMIT $4)
 ),
 per_file AS (
-    SELECT GREATEST(2, CEIL($2::float8 / GREATEST(COUNT(*), 1)))::int AS max_per_file
+    SELECT GREATEST($5::int, CEIL($2::float8 / GREATEST(COUNT(*), 1)))::int AS max_per_file
     FROM ingested_files
     WHERE user_id = $1 AND status = 'completed' AND deleted_at IS NULL
 ),
@@ -911,9 +920,9 @@ chunk_vector_search AS (
           AND f.status = 'completed'
           AND f.deleted_at IS NULL
           AND v.chunk_type = 'raw_text'
-          AND v.distance < $5::float8
-              + (CASE WHEN v.cyrillic <> $6::boolean
-                      THEN $7::float8 ELSE 0.0 END)
+          AND v.distance < $6::float8
+              + (CASE WHEN v.cyrillic <> $7::boolean
+                      THEN $8::float8 ELSE 0.0 END)
     ) sub
     WHERE file_rank <= (SELECT max_per_file FROM per_file)
     ORDER BY rank
@@ -921,14 +930,14 @@ chunk_vector_search AS (
 ),
 text_matches AS (
     SELECT c.id, c.file_id,
-           ts_rank_cd(to_tsvector('simple', c.text), to_tsquery('simple', NULLIF($8::text, '')), 32) AS ts_score
+           ts_rank_cd(to_tsvector('simple', c.text), to_tsquery('simple', NULLIF($9::text, '')), 32) AS ts_score
     FROM document_chunks c
     JOIN ingested_files f ON c.file_id = f.id
     WHERE c.user_id = $1
       AND f.status = 'completed'
       AND f.deleted_at IS NULL
       AND c.chunk_type = 'raw_text'
-      AND to_tsvector('simple', c.text) @@ to_tsquery('simple', NULLIF($8::text, ''))
+      AND to_tsvector('simple', c.text) @@ to_tsquery('simple', NULLIF($9::text, ''))
 ),
 chunk_text_search AS (
     SELECT id, sim_score, rank FROM (
@@ -945,6 +954,7 @@ SELECT
     c.id,
     c.text as content,
     f.file_name,
+    c.metadata,
     CAST(
         GREATEST(
             COALESCE(1.0 - cvs.distance, 0.0),
@@ -969,6 +979,7 @@ type SearchHybridChunksParams struct {
 	MatchCount          int32           `json:"match_count"`
 	Embedding           pgvector.Vector `json:"embedding"`
 	VectorLimit         int32           `json:"vector_limit"`
+	PerFile             int32           `json:"per_file"`
 	MaxDistance         float64         `json:"max_distance"`
 	QueryCyrillic       bool            `json:"query_cyrillic"`
 	CrossLanguageMargin float64         `json:"cross_language_margin"`
@@ -976,12 +987,13 @@ type SearchHybridChunksParams struct {
 }
 
 type SearchHybridChunksRow struct {
-	ID          uuid.UUID `json:"id"`
-	Content     string    `json:"content"`
-	FileName    string    `json:"file_name"`
-	Score       float64   `json:"score"`
-	VectorMatch bool      `json:"vector_match"`
-	Distance    float64   `json:"distance"`
+	ID          uuid.UUID       `json:"id"`
+	Content     string          `json:"content"`
+	FileName    string          `json:"file_name"`
+	Metadata    json.RawMessage `json:"metadata"`
+	Score       float64         `json:"score"`
+	VectorMatch bool            `json:"vector_match"`
+	Distance    float64         `json:"distance"`
 }
 
 // A question in one language is farther from the passages of a book in another
@@ -1002,8 +1014,9 @@ type SearchHybridChunksRow struct {
 // the question's own. Measured on 98 questions (2026-11-14): the right book in
 // the first 8 results 77 -> 84, 16 -> 22 ms.
 // At most this many chunks per file, so one long book cannot fill the whole
-// result: 2 when the library has many files, more when it has few (a library of
-// one book would otherwise return two chunks in total).
+// result: per_file (2 for an answer, more for the pool of a reranker) when the
+// library has many files, more when it has few (a library of one book would
+// otherwise return two chunks in total).
 // A chunk that holds all the significant words of the question is a strong text
 // match whatever its density, so the text score starts at 0.5 and the proximity
 // of the words (ts_rank_cd, normalised to 0..1) adds up to 0.5.
@@ -1013,6 +1026,7 @@ func (q *Queries) SearchHybridChunks(ctx context.Context, arg SearchHybridChunks
 		arg.MatchCount,
 		arg.Embedding,
 		arg.VectorLimit,
+		arg.PerFile,
 		arg.MaxDistance,
 		arg.QueryCyrillic,
 		arg.CrossLanguageMargin,
@@ -1029,6 +1043,7 @@ func (q *Queries) SearchHybridChunks(ctx context.Context, arg SearchHybridChunks
 			&i.ID,
 			&i.Content,
 			&i.FileName,
+			&i.Metadata,
 			&i.Score,
 			&i.VectorMatch,
 			&i.Distance,
@@ -1047,7 +1062,7 @@ func (q *Queries) SearchHybridChunks(ctx context.Context, arg SearchHybridChunks
 }
 
 const searchTextChunks = `-- name: SearchTextChunks :many
-SELECT c.id, c.text as content, f.file_name,
+SELECT c.id, c.text as content, f.file_name, c.metadata,
        CAST(0.5 + 0.5 * ts_rank_cd(to_tsvector('simple', c.text), to_tsquery('simple', NULLIF($1::text, '')), 32) AS FLOAT8) as score
 FROM document_chunks c
 JOIN ingested_files f ON c.file_id = f.id
@@ -1067,10 +1082,11 @@ type SearchTextChunksParams struct {
 }
 
 type SearchTextChunksRow struct {
-	ID       uuid.UUID `json:"id"`
-	Content  string    `json:"content"`
-	FileName string    `json:"file_name"`
-	Score    float64   `json:"score"`
+	ID       uuid.UUID       `json:"id"`
+	Content  string          `json:"content"`
+	FileName string          `json:"file_name"`
+	Metadata json.RawMessage `json:"metadata"`
+	Score    float64         `json:"score"`
 }
 
 func (q *Queries) SearchTextChunks(ctx context.Context, arg SearchTextChunksParams) ([]SearchTextChunksRow, error) {
@@ -1086,6 +1102,7 @@ func (q *Queries) SearchTextChunks(ctx context.Context, arg SearchTextChunksPara
 			&i.ID,
 			&i.Content,
 			&i.FileName,
+			&i.Metadata,
 			&i.Score,
 		); err != nil {
 			return nil, err

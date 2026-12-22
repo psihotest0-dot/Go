@@ -131,7 +131,7 @@ func TestSearchesSeeTheirOwnChunkTypeBehindManyOfTheOther(t *testing.T) {
 			})
 			require.NoError(t, err)
 			raw, err := q.SearchHybridChunks(ctx, SearchHybridChunksParams{
-				UserID: user.ID, Embedding: query, VectorLimit: SearchVectorCandidates, MaxDistance: 0.4, MatchCount: 1000,
+				UserID: user.ID, Embedding: query, VectorLimit: SearchVectorCandidates, MaxDistance: 0.4, MatchCount: 1000, PerFile: 2,
 			})
 			require.NoError(t, err)
 			got = counts{concepts: len(concepts), raw: len(raw)}
@@ -182,7 +182,7 @@ func TestSearchesSeeTheirOwnChunkTypeBehindManyOfTheOther(t *testing.T) {
 		}
 		conceptPlan := plan(searchConceptChunks, user.ID, 0.4, 10, query, 200)
 		assert.Contains(t, conceptPlan, "idx_document_chunks_concept_embedding", conceptPlan)
-		hybridPlan := plan(searchHybridChunks, user.ID, 10, query, 200, 0.4, true, 0.03, "")
+		hybridPlan := plan(searchHybridChunks, user.ID, 10, query, 200, 2, 0.4, true, 0.03, "")
 		assert.Contains(t, hybridPlan, "idx_document_chunks_raw_cyrillic_embedding", hybridPlan)
 		assert.Contains(t, hybridPlan, "idx_document_chunks_raw_other_embedding", hybridPlan)
 		return nil
@@ -236,7 +236,7 @@ func TestHybridSearchTakesCandidatesFromEachScript(t *testing.T) {
 		}
 		rows, err := d.Queries.WithTx(tx).SearchHybridChunks(ctx, SearchHybridChunksParams{
 			UserID: user.ID, Embedding: query, VectorLimit: SearchVectorCandidates, MaxDistance: 0.2,
-			QueryCyrillic: true, CrossLanguageMargin: 0.03, MatchCount: 8,
+			QueryCyrillic: true, CrossLanguageMargin: 0.03, MatchCount: 8, PerFile: 2,
 		})
 		require.NoError(t, err)
 		for _, r := range rows {

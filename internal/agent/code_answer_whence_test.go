@@ -14,6 +14,7 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/llm"
 )
 
@@ -25,7 +26,7 @@ func TestWhenceNamesTheBooksOfTheLastAnswer(t *testing.T) {
 	o := orchestratorWith(t, e, model)
 	ctx := context.Background()
 
-	skin := e.seedBook(t, "Kozhata_-_8877-b.pdf", "medicine", "Акнето се дължи на…")
+	skin := e.seedBook(t, "Kozhata_-_8877-b.pdf", "medicine", "Акнето се дължи на…", "Себумът…", "Порите…", "Храната…", "Лечението…")
 	e.card(t, skin, "Кожата и грижата за нея", "Кожата и грижата за нея", "Ana Peeva", "Ана Пеева", "bulgarian")
 	hormones := e.seedBook(t, "Хормоните.pdf", "medicine", "Хормоните влияят…")
 	e.seedConcept(t, hormones, "Обобщение за хормоните", "хормони")
@@ -42,9 +43,19 @@ func TestWhenceNamesTheBooksOfTheLastAnswer(t *testing.T) {
 		Embedding: pgvector.NewVector(vec[0]), EmbeddingModel: config.DefaultEmbedModel,
 	})
 	require.NoError(t, err)
-	sources, err := json.Marshal([]api.DBChunkInfo{
-		{ChunkID: mem.ID}, {ChunkID: chunkOf(hormones, "concept_summary")}, {ChunkID: chunkOf(skin, "raw_text")},
-	})
+	from := []api.DBChunkInfo{{ChunkID: mem.ID}, {ChunkID: chunkOf(hormones, "concept_summary")}}
+	passages, err := e.db.Queries.GetDocumentChunksByFile(ctx, db.GetDocumentChunksByFileParams{FileID: skin, UserID: e.userID})
+	require.NoError(t, err)
+	require.Len(t, passages, 5)
+	for i, p := range passages { // the first two are on the same pages
+		page := 41 + max(i-1, 0)
+		kind := map[int]string{0: ingest.KindFront}[i]
+		_, err = e.db.SqlDB.ExecContext(ctx, `UPDATE document_chunks SET metadata = $1 WHERE id = $2`,
+			ingest.Place{Chapter: "Глава 3. Акне", Page: page, PageTo: page + 1, Kind: kind}.Metadata(), p.ID)
+		require.NoError(t, err)
+		from = append(from, api.DBChunkInfo{ChunkID: p.ID})
+	}
+	sources, err := json.Marshal(from)
 	require.NoError(t, err)
 
 	now := time.Now()
@@ -61,7 +72,8 @@ func TestWhenceNamesTheBooksOfTheLastAnswer(t *testing.T) {
 	require.NoError(t, err)
 	text := prep.turn.statusAnswerText()
 	assert.Contains(t, text, "Търсих в книгите ти „акне“ (1 откъса).")
-	assert.Contains(t, text, "Откъсите бяха от: Кожата и грижата за нея — Ана Пеева.", "by its card, not by the name of the file")
+	assert.Contains(t, text, "Откъсите бяха от: Кожата и грижата за нея — Ана Пеева (Глава 3. Акне, стр. 41–42, 42–43, 43–44).",
+		"by its card, not by the name of the file, and with the first three places")
 	assert.Contains(t, text, "обобщения от: Хормоните")
 	assert.Contains(t, text, "спомени за теб (1)")
 	assert.Empty(t, model.Requests, "the model was not asked")

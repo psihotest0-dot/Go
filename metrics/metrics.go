@@ -485,6 +485,13 @@ var (
 		Help: "Rerankings of the passages of the books next to a message by result (reranked, error).",
 	}, []string{"event"})
 
+	// LibraryRerank counts the rerankings of the passages of search_documents (P181) by the result:
+	// reranked, error (failed or slow: the order of the search was kept).
+	LibraryRerank = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "library_rerank_total",
+		Help: "Rerankings of the passages a question to the library is answered from by result (reranked, error).",
+	}, []string{"event"})
+
 	// ThinkAhead counts the plans the local model was asked about (P157) by its answer: yes (the note
 	// "picture him a little later" went next to the message), no, error.
 	ThinkAhead = promauto.NewCounterVec(prometheus.CounterOpts{

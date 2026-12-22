@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,6 +180,19 @@ func TestEachRequestForMoreGoesOnUntilTheEndOfTheBook(t *testing.T) {
 	assert.Empty(t, third)
 	assert.Equal(t, endOfDocumentNote("Марк Аврелий - Към себе си.pdf"), out["note"])
 	assert.Empty(t, turn.foundSources())
+}
+
+// A table with its columns apart is one passage of up to 2300 characters (ingest.Passages): it is given whole.
+func TestMoreOfABookGivesAWholeTable(t *testing.T) {
+	e := newToolEnv(t)
+	book := e.book(t, "Отчети.pdf", 10)
+	table := strings.Repeat("Паричен поток 700 ", 125) + "Общо"
+	_, err := e.db.SqlDB.ExecContext(context.Background(), `UPDATE document_chunks SET text = $1 WHERE id = $2`, table, book[4])
+	require.NoError(t, err)
+
+	_, _, out := e.askNext(t, "още", codeanswers.EarlierAnswer{ChunkIDs: []uuid.UUID{book[3]}})
+
+	assert.Equal(t, table, out["results"].([]map[string]interface{})[0]["content"])
 }
 
 // A search inside the book gives single passages of other countries and several of the one asked

@@ -224,10 +224,11 @@ WITH nearest AS (
     LIMIT sqlc.arg('vector_limit'))
 ),
 -- At most this many chunks per file, so one long book cannot fill the whole
--- result: 2 when the library has many files, more when it has few (a library of
--- one book would otherwise return two chunks in total).
+-- result: per_file (2 for an answer, more for the pool of a reranker) when the
+-- library has many files, more when it has few (a library of one book would
+-- otherwise return two chunks in total).
 per_file AS (
-    SELECT GREATEST(2, CEIL(sqlc.arg('match_count')::float8 / GREATEST(COUNT(*), 1)))::int AS max_per_file
+    SELECT GREATEST(sqlc.arg('per_file')::int, CEIL(sqlc.arg('match_count')::float8 / GREATEST(COUNT(*), 1)))::int AS max_per_file
     FROM ingested_files
     WHERE user_id = sqlc.arg('user_id') AND status = 'completed' AND deleted_at IS NULL
 ),
@@ -279,6 +280,7 @@ SELECT
     c.id,
     c.text as content,
     f.file_name,
+    c.metadata,
     CAST(
         GREATEST(
             COALESCE(1.0 - cvs.distance, 0.0),
@@ -298,7 +300,7 @@ ORDER BY (COALESCE(1.0 / (60 + cvs.rank), 0.0) + COALESCE(1.0 / (60 + cts.rank),
 LIMIT sqlc.arg('match_count');
 
 -- name: SearchTextChunks :many
-SELECT c.id, c.text as content, f.file_name,
+SELECT c.id, c.text as content, f.file_name, c.metadata,
        CAST(0.5 + 0.5 * ts_rank_cd(to_tsvector('simple', c.text), to_tsquery('simple', NULLIF(sqlc.arg('ts_query')::text, '')), 32) AS FLOAT8) as score
 FROM document_chunks c
 JOIN ingested_files f ON c.file_id = f.id
@@ -350,6 +352,7 @@ text_search AS (
 SELECT c.id,
        c.text AS content,
        f.file_name,
+       c.metadata,
        CAST(GREATEST(COALESCE(1.0 - v.distance, 0.0), COALESCE(t.sim_score, 0.0)) AS FLOAT8) AS score
 FROM vector_search v
 FULL OUTER JOIN text_search t ON v.id = t.id
@@ -376,7 +379,7 @@ WHERE c.id = $1 AND c.user_id = $2;
 -- not deleted. There is no index on (file_id, chunk_index): the index on file_id and a sort of the
 -- rows of the file took 4.7 ms on the largest book (7917 chunks, 2026-12-10).
 -- name: GetChunksAfter :many
-SELECT c.id, c.chunk_index, c.text
+SELECT c.id, c.chunk_index, c.text, c.metadata
 FROM document_chunks c
 JOIN ingested_files f ON f.id = c.file_id
 WHERE c.file_id = sqlc.arg('file_id') AND c.user_id = sqlc.arg('user_id') AND c.chunk_type = 'raw_text'

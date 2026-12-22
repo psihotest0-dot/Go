@@ -12,6 +12,7 @@ import (
 
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/retrieval"
 )
@@ -96,6 +97,9 @@ func TestPickDossierKeepsTwoPassagesOfABookAndEightInAll(t *testing.T) {
 	assert.Equal(t, "go.pdf", picked[1].FileName)
 	assert.Equal(t, "a", picked[2].FileName, "the third passage of a book gives its place to the next book")
 	assert.Empty(t, pickDossier(nil))
+
+	merged[0].Place.Kind = ingest.KindContents
+	assert.InDelta(t, merged[1].Score, pickDossier(merged)[0].Score, 0, "a table of contents explains nothing")
 }
 
 func TestAnExplanationGetsItsSubjectAndNoPlan(t *testing.T) {

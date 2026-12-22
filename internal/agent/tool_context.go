@@ -149,6 +149,8 @@ type turnState struct {
 	// for the check whether any is on the subject (books_miss.go).
 	bookWatch, bookSearched bool
 	bookPassages            []bookPassage
+	// bookSure: the reranker was sure that a passage of that search answers the question (booksMissSure).
+	bookSure bool
 	// bookEarlier counts the passages of that search that the earlier answer already used (P144).
 	bookEarlier int
 	// since is the time from which a change of a file counts as work done for a question about

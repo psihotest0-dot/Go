@@ -48,6 +48,9 @@ type DefaultToolRegistry struct {
 	files *userfiles.Store
 	// placeRank finds the place of a question in a long file; nil means the words do (file_find.go).
 	placeRank places.Ranker
+	// libraryRerank chooses the passages of search_documents; nil means the order of the search does
+	// (library_rerank.go).
+	libraryRerank passageReranker
 	// fetcher and adder are what add_to_library works with; nil means the tool is off.
 	fetcher documentFetcher
 	adder   libraryAdder
@@ -589,6 +592,9 @@ const (
 	// in English; maxQueryENRunes bounds it, as it comes from the model.
 	queryENArg      = "query_en"
 	maxQueryENRunes = 300
+	// maxPassageRunes is the most of one passage of a book the model reads. A passage is up to 1000
+	// characters, a table with its columns apart up to about 2300 (ingest.Passages).
+	maxPassageRunes = 2400
 )
 
 // mergePassages joins the results of two searches of one question, best score first.
@@ -740,15 +746,17 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 
 	limit := searchLimitArg(args, maxDocumentSearchResults)
 
-	// search gives the passages of each file searched, or of the library: one list.
+	// search gives the passages of each file searched, or of the library: one list. With a reranker
+	// it is a wide pool, from which bestPassages chooses.
+	size, perBook := r.poolSize(limit)
 	search := func(q string) ([][]retrieval.SearchResult, error) {
 		if !scoped {
-			list, err := r.retrieval.SearchRawChunks(ctx, userID, q, limit)
+			list, err := r.retrieval.SearchRawPool(ctx, userID, q, size, perBook)
 			return [][]retrieval.SearchResult{list}, err
 		}
 		lists := make([][]retrieval.SearchResult, 0, len(scope))
 		for _, file := range scope {
-			list, err := r.retrieval.SearchFileChunks(ctx, userID, file.ID, q, limit)
+			list, err := r.retrieval.SearchFileChunks(ctx, userID, file.ID, q, size)
 			if err != nil {
 				return nil, err
 			}
@@ -770,9 +778,12 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 			slog.WarnContext(ctx, "the English search of search_documents failed, using the first one", "error", err)
 		} else {
 			for i := range lists {
-				lists[i] = mergePassages(limit, lists[i], second[i])
+				lists[i] = mergePassages(r.mergeLimit(limit), lists[i], second[i])
 			}
 		}
+	}
+	for i := range lists {
+		lists[i] = r.bestPassages(ctx, query, lists[i], bookNamed, limit, scoped)
 	}
 	// Several files named: the best passage of each in turn (P111).
 	results := inTurns(limit, lists...)
@@ -790,13 +801,12 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 
 	var formattedResults []map[string]interface{}
 	for _, res := range results {
-		content := textutil.Cut(res.Content, 1500, "...")
-		formattedResults = append(formattedResults, map[string]interface{}{
+		formattedResults = append(formattedResults, withPlace(map[string]interface{}{
 			"id":        res.ID,
-			"content":   content,
+			"content":   textutil.Cut(res.Content, maxPassageRunes, "..."),
 			"score":     res.Score,
 			"file_name": bookNamed.ForModel(res.FileName),
-		})
+		}, res.Place))
 	}
 
 	// The passages of the earlier answer: for the model to know what "it" is and not to tell
@@ -804,7 +814,7 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	for _, p := range earlier {
 		formattedResults = append(formattedResults, map[string]interface{}{
 			"id":                  p.ID,
-			"content":             textutil.Cut(p.Content, 1500, "..."),
+			"content":             textutil.Cut(p.Content, maxPassageRunes, "..."),
 			"file_name":           bookNamed.ForModel(p.FileName),
 			"from_earlier_answer": true,
 		})
@@ -816,6 +826,7 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	if len(earlier) > 0 {
 		out["note"] = earlierPassagesNote
 	}
+	tellPlaces(out, formattedResults)
 	switch {
 	case len(scope) == 1:
 		// The model should know that these are the passages of that file only, not the

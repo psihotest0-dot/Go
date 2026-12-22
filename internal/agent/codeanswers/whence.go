@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 )
 
 // "Откъде знаеш?" after an answer (P122). The model answered it from its own words: on 2026-11-15
@@ -22,6 +24,10 @@ import (
 // and the ones the passages were from, the internet, the files, the memories - or that nothing was
 // searched and the answer is the model's own knowledge. The rule of the prompt on the same question
 // stays (P48): only a measurement could show it may go.
+//
+// "От коя книга е?" is not of these questions: the model reads the chapter and the page with every
+// passage and names the one it told from (P181: right in all but one or two of 24 answers); the code knows
+// only all the passages of the search.
 
 // whenceAskMaxRunes: a longer message carries more than the question (the longest of the real
 // ones has 52).
@@ -50,8 +56,11 @@ var (
 	whenceFileLine   = regexp.MustCompile(`^(?:read_file|read_attachment) "(.*)": read$`)
 )
 
-// whenceMaxBooks bounds the books an answer names.
-const whenceMaxBooks = 5
+// whenceMaxBooks bounds the books an answer names, whenceMaxPlaces the places of one of them.
+const (
+	whenceMaxBooks  = 5
+	whenceMaxPlaces = 3
+)
 
 // whenceGeneralText opens the answer to a question about her knowledge as a whole.
 const whenceGeneralText = "Отговарям от три места: книгите в библиотеката ти (търся в тях), интернет (когато търся там) и " +
@@ -167,7 +176,8 @@ func (a *Answers) whenceOf(ctx context.Context, userID uuid.UUID, last *db.Messa
 
 // whenceSources are the books of the passages an answer rested on, the books of the summaries the
 // server put into its prompt, and how many memories it had, from the stored sources. A source that
-// is no passage of a book that is still there and no memory is not counted.
+// is no passage of a book that is still there and no memory is not counted. A book of passages is
+// told with the chapters and the pages they are on, when it has them (P181).
 func (a *Answers) whenceSources(ctx context.Context, userID uuid.UUID, last *db.Message) (passageBooks, summaryBooks []string, memories int) {
 	ids := ChunkIDsOf(*last)
 	if len(ids) == 0 || a.DB == nil {
@@ -184,6 +194,7 @@ func (a *Answers) whenceSources(ctx context.Context, userID uuid.UUID, last *db.
 	}
 	names := a.bookNames(ctx, userID)
 	seenPassage, seenSummary := map[string]bool{}, map[string]bool{}
+	places := map[string][]ingest.Place{}
 	var rest []uuid.UUID
 	for _, id := range ids { // in the order the answer ranked them
 		c, ok := byID[id]
@@ -197,7 +208,14 @@ func (a *Answers) whenceSources(ctx context.Context, userID uuid.UUID, last *db.
 				seenSummary[name] = true
 				summaryBooks = append(summaryBooks, name)
 			}
-		} else if !seenPassage[name] && len(passageBooks) < whenceMaxBooks {
+			continue
+		}
+		where := ingest.PlaceOf(c.Metadata)
+		where.Kind = "" // only where it is written is told
+		if where != (ingest.Place{}) && len(places[name]) < whenceMaxPlaces && !slices.Contains(places[name], where) {
+			places[name] = append(places[name], where)
+		}
+		if !seenPassage[name] && len(passageBooks) < whenceMaxBooks {
 			seenPassage[name] = true
 			passageBooks = append(passageBooks, name)
 		}
@@ -210,6 +228,11 @@ func (a *Answers) whenceSources(ctx context.Context, userID uuid.UUID, last *db.
 		}
 	}
 	summaryBooks = kept
+	for i, name := range passageBooks {
+		if len(places[name]) > 0 {
+			passageBooks[i] = name + " (" + placesText(places[name]) + ")"
+		}
+	}
 	if len(rest) > 0 {
 		mems, err := a.DB.Queries.GetMemoryVectors(ctx, db.GetMemoryVectorsParams{UserID: userID, Ids: rest})
 		if err != nil {
@@ -218,4 +241,29 @@ func (a *Answers) whenceSources(ctx context.Context, userID uuid.UUID, last *db.
 		memories = len(mems)
 	}
 	return passageBooks, summaryBooks, memories
+}
+
+// placesText are the places of one book: a chapter is named once, with all its pages.
+func placesText(places []ingest.Place) string {
+	var chapters []string
+	pages := map[string][]string{}
+	for _, p := range places {
+		if !slices.Contains(chapters, p.Chapter) {
+			chapters = append(chapters, p.Chapter)
+		}
+		if page := (ingest.Place{Page: p.Page, PageTo: p.PageTo}).String(); page != "" {
+			pages[p.Chapter] = append(pages[p.Chapter], strings.TrimPrefix(page, "стр. "))
+		}
+	}
+	for i, c := range chapters {
+		var parts []string
+		if c != "" {
+			parts = append(parts, c)
+		}
+		if len(pages[c]) > 0 {
+			parts = append(parts, "стр. "+strings.Join(pages[c], ", "))
+		}
+		chapters[i] = strings.Join(parts, ", ")
+	}
+	return strings.Join(chapters, "; ")
 }

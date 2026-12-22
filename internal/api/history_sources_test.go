@@ -17,6 +17,7 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 )
 
 // The history shows a stored source as a distance. Answers stored before the
@@ -42,7 +43,7 @@ func TestGetMessagesShowsStoredSourcesAsDistances(t *testing.T) {
 		arg.Texts = append(arg.Texts, fmt.Sprintf("chunk %d", i))
 		arg.Embeddings = append(arg.Embeddings, pgvector.NewVector(make([]float32, config.VectorDimension)))
 		arg.ChunkTypes = append(arg.ChunkTypes, kind)
-		arg.Metadatas = append(arg.Metadatas, "{}")
+		arg.Metadatas = append(arg.Metadatas, ingest.Place{Chapter: "Писмо XII", Page: 40 * (i / 3), PageTo: 41 * (i / 3)}.Metadata())
 	}
 	require.NoError(t, database.Queries.CreateDocumentChunksBatch(ctx, arg))
 	chunks, err := database.Queries.GetDocumentChunksByFile(ctx, db.GetDocumentChunksByFileParams{FileID: file.ID, UserID: userID})
@@ -96,4 +97,10 @@ func TestGetMessagesShowsStoredSourcesAsDistances(t *testing.T) {
 	assert.Zero(t, got["chunk 3"].Score, "a passage stored with no measure has none, instead of turning into an RRF score of 0")
 	assert.Empty(t, got["chunk 3"].ScoreType)
 	assert.Equal(t, "text", got["chunk 3"].SourceType)
+
+	// Where in the book it stands: the chapter, and the page when it is known.
+	require.NotNil(t, got["chunk 3"].PageNumber)
+	assert.Equal(t, 40, *got["chunk 3"].PageNumber)
+	assert.Equal(t, "Писмо XII", got["chunk 3"].Chapter)
+	assert.Nil(t, got["chunk 2"].PageNumber)
 }
