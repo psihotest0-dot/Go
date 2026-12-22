@@ -51,6 +51,9 @@ var (
 	lookupLibraryWords = regexp.MustCompile(`(?i)(?:библиотек|книг|(?:^|[^\p{L}])(?:library|books?)(?:[^\p{L}]|$))`)
 	lookupFolderWords  = regexp.MustCompile(`(?i)(?:папк|(?:^|[^\p{L}])folder)`)
 	lookupWebWords     = regexp.MustCompile(`(?i)(?:интернет|онлайн|(?:^|[^\p{L}])(?:уеба?|мрежата|нета|google|гугъл|internet|online|web)(?:[^\p{L}]|$))`)
+	// lookupNotesWords: "Проверих записите", "прегледах списъка" is a look in the folder only after a
+	// message about something written (InNotes): of his memories, which the prompt holds, she says the same.
+	lookupNotesWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:записите|записките|записаното|бележките|бележника|списъка|дневника|плана|notes|list|diary|journal)(?:[^\p{L}]|$)`)
 	// lookupSourceWords: "намерих няколко източника" is a look on the internet only after a
 	// message that asked to look (2026-11-24, 21:30); after "какво виждаш в ревюто" the sources
 	// are those of the person's own text.
@@ -128,6 +131,23 @@ func Lookup(answer string, askedToLook bool) Place {
 		}
 	}
 	return ""
+}
+
+// InNotes tells whether an answer says it looked, or will look now, in something written: "Проверих
+// записите, но няма нищо за колата". Meant for an answer to a message about such a thing, after which no
+// tool was called (P176).
+func InNotes(answer string) bool {
+	answer = strings.TrimSpace(answer)
+	offer := strings.HasSuffix(answer, "?")
+	if r := []rune(answer); len(r) > maxLookupClaimRunes {
+		answer = string(r[:maxLookupClaimRunes])
+	}
+	for _, sentence := range sentenceEnd.Split(answer, -1) {
+		if lookupNotesWords.MatchString(sentence) && claimsALook(sentence, offer) {
+			return true
+		}
+	}
+	return false
 }
 
 // TheTexts tells whether the opening of an answer says that what it writes comes from the

@@ -68,6 +68,8 @@ func withoutClosingNote(content string) string {
 	content = strings.Replace(content, "\n\n"+removeNothingNote, "", 1)
 	// Nor the one about a link left closed (given_calls.go).
 	content = strings.Replace(content, "\n\n"+linkLeftNote, "", 1)
+	// Nor the one about a list that is not there (append_force.go).
+	content = strings.Replace(content, "\n\n"+nothingToAddTo, "", 1)
 	content = withoutTimeGapNote(content)
 	content = withoutFutureNote(content)
 	content = withoutAgendaNote(content)

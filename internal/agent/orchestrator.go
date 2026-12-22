@@ -14,6 +14,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/codeanswers"
+	"go-monolith/internal/agent/places"
 	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
@@ -105,6 +106,8 @@ type Orchestrator struct {
 	// booksRerank chooses those passages when set (BOOKS_LIFT_RERANK_MODEL, books_lift.go, P165);
 	// nil: the order of the search.
 	booksRerank passageReranker
+	// placeRank finds the place of a question in a page that does not fit (page_view.go, P176).
+	placeRank places.Ranker
 	// thinkAhead: a plan he tells gets the note "picture him a little later" when the local model says
 	// it is one (THINK_AHEAD_ENABLED, think_ahead.go, P157).
 	thinkAhead bool

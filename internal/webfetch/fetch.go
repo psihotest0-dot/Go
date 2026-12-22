@@ -46,7 +46,9 @@ const (
 	maxNameRunes    = 80
 	headBytesForPDF = 1024
 	maxHeadBytes    = 512 << 10
-	userAgent       = "go-monolith-library/1.0 (a person's own assistant; one request per link the person wrote)"
+	// The names begin with "GoMonolithLibrary" (P176, 2026-12-22): Wikipedia answers 403 to every name that
+	// begins with "go-", whatever it says after it, and it says who reads as plainly as before.
+	userAgent       = "GoMonolithLibrary/1.0 (a person's own assistant; one request per link the person wrote)"
 )
 
 // Reason says why a link was not added, in words for a log and a table.

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/llm"
+	"go-monolith/internal/userfiles"
 )
 
 func TestAsksToAppendToFile(t *testing.T) {
@@ -36,6 +37,93 @@ func TestAsksToAppendToFile(t *testing.T) {
 	} {
 		assert.False(t, asksToAppendToFile(m), m)
 	}
+}
+
+func TestTheFileAMessageAddsToWithoutItsName(t *testing.T) {
+	known := []string{"бележки.md", "списък.txt"}
+	for m, want := range map[string]string{
+		"Сложи и яйца в списъка за пазаруване":          "списък.txt",
+		"Добави мляко в списъка":                        "списък.txt",
+		"запиши в бележките, че ключът е у Петър":       "бележки.md",
+		"добави бележките ти към списъка":               "списък.txt",
+		"Add eggs to the shopping list":                 "списък.txt",
+		"Добави мляко в списъка" + closingNoteStatement: "списък.txt",
+		"Какво има в списъка?":                          "",
+		"Сложих яйца в списъка":                         "",
+		"Сложи яйцата в тенджерата":                     "",
+		"Добави в списъка какво казва Сенека":           "",
+		"добави хляб в списък.txt":                      "", // named: asksToAppendToFile
+		"сложи яйца в плана":                            "",
+	} {
+		assert.Equal(t, want, fileToAppendTo(m, known, nil), m)
+	}
+	assert.Empty(t, fileToAppendTo("Добави мляко в списъка", known, []string{"списък 2.txt"}), "it may be the attached one")
+}
+
+// "Добавих яйцата в списъка ти", of a list that is not there (P176).
+func TestAddingToAListThatIsNotThere(t *testing.T) {
+	message := "Сложи и яйца в списъка за пазаруване"
+	talk := func(before ...string) []openai.ChatCompletionMessage {
+		var out []openai.ChatCompletionMessage
+		for _, b := range before {
+			out = append(out, chatLine(openai.ChatMessageRoleAssistant, b))
+		}
+		return append(out, chatLine(openai.ChatMessageRoleUser, message))
+	}
+	assert.True(t, addsToNothing(message, talk()))
+	assert.True(t, addsToNothing(message, talk("Добро утро!")))
+	assert.False(t, addsToNothing(message, talk("Ето списък за пазара:\n- хляб\n- сирене", "Нещо друго?")), "the list of the answer before")
+	assert.True(t, addsToNothing(message, talk("Ето ти списък", "1", "2", "3", "4", "5", "6", "7", "8")), "too far back")
+	assert.False(t, addsToNothing("Сложи яйцата в тенджерата", talk()))
+	assert.False(t, addsToNothing("Сложих яйца в списъка", talk()))
+	assert.Equal(t, message, withoutClosingNote(message+"\n\n"+nothingToAddTo))
+
+	e := newAttachmentEnv(t)
+	store, err := userfiles.Open(t.TempDir(), userfiles.Limits{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	e.reg.WithFiles(store)
+	o := orchestratorWith(t, e, answeringModel())
+	o.groups = []toolGroup{filesGroup()}
+	storeTurnMessages(t, e, "s", [2]string{"user", message})
+	prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "s", Content: message}, false)
+	require.NoError(t, err)
+	assert.Contains(t, prep.messages[len(prep.messages)-1].Content, nothingToAddTo)
+	assert.Empty(t, prep.turn.appendTo())
+	assert.Empty(t, firstToolOf(prep.turn, prep.tools, message))
+}
+
+// The whole way: the file is found, append_file is the first tool, and it writes there whatever name the
+// model gives.
+func TestAddingToTheListWritesInItsFile(t *testing.T) {
+	e := newAttachmentEnv(t)
+	store, err := userfiles.Open(t.TempDir(), userfiles.Limits{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	e.reg.WithFiles(store)
+	_, err = store.Create(e.userID, "списък.txt", "хляб")
+	require.NoError(t, err)
+	_, err = store.Create(e.userID, "бележки.md", "нищо")
+	require.NoError(t, err)
+	o := orchestratorWith(t, e, answeringModel())
+	o.groups = []toolGroup{filesGroup()}
+	message := "Сложи и яйца в списъка за пазаруване"
+	storeTurnMessages(t, e, "s", [2]string{"user", message})
+
+	prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "s", Content: message}, false)
+
+	require.NoError(t, err)
+	assert.Equal(t, "списък.txt", prep.turn.appendTo())
+	assert.Equal(t, appendFileTool, firstToolOf(prep.turn, prep.tools, message))
+	ctx := context.WithValue(context.Background(), turnKey{}, prep.turn)
+	res, err := e.reg.executeAppendFile(ctx, e.userID, map[string]interface{}{"name": "пазаруване.txt", "content": "яйца"})
+	require.NoError(t, err)
+	assert.Equal(t, "списък.txt", res.(map[string]interface{})["name"])
+	_, err = e.reg.executeAppendFile(ctx, e.userID, map[string]interface{}{"name": "бележки.md", "content": "яйца"})
+	require.NoError(t, err)
+	text, _, err := store.Text(e.userID, "бележки.md")
+	require.NoError(t, err)
+	assert.Contains(t, text, "яйца", "a file that is there is the one the model means")
 }
 
 func TestAddingToANamedFileMustCallAppendFile(t *testing.T) {

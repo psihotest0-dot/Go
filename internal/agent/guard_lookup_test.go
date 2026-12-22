@@ -158,6 +158,38 @@ func TestAClaimedLookInTheFolderIsAskedAgainWithTheFileTools(t *testing.T) {
 
 // A claim of a look on the internet where the web tools are not on offer: nothing to ask
 // again with, so a line under the answer says that nothing was searched.
+// "Погледни си бележките, какво сме записали за колата?" - "Проверих записите…", with nothing opened
+// (P176, 2 of 3). Of his memories, which the prompt holds, she may say it.
+func TestAClaimedLookInTheNotesIsAskedAgainWithTheFileTools(t *testing.T) {
+	for message, again := range map[string]bool{
+		"Погледни си бележките, какво сме записали за колата?": true,
+		"Помниш ли какво ти казах за колата?":                  false,
+	} {
+		registry := &fakeToolRegistry{result: "ok"}
+		model := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+			{textChunk("Проверих записите, но няма нищо за колата.")},
+			{toolCallChunk(0, "c1", listFilesTool, `{}`)},
+			{textChunk("Нямам файл с бележки.")},
+		}}
+		o := newGenerateOrchestrator(model, registry)
+		o.WithFileTools()
+		ctx, _ := withTurn(context.Background(), "s", false)
+
+		answer, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, o.turnTools(), nil)
+
+		require.NoError(t, err)
+		if again {
+			assert.Equal(t, "Нямам файл с бележки.", answer, message)
+			assert.Equal(t, "required", model.Requests[1].ToolChoice)
+		} else {
+			assert.Len(t, model.Requests, 1, message)
+		}
+	}
+	assert.True(t, claims.InNotes("Прегледах списъка, вътре има хляб."))
+	assert.False(t, claims.InNotes("Не съм проверила бележките."))
+	assert.False(t, claims.InNotes("Бележките са хубаво нещо. Намерих си чаша чай."))
+}
+
 func TestAClaimedLookWithoutItsToolsIsCorrected(t *testing.T) {
 	c := realLookupClaims[4]
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk(c.answer)}}}

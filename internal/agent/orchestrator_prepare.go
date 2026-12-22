@@ -248,6 +248,15 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			if turn.givenTool() == "" {
 				turn.setGiven(o.attachmentPlaceCalls(ctx, userID, req.SessionID, req.Content, hidden, attached))
 			}
+			turn.setAboutAttached(aboutAttachedOnly(req.Content, chatCtx.History, attached))
+			// "Сложи и яйца в списъка за пазаруване": the file is not named (append_force.go).
+			if turn.givenTool() == "" && len(attached) == 0 && hasTool(tools, filesStubTool) {
+				turn.setAppendTo(fileToAppendTo(req.Content, fileNamesOf(o.folderFiles(ctx, userID)), attached))
+				if turn.appendTo() == "" && addsToNothing(req.Content, chatCtx.History) {
+					chatCtx.History = withNoteOnLastUser(chatCtx.History, nothingToAddTo)
+					turn.setRouted("")
+				}
+			}
 			if turn.givenTool() == "" {
 				turn.setLinkCommand(linkCommand(tools, strings.TrimSpace(withoutClosingNote(req.Content)), chatCtx.History))
 			}
@@ -262,7 +271,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			turn.setRouted("")
 		}
 		// The road is chosen already: nothing more is asked about the message.
-		chosen := turn.givenTool() != "" || turn.linkTool() != "" || turn.wantsToneNote()
+		chosen := turn.givenTool() != "" || turn.linkTool() != "" || turn.wantsToneNote() || turn.appendTo() != ""
 		agenda := ""
 		if len(plan.files) == 0 && statusPlan == nil && !chosen {
 			if o.reminders != nil {

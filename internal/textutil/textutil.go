@@ -62,3 +62,25 @@ func withoutLanguageTag(s string) string {
 	}
 	return s
 }
+
+// Pieces breaks a line into parts of at most maxBytes, at the last space of each, or at a character
+// when there is no space in its second half. Nothing is lost but the spaces at the breaks.
+func Pieces(line string, maxBytes int) []string {
+	maxBytes = max(maxBytes, utf8.UTFMax)
+	var out []string
+	for len(line) > maxBytes {
+		cut := maxBytes
+		for !utf8.RuneStart(line[cut]) {
+			cut--
+		}
+		if i := strings.LastIndexByte(line[:cut], ' '); i > cut/2 {
+			cut = i
+		}
+		out = append(out, line[:cut])
+		line = strings.TrimLeft(line[cut:], " ")
+	}
+	if line != "" {
+		out = append(out, line)
+	}
+	return out
+}

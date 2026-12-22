@@ -116,14 +116,63 @@ func TestFilesToRead(t *testing.T) {
 		"виж рецепти.md":                                      nil, // not in the folder and not plainly a reading
 		"Кажи ми нещо за Рим":                                 nil,
 		"за всеки файл в папката ми направи резюме в план.md": nil,
+		// The file is not named (asks.FolderFile).
+		"Какво има в списъка за пазар?":      {"Списък за пазар.txt"},
+		"погледни си бюджета, какво остава?": {"бюджет.csv"},
+		"махни хляба от списъка":             {"Списък за пазар.txt"},
+		"махни срядата от план.md":           {"план.md"},
+		"добави хляб в списъка":              nil,
+		"виж, добави хляб в списъка":         nil,
+		"виж плана ми":                       nil, // two of them
+		"Имам списък за утре":                nil,
 	} {
 		assert.Equal(t, want, filesToRead(m, known, nil), m)
 	}
 	assert.Nil(t, filesToRead("какво пише в план.md?", known, []string{"план.md"}), "a file of the conversation has its own tool")
+	assert.Nil(t, filesToRead("Какво има в бюджета?", []string{"бюджет.csv"}, []string{"бюджет 2026.csv"}), "it may be the attached one")
 	assert.Nil(t, filesToRead("сравни a.md, b.md, c.md и d.md", []string{"a.md", "b.md", "c.md", "d.md"}, nil), "many files are a task")
 	assert.Equal(t, "какво пише в моя_план.md", cutName("какво пише в моя_план.md", "план.md"), "a part of another name")
 	assert.Equal(t, "какво пише в план.mdx", cutName("какво пише в план.mdx", "план.md"))
 	assert.Nil(t, filesToRead(strings.Repeat("дълъг текст ", 60)+"прочети план.md", known, nil))
+}
+
+func TestFilesToReadAgain(t *testing.T) {
+	known := []string{"дневник.md", "списък.txt"}
+	talk := func(lines ...string) []openai.ChatCompletionMessage {
+		var out []openai.ChatCompletionMessage
+		for _, l := range lines {
+			out = append(out, chatLine(openai.ChatMessageRoleUser, l), chatLine(openai.ChatMessageRoleAssistant, "добре"))
+		}
+		return out[:len(out)-1]
+	}
+	again := func(lines ...string) []string {
+		return filesToReadAgain(lines[len(lines)-1], talk(lines...), known, nil)
+	}
+	first := "Какво пише в дневник.md за телескопа?"
+	assert.Equal(t, []string{"дневник.md"}, again(first, "А какво пише на последния ден?"))
+	assert.Equal(t, []string{"дневник.md"}, again(first, "аха, интересно", "има ли нещо за зъболекар във файла?"))
+	assert.Equal(t, []string{"дневник.md"}, again("прочети дневника", "какво още пише вътре?"))
+	for _, m := range []string{"А ти как си?", "Последния път беше по-добре", "Добави в него и днешния ден", "изтрий файла", "сложи го там", "Интересно е там."} {
+		assert.Empty(t, again(first, m), m)
+	}
+	assert.Empty(t, again("прочети рецепти.md", "какво още пише вътре?"), "it is not there")
+	assert.Empty(t, again("Как мина денят ти?", "а какво има вътре?"))
+	assert.Empty(t, again(first, "виж "+pageOne, "А какво пише в края?"), "the page is the last one spoken of")
+	assert.Empty(t, filesToReadAgain("А какво пише в края?", talk(first, "А какво пише в края?"), known, []string{"main.go"}))
+	assert.Empty(t, again(first, "1", "2", "3", "А какво пише в края?"), "too many messages back")
+}
+
+func TestHowAFileIsRead(t *testing.T) {
+	files := []userfiles.Info{{Name: "дневник.md", Size: 45_000}, {Name: "списък.txt", Size: 60}}
+	read := func(message, name string) map[string]interface{} { return fileReading(message, name, files) }
+
+	assert.Equal(t, map[string]interface{}{"name": "дневник.md", "start_line": -40}, read("Какво пише на последния ден във файла дневник.md?", "дневник.md"))
+	found := read("Във файла дневник.md пише кога съм купил телескоп и за колко пари. Намери го.", "дневник.md")
+	assert.Equal(t, "пише кога съм купил телескоп и за колко пари. Намери го.", found["find"], "without the name")
+	assert.Equal(t, "Кога съм ходил на зъболекар ?", read("Кога съм ходил на зъболекар според дневник.md?", "дневник.md")["find"])
+	assert.Equal(t, map[string]interface{}{"name": "дневник.md"}, read("Прочети дневник.md и ми кажи най-важното", "дневник.md"), "all of it is asked for")
+	assert.Equal(t, map[string]interface{}{"name": "списък.txt"}, read("Има ли сирене в списък.txt?", "списък.txt"), "a short file is read whole")
+	assert.Equal(t, map[string]interface{}{"name": "няма.md"}, read("прочети няма.md за котката", "няма.md"))
 }
 
 // The code calls one thing: the roads chosen for the message before it are left.

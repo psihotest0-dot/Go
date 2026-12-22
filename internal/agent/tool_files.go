@@ -76,10 +76,12 @@ func fileToolDefinitions() []openai.Tool {
 	}
 	return []openai.Tool{
 		tool(listFilesTool, "List the names of the files in the user's files folder. It does not show what is in them: to tell the user what a file says, call "+readFileTool+".", object(map[string]any{})),
-		tool(readFileTool, "Read a text file from the user's files folder, a part at a time. If next_start_line is not 0, call again with it to read on.",
+		tool(readFileTool, "Read a text file from the user's files folder, a part at a time. If next_start_line is not 0, call again with it to read on. "+
+			"To look for something in a long file, pass find.",
 			object(map[string]any{
 				"name":       text("File name, e.g. notes.md."),
-				"start_line": number("The first line to read (default 1)."),
+				"find":       text("Optional. What to look for in the file, in words: gives the parts that are about it, with their line numbers."),
+				"start_line": number("The first line to read (default 1). A negative number counts from the end: -40 reads the last 40 lines."),
 				"max_lines":  number(fmt.Sprintf("How many lines to read (default %d).", userfiles.DefaultReadLines)),
 			}, "name")),
 		tool(writeFileTool, "Create a text file in the user's files folder. If the file exists, the user must confirm replacing it and its old text is lost: to ADD to a file that exists call "+appendFileTool+", never write the old text again with the new. Say that it is saved only after the tool answers \"saved\".",
@@ -96,7 +98,8 @@ func fileToolDefinitions() []openai.Tool {
 	}
 }
 
-// endOfFileLines is how many lines the end of a file is, in the advice of read_file.
+// endOfFileLines is how many lines the end of a file is, in the advice of read_file and in the readings
+// the code makes (given_calls.go).
 const endOfFileLines = 40
 
 // WithFiles lets the file tools work on the folder of the user's files.
@@ -245,15 +248,28 @@ func (r *DefaultToolRegistry) executeReadFile(ctx context.Context, userID uuid.U
 			"tell the user to ask for the file in a separate message"}
 	}
 
-	part, err := r.files.Read(userID, name, intArg(args, "start_line", 1), intArg(args, "max_lines", userfiles.DefaultReadLines))
+	// Something to look for, in a file too long to be read whole (file_find.go). A line to start from wins:
+	// the model reads on from the parts it was given, and may repeat what it looked for.
+	start := numberArg(args, "start_line")
+	if what, ok := stringArg(args, "find"); ok && (start == 0 || start == 1) {
+		found, err := r.findInFile(ctx, userID, name, what)
+		if found != nil {
+			turn.markExternal(sourceUserFiles)
+			fileOp("read", "ok")
+			return found, nil
+		}
+		if err != nil && !isNotFound(err) {
+			fileOp("read", "failed")
+			return nil, r.fileToolError(readFileTool, err)
+		}
+	}
+
+	part, err := r.files.Read(userID, name, start, intArg(args, "max_lines", userfiles.DefaultReadLines))
 	switch {
 	case err == nil:
-	case errors.Is(err, userfiles.ErrNotFound):
+	case isNotFound(err):
 		fileOp("read", "not_found")
-		return map[string]interface{}{
-			"status":  statusNotFound,
-			"message": "No file with this name. Files: " + r.fileNames(userID) + r.libraryElsewhere(ctx, userID, name),
-		}, nil
+		return r.fileNotThere(ctx, userID, name), nil
 	default:
 		fileOp("read", "failed")
 		return nil, r.fileToolError(readFileTool, err)
@@ -275,15 +291,20 @@ func (r *DefaultToolRegistry) executeReadFile(ctx context.Context, userID uuid.U
 	switch {
 	case part.Content == "":
 		result["message"] = fmt.Sprintf("The file has only %d lines.", part.TotalLines)
-	case part.NextStartLine > 0 && !part.Truncated:
+	case part.NextStartLine > 0:
 		// Day 77 of 240 was told as "the last day" of a diary, and the text of the last line of a file as
 		// missing (P176): the model took the part for the file.
 		result["message"] = fmt.Sprintf("Only lines %d-%d of %d are here; this is NOT the end of the file. To read on, call again with start_line %d; "+
-			"for the end of the file, with start_line %d. Do not tell what the file says at its end, or that something is not in it, before you have read there.",
-			part.StartLine, part.EndLine, part.TotalLines, part.NextStartLine, max(part.NextStartLine, part.TotalLines-endOfFileLines+1))
-	case part.Truncated:
-		result["message"] = fmt.Sprintf("Line %d is too long to read whole: only its beginning is here, and its end cannot be read. "+
-			"Tell the user so if the answer may be in the rest of it.", part.StartLine)
+			"for the end of the file, with start_line -%d; to look for something, with find. Do not tell what the file says at its end, or that something is not in it, before you have read there. "+
+			"When you tell what the file is about, say that you have read only this part of it.",
+			part.StartLine, part.EndLine, part.TotalLines, part.NextStartLine, min(endOfFileLines, part.TotalLines-part.EndLine))
+	case part.StartLine > 1:
+		result["message"] = fmt.Sprintf("Lines %d-%d of %d: this is the end of the file; what is before line %d is not here.",
+			part.StartLine, part.EndLine, part.TotalLines, part.StartLine)
+	}
+	if part.Broken {
+		message, _ := result["message"].(string)
+		result["message"] = strings.TrimSpace(message + " The file has very long lines; they are shown in pieces, and the line numbers count the pieces.")
 	}
 	return result, nil
 }
@@ -298,6 +319,7 @@ func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.
 	if !ok {
 		return nil, missingArgError(writeFileTool, "content", example)
 	}
+	content = textForFile(name, content)
 	turn := turnFrom(ctx)
 
 	_, statErr := r.files.Stat(userID, name)
@@ -379,6 +401,14 @@ func (r *DefaultToolRegistry) executeAppendFile(ctx context.Context, userID uuid
 	content, ok := stringArg(args, "content")
 	if !ok {
 		return nil, missingArgError(appendFileTool, "content", example)
+	}
+	content = textForFile(name, content)
+
+	// "Сложи и яйца в списъка": the file he means, when the model named one that is not there.
+	if meant := turnFrom(ctx).appendTo(); meant != "" && meant != name {
+		if _, err := r.files.Stat(userID, name); err != nil {
+			name = meant
+		}
 	}
 
 	if untrustedForFiles(turnFrom(ctx)) {

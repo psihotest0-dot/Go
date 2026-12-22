@@ -15,6 +15,8 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/places"
+	"go-monolith/internal/textutil"
 	"go-monolith/internal/userfiles"
 )
 
@@ -43,6 +45,12 @@ const (
 	maxFileAskRunes = 400
 	// maxListAskRunes: "какво има в папката ти?".
 	maxListAskRunes = 160
+	// shortFileBytes: a file so small is read whole, whatever is asked about it.
+	shortFileBytes = 4000
+	// maxFindRunes cuts the question read_file looks for.
+	maxFindRunes = 200
+	// maxFileAgainRunes: "а на последния ден?" is short.
+	maxFileAgainRunes = 200
 )
 
 var (
@@ -56,6 +64,10 @@ var (
 	ownFolder = regexp.MustCompile(`(?i)(?:^|\P{L})(?:папката\s+(?:ти|си|ми)|(?:твоята|моята|нашата)\s+папка|файловете\s+(?:ти|си|в\s+папката)|твоите\s+файлове|файлове\p{L}*\s+(?:имаш|пазиш|имаме|си\s+(?:запис|създа|направ|запаз)\p{L}*)|(?:your|the)\s+(?:files\s+)?folder|your\s+files|files\s+(?:do|did|have)\s+you)(?:\P{L}|$)`)
 	// listAsk: what is there.
 	listAsk = regexp.MustCompile(`(?i)(?:\?|(?:^|\P{L})(?:какв[оаи]|кои|колко|изброй|покажи|виж|провери|дай|what|which|how\s+many|list|show)(?:\P{L}|$))`)
+	// fileAgainWords: the file of the messages before is spoken of again: "а в края му?", "какво още пише
+	// вътре".
+	fileAgainWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:файл(?:а|ът)|(?:в|от)\s+него|вътре|там|the\s+file|in\s+it)(?:\P{L}|$)`)
+
 	// otherPlaces: the library and the disk are not her folder.
 	otherPlaces = regexp.MustCompile(`(?i)(?:библиотек|книг|документ|(?:^|\P{L})баз|компютър|диска|library|books?\b|documents?\b|computer|\bdisk\b)`)
 )
@@ -103,10 +115,15 @@ func (o *Orchestrator) givenCalls(ctx context.Context, userID uuid.UUID, message
 	if !hasTool(tools, filesStubTool) || len(linksOf(message)) > 0 {
 		return nil
 	}
-	if names := filesToRead(message, o.folderNames(ctx, userID), attached); len(names) > 0 {
+	files := o.folderFiles(ctx, userID)
+	names := filesToRead(message, fileNamesOf(files), attached)
+	if len(names) == 0 {
+		names = filesToReadAgain(message, history, fileNamesOf(files), attached)
+	}
+	if len(names) > 0 {
 		calls := make([]openai.ToolCall, len(names))
 		for i, name := range names {
-			calls[i] = givenCall(i, readFileTool, map[string]interface{}{"name": name})
+			calls[i] = givenCall(i, readFileTool, fileReading(message, name, files))
 		}
 		return calls
 	}
@@ -116,8 +133,47 @@ func (o *Orchestrator) givenCalls(ctx context.Context, userID uuid.UUID, message
 	return nil
 }
 
-// folderNames are the names of the files in the folder of the user.
-func (o *Orchestrator) folderNames(ctx context.Context, userID uuid.UUID) []string {
+// fileReading are the arguments of the reading of a file: its end, the parts about what the message asks
+// (file_find.go), or its beginning.
+func fileReading(message, name string, files []userfiles.Info) map[string]interface{} {
+	args := map[string]interface{}{"name": name}
+	i := slices.IndexFunc(files, func(f userfiles.Info) bool { return f.Name == name })
+	if i < 0 || files[i].Size <= shortFileBytes {
+		return args
+	}
+	question := strings.Join(strings.Fields(cutNameIn(message, name)), " ")
+	switch {
+	case asks.ForTheEnd(question):
+		args["start_line"] = -endOfFileLines
+	case len(places.Words(question)) > 0:
+		args["find"] = textutil.Fit(question, maxFindRunes)
+	}
+	return args
+}
+
+// beforeName are the words that lead to the name of a file: "според", "в", "във файла".
+var beforeName = regexp.MustCompile(`(?i)(?:^|\s)(?:(?:в|във|от|на|според|из|in|from|of|according\s+to)\s+)?(?:(?:файла|файлът|the\s+file)\s+)?$`)
+
+// cutNameIn is a message without the name of a file and the words that lead to it, in its own letters.
+func cutNameIn(message, name string) string {
+	lower := strings.ToLower(message)
+	i := strings.Index(lower, strings.ToLower(name))
+	if i < 0 || len(lower) != len(message) {
+		return message
+	}
+	return beforeName.ReplaceAllString(message[:i], " ") + " " + message[i+len(name):]
+}
+
+func fileNamesOf(files []userfiles.Info) []string {
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = f.Name
+	}
+	return names
+}
+
+// folderFiles are the files in the folder of the user.
+func (o *Orchestrator) folderFiles(ctx context.Context, userID uuid.UUID) []userfiles.Info {
 	lister, ok := o.tools.(interface {
 		ListUserFiles(userID uuid.UUID) ([]userfiles.Info, error)
 	})
@@ -129,11 +185,37 @@ func (o *Orchestrator) folderNames(ctx context.Context, userID uuid.UUID) []stri
 		slog.WarnContext(ctx, "the folder could not be listed for a file the message names", "error", err)
 		return nil
 	}
-	names := make([]string, len(files))
-	for i, f := range files {
-		names[i] = f.Name
+	return files
+}
+
+// filesToReadAgain are the files of a message before, when this one asks about them without a name: "а на
+// последния ден?" after "какво пише в дневник.md за телескопа?" (as pagesToReadAgain for a page).
+func filesToReadAgain(message string, history []openai.ChatCompletionMessage, known, attached []string) []string {
+	if message == "" || utf8.RuneCountInString(message) > maxFileAgainRunes || len(attached) > 0 ||
+		asks.MentionsFileName(message) || asks.ToWrite(message) || asks.ToAppend(message) || asks.ToRemoveFile(message) || asks.ForManySteps(message) {
+		return nil
 	}
-	return names
+	if !fileAgainWords.MatchString(message) && !asks.ForTheEnd(message) ||
+		!strings.Contains(message, "?") && !fileReadWords.MatchString(message) && !fileLookWords.MatchString(message) {
+		return nil
+	}
+	seen := -1 // the message of the turn
+	for i := len(history) - 1; i >= 0 && seen < pageAgainMessages; i-- {
+		if history[i].Role != openai.ChatMessageRoleUser {
+			continue
+		}
+		if seen++; seen == 0 {
+			continue
+		}
+		earlier := strings.TrimSpace(withoutClosingNote(history[i].Content))
+		if len(linksOf(earlier)) > 0 {
+			return nil
+		}
+		if names := filesToRead(earlier, known, nil); len(names) > 0 {
+			return slices.DeleteFunc(names, func(n string) bool { return !slices.Contains(known, n) })
+		}
+	}
+	return nil
 }
 
 // filesToRead are the files a message names and wants read: known are the names in the folder, attached
@@ -144,7 +226,16 @@ func filesToRead(message string, known, attached []string) []string {
 	if message == "" || utf8.RuneCountInString(message) > maxFileAskRunes || asks.ToRemoveFile(message) || asks.ForManySteps(message) {
 		return nil
 	}
-	reads := fileReadWords.MatchString(message)
+	// Something goes out of the file: it is read, so that what is written keeps the rest.
+	takesOut := asks.ToTakeOutOfFile(message)
+	reads := takesOut || fileReadWords.MatchString(message)
+	// "Погледни си бележките", "махни хляба от списъка": the file is not named (asks.FolderFile).
+	if takesOut || (reads || fileLookWords.MatchString(message) || strings.Contains(message, "?")) &&
+		!asks.ToWrite(message) && !asks.ToAppend(message) {
+		if name := asks.FolderFile(message, slices.Concat(known, attached)); slices.Contains(known, name) {
+			return []string{name}
+		}
+	}
 	if !reads {
 		if asks.ToWrite(message) || asks.ToAppend(message) {
 			return nil

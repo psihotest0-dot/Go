@@ -67,7 +67,28 @@ func ToRemoveFile(message string) bool {
 	if message == "" || utf8.RuneCountInString(message) > maxRemovalQuestionRunes {
 		return false
 	}
-	return removalVerb.MatchString(message) && removalObject.MatchString(message)
+	return removalVerb.MatchString(message) && removalObject.MatchString(message) && !ToTakeOutOfFile(message)
+}
+
+var (
+	// takeOut is "махни … от …": what goes, and what it goes out of.
+	takeOut = regexp.MustCompile(`(?i)(?:^|\P{L})(?:махни|махнеш|премахни|премахнеш|изтрий|изтрии|изтриеш|зачеркни|зачеркнеш|извади|извадиш|remove|delete|erase|cross\s+out|take\s+out)\s+([^.!?\n]{0,80}?)\s*(?:^|\P{L})(?:от|из|from|out\s+of|off)\s+(.{1,80})`)
+	// wholeFile: the thing that goes is a file or a folder. One that is named never gets here: takeOut
+	// does not go over the point of its name.
+	wholeFile = regexp.MustCompile(`(?i)(?:файл|папк|(?:^|\P{L})(?:files?|folder)(?:\P{L}|$))`)
+	// outOfFile: it goes out of a file, named or not.
+	outOfFile = regexp.MustCompile(`(?i)^(?:(?:the|my|your|моя|твоя|моите|твоите)\s+)?(?:файл(?:а|ът)(?:\P{L}|$)|file(?:\P{L}|$)|\S+\.(?:txt|md|csv|json|ya?ml|log)(?:\P{L}|$))`)
+)
+
+// ToTakeOutOfFile tells whether a message asks to take something out of a file: "махни хляба от
+// списък.txt", "купих хляба, махни го от списъка". The file stays, so it is no request to remove one: it is
+// read and written again without that part, after a yes (P176).
+func ToTakeOutOfFile(message string) bool {
+	m := takeOut.FindStringSubmatch(message)
+	if m == nil || wholeFile.MatchString(m[1]) {
+		return false
+	}
+	return outOfFile.MatchString(m[2]) || len(writtenThings("от "+m[2], ownBefore, true)) > 0
 }
 
 // ToAppend tells whether a message asks to add to a file and not to make one. A plain

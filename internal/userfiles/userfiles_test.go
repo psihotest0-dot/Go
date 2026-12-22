@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -391,16 +392,53 @@ func TestReadStaysWithinItsByteLimit(t *testing.T) {
 	assert.Equal(t, 2, part.EndLine)
 	assert.Equal(t, 3, part.NextStartLine)
 
-	// One line longer than the limit is cut, and only at a character boundary.
-	_, err = s.Create(alice, "long.txt", strings.Repeat("ъ", 40)+"\nnext\n")
+	assert.False(t, part.Broken)
+}
+
+// A page saved as one paragraph of 20 KB was read to its first 8 000 bytes and no further: there was no
+// second line to ask for.
+func TestALongLineIsReadToItsEnd(t *testing.T) {
+	s, _ := newStore(t, Limits{MaxReadBytes: 80})
+	words := strings.TrimSpace(strings.Repeat("маяк ", 60))
+	_, err := s.Create(alice, "long.txt", "начало\n"+words+"\nкрай\n")
 	require.NoError(t, err)
-	part, err = s.Read(alice, "long.txt", 1, 100)
+
+	var read []string
+	next, calls := 1, 0
+	for next > 0 {
+		part, err := s.Read(alice, "long.txt", next, 100)
+		require.NoError(t, err)
+		require.NotEmpty(t, part.Content)
+		assert.LessOrEqual(t, len(part.Content), 80)
+		assert.True(t, part.Broken, "the reading tells that its lines are pieces")
+		read = append(read, strings.Split(part.Content, "\n")...)
+		next = part.NextStartLine
+		calls++
+		require.Less(t, calls, 50)
+	}
+	assert.Equal(t, "начало", read[0])
+	assert.Equal(t, "край", read[len(read)-1])
+	assert.Equal(t, words, strings.Join(read[1:len(read)-1], " "), "nothing is lost, and no word is broken")
+
+	// No space to break at: at a character, never inside one.
+	_, err = s.Create(alice, "solid.txt", strings.Repeat("ъ", 90))
 	require.NoError(t, err)
-	assert.True(t, part.Truncated)
-	assert.LessOrEqual(t, len(part.Content), 25)
-	assert.Equal(t, strings.Repeat("ъ", len(part.Content)/2), part.Content, "no half of a character")
-	assert.Equal(t, 1, part.EndLine)
-	assert.Equal(t, 2, part.NextStartLine)
+	lines, broken, err := s.Lines(alice, "solid.txt")
+	require.NoError(t, err)
+	assert.True(t, broken)
+	for _, l := range lines {
+		assert.LessOrEqual(t, len(l), 20)
+		assert.True(t, utf8.ValidString(l))
+	}
+	assert.Equal(t, strings.Repeat("ъ", 90), strings.Join(lines, ""))
+
+	// A line of half the reading is a line.
+	_, err = s.Create(alice, "half.txt", strings.Repeat("a", 40)+"\n"+strings.Repeat("b", 41))
+	require.NoError(t, err)
+	lines, broken, err = s.Lines(alice, "half.txt")
+	require.NoError(t, err)
+	assert.True(t, broken)
+	assert.Equal(t, []string{strings.Repeat("a", 40), strings.Repeat("b", 20), strings.Repeat("b", 20), "b"}, lines)
 }
 
 func TestReadFilesTheOwnerPutThere(t *testing.T) {

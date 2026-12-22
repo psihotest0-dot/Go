@@ -126,6 +126,11 @@ type turnState struct {
 	// afterUpload: the message came right after a document was attached in Telegram (P164,
 	// ChatRequest.AfterUpload), so it is about that file.
 	afterUpload bool
+	// aboutAttached: the message is about a file attached to the conversation, and does not ask the books
+	// (attachment_books.go).
+	aboutAttached bool
+	// appendFile is the file of the folder the message adds to without its name (append_force.go).
+	appendFile string
 	// attachmentReads are the lines of the attached files read_attachment returned in this turn, and
 	// wholeFile is the attached file the note of the turn carries in parts (attachment_whole.go).
 	attachmentReads map[string]*attachmentRead

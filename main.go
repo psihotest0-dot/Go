@@ -323,6 +323,13 @@ func run() error {
 			logger.Info("a reranker chooses the passages of the books next to a message (P165)", "model", cfg.BooksLiftRerankModel)
 		}
 	}
+	// The same model finds what a question asks about in a page or a file too long for the conversation
+	// (P176, internal/agent/places); without it the words of the question do.
+	if cfg.BooksLiftRerankModel != "" {
+		reranker := llm.NewReranker(cfg.LLMBaseURL, cfg.BooksLiftRerankModel)
+		orchestrator.WithPlaceRank(reranker)
+		toolRegistry.WithPlaceRank(reranker)
+	}
 	if cfg.ToneNotesEnabled {
 		orchestrator.WithToneNotes()
 	}

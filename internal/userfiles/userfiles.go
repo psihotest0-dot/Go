@@ -37,6 +37,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"go-monolith/internal/textutil"
 )
 
 const (
@@ -65,6 +67,10 @@ const (
 	// staleTempAge is how old a temporary file must be to be swept away: a write that
 	// died halfway.
 	staleTempAge = 10 * time.Minute
+
+	// longLineShare and pieceShare: a line longer than MaxReadBytes/longLineShare is read in pieces of
+	// at most MaxReadBytes/pieceShare (lines).
+	longLineShare, pieceShare = 2, 4
 
 	// readCapFactor: a file the owner put in the folder by hand may be bigger than the
 	// model may write; it is read up to this many times MaxFileBytes.
@@ -142,8 +148,9 @@ type Part struct {
 	// NextStartLine is where to read on, 0 when the file ends here.
 	NextStartLine int
 	Content       string
-	// Truncated: one line was longer than the reading allows and was cut.
-	Truncated bool
+	// Broken: the file has a line too long to read whole, and the lines are counted with its pieces
+	// (Lines).
+	Broken bool
 }
 
 // Store is the folder of all users.
@@ -353,35 +360,68 @@ func sweep(root *os.Root) {
 	}
 }
 
-// Read returns up to maxLines whole lines of a file from startLine (1-based; 0 means
-// the first), and not more than MaxReadBytes of them.
-func (s *Store) Read(userID uuid.UUID, name string, startLine, maxLines int) (Part, error) {
+// Lines are the lines of a file as Read counts them. A very long line - a page saved as one paragraph -
+// is broken at a space into pieces, each a line of its own, and broken tells so (P176, 2026-12-22): of
+// such a file only the first MaxReadBytes could be read, by no call at all the rest.
+func (s *Store) Lines(userID uuid.UUID, name string) (lines []string, broken bool, err error) {
 	if err := ValidateName(name); err != nil {
-		return Part{}, err
+		return nil, false, err
 	}
 	root, err := s.existingRoot(userID)
 	if err != nil {
-		return Part{}, err
+		return nil, false, err
 	}
 	defer root.Close()
 
 	data, err := readBounded(root, name, s.readCap())
 	if err != nil {
-		return Part{}, err
+		return nil, false, err
 	}
 	if !utf8.Valid(data) {
-		return Part{}, invalid("%s is not a text file in UTF-8", name)
+		return nil, false, invalid("%s is not a text file in UTF-8", name)
 	}
 	text := strings.TrimPrefix(string(data), "\xef\xbb\xbf") // a byte order mark
-	lines := splitLines(text)
+	for _, line := range splitLines(text) {
+		if len(line) <= s.limits.MaxReadBytes/longLineShare {
+			lines = append(lines, line)
+			continue
+		}
+		lines, broken = append(lines, textutil.Pieces(line, s.limits.MaxReadBytes/pieceShare)...), true
+	}
+	return lines, broken, nil
+}
 
+// tailStart is the line the last n lines begin at, fewer when maxBytes is not enough for them: what is
+// read from there reaches the end of the file.
+func tailStart(lines []string, n, maxBytes int) int {
+	used, i := 0, len(lines)
+	for i > 0 && len(lines)-i < n && used+len(lines[i-1])+1 <= maxBytes+1 {
+		i--
+		used += len(lines[i]) + 1
+	}
+	return i + 1
+}
+
+// Read returns up to maxLines whole lines of a file from startLine (1-based; 0 means the first, -n the
+// last n lines, or as many of them as fit), and not more than MaxReadBytes of them. The lines are those
+// of Lines.
+func (s *Store) Read(userID uuid.UUID, name string, startLine, maxLines int) (Part, error) {
+	lines, broken, err := s.Lines(userID, name)
+	if err != nil {
+		return Part{}, err
+	}
+
+	if startLine < 0 && len(lines) > 0 {
+		startLine = tailStart(lines, -startLine, s.limits.MaxReadBytes)
+		maxLines = len(lines)
+	}
 	if startLine < 1 {
 		startLine = 1
 	}
 	if maxLines < 1 {
 		maxLines = DefaultReadLines
 	}
-	part := Part{Name: name, TotalLines: len(lines), StartLine: startLine}
+	part := Part{Name: name, TotalLines: len(lines), StartLine: startLine, Broken: broken}
 	if startLine > len(lines) {
 		part.EndLine = len(lines)
 		return part, nil
@@ -397,12 +437,6 @@ func (s *Store) Read(userID uuid.UUID, name string, startLine, maxLines int) (Pa
 			need++
 		}
 		if used+need > s.limits.MaxReadBytes {
-			if used == 0 {
-				line = cutAtRune(line, s.limits.MaxReadBytes)
-				part.Truncated = true
-				out.WriteString(line)
-				i++
-			}
 			break
 		}
 		if used > 0 {
@@ -433,17 +467,6 @@ func splitLines(text string) []string {
 		lines[i] = strings.TrimSuffix(l, "\r")
 	}
 	return lines
-}
-
-func cutAtRune(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	cut := maxBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut]
 }
 
 // afterStat runs between the look at the size of a file and its reading (the tests grow the file

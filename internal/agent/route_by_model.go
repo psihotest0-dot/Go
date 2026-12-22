@@ -260,7 +260,11 @@ func firstToolOf(turn *turnState, tools []openai.Tool, message string) string {
 	}
 	routed, chosen := turn.routedTool()
 	if !chosen {
-		return forcedFirstTool(tools, message)
+		first := forcedFirstTool(tools, message)
+		if first == searchDocumentsTool && turn.isAboutAttached() {
+			return "" // the file is what he asks about (attachment_books.go)
+		}
+		return first
 	}
 	if narrow := narrowFirstTool(tools, message); narrow != "" {
 		return narrow

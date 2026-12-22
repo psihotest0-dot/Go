@@ -531,14 +531,18 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 				note = ""
 			}
 			cut = true
-			// Only the beginning of a page is left: the model told the end of an article it had not seen
-			// (P176).
-			if tc.Function.Name == "web_fetch" && results[i] != nil && allowed[i]-estimateTokens(pageCutNote) >= minToolResultTokens {
-				note = pageCutNote + note
-			}
 			fitted, end, ok := "", 0, false
-			if tc.Function.Name == readAttachmentTool || tc.Function.Name == readFileTool {
+			switch {
+			case tc.Function.Name == readAttachmentTool || tc.Function.Name == readFileTool:
 				fitted, end, ok = fitAttachmentRead(results[i], allowed[i]-estimateTokens(note))
+			case tc.Function.Name == "web_fetch" && results[i] != nil && allowed[i]-estimateTokens(pageCutNote) >= minToolResultTokens:
+				// What the message asks about, or the end (page_view.go).
+				pageNote := ""
+				if fitted, pageNote, ok = o.fitPage(ctx, results[i], allowed[i]-estimateTokens(note)); !ok {
+					// Only the beginning is left: the model told the end of an article it had not seen (P176).
+					pageNote = pageCutNote
+				}
+				note = pageNote + note
 			}
 			if ok {
 				content, fittedEnd = fitted, end

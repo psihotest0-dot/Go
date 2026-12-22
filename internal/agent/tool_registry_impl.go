@@ -17,6 +17,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/places"
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/db"
@@ -45,6 +46,8 @@ type DefaultToolRegistry struct {
 	attachments *attachments.Service
 	// files is the folder of the user's own files; nil means the file tools are off.
 	files *userfiles.Store
+	// placeRank finds the place of a question in a long file; nil means the words do (file_find.go).
+	placeRank places.Ranker
 	// fetcher and adder are what add_to_library works with; nil means the tool is off.
 	fetcher documentFetcher
 	adder   libraryAdder
@@ -181,21 +184,27 @@ func stringArg(args map[string]interface{}, name string) (string, bool) {
 // float64, but json.Number and numeric strings are accepted too because some
 // model servers emit numbers that way.
 func intArg(args map[string]interface{}, name string, fallback int) int {
+	if n := numberArg(args, name); n > 0 {
+		return n
+	}
+	return fallback
+}
+
+// numberArg is a whole number the model sent, below zero too, 0 when there is none.
+func numberArg(args map[string]interface{}, name string) int {
 	switch value := args[name].(type) {
 	case float64:
-		if value > 0 {
-			return int(value)
-		}
+		return int(value)
 	case json.Number:
-		if n, err := value.Int64(); err == nil && n > 0 {
+		if n, err := value.Int64(); err == nil {
 			return int(n)
 		}
 	case string:
-		if n, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && n > 0 {
+		if n, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
 			return n
 		}
 	}
-	return fallback
+	return 0
 }
 
 // The most results one call of a search tool returns, so the answer fits the model's

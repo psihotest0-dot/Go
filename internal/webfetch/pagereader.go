@@ -28,7 +28,7 @@ const (
 	// a refusal page), and the paid fetch is tried.
 	MinTextRunes = 200
 	// pageUserAgent is how the local fetch names itself.
-	pageUserAgent = "go-monolith-assistant/1.0 (a person's own assistant, reading a page for them)"
+	pageUserAgent = "GoMonolithLibrary/1.0 (a person's own assistant, reading a page for them)"
 )
 
 // ErrPageEmpty is a page that has (almost) no text.

@@ -171,6 +171,10 @@ func (o *Orchestrator) retryUnbackedLookup(
 		// "В документите има…" and the turn read no text at all (2026-11-30).
 		place = claims.InLibrary
 	}
+	if place == "" && asks.SpeaksOfWritten(withoutClosingNote(message)) && claims.InNotes(content) {
+		// "Погледни си бележките…" - "Проверих записите", with nothing opened (P176).
+		place = claims.InFolder
+	}
 	if place == "" {
 		return content, executed, nil
 	}

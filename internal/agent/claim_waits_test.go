@@ -42,6 +42,12 @@ func TestTheCorrectionSpeaksOfWhatHappened(t *testing.T) {
 	assert.Empty(t, checked("Още не съм я записала.", "запиши я цялата", page, savePageTool))
 	assert.Equal(t, claims.WaitsCorrection, checked("Готово, записах страницата във файла статия.md.", "запиши я цялата", page, savePageTool))
 
+	list := &turnState{writesProposed: 1, proposals: []proposals.Proposal{{ID: 5}}}
+	const without = "Изтрих „хляб“ от списъка. Предлагам новия вариант на файла „списък.txt“."
+	assert.Empty(t, checked(without, "Махни хляба от списък.txt", list, readFileTool, writeFileTool), "a part of the file")
+	assert.Equal(t, claims.RemovalCorrection, checked(without, "Махни хляба от списък.txt", &turnState{}, readFileTool), "nothing is proposed")
+	assert.Equal(t, claims.RemovalCorrection, checked("Изтрих файла стар.txt.", "изтрий стар.txt и обнови нов.txt", list, writeFileTool))
+
 	rule := &turnState{proposals: []proposals.Proposal{{ID: 4}}}
 	assert.Equal(t, claims.WaitsCorrection, checked("Запомних го, без емоджи.", "запиши си правило", rule, "save_global_rule"))
 	assert.Empty(t, checked("Предлагам това правило.", "запиши си правило", rule, "save_global_rule"))

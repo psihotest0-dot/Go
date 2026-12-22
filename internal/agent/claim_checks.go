@@ -71,7 +71,11 @@ var answerChecks = []answerCheck{
 		name: "claim", fileTools: true, op: "claim", result: "corrected",
 		logMsg: "the answer claims a change of the files that did not happen; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
-			return claims.FileChange(f.content, f.turn.writeBacked(), f.userNamedFile && len(f.executed) == 0)
+			note := claims.FileChange(f.content, f.turn.writeBacked(), f.userNamedFile && len(f.executed) == 0)
+			if note == claims.RemovalCorrection && f.turn.writeBacked() && asks.ToTakeOutOfFile(f.userMessage) {
+				return "" // "изтрих хляба от списъка": a part of the file, in the text that is proposed
+			}
+			return note
 		},
 	},
 	{
