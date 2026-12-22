@@ -16,7 +16,7 @@ import (
 
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
-	"go-monolith/internal/textutil"
+	"go-monolith/internal/retrieval"
 )
 
 // saveUserMessage writes the person's message with the button of the turn (mode, "" for none),
@@ -104,14 +104,14 @@ const answerBookMax = 3
 
 // answerBooks are the books of an answer's sources (passages and summaries, not memories), each
 // once, in the order of the sources, at most answerBookMax.
-func answerBooks(sources []api.SourceInfo) []string {
+func answerBooks(sources []api.SourceInfo, names retrieval.BookNames) []string {
 	var books []string
 	seen := map[string]bool{}
 	for _, s := range sources {
 		if s.SourceType == "memory" || strings.TrimSpace(s.FileName) == "" {
 			continue
 		}
-		title := textutil.BookTitle(s.FileName)
+		title := names.ForPerson(s.FileName)
 		if seen[title] {
 			continue
 		}

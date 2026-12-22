@@ -141,6 +141,26 @@ func TestARequestForMoreReadsOnFromBothPlacesOfTheBook(t *testing.T) {
 	assert.False(t, turn.takesNextPassages(), "a second search of the turn searches inside the book")
 }
 
+// The book is told by its card, not by the name of its file.
+func TestMoreOfABookTellsItsTitle(t *testing.T) {
+	e := newToolEnv(t)
+	book := e.book(t, "Bjagashtata_s_vyltsi_-_8877-b.pdf", 40)
+	library, err := e.db.Queries.GetLibrary(context.Background(), e.userID)
+	require.NoError(t, err)
+	require.Len(t, library, 1)
+	e.card(t, library[0].ID, "Бягащата с вълци", "Бягащата с вълци", "Clarissa Pinkola Estes", "Клариса Пинкола Естес", "bulgarian")
+
+	got, _, out := e.askNext(t, "още", codeanswers.EarlierAnswer{Question: "Какво пише за вълците?", ChunkIDs: []uuid.UUID{book[3]}})
+
+	const title = "Бягащата с вълци — Клариса Пинкола Естес"
+	require.NotEmpty(t, got)
+	for _, p := range got {
+		assert.Equal(t, title, p.file)
+	}
+	assert.Equal(t, title, out["continues_file"])
+	assert.Equal(t, nextPassagesNote(title, false), out["note"])
+}
+
 // "Още", "още", "още": each goes on from the last; the end of the book is said, and then that there
 // is nothing more.
 func TestEachRequestForMoreGoesOnUntilTheEndOfTheBook(t *testing.T) {

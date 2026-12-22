@@ -367,6 +367,14 @@ var (
 		Help: "Memories the theme job looked at, by result (themed, empty, changed, failed).",
 	}, []string{"result"})
 
+	// BookCards counts the files the job of the cards (P179 В, jobs.BookCardsWorker) looked at, by
+	// result: read (by the model), name (the model gave no card: made from the name of the file), gone
+	// (the file was deleted meanwhile), failed (the next run tries again).
+	BookCards = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "book_cards_total",
+		Help: "Files of the library that got their card, by result (read, name, gone, failed).",
+	}, []string{"result"})
+
 	// MemoryEmotion counts the memories the weight job (P155, jobs.MemoryEmotionWorker) looked at,
 	// by result: weighed, changed (the text changed or the memory went meanwhile), failed (the next
 	// run tries again).

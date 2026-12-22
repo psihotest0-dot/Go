@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/retrieval"
 )
 
 func TestAsksLibraryOverview(t *testing.T) {
@@ -69,7 +70,7 @@ func TestTheLibraryOverviewCountsByCategoryAndNamesTheNewest(t *testing.T) {
 		{FileName: "Rust.pdf", Category: "programming", Status: "completed", CreatedAt: at(6)},
 		{FileName: "Стара.pdf", Category: "nonsense", Status: "completed", CreatedAt: at(5)},
 	}
-	text := libraryOverviewText(files)
+	text := libraryOverviewText(files, nil)
 	assert.Contains(t, text, "има 6 книги")
 	assert.Contains(t, text, "• Програмиране — 3\n")
 	assert.Less(t, strings.Index(text, "Програмиране"), strings.Index(text, "Медицина"), "the largest first")
@@ -79,13 +80,15 @@ func TestTheLibraryOverviewCountsByCategoryAndNamesTheNewest(t *testing.T) {
 	assert.NotContains(t, text, "Стара (", "only the five newest by name")
 	assert.Contains(t, text, "1 от тях още се обработва или не е прочетен докрай.")
 
-	assert.Contains(t, libraryOverviewText(nil), "празна")
+	named := libraryOverviewText(files, retrieval.BookNames{"Rust.pdf": "Why Rust? — Jim Blandy"})
+	assert.Contains(t, named, "5. Why Rust? — Jim Blandy (06.12.2026)", "by its card")
+	assert.Contains(t, libraryOverviewText(nil, nil), "празна")
 
 	// One book: not "1 книги" (live check of 2026-12-12); two waiting: the plural.
-	one := libraryOverviewText(files[1:2])
+	one := libraryOverviewText(files[1:2], nil)
 	assert.Contains(t, one, "В библиотеката ти има 1 книга или документ:\n")
 	assert.NotContains(t, one, "още се обработ", "nothing waits")
-	two := libraryOverviewText([]db.IngestedFile{files[0], {FileName: "Друга.pdf", Category: "medicine", Status: "pending"}})
+	two := libraryOverviewText([]db.IngestedFile{files[0], {FileName: "Друга.pdf", Category: "medicine", Status: "pending"}}, nil)
 	assert.Contains(t, two, "има 2 книги и документа:\n")
 	assert.Contains(t, two, "2 от тях още се обработват или не са прочетени докрай.")
 }

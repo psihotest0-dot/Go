@@ -45,6 +45,7 @@ func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Databa
 	// The worker is always there, so that a job left in the queue when the flag was turned off
 	// still finishes; only the periodic insert follows the flag.
 	river.AddWorker(workers, NewMemoryThemesWorker(database, llmClient, embedder))
+	river.AddWorker(workers, NewBookCardsWorker(database, llmClient))
 	river.AddWorker(workers, NewMemoryEmotionWorker(database, llmClient))
 	river.AddWorker(workers, NewDiaryWorker(database, llmClient))
 	river.AddWorker(workers, NewRelationDaysWorker(database, llmClient).WithThoughts(opts.RelationThoughts))
@@ -99,6 +100,7 @@ func periodicJobs(opts Options) []*river.PeriodicJob {
 			&river.PeriodicJobOpts{RunOnStart: true},
 		),
 		memoryThemesJob(),
+		bookCardsJob(),
 	}
 	if opts.Diary {
 		periodic = append(periodic, diaryJob())

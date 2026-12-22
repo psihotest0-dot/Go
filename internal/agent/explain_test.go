@@ -208,6 +208,9 @@ func TestSearchDocumentsGivesTheDossierOfAnExplanation(t *testing.T) {
 			arg.Metadatas = append(arg.Metadatas, "{}")
 		}
 		require.NoError(t, e.db.Queries.CreateDocumentChunksBatch(ctx, arg))
+		if name == "concurrency.txt" {
+			e.card(t, file.ID, "Concurrency for All", "", "Ann Lee", "", "english")
+		}
 	}
 
 	turnCtx, turn := e.turn("s", false)
@@ -222,7 +225,7 @@ func TestSearchDocumentsGivesTheDossierOfAnExplanation(t *testing.T) {
 	note, _ := out["note"].(string)
 	assert.Contains(t, note, `These passages come from 2 books of the user: `, "the recipe is the note of the result")
 	assert.Contains(t, note, `"go"`, "it names the books of the dossier")
-	assert.Contains(t, note, `"concurrency"`)
+	assert.Contains(t, note, `"Concurrency for All — Ann Lee"`, "by its card")
 	assert.Contains(t, note, "Use at least two of these books")
 	assert.ElementsMatch(t, explainQueries("горутини в Go", "what are goroutines in Go", "горутините в Go", true), log.seen(),
 		"the two queries of the model and the templates, each searched once")
@@ -236,6 +239,7 @@ func TestSearchDocumentsGivesTheDossierOfAnExplanation(t *testing.T) {
 		perFile[r["file_name"].(string)]++
 	}
 	assert.LessOrEqual(t, perFile["go.pdf"], explainPerFile, "at most two passages of a book")
+	assert.NotZero(t, perFile["Concurrency for All — Ann Lee"], "a passage is told by the name of its book")
 
 	// Every passage of these books has a neighbour: the first three bring the text around them.
 	contains := func(content string) int {
@@ -287,13 +291,13 @@ func TestPrepareTurnMarksAnExplanation(t *testing.T) {
 // only asks for its name.
 func TestTheRecipeNamesTheBooksOfTheDossier(t *testing.T) {
 	picked := []retrieval.SearchResult{{FileName: "books.site_some-book-about-go.pdf"}, {FileName: "another-go-book.pdf"}, {FileName: "books.site_some-book-about-go.pdf"}}
-	recipe := explainRecipe(true, picked)
+	recipe := explainRecipe(true, picked, nil)
 	assert.Contains(t, recipe, `These passages come from 2 books of the user: "some book about go", "another go book". `)
 	assert.Contains(t, recipe, "in Bulgarian:")
 	assert.Contains(t, recipe, "Use at least two of these books, and for each thing you take say which book it is from, by its title.")
 	assert.Contains(t, recipe, "Take the facts only from the passages.")
 
-	one := explainRecipe(false, picked[:1])
+	one := explainRecipe(false, picked[:1], nil)
 	assert.Contains(t, one, `These passages come from 1 books of the user: "some book about go". `)
 	assert.Contains(t, one, "in the language of the person's message:")
 	assert.NotContains(t, one, "at least two")

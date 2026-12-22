@@ -36,6 +36,19 @@ func TestTheOverviewsAreAnsweredByTheCode(t *testing.T) {
 	assert.Contains(t, prep.turn.statusAnswerText(), "• Психология — 1")
 	assert.Contains(t, prep.turn.statusAnswerText(), "Моята книга")
 
+	// Which books are there (library_books.go), by the card: of this person's books only.
+	library, err := e.db.Queries.GetLibrary(ctx, e.userID)
+	require.NoError(t, err)
+	require.Len(t, library, 1)
+	made, err := e.db.Queries.SaveBookCard(ctx, db.SaveBookCardParams{
+		FileID: library[0].ID, Title: "Неврозите", TitleBg: "Неврозите", Author: "Sigmund Freud", AuthorBg: "Зигмунд Фройд", Language: "bulgarian", Source: "model",
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, made)
+	prep, err = o.prepareTurn(ctx, e.userID, ChatRequest{SessionID: "own-3", Content: "Имаш ли книга на Фройд?"}, false)
+	require.NoError(t, err)
+	assert.Contains(t, prep.turn.statusAnswerText(), "Да, има я в библиотеката:\n• Неврозите — Зигмунд Фройд, на български")
+
 	prep, err = o.prepareTurn(ctx, e.userID, ChatRequest{SessionID: "own-2", Content: "Какво помниш за мен?"}, false)
 	require.NoError(t, err)
 	assert.Contains(t, prep.turn.statusAnswerText(), "МОЙ-СПОМЕН")

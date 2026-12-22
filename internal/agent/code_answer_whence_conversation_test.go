@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/api"
+	"go-monolith/internal/retrieval"
 )
 
 // The whole turn: the stored sources of the answers of the last day name their books, the most
@@ -23,7 +24,8 @@ func TestConversationBooksNamesTheBooksOfTheLastDay(t *testing.T) {
 	ctx := context.Background()
 
 	psych := e.seedBook(t, "Откриване на психологията.pdf", "psychology", "Ходенето три пъти седмично…", "Депресията…")
-	medicine := e.seedBook(t, "MedlinePlus.pdf", "medicine", "Скенерът изисква да стоиш неподвижно.")
+	medicine := e.seedBook(t, "ml.pdf", "medicine", "Скенерът изисква да стоиш неподвижно.")
+	e.card(t, medicine, "MedlinePlus", "MedlinePlus", "", "", "english")
 	old := e.seedBook(t, "Стара книга.pdf", "literature", "Нещо отдавна.")
 	chunksOf := func(file uuid.UUID) []uuid.UUID {
 		rows, err := e.db.SqlDB.QueryContext(ctx, `SELECT id FROM document_chunks WHERE file_id = $1 ORDER BY id`, file)
@@ -79,7 +81,7 @@ func TestConversationBooksNamesTheBooksOfTheLastDay(t *testing.T) {
 // The books of an answer's sources: passages and summaries, not memories, each book once, at most
 // three.
 func TestAnswerBooks(t *testing.T) {
-	assert.Nil(t, answerBooks(nil))
+	assert.Nil(t, answerBooks(nil, nil))
 	books := answerBooks([]api.SourceInfo{
 		{FileName: "Памет (Memory)", SourceType: "memory"},
 		{FileName: "Откриване на психологията.pdf", SourceType: "text"},
@@ -88,6 +90,9 @@ func TestAnswerBooks(t *testing.T) {
 		{FileName: "", SourceType: "text"},
 		{FileName: "Трета.pdf", SourceType: "text"},
 		{FileName: "Четвърта.pdf", SourceType: "text"},
-	})
+	}, nil)
 	assert.Equal(t, []string{"Откриване на психологията", "MedlinePlus", "Трета"}, books)
+	books = answerBooks([]api.SourceInfo{{FileName: "Bjagashtata_s_vyltsi_-_8877-b.pdf", SourceType: "text"}, {FileName: "Трета.pdf", SourceType: "text"}},
+		retrieval.BookNames{"Bjagashtata_s_vyltsi_-_8877-b.pdf": "Бягащата с вълци — Клариса Пинкола Естес"})
+	assert.Equal(t, []string{"Бягащата с вълци — Клариса Пинкола Естес", "Трета"}, books, "by the card of the book")
 }

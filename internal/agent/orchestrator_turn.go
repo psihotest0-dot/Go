@@ -96,7 +96,9 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 		content, answerPlan := prep.turn.planReply(content)
 		reply = sanitizeAssistantText(content)
 		sources, toolLog := answerSources(prep.turn, prep.sources), prep.turn.storedToolLog()
-		books = answerBooks(sources)
+		if len(answerBooks(sources, nil)) > 0 { // the names are read only when there is a book
+			books = answerBooks(sources, o.retrieval.BookNames(storeCtx, userID))
+		}
 		if !run.regenerate {
 			answerID := o.storeAnswer(storeCtx, userID, req.SessionID, content, toolCalls, sources, toolLog, answerPlan)
 			// An event of the future the message told (P154): read after the answer, so the answer

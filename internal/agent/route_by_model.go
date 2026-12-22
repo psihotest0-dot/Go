@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
@@ -100,6 +101,8 @@ const (
 	routeLibrary = "library"
 	routeNone    = "none"
 	routeFailed  = "error"
+	// routeNamedBook is chosen by the code (asksOfNamedBook), the model is not asked.
+	routeNamedBook = "named_book"
 )
 
 var routeTools = map[string]string{
@@ -198,6 +201,23 @@ func (o *Orchestrator) routeTurn(ctx context.Context, message string, last *db.M
 	turn.setRouted(routeTools[route])
 }
 
+// asksOfNamedBook tells whether the message asks what an author or a book of the library says: the
+// books are searched, whatever its first word is. "Сравни какво казват Сенека и Марк Аврелий за
+// смъртта" was answered with no search in 2 of 3, from what the model knew (2026-12-22). In the 457
+// messages of the owner by then there was no false alarm.
+func (o *Orchestrator) asksOfNamedBook(ctx context.Context, userID uuid.UUID, message string) bool {
+	if o.retrieval == nil {
+		return false
+	}
+	start := time.Now()
+	named := o.retrieval.FilesNamedIn(ctx, userID, strings.TrimSpace(withoutClosingNote(message)), "")
+	if len(named) == 0 {
+		return false
+	}
+	wayFrom(ctx).mark(stepRoute, wayUsed, routeNamedBook, len(named), start)
+	return true
+}
+
 func (t *turnState) setRouted(tool string) {
 	if t == nil {
 		return
@@ -219,7 +239,8 @@ func (t *turnState) routedTool() (string, bool) {
 
 // narrowFirstTool is the tool of the words that name the road by themselves (forcedFirstTool keeps
 // their order): work on many items, "Запомни, че", the books and the news together, a page with a
-// word, "потърси в интернет", "според книгите", a request for the words of a book.
+// word, "потърси в интернет", which books are there (asksForBooks) or which to read (asksWhatToRead),
+// "според книгите", a request for the words of a book.
 func narrowFirstTool(tools []openai.Tool, message string) string {
 	switch {
 	case asks.ForManySteps(message) && onlyTool(tools, planStubTool) != nil:
@@ -234,6 +255,8 @@ func narrowFirstTool(tools []openai.Tool, message string) string {
 		return "web_fetch"
 	case asksToSearchWeb(message) && onlyTool(tools, "web_search") != nil:
 		return "web_search"
+	case (asksForBooks(message) || asksWhatToRead(message)) && onlyTool(tools, listDocumentsTool) != nil:
+		return listDocumentsTool
 	case (asksByTheBooks(message) || asksForPassage(message)) && onlyTool(tools, searchDocumentsTool) != nil:
 		return searchDocumentsTool
 	}

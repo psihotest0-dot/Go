@@ -653,6 +653,15 @@ func (r *DefaultToolRegistry) attachedCodeSubject(ctx context.Context, userID uu
 	return codeSubject(file.Name, file.Content)
 }
 
+// scopeName is the name of a searched file for the model: the title and the author of its card, or the
+// name of the file.
+func scopeName(f retrieval.NamedFile) string {
+	if f.Title == "" {
+		return f.Name
+	}
+	return f.Book()
+}
+
 func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	query, err := searchQueryArg(ctx, "search_documents", args)
 	if err != nil {
@@ -678,7 +687,14 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	// file, 6 of Freud, a cookbook and a book about vitamin B12).
 	// A message that names two files ("„Стоицизъм - бележки“ и „Епикурейство - бележки“")
 	// searches both, a few passages of each (P111), unless the query names one of them.
-	scope := r.retrieval.FilesNamedIn(ctx, userID, currentQuery(ctx), query)
+	// So does one that asks what an author or a book says ("Какво казва Сенека за гнева?").
+	library, err := r.retrieval.Library(ctx, userID)
+	if err != nil {
+		// Not an error of the search: the whole library is searched, and no book has its name.
+		slog.WarnContext(ctx, "could not list the files to see whether the question names one", "error", err)
+	}
+	scope, mentioned := retrieval.BooksNamed(library, currentQuery(ctx), query)
+	bookNamed := retrieval.NamesOf(library)
 	scoped := len(scope) > 0
 	// A conversation pinned to a book searches the book (books_pinned.go); a message that names
 	// another file searches that one, as asked. "А какво още има в нея?" still goes to the book of
@@ -779,7 +795,7 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 			"id":        res.ID,
 			"content":   content,
 			"score":     res.Score,
-			"file_name": res.FileName,
+			"file_name": bookNamed.ForModel(res.FileName),
 		})
 	}
 
@@ -789,7 +805,7 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 		formattedResults = append(formattedResults, map[string]interface{}{
 			"id":                  p.ID,
 			"content":             textutil.Cut(p.Content, 1500, "..."),
-			"file_name":           p.FileName,
+			"file_name":           bookNamed.ForModel(p.FileName),
 			"from_earlier_answer": true,
 		})
 	}
@@ -804,13 +820,17 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	case len(scope) == 1:
 		// The model should know that these are the passages of that file only, not the
 		// best ones of the library.
-		out["searched_only_in_file"] = scope[0].Name
+		out["searched_only_in_file"] = scopeName(scope[0])
 	case scoped:
 		names := make([]string, 0, len(scope))
 		for _, file := range scope {
-			names = append(names, file.Name)
+			names = append(names, scopeName(file))
 		}
 		out["searched_only_in_files"] = names
+	case len(mentioned) > 0:
+		// The passages do not say whose they are: the model said that there is no book by an author
+		// whose book it was reading from.
+		out[namedInQuestion] = bookNames(mentioned)
 	}
 	if subjectOf != "" {
 		// The model asked for the name of a file: it should know what was searched instead.

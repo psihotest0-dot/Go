@@ -25,7 +25,8 @@ func TestWhenceNamesTheBooksOfTheLastAnswer(t *testing.T) {
 	o := orchestratorWith(t, e, model)
 	ctx := context.Background()
 
-	skin := e.seedBook(t, "Кожата и грижата за нея.pdf", "medicine", "Акнето се дължи на…")
+	skin := e.seedBook(t, "Kozhata_-_8877-b.pdf", "medicine", "Акнето се дължи на…")
+	e.card(t, skin, "Кожата и грижата за нея", "Кожата и грижата за нея", "Ana Peeva", "Ана Пеева", "bulgarian")
 	hormones := e.seedBook(t, "Хормоните.pdf", "medicine", "Хормоните влияят…")
 	e.seedConcept(t, hormones, "Обобщение за хормоните", "хормони")
 	chunkOf := func(file uuid.UUID, kind string) uuid.UUID {
@@ -60,7 +61,7 @@ func TestWhenceNamesTheBooksOfTheLastAnswer(t *testing.T) {
 	require.NoError(t, err)
 	text := prep.turn.statusAnswerText()
 	assert.Contains(t, text, "Търсих в книгите ти „акне“ (1 откъса).")
-	assert.Contains(t, text, "Откъсите бяха от: Кожата и грижата за нея.")
+	assert.Contains(t, text, "Откъсите бяха от: Кожата и грижата за нея — Ана Пеева.", "by its card, not by the name of the file")
 	assert.Contains(t, text, "обобщения от: Хормоните")
 	assert.Contains(t, text, "спомени за теб (1)")
 	assert.Empty(t, model.Requests, "the model was not asked")

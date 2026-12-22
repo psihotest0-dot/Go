@@ -41,11 +41,12 @@ ALTER TABLE public.messages ALTER COLUMN diary_checked SET DEFAULT true;
 UPDATE public.messages SET is_analyzed = true, diary_checked = true WHERE NOT is_analyzed OR NOT diary_checked;
 DELETE FROM public.river_job;
 
--- The tables a conversation can change. The library does not change in one, and it is 95 % of the size.
+-- The tables a conversation can change. The library does not change in one, nor the cards of its books,
+-- and it is 95 % of the size.
 CREATE OR REPLACE FUNCTION exam.small_tables() RETURNS SETOF text LANGUAGE sql AS $$
     SELECT tablename::text FROM pg_tables
     WHERE schemaname = 'public' AND tablename NOT LIKE 'river%' AND tablename NOT IN
-        ('document_chunks', 'book_map_lines', 'embedding_cache', 'goose_db_version', 'oracle_evaluations', 'ingested_files')
+        ('document_chunks', 'book_map_lines', 'embedding_cache', 'goose_db_version', 'oracle_evaluations', 'ingested_files', 'book_cards')
 $$;
 
 DROP SCHEMA IF EXISTS exam_base CASCADE;

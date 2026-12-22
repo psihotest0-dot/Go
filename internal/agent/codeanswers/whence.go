@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"go-monolith/internal/db"
-	"go-monolith/internal/textutil"
 )
 
 // "Откъде знаеш?" after an answer (P122). The model answered it from its own words: on 2026-11-15
@@ -138,10 +137,10 @@ func (a *Answers) whenceOf(ctx context.Context, userID uuid.UUID, last *db.Messa
 
 	passageBooks, summaryBooks, memories := a.whenceSources(ctx, userID, last)
 	if len(passageBooks) > 0 {
-		lines = append(lines, "Откъсите бяха от: "+strings.Join(passageBooks, ", ")+".")
+		lines = append(lines, "Откъсите бяха от: "+strings.Join(passageBooks, "; ")+".")
 	}
 	if len(summaryBooks) > 0 {
-		lines = append(lines, "Сървърът ми даде сам и обобщения от: "+strings.Join(summaryBooks, ", ")+" (без да съм търсила).")
+		lines = append(lines, "Сървърът ми даде сам и обобщения от: "+strings.Join(summaryBooks, "; ")+" (без да съм търсила).")
 	}
 	if memories > 0 {
 		lines = append(lines, fmt.Sprintf("Ползвах и спомени за теб (%d).", memories))
@@ -183,6 +182,7 @@ func (a *Answers) whenceSources(ctx context.Context, userID uuid.UUID, last *db.
 	for _, c := range chunks {
 		byID[c.ID] = c
 	}
+	names := a.bookNames(ctx, userID)
 	seenPassage, seenSummary := map[string]bool{}, map[string]bool{}
 	var rest []uuid.UUID
 	for _, id := range ids { // in the order the answer ranked them
@@ -191,7 +191,7 @@ func (a *Answers) whenceSources(ctx context.Context, userID uuid.UUID, last *db.
 			rest = append(rest, id)
 			continue
 		}
-		name := textutil.BookTitle(c.FileName)
+		name := names.ForPerson(c.FileName)
 		if c.ChunkType == "concept_summary" {
 			if !seenSummary[name] && len(summaryBooks) < whenceMaxBooks {
 				seenSummary[name] = true

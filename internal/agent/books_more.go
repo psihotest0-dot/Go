@@ -274,14 +274,15 @@ func (r *DefaultToolRegistry) nextPassages(ctx context.Context, userID uuid.UUID
 	}
 	picked := takeNextPassages(per, shown, limit)
 
+	told := r.retrieval.BookNames(ctx, userID).ForModel(file)
 	turn := turnFrom(ctx)
 	turn.markExternal(sourceSearchDocuments)
 	if len(picked) == 0 {
 		return map[string]interface{}{
 			"status":         "success",
 			"results":        []interface{}{},
-			"continues_file": file,
-			"note":           endOfDocumentNote(file),
+			"continues_file": told,
+			"note":           endOfDocumentNote(told),
 		}, true
 	}
 	found := make([]api.SourceInfo, 0, len(picked))
@@ -294,15 +295,15 @@ func (r *DefaultToolRegistry) nextPassages(ctx context.Context, userID uuid.UUID
 		results = append(results, map[string]interface{}{
 			"id":        p.ID,
 			"content":   textutil.Cut(p.Text, moreRunes, "..."),
-			"file_name": file,
+			"file_name": told,
 		})
 	}
 	turn.addSources(found)
 	return map[string]interface{}{
 		"status":         "success",
 		"results":        results,
-		"continues_file": file,
-		"note":           nextPassagesNote(file, end),
+		"continues_file": told,
+		"note":           nextPassagesNote(told, end),
 	}, true
 }
 

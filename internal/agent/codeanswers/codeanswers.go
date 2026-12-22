@@ -149,6 +149,11 @@ var codeAnswers = []codeAnswer{
 	{"whence", func(a *Answers, ctx context.Context, in Input) string {
 		return a.whenceAnswer(ctx, in.UserID, in.Message, in.Last)
 	}},
+	// "Имаш ли книга на Сенека?", "кои от книгите са на български?": the books that are asked for
+	// (library_books.go, P179). Before the overview: "кои книги имам на български" is not about all.
+	{"library_books", func(a *Answers, ctx context.Context, in Input) string {
+		return a.libraryBooksAnswer(ctx, in.UserID, in.Message, in.History)
+	}},
 	// "Какви книги имам?" and "какви спомени имаш за мен?": the overview from the tables
 	// (own_things.go, P130). A question about a topic stays with the model and its search.
 	{"library_overview", func(a *Answers, ctx context.Context, in Input) string {

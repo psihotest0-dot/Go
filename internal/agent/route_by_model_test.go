@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -135,8 +136,8 @@ func TestTheModelTakesTheBooksAwayFromSmallTalk(t *testing.T) {
 		answer any
 		forced bool
 	}{
-		"on":                          {true, map[string]any{"route": "none"}, false},
-		"off":                         {false, map[string]any{"route": "none"}, true},
+		"on":                         {true, map[string]any{"route": "none"}, false},
+		"off":                        {false, map[string]any{"route": "none"}, true},
 		"a broken answer: the words": {true, "книги", true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -158,6 +159,40 @@ func TestTheModelTakesTheBooksAwayFromSmallTalk(t *testing.T) {
 			} else {
 				assert.Nil(t, model.Requests[0].ToolChoice, "nothing forced")
 			}
+		})
+	}
+}
+
+// The whole turn: what an author of the library says is searched whatever the first word is, and the
+// model is not asked about the road ("Сравни какво казват Сенека и Марк Аврелий за смъртта" got no
+// search, 2026-12-22). Whether there is such a book is a question to the list (when it is one the
+// code does not answer by itself), and an author that is not in the library changes nothing.
+func TestAQuestionAboutANamedAuthorIsSearched(t *testing.T) {
+	for name, tc := range map[string]struct{ message, forced string }{
+		"what he says":       {"Сравни какво казват Фройд и стоиците за смъртта", searchDocumentsTool},
+		"whether he is here": {"Имаш ли книга на Фройд за сънищата?", listDocumentsTool},
+		"he is not here":     {"Сравни какво казват Кант и стоиците за смъртта", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newAttachmentEnv(t)
+			f, err := e.db.Queries.CreateIngestedFile(context.Background(), db.CreateIngestedFileParams{
+				UserID: e.userID, FileName: "1473-b.pdf", FileHash: "hash-" + uuid.NewString(),
+				MimeType: "application/pdf", FileSize: 1, Status: "completed", LocalPath: "storage/none",
+			})
+			require.NoError(t, err)
+			e.card(t, f.ID, "Неврозите", "Неврозите", "Sigmund Freud", "Зигмунд Фройд", "bulgarian")
+			model := liftModel(t, map[string]any{"route": "none"})
+			model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Добре.")}
+
+			liftChat(t, orchestratorWith(t, e, model).WithRouteByModel(), e, "named-"+strings.ReplaceAll(name, " ", "-"), tc.message)
+
+			require.NotEmpty(t, model.Requests)
+			if tc.forced == "" {
+				assert.Nil(t, model.Requests[0].ToolChoice, "nothing forced")
+				return
+			}
+			assert.Equal(t, "required", model.Requests[0].ToolChoice)
+			assert.Equal(t, []string{tc.forced}, toolNames(model.Requests[0].Tools))
 		})
 	}
 }

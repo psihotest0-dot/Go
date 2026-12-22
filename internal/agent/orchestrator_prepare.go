@@ -283,9 +283,13 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, strings.TrimSpace(agenda))
 			turn.setRouted("")
 			turn.showAgenda(agenda)
-		} else if o.routeByModel && len(plan.files) == 0 && statusPlan == nil && !chatCtx.HasBook && !turn.explaining() && !turn.asksMoreOfBook() &&
+		} else if len(plan.files) == 0 && statusPlan == nil && !chatCtx.HasBook && !turn.explaining() && !turn.asksMoreOfBook() &&
 			!chosen && !leavesLink(req.Content) {
-			o.routeTurn(ctx, req.Content, chatCtx.LastAnswer, turn)
+			if o.asksOfNamedBook(ctx, userID, req.Content) {
+				turn.setRouted(searchDocumentsTool)
+			} else if o.routeByModel {
+				o.routeTurn(ctx, req.Content, chatCtx.LastAnswer, turn)
+			}
 		}
 		if len(plan.files) > 0 && asksToAnalyseByTheBooks(req.Content, attached) {
 			// "Как от всички книги ще го анализираш" with a file attached: the road of the button (P63,

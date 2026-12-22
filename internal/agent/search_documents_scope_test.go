@@ -225,3 +225,35 @@ func TestSearchDocumentsDoesNotSkipAShortQueryThatIsTheNameOfTheNamedFile(t *tes
 	require.NoError(t, err)
 	assert.Equal(t, "skipped", resultMap(t, skipped)["status"])
 }
+
+// "Какво казва Сенека за гнева?" was answered from other books: the name of the author stands in the
+// name of the file, and the title did not (P179 В, 2026-12-22).
+func TestSearchDocumentsStaysInTheBookOfTheAuthorTheQuestionNames(t *testing.T) {
+	e := newToolEnv(t)
+	const question = "Какво казва Фройд за гнева?"
+	scopeLibrary(t, e, "гняв")
+	library, err := e.db.Queries.GetLibrary(context.Background(), e.userID)
+	require.NoError(t, err)
+	for _, f := range library {
+		if f.FileName == "CLBSV2.pdf" {
+			e.card(t, f.ID, "Неврозите", "Неврозите", "Sigmund Freud", "Зигмунд Фройд", "bulgarian")
+		}
+	}
+
+	ctx, _ := e.turn("s", false)
+	res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, question), "search_documents", map[string]interface{}{"query": "гняв"})
+	require.NoError(t, err)
+	assert.Equal(t, "Неврозите — Зигмунд Фройд", resultMap(t, res)["searched_only_in_file"], "the model is told whose book it reads")
+	for _, f := range scopeFiles(t, res) {
+		assert.Equal(t, "Неврозите — Зигмунд Фройд", f, "a passage is told by the name of its book, not of its file")
+	}
+	assert.NotContains(t, resultMap(t, res), namedInQuestion)
+
+	// Whether there is one: the whole library is searched, and the model is told that the book is there.
+	ctx, _ = e.turn("s", false)
+	res, err = e.reg.ExecuteTool(WithCurrentQuery(ctx, "Имаш ли нещо от Фройд?"), "search_documents", map[string]interface{}{"query": "гняв"})
+	require.NoError(t, err)
+	assert.NotContains(t, resultMap(t, res), "searched_only_in_file")
+	assert.Equal(t, []string{"Неврозите — Зигмунд Фройд"}, resultMap(t, res)[namedInQuestion])
+	assert.Contains(t, scopeFiles(t, res), "freud.txt")
+}

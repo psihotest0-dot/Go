@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	"go-monolith/internal/db"
-	"go-monolith/internal/textutil"
 )
 
 // The books of the whole conversation: "от кои книги използва идеи?" (the real message of
@@ -115,9 +114,10 @@ func (a *Answers) booksOfConversation(ctx context.Context, userID uuid.UUID, msg
 		slog.WarnContext(ctx, "the sources of the conversation could not be read", "err", err)
 		return nil, len(perAnswer)
 	}
+	names := a.bookNames(ctx, userID)
 	titleOf := make(map[uuid.UUID]string, len(chunks))
 	for _, c := range chunks {
-		titleOf[c.ID] = textutil.BookTitle(c.FileName)
+		titleOf[c.ID] = names.ForPerson(c.FileName)
 	}
 	byTitle := map[string]*conversationBook{}
 	for i, ids := range perAnswer {

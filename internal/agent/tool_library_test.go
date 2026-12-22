@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
+	"go-monolith/internal/retrieval"
 )
 
 func TestAsksAboutLibrary(t *testing.T) {
@@ -124,6 +126,87 @@ func TestGenerateResponseDoesNotRequireAToolThatIsNotOffered(t *testing.T) {
 	assert.Nil(t, mock.Requests[0].ToolChoice)
 }
 
+func TestAsksWhatToRead(t *testing.T) {
+	for _, m := range []string{
+		"Коя от тях да прочета първо, ако съм начинаещ?", // advice with no title 2 of 3 times (2026-12-22)
+		"Какво да прочета за инвестиране?",
+		"Коя книга да прочета за стреса?",
+		"Препоръчай ми някоя книга за спокойствие",
+		"можеш ли да ми предложиш нещо за четене",
+		"What should I read about investing?",
+	} {
+		assert.True(t, asksWhatToRead(m), m)
+		assert.Equal(t, listDocumentsTool, narrowFirstTool(toolDefinitions(), m), m)
+	}
+	for _, m := range []string{
+		"",
+		"Кои редове да прочета от файла?",
+		"Коя статия да прочета за това?",
+		"има упътване, ще го прочета после",
+		"направи предложение как да прекарам свободния си ден днес",
+		"предложи ти нещо какво да правим",
+		"Чета една книга и ми харесва",
+		"Коя книга да прочета " + strings.Repeat("и още много думи ", 20),
+	} {
+		assert.False(t, asksWhatToRead(m), m)
+	}
+
+	// The list asks for a title then, and only then.
+	e := newToolEnv(t)
+	e.book(t, "Stoics.pdf", 1)
+	ctx, _ := e.turn("s", false)
+	res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, "Коя да прочета първо?"), listDocumentsTool, map[string]interface{}{})
+	require.NoError(t, err)
+	assert.Equal(t, libraryListNote+whatToReadNote, resultMap(t, res)["note"])
+	res, err = e.reg.ExecuteTool(WithCurrentQuery(ctx, "Кои книги имаш?"), listDocumentsTool, map[string]interface{}{})
+	require.NoError(t, err)
+	assert.Equal(t, libraryListNote, resultMap(t, res)["note"])
+}
+
+func TestAsksForBooks(t *testing.T) {
+	asks := []string{
+		"Имаш ли книга на Уилям Джеймс?", // sent to the passages, answered "няма" (2026-12-22)
+		"Имаш ли книгата „Умни пари“?",
+		"имаме ли някоя друга книга за стреса",
+		"Има ли в библиотеката ти книга за готвене?",
+		"Имаш ли роман на Гришам?",
+		"Какви книги имаш за медицина?",
+		"Кои книги на Фройд имаме в библиотеката?",
+		"Какви романи и приказки имаш в библиотеката?",
+		"Кои от книгите са на български?",
+		"Колко книги имам по философия?",
+		"Do you have the book Crime and Punishment?",
+		"Which books do you have on cooking?",
+	}
+	for _, m := range asks {
+		assert.True(t, asksForBooks(m), m)
+		assert.Equal(t, listDocumentsTool, narrowFirstTool(toolDefinitions(), m), m)
+	}
+	doesNotAsk := []string{
+		"",
+		"Имаш ли в книгите нещо за съня?", // a subject: the passages answer it
+		"Какво пише в книгите за стреса?",
+		"Коя книга да прочета за стреса?", // advice
+		"Кои книги казват, че кафето е вредно?",
+		"Имаш ли файла с рецептите?",
+		"Имаш ли нещо от Достоевски?",
+		"Чета една книга и ми харесва",
+		"имаш ли книга " + strings.Repeat("и още много думи ", 20),
+	}
+	for _, m := range doesNotAsk {
+		assert.False(t, asksForBooks(m), m)
+	}
+}
+
+// card gives a file its card.
+func (e *toolEnv) card(t *testing.T, file uuid.UUID, title, titleBG, author, authorBG, language string) {
+	t.Helper()
+	_, err := e.db.Queries.SaveBookCard(context.Background(), db.SaveBookCardParams{
+		FileID: file, Title: title, TitleBg: titleBG, Author: author, AuthorBg: authorBG, Language: language, Source: "model",
+	})
+	require.NoError(t, err)
+}
+
 func TestListDocumentsNamesTheFinishedFilesOnly(t *testing.T) {
 	e := newToolEnv(t)
 	ctx, turn := e.turn("session", false)
@@ -139,22 +222,28 @@ func TestListDocumentsNamesTheFinishedFilesOnly(t *testing.T) {
 		}
 		return f.ID
 	}
-	add("the principlesof Psychology.epub", "completed", "psychology")
+	james := add("the principlesof Psychology.epub", "completed", "psychology")
+	e.card(t, james, "The Principles of Psychology", "Принципи на психологията", "William James", "Уилям Джеймс", "english")
+	freud := add("Sigmund-Freud_-_Nevrozite_-_1473-b.pdf", "completed", "psychology")
+	e.card(t, freud, "Неврозите", "Неврозите", "Sigmund Freud", "Зигмунд Фройд", "bulgarian")
 	add("Граф Монте Кристо .epub", "completed", "literature")
 	add("a-book-still-being-read.pdf", "processing", "")
 	deleted := add("deleted.pdf", "completed", "")
 	require.NoError(t, e.db.Queries.SoftDeleteIngestedFile(ctx, db.SoftDeleteIngestedFileParams{ID: deleted, UserID: e.userID}))
 
+	ctx = WithCurrentQuery(ctx, "Имаш ли книга на Уилям Джеймс?")
 	res, err := e.reg.ExecuteTool(ctx, listDocumentsTool, map[string]interface{}{})
 	require.NoError(t, err)
 
 	got := res.(map[string]interface{})
-	assert.Equal(t, 2, got["count"])
+	assert.Equal(t, 3, got["count"])
+	assert.Equal(t, map[string]int{"english": 1, "bulgarian": 1, withoutCard: 1}, got["by_language"])
 	assert.Equal(t, []map[string]interface{}{
-		{"name": "the principlesof Psychology.epub", "category": "psychology"},
-		{"name": "Граф Монте Кристо .epub", "category": "literature"},
-	}, got["files"], "by name (Latin before Cyrillic), finished and not deleted")
-	assert.NotContains(t, got, "truncated")
+		{"category": "psychology", "count": 2, "english": []string{"The Principles of Psychology — William James"}, "bulgarian": []string{"Неврозите — Зигмунд Фройд"}},
+		{"category": "literature", "count": 1, withoutCard: []string{"Граф Монте Кристо"}},
+	}, got["library"], "by category and language, finished and not deleted; a file without a card by its name")
+	assert.Equal(t, []string{"The Principles of Psychology — William James"}, got[namedInQuestion])
+	assert.Equal(t, libraryListNote, got["note"])
 	assert.Contains(t, turn.external, sourceListDocuments, "file names come from uploads, so memory writes of this turn wait for the user")
 }
 
@@ -167,6 +256,41 @@ func TestListDocumentsOfAnEmptyLibrary(t *testing.T) {
 
 	got := res.(map[string]interface{})
 	assert.Equal(t, 0, got["count"])
-	assert.Empty(t, got["files"])
+	assert.Empty(t, got["library"])
+	assert.NotContains(t, got, "note")
+	assert.NotContains(t, got, namedInQuestion)
 	assert.Empty(t, turn.external, "nothing was read")
+}
+
+// The list was cut at 200 names; with 217 files all the 17 it lost had Bulgarian names (2026-12-22).
+func TestTheListOfALibraryHidesNoBook(t *testing.T) {
+	shelf := func(category string, n int) *libraryShelf {
+		s := &libraryShelf{category: category, count: n, books: map[string][]string{}}
+		for i := range n {
+			s.books["bulgarian"] = append(s.books["bulgarian"], fmt.Sprintf("Книга %04d", n-i))
+		}
+		return s
+	}
+	shelves := map[string]*libraryShelf{"history": shelf("history", 300), "medicine": shelf("medicine", 3)}
+
+	got := shelvesForModel(shelves, maxListedRunes)
+	require.Len(t, got, 2)
+	assert.Equal(t, "history", got[0]["category"], "the largest first")
+	assert.Len(t, got[0]["bulgarian"], 300, "every book")
+	assert.Equal(t, []string{"Книга 0001", "Книга 0002", "Книга 0003"}, got[1]["bulgarian"], "in alphabetical order")
+
+	// Too long even so: the largest category keeps its count and says that its names are not here.
+	got = shelvesForModel(shelves, 100)
+	assert.Equal(t, 300, got[0]["count"])
+	assert.NotContains(t, got[0], "bulgarian")
+	assert.Contains(t, got[0]["books"], "too many to list")
+	assert.Len(t, got[1]["bulgarian"], 3, "the others keep their names")
+}
+
+func TestTheNamesInTheQuestionAreBounded(t *testing.T) {
+	var books []retrieval.NamedFile
+	for i := range maxNamedInQuestion + 3 {
+		books = append(books, retrieval.NamedFile{Name: fmt.Sprintf("%d.pdf", i)})
+	}
+	assert.Len(t, bookNames(books), maxNamedInQuestion)
 }

@@ -213,7 +213,7 @@ func explainQueries(query, queryEN, subject string, bulgarian bool) []string {
 // at least two books named in 11 of 24 answers with the old recipe, 17 of 24 with this one (1.67
 // -> 1.96 books on average), the answers ~9 % longer. Putting the best passage of each book first
 // did not help (the same average).
-func explainRecipe(bulgarian bool, picked []retrieval.SearchResult) string {
+func explainRecipe(bulgarian bool, picked []retrieval.SearchResult, names retrieval.BookNames) string {
 	language := "Bulgarian"
 	if !bulgarian {
 		language = "the language of the person's message"
@@ -223,7 +223,7 @@ func explainRecipe(bulgarian bool, picked []retrieval.SearchResult) string {
 	for _, r := range picked {
 		if !seen[r.FileName] {
 			seen[r.FileName] = true
-			titles = append(titles, `"`+textutil.BookTitle(r.FileName)+`"`)
+			titles = append(titles, `"`+names.ForPerson(r.FileName)+`"`)
 		}
 	}
 	use := "Use at least two of these books, and for each thing you take say which book it is from, by its title. "
@@ -318,6 +318,7 @@ func (r *DefaultToolRegistry) explainDossier(ctx context.Context, userID uuid.UU
 	metrics.ExplainDossiers.WithLabelValues(explainBuilt).Inc()
 	turnFrom(ctx).markExternal(sourceSearchDocuments)
 
+	names := r.retrieval.BookNames(ctx, userID)
 	found := make([]api.SourceInfo, 0, len(picked))
 	results := make([]map[string]interface{}, 0, len(picked))
 	for i, res := range picked {
@@ -331,14 +332,14 @@ func (r *DefaultToolRegistry) explainDossier(ctx context.Context, userID uuid.UU
 		}
 		results = append(results, map[string]interface{}{
 			"n":         i + 1,
-			"file_name": res.FileName,
+			"file_name": names.ForModel(res.FileName),
 			"content":   content,
 		})
 	}
 	turnFrom(ctx).addSources(found)
 	return map[string]interface{}{
 		"status":  "success",
-		"note":    explainRecipe(bulgarian, picked),
+		"note":    explainRecipe(bulgarian, picked, names),
 		"results": results,
 	}, nil
 }

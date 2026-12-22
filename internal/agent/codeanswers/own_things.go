@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
 )
 
@@ -107,12 +108,12 @@ func (a *Answers) libraryOverviewAnswer(ctx context.Context, userID uuid.UUID, m
 		slog.ErrorContext(ctx, "could not read the library for the overview", "err", err)
 		return "" // the model answers with its tool
 	}
-	return libraryOverviewText(files)
+	return libraryOverviewText(files, a.bookNames(ctx, userID))
 }
 
 // libraryOverviewText is the overview of the library: the books by category with their count, the
 // newest ones by name, those still being read. files come newest first (GetIngestedFiles).
-func libraryOverviewText(files []db.IngestedFile) string {
+func libraryOverviewText(files []db.IngestedFile, names retrieval.BookNames) string {
 	if len(files) == 0 {
 		return "Библиотеката ти още е празна. Качи книга или документ (във Flet: таба „Файлове“) или ми прати линк с „добави в библиотеката“."
 	}
@@ -149,7 +150,7 @@ func libraryOverviewText(files []db.IngestedFile) string {
 		if i == libraryOverviewNewest {
 			break
 		}
-		line := fmt.Sprintf("%d. %s", i+1, textutil.Fit(textutil.BookTitle(f.FileName), MaxListedNameRunes))
+		line := fmt.Sprintf("%d. %s", i+1, names.ForPerson(f.FileName))
 		if f.CreatedAt.Valid {
 			line += " (" + f.CreatedAt.Time.Format("02.01.2006") + ")"
 		}
@@ -159,7 +160,7 @@ func libraryOverviewText(files []db.IngestedFile) string {
 		fmt.Fprintf(&b, "\n%d от тях още %s.\n", waiting,
 			plural(waiting, "се обработва или не е прочетен докрай", "се обработват или не са прочетени докрай"))
 	}
-	b.WriteString("\nЗа нещо конкретно питай „Имаш ли книгата …?“ или „Какви книги имаш за …?“ — тогава търся в имената и в текста.")
+	b.WriteString("\nПитай „Кои книги имам по психология?“, „Кои книги са на български?“ или „Имаш ли книга на …?“ — изброявам ги всичките.")
 	return b.String()
 }
 
