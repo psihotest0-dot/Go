@@ -118,6 +118,7 @@ try {
     # pg_restore does not carry planner statistics over.
     Invoke-DbSql -Service $Service -User $dbUser -Database $Database -Sql "ANALYZE;" | Out-Null
     Write-Host "Restore complete: '$BackupFile' -> database '$Database'."
+    Write-Host "On a new disk or computer: before the first start of the Flet client, copy the newest file of <BackupDir>\flet-settings to its folder as settings.json. Its user_id is the key to the conversations and memories."
 } finally {
     & docker compose exec -T $Service rm -f $containerFile
     Pop-Location

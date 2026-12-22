@@ -241,7 +241,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 
 **И с едно щракване всичко се затваря (2026-12-14).** Червеният бутон за изключване най-вдясно в горната лента на Flet пита, после пуска `scripts\stop-lili.ps1` в негов прозорец и затваря клиента. Скриптът затваря, първо меко, каквото върви: бекенда (`restart-backend.ps1 -StopOnly`, после всеки още отворен прозорец „Lili backend“, и такъв, който чака PostgreSQL), Lemonade след сваляне на всички модели (`POST /api/v1/unload`, видеопаметта се освобождава), Flet клиент, още отворен след 20 s, VS Code като с X на прозореца му (може да пита за незаписани файлове; сесиите с Claude в него свършват) и Docker Desktop (`docker desktop stop`; контейнерите, сред тях ботът Alpaca, се връщат сами с `restart: unless-stopped`, когато прекият път пусне Docker Desktop отново). Докато бекендът е спрян, Лили не отговаря в Телеграм и напомнянията чакат. Пуснат на ръка, не пита; `-DryRun` само казва какво би затворил, а `-Skip Docker,Code` оставя части да вървят (непознато име не затваря нищо). Flet намира скрипта в съседната папка `..\GO` или там, където казва `LILI_STOP_SCRIPT`.
 
-**След преинсталиране на Windows** (папките се връщат от бекъп): инсталирайте Docker Desktop, Go, VS Code и Python, върнете хранилището на мястото му и Flet клиента до него (`..\Flet`, с наново направен `venv`, както казва неговият README), върнете `.env` и пуснете веднъж от корена на хранилището:
+**След преинсталиране на Windows** (папките се връщат от бекъп): инсталирайте Docker Desktop, Go, VS Code и Python, върнете хранилището на мястото му и Flet клиента до него (`..\Flet`, с наново направен `venv`, както казва неговият README, и с най-новия файл от `<BackupDir>\flet-settings` като негов `settings.json` преди първото му пускане), върнете `.env` и пуснете веднъж от корена на хранилището:
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-lili-shortcut.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-backend-autostart.ps1
@@ -301,7 +301,7 @@ go run main.go
 ### Скриптове
 Скриптовете за бекъп, възстановяване и преиндексиране са в `scripts/`; пълното ръководство е в `Backup and Restore.md` (на български).
 - `./scripts/backup.sh` ползва `pg_dump -Fc`; `BACKUP_DIR` и `BACKUP_KEEP` (по подразбиране `backups` / `14` дъмпа) определят къде отиват дъмповете и колко се пазят.
-- `scripts\backup.ps1` е еквивалентът за Windows и минава към `docker compose exec db pg_dump`, когато хостът няма клиент на PostgreSQL; копира и `storage\` (качените оригинали). `scripts\restore.ps1` и `scripts\verify-restore.ps1` възстановяват дъмп / доказват, че дъмпът се възстановява.
+- `scripts\backup.ps1` е еквивалентът за Windows и минава към `docker compose exec db pg_dump`, когато хостът няма клиент на PostgreSQL; копира и `storage\` (качените оригинали) и пази копия с дата на настройките на Flet клиента (`<BackupDir>\flet-settings`, `scripts\backup-flet-settings.ps1`): `user_id` в тях е ключът към разговорите и спомените и без него нов клиент показва празно приложение. `scripts\restore.ps1` и `scripts\verify-restore.ps1` възстановяват дъмп / доказват, че дъмпът се възстановява.
 - `./scripts/restore.sh` ползва `pg_restore --clean --if-exists`
 - `./scripts/reindex.sh` сглобява наново едновременните HNSW индекси.
 - `scripts\backup-task.ps1` регистрира дневна планирана задача на Windows (`go-monolith-backup`), която пуска `backup.ps1` и пази дъмповете извън хранилището.

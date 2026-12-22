@@ -16,7 +16,9 @@ counterpart of scripts/backup.sh:
 * it prunes old dumps so the directory does not grow forever;
 * it also copies the uploaded originals (storage\) next to the dumps, because the
   database only holds extracted text and vectors: the files are the only source
-  for a re-ingest (task 18 of the project plan).
+  for a re-ingest (task 18 of the project plan);
+* it keeps dated copies of the settings of the Flet client, which hold the user_id
+  (scripts/backup-flet-settings.ps1).
 
 .PARAMETER BackupDir
 Where the dumps go. Defaults to <repo>\backups.
@@ -35,7 +37,8 @@ of the same files fast, so keep at least one full dump. Such dumps are named
 run can never delete your last full dump (and the other way round).
 
 .PARAMETER SkipStorage
-Do not copy the storage directory, nor the assistant's own files (see FilesDir).
+Do not copy the storage directory, nor the assistant's own files (see FilesDir), nor the
+settings of the Flet client (see FletDir).
 
 .PARAMETER StorageDir
 The uploaded files. Defaults to <repo>\storage (the backend stores uploads in
@@ -48,6 +51,11 @@ The text files the assistant keeps for the user (notes, lists, drafts; FILES_DIR
 with the dump: copied additively to <BackupDir>\lili-files like the uploads, which
 means a file the user deleted stays in the backup. A missing folder is not an error
 (the file tools may be off).
+
+.PARAMETER FletDir
+The folder of the Flet client, by default the sibling folder ..\Flet. Its settings.json holds
+the user_id, without which a restored database looks empty to a new client; dated copies go to
+<BackupDir>\flet-settings. A missing client is not an error.
 
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File scripts\backup.ps1 -BackupDir D:\backups\go-monolith -Keep 30
@@ -63,7 +71,8 @@ param(
     [switch]$ExcludeCache,
     [switch]$SkipStorage,
     [string]$StorageDir = "",
-    [string]$FilesDir = ""
+    [string]$FilesDir = "",
+    [string]$FletDir = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -227,6 +236,15 @@ if (-not $SkipStorage) {
         $copied = Get-ChildItem -LiteralPath $filesCopy -Recurse -File -ErrorAction SilentlyContinue |
             Measure-Object -Property Length -Sum
         Write-Host ("Files copy complete: {0} files, {1} bytes in {2}" -f $copied.Count, [int64]$copied.Sum, $filesCopy)
+    }
+}
+
+# The settings of the Flet client: the user_id is in them. A failure here never spoils a good dump.
+if (-not $SkipStorage) {
+    try {
+        & (Join-Path $PSScriptRoot "backup-flet-settings.ps1") -BackupDir $BackupDir -FletDir $FletDir
+    } catch {
+        Write-Warning "The settings of the Flet client were not copied: $($_.Exception.Message)"
     }
 }
 
