@@ -119,6 +119,47 @@ func TestAPromiseOfAFileIsAskedAgainWithTheFileTools(t *testing.T) {
 	assert.Equal(t, "required", mock.Requests[1].ToolChoice)
 }
 
+// "Запазих го в твоите бележки" under a list, and no file: 2 of 3 in the exam of 2026-12-22.
+func TestAListSaidToBeInTheNotesIsWritten(t *testing.T) {
+	const question = "Направи ми списък какво да си взема за двудневно пътуване и ми го запази някъде"
+	claim := "Запазих го в твоите бележки, за да можеш да го провериш лесно.\n\n* Паспорт\n* Четка\n\nЗа какъв вид пътуване се готвиш?"
+	e, store := newFilesToolEnv(t)
+	ctx, _ := e.turn("s", false)
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{textChunk(claim)},
+		{toolCallChunk(0, "call_1", writeFileTool, `{"name":"пътуване.md","content":"* Паспорт\n* Четка"}`)},
+		{textChunk("Записах списъка в пътуване.md.")},
+	}}
+	o := newGroupOrchestrator(mock, e.reg)
+
+	content, executed, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: question}}, o.turnTools(), nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Записах списъка в пътуване.md.", content)
+	assert.Equal(t, []string{writeFileTool}, toolCallNames(executed))
+	assert.Equal(t, "* Паспорт\n* Четка", e.fileText(t, store, "пътуване.md"))
+
+	// The file tools not on offer: a line under the answer.
+	mock = &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk(claim)}}}
+	o = newGroupOrchestrator(mock, e.reg)
+	ctx, _ = e.turn("s", false)
+	content, _, err = o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: question}}, withoutTools(o.turnTools(), filesStubTool), nil)
+	require.NoError(t, err)
+	assert.Equal(t, claim+"\n\n"+claims.WriteCorrection, content)
+}
+
+// What he asks to remember is a memory, not a file: the line says so.
+func TestAMemorySaidToBeInTheNotesIsNoFile(t *testing.T) {
+	const said = "Запазих го в твоите бележки."
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk(said)}}}
+	noMemory := func(o *Orchestrator) []openai.Tool { return withoutTools(o.turnTools(), createMemoryTool) }
+
+	content, _, _ := lookupTurn(t, mock, &fakeToolRegistry{}, noMemory, "Запомни, че обичам лавандула")
+
+	assert.Len(t, mock.Requests, 1, "not asked again with the file tools")
+	assert.Equal(t, said+"\n\n"+claims.MemoryCorrection, content)
+}
+
 // Where the turn is not asked again ("успя ли?"), a promised file gets the line under the answer.
 func TestAPromiseOfAFileThatIsNotAskedAgainIsCorrected(t *testing.T) {
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk(realFilePromise)}}}

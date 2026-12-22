@@ -33,7 +33,8 @@ py -X utf8 scripts\lili-exam\exam.py refresh                            # a new 
   a reminder of the frozen day was sent and gone in the middle of a question); what the package of the bills takes
   for "today" is the real day.
 * **A proxy before the local model** writes down every request: the notes next to the message, the short
-  yes/no calls, the tools, the rounds, the time. The internet is canned (the proxy answers `web_search`).
+  yes/no calls, the tools, the rounds, the time. The internet is canned (the proxy answers
+  `web_search`); for some questions its results do not hold what is asked, and she must say so.
 * **Talks are replayed with her NEW replies** in the history (a tic feeds itself through it). A message marked
   `fixed` keeps the real answer. Tasks are asked alone and say what must happen (`expect`).
 

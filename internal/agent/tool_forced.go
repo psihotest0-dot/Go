@@ -246,5 +246,8 @@ func toolResultNote(ctx context.Context, tool string) string {
 	if tool == "web_search" && turnFrom(ctx).isBooksAndWeb() {
 		return booksAndWebNote
 	}
+	if tool == "web_search" {
+		return webSearchNote
+	}
 	return ""
 }

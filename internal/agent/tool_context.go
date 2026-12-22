@@ -80,6 +80,10 @@ type turnState struct {
 	// last tools (noteLastWords in runRounds): "в момента проверявам библиотеката" before a
 	// list_documents of the same turn was true when it was written (P152).
 	lastWords string
+	// read are the messages of the last request to the model, and toolTexts the results of the tools of
+	// the turn, as the model got them (guard_numbers.go, P179).
+	read      []openai.ChatCompletionMessage
+	toolTexts []string
 	// routed is the first tool the local model chose for the message (route_by_model.go, P171);
 	// routedSet says that it chose at all - without it the words of forcedFirstTool decide.
 	routed    string

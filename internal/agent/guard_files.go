@@ -121,6 +121,12 @@ func (o *Orchestrator) generateGuarded(
 		return content, executed, err
 	}
 	way.no(stepRetryMemory, time.Time{})
+	// "Билетът е около 12 евро" and no price in the results: answered again from them (guard_numbers.go).
+	content, err = o.retryUnfoundedNumbers(ctx, content, executed, onDelta)
+	if err != nil {
+		return content, executed, err
+	}
+	way.no(stepRetryNumbers, time.Time{})
 	// Only the code asks for a yes: a line of the model's own (a page can tell it to write one) would
 	// give the next "да" to a proposal he was not shown.
 	content = codeanswers.WithoutConfirmLine(content)
@@ -202,7 +208,9 @@ func (o *Orchestrator) generateChecked(
 	switch {
 	case claims.FileChange(content, turn.writeBacked(), userNamedFile && len(own) == 0) == claims.WriteCorrection && !usedFileTools(own),
 		// "Добавих масло към списъка ти", of the file the answer before wrote.
-		len(own) == 0 && claims.AddedToList(content) && fileJustWritten(finalMessages) != "":
+		len(own) == 0 && claims.AddedToList(content) && fileJustWritten(finalMessages) != "",
+		// "Запазих го в твоите бележки" of a list. What he asks to remember is a memory (claim_memory.go).
+		len(own) == 0 && claims.SavedToNotes(content) && !asksToRemember(userMessage):
 		retry = &writeRetry
 	case ignored, stalled && !asks.ForStatus(userMessage) &&
 		(userNamedFile || claims.MentionsFile(content) || asks.ToSave(userMessage)):

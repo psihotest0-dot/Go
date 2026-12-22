@@ -115,7 +115,7 @@ func TestTheRoadTheModelChoseIsForced(t *testing.T) {
 		{toolCallChunk(0, "c1", "web_search", `{"query": "bitcoin price"}`)},
 		{textChunk("Около 90 000 $.")},
 	}}
-	o := &Orchestrator{llmClient: local, tools: &fakeToolRegistry{result: "ok"}}
+	o := &Orchestrator{llmClient: local, tools: &fakeToolRegistry{result: "BTC $90,012.40"}}
 	ctx, turn := withTurn(context.Background(), "s", false)
 	turn.setRouted("web_search")
 

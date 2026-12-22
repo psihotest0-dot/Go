@@ -744,6 +744,7 @@ func (o *Orchestrator) runRounds(
 		if req.ToolChoice == "required" {
 			sayStatus(ctx, forcedStatus(req.Tools))
 		}
+		turnFrom(ctx).noteRead(messages)
 		result, err := o.streamWithRescue(ctx, req, onDelta)
 		assistantContent.WriteString(result.content)
 		if err != nil {

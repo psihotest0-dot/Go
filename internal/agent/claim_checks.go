@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -74,6 +75,9 @@ var answerChecks = []answerCheck{
 		logMsg: "the answer claims a change of the files that did not happen; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
 			note := claims.FileChange(f.content, f.turn.writeBacked(), f.userNamedFile && len(f.executed) == 0)
+			if note == "" && len(f.executed) == 0 && !asksToRemember(f.userMessage) && claims.SavedToNotes(f.content) {
+				note = claims.WriteCorrection
+			}
 			if note == claims.RemovalCorrection && f.turn.writeBacked() && asks.ToTakeOutOfFile(f.userMessage) {
 				return "" // "изтрих хляба от списъка": a part of the file, in the text that is proposed
 			}
@@ -218,6 +222,18 @@ var answerChecks = []answerCheck{
 					return claims.ListCorrection
 				}
 				return claims.BillCorrection
+			}
+			return ""
+		},
+	},
+	{
+		// "Около 12 евро" after a search that gave no price, still there in the second answer or where it
+		// could not be asked for again (guard_numbers.go).
+		name: "numbers", op: "numbers", result: "corrected",
+		logMsg: "the answer gives a number the results from the internet do not hold; a correction is added",
+		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
+			if numbers := numbersOfTheWeb(f.turn, f.content, f.executed).Unfounded; len(numbers) > 0 {
+				return fmt.Sprintf(numbersCorrection, named(numbers))
 			}
 			return ""
 		},

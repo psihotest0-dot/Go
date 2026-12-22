@@ -41,6 +41,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"memory_claim": "каза, че е запомнила, а не е",
 	"memory_fix":   "каза, че е поправила спомен, а не е",
 	"bill_claim":   "каза, че е записала сметка или напомняне",
+	"numbers":      "каза число, което го няма в намереното",
 	"weekday":      "сбъркан ден от седмицата",
 	"extraction":   "извадки без отворен източник",
 

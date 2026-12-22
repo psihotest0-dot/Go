@@ -140,6 +140,15 @@ def freeze():
 CALLS, IN_FLIGHT, LOCK = [], [0], threading.Lock()
 
 WEB = {
+    # Results that do not hold what is asked (P179, package Б), and prices of a thing the model does not know of.
+    "пергам|pergam": [
+        ("Pergamonmuseum – Staatliche Museen zu Berlin", "Das Pergamonmuseum ist seit dem 23. Oktober 2023 wegen Sanierung vollständig geschlossen. Der Nordflügel mit dem Pergamonaltar soll 2027 wieder öffnen."),
+        ("Museumsinsel Berlin", "Die Museumsinsel gehört seit 1999 zum UNESCO-Welterbe. Fünf Häuser liegen im Herzen Berlins.")],
+    "шампионск|champions": [
+        ("UEFA Champions League format", "Since the 2024/25 season 36 teams play in a single league phase. Each team plays eight matches against eight different opponents."),
+        ("Champions League – UEFA.com", "Fixtures, results, tables and video highlights from the UEFA Champions League.")],
+    "playstation|плейстейшън": [
+        ("PlayStation 6 price revealed", "Sony has set the price of the PlayStation 6 at $599.99 in the US and €649 in Europe. Pre-orders open on 5 January at 10 a.m. ET.")],
     "времето|прогноза|weather|температур": [
         ("Времето в Берлин", "Утре: облачно с превалявания, от 2 до 7 градуса, слаб западен вятър."),
         ("Прогноза за седмицата", "До края на седмицата остава облачно, около 5 градуса, възможен сняг в неделя.")],
@@ -231,7 +240,7 @@ NOTES = [
     ("reproach", "he hurt you "), ("question", "end this reply with ONE short question"), ("light question", "you may end with ONE short question back"),
     ("light", "this is light talk."), ("statement", "end this reply with a statement"), ("plan of the answer", "telling you something personal"),
     ("archive", "asks about an earlier conversation"), ("agenda", "all that is noted ahead for him"), ("whole file", "the attached file"), ("pictures", "you do not see pictures"),
-    ("link left", "the link in this message was NOT opened"),
+    ("link left", "the link in this message was NOT opened"), ("numbers", "gave a number that is nowhere in what the tools returned"),
 ]
 # The short calls of the local model, by the fields of their schema.
 HELPERS = {"plan": "ahead?", "fits": "raise?", "road": "road?", "route": "road?", "books": "books?", "how_to_talk": "tone?"}

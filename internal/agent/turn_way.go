@@ -84,6 +84,7 @@ const (
 	stepRetryFiles     wayStepID = "retry_files"
 	stepRetryLookup    wayStepID = "retry_lookup"
 	stepRetryMemory    wayStepID = "retry_memory"
+	stepRetryNumbers   wayStepID = "retry_numbers"
 	stepCheck          wayStepID = "check"
 	stepReports        wayStepID = "reports"
 	stepFutureKeep     wayStepID = "future_keep"
@@ -170,6 +171,7 @@ var waySteps = []wayStep{
 	{id: stepRetryFiles, part: partGuard, title: "Каза, че е записала, а не е – пита се пак"},
 	{id: stepRetryLookup, part: partGuard, title: "Каза, че е търсила, а не е – пита се пак"},
 	{id: stepRetryMemory, part: partGuard, title: "Каза, че е запомнила, а не е – пита се пак"},
+	{id: stepRetryNumbers, part: partGuard, title: "Каза число, което го няма в намереното – отговаря пак"},
 	{id: stepCheck, part: partGuard, title: "Поправка под отговора"},
 	{id: stepReports, part: partGuard, title: "Ред от кода за връзки и файлове"},
 	{id: stepFutureKeep, part: partAfter, title: "Запомня събитие с дата", on: func(o *Orchestrator) bool { return o.future != nil && o.futureReader != nil }},
@@ -216,6 +218,7 @@ var wayNotes = []wayNote{
 	{"said that you had put the links into the library", stepRetryLookup, "library"},
 	{"the user asked you to find another place to get this", stepRetryLookup, "elsewhere"},
 	{"said that you had remembered or saved something", stepRetryMemory, ""},
+	{"gave a number that is nowhere in what the tools returned", stepRetryNumbers, ""},
 	{"the tool calls for this message are over", stepRoundsOver, ""},
 }
 
