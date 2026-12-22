@@ -39,11 +39,13 @@ function Get-ReaderPassword {
     $envFile = Join-Path $repoRoot ".env"
     foreach ($line in [IO.File]::ReadAllLines($envFile)) {
         if ($line -match '^\s*GRAFANA_DB_PASSWORD\s*=\s*"?([^"]*)"?\s*$' -and $matches[1]) {
+            # Kept before the next -notmatch: that one fills $matches again, without a [1].
+            $found = $matches[1]
             # It goes into an SQL statement: only what this script makes is accepted.
-            if ($matches[1] -notmatch '^[0-9a-f]{32,128}$') {
+            if ($found -notmatch '^[0-9a-f]{32,128}$') {
                 throw "GRAFANA_DB_PASSWORD in .env must be 32 or more characters 0-9 and a-f; remove the line and a new one is made."
             }
-            return $matches[1]
+            return $found
         }
     }
     $bytes = New-Object byte[] 24
@@ -73,6 +75,9 @@ try {
     $password = Get-ReaderPassword
     $sql = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "grafana-reader.sql"))
     $sql += "`nALTER ROLE grafana_reader PASSWORD '$password';`n"
+    # Postgres takes an empty password for "none" and only gives a notice; the graphs would stay empty.
+    $sql += 'DO $$ BEGIN IF (SELECT rolpassword IS NULL FROM pg_authid WHERE rolname = ''grafana_reader'') THEN RAISE EXCEPTION ''grafana_reader has no password''; END IF; END $$;'
+    $sql += "`n"
     Invoke-DbSql -Service "db" -User $target.User -Database $target.Name -Sql $sql | Out-Null
 
     Invoke-Compose @("up", "-d", "grafana")
