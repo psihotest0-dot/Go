@@ -794,19 +794,18 @@ func (b *Bot) handleProposalCommand(ctx context.Context, chatID int64, userID uu
 		decide = b.desk.Reject
 	}
 	p, err := decide(ctx, userID, id)
-	switch {
-	case err == nil:
-		if command == "approve" {
-			b.sendReply(chatID, "✅ Запазено: "+p.Summary)
-		} else {
-			b.sendReply(chatID, "🗑 Отхвърлено: "+p.Summary)
-		}
-	default:
+	if err != nil {
 		text, known := codeanswers.ProposalErrorText(err)
 		if !known {
 			slog.Error("Failed to decide a proposal", slog.Any("error", err), slog.Int64("chat_id", chatID), slog.Int64("proposal_id", id))
 		}
 		b.sendReply(chatID, text)
+		return
+	}
+	if command == "approve" {
+		b.sendReply(chatID, "✅ Запазено: "+p.Summary)
+	} else {
+		b.sendReply(chatID, "🗑 Отхвърлено: "+p.Summary)
 	}
 }
 
