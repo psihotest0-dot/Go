@@ -20,3 +20,11 @@ func TestTheWordsOfTheSwitch(t *testing.T) {
 		assert.False(t, reproachOnWords.MatchString(m) || reproachOffWords.MatchString(m) || relationResetWords.MatchString(m), m)
 	}
 }
+
+// P179: the code asks "Да нулирам ли връзката ни?", and "Нулирай връзката ни" went to the model.
+func TestTheResetInTheWordsOfItsOwnQuestion(t *testing.T) {
+	for _, m := range []string{"Нулирай връзката ни", "нулирай ни връзката", "Рестартирай връзката между нас."} {
+		assert.True(t, relationResetWords.MatchString(m), m)
+	}
+	assert.False(t, relationResetWords.MatchString("нулирай връзката ни с интернет"))
+}

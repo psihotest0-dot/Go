@@ -143,3 +143,30 @@ func TestWhatARequestToForgetRetracts(t *testing.T) {
 	assert.False(t, Retracts(smoke, "Имам куче"))
 	assert.False(t, Retracts(nil, "Имам куче"))
 }
+
+// P179: "Изтрий от паметта си това за граха" went to the model, which said "Вече го премахнах".
+func TestARequestToForgetThatNamesTheMemory(t *testing.T) {
+	for message, what := range map[string]string{
+		"Изтрий от паметта си това за граха":             "граха",
+		"махни от паметта си, че обичам грах":            "обичам грах",
+		"Лили, изтрий това за граха от паметта си!":      "граха",
+		"изчисти от спомените си нещата за старата кола": "старата кола",
+		"изтрий хляба от паметта си":                     "хляба",
+		"delete from your memory that I smoke":           "I smoke",
+	} {
+		got, ok := ForgetRequest(message)
+		assert.True(t, ok, message)
+		assert.Equal(t, what, got, message)
+	}
+	for _, message := range []string{
+		"изтрий го от паметта си", // what is not said
+		"изтрий от паметта си",
+		"не изтривай от паметта си това за граха",
+		"махни хляба от списъка",
+		"изтрих го от паметта на телефона",
+		"можеш ли да изтриеш нещо от паметта си?",
+	} {
+		_, ok := ForgetRequest(message)
+		assert.False(t, ok, message)
+	}
+}

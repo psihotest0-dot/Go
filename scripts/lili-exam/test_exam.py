@@ -149,6 +149,8 @@ class Sources(unittest.TestCase):
             built = {Path(k).relative_to(exam.REPO).as_posix(): Path(v).read_text(encoding="utf-8") for k, v in exam.exam_sources(Path(d)).items()}
         agent = "internal/agent/"
         self.assertRegex(built[agent + "code_answers.go"], r"Now:\s*promptClock,", "the desk of the reminders")
+        self.assertIn("now: promptClock,", built["internal/reminders/runner.go"], "a reminder is not sent by the real clock")
+        self.assertIn("package reminders\n", built["internal/reminders/zz_exam_clock.go"])
         self.assertIn("package codeanswers\n", built[agent + "codeanswers/zz_exam_clock.go"])
         for f in (exam.REPO / agent / "codeanswers").glob("*.go"):
             name = f.relative_to(exam.REPO).as_posix()

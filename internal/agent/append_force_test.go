@@ -55,9 +55,9 @@ func TestTheFileAMessageAddsToWithoutItsName(t *testing.T) {
 		"добави хляб в списък.txt":                      "", // named: asksToAppendToFile
 		"сложи яйца в плана":                            "",
 	} {
-		assert.Equal(t, want, fileToAppendTo(m, known, nil), m)
+		assert.Equal(t, want, fileToAppendTo(m, known, nil, ""), m)
 	}
-	assert.Empty(t, fileToAppendTo("Добави мляко в списъка", known, []string{"списък 2.txt"}), "it may be the attached one")
+	assert.Empty(t, fileToAppendTo("Добави мляко в списъка", known, []string{"списък 2.txt"}, ""), "it may be the attached one")
 }
 
 // "Добавих яйцата в списъка ти", of a list that is not there (P176).

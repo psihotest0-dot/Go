@@ -16,6 +16,9 @@ import (
 const word = `(?:^|[^\p{L}])`
 const wordEnd = `(?:[^\p{L}]|$)`
 
+// countWords are the numbers a person writes out ("след два часа"); numberWords has their values.
+const countWords = `един|една|два|две|три|четири|пет|шест|седем|осем|девет|десет|петнадесет|петнайсет|двадесет|двайсет|тридесет|трийсет|четиридесет|четирийсет|петдесет`
+
 var (
 	todayWords    = regexp.MustCompile(`(?i)` + word + `(?:днес|довечера|тази\s+вечер|tonight|today)` + wordEnd)
 	tomorrowWords = regexp.MustCompile(`(?i)` + word + `(?:утре|tomorrow)` + wordEnd)
@@ -24,8 +27,8 @@ var (
 	// weekdayWords: "в петък", "във вторник", "следващия понеделник", "всеки четвъртък".
 	weekdayWords = regexp.MustCompile(`(?i)` + word + `(понеделник|вторник|сряда|четвъртък|петък|събота|неделя)` + wordEnd)
 
-	// inWords: "след 20 минути", "след 2 часа", "след час", "след половин час", "след 3 дни".
-	inWords = regexp.MustCompile(`(?i)` + word + `след\s+(?:(\d{1,4})\s*|(половин)\s+)?(минут\p{L}*|мин\.?|час\p{L}*|ден|дни|дена|седмиц\p{L}*)` + wordEnd)
+	// inWords: "след 20 минути", "след два часа", "след час и половина", "след половин час", "след 3 дни".
+	inWords = regexp.MustCompile(`(?i)` + word + `след\s+(?:(\d{1,4})\s*|(половин|` + countWords + `)\s+)?(минут\p{L}*|мин\.?|час\p{L}*|ден|дни|дена|седмиц\p{L}*)(\s+и\s+половина)?` + wordEnd)
 
 	// dotDate: "25.11", "25.11.2026", "5.3.27".
 	dotDate = regexp.MustCompile(`(?:^|[^\d.])(\d{1,2})\.(\d{1,2})(?:\.(\d{2}|\d{4}))?(?:[^\d.]|\.(?:\s|$)|$)`)
@@ -73,7 +76,9 @@ func KeepRepeat(f Fields, message string, old Rule) Fields {
 	return f
 }
 
-var numberWords = map[string]int{"един": 1, "една": 1, "два": 2, "две": 2, "три": 3, "четири": 4, "пет": 5, "шест": 6, "седем": 7, "десет": 10}
+var numberWords = map[string]int{"един": 1, "една": 1, "два": 2, "две": 2, "три": 3, "четири": 4, "пет": 5, "шест": 6, "седем": 7,
+	"осем": 8, "девет": 9, "десет": 10, "петнадесет": 15, "петнайсет": 15, "двадесет": 20, "двайсет": 20, "тридесет": 30, "трийсет": 30,
+	"четиридесет": 40, "четирийсет": 40, "петдесет": 50}
 
 // readEarly is how many days before its day the person wants to be reminded too, 0 when they did
 // not say.
@@ -149,6 +154,8 @@ func Read(message string, now time.Time, loc *time.Location) Reading {
 		n := 1
 		if m[1] != "" {
 			n, _ = strconv.Atoi(m[1])
+		} else if v, ok := numberWords[m[2]]; ok {
+			n = v
 		}
 		unit := m[3]
 		var d time.Duration
@@ -157,22 +164,32 @@ func Read(message string, now time.Time, loc *time.Location) Reading {
 			d = time.Duration(n) * time.Minute
 		case strings.HasPrefix(unit, "час"):
 			d = time.Duration(n) * time.Hour
-			if m[2] != "" {
+			switch {
+			case m[2] == "половин":
 				d = 30 * time.Minute
+			case m[4] != "":
+				d += 30 * time.Minute
 			}
 		case strings.HasPrefix(unit, "седмиц"):
 			d = time.Duration(n) * 7 * 24 * time.Hour
 		default:
 			d = time.Duration(n) * 24 * time.Hour
 		}
-		if d > 0 && d <= 366*24*time.Hour {
+		// "След 3 дни в 9" is the ninth hour of that day, not this hour of it.
+		days := int(d / (24 * time.Hour))
+		if d > 0 && d <= 366*24*time.Hour && (days == 0 || clockWords.FindString(lower) == "" && fromClock.FindString(lower) == "") {
 			r.FromNow = d
 			r.DateSaid = true
 			return r
 		}
+		if d <= 366*24*time.Hour && days > 0 {
+			day := today.AddDays(days)
+			r.Day = &day
+		}
 	}
 
 	switch {
+	case r.Day != nil:
 	case dayAfterWords.MatchString(lower):
 		d := today.AddDays(2)
 		r.Day = &d

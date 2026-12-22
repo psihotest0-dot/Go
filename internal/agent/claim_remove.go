@@ -2,6 +2,8 @@ package agent
 
 import (
 	"regexp"
+
+	"go-monolith/internal/agent/claims"
 )
 
 // "Махни го" that no answer of the code took (no event was just noted, no reminder or memory named)
@@ -20,6 +22,29 @@ const removeNothingNote = "[For the assistant, not written by the user: you have
 
 // removeItWords: the whole message asks to remove "it" and names nothing.
 var removeItWords = regexp.MustCompile(`(?i)^\s*(?:моля,?\s+)?(?:махни|изтрий|премахни)\s+(?:го|я|ги|това|всичко)(?:,?\s+моля)?\s*[.!]*\s*$`)
+
+// savedMemory is the record of a turn that saved a memory (tool_log.go).
+var savedMemory = regexp.MustCompile(`create_memory: saved`)
+
+// falseRemoval is the correction under an answer that says it removes something kept and called no tool,
+// "" for any other: "Разбрах, изтривам го веднага" to "Няма нужда вече от напомнянето за хляба", to "да"
+// after her own question what to remove, to "не, остави" after a file was made (P179, 2026-12-22: 14
+// answers, 11 with no correction). What it is about is told by the message and the answer, else by the
+// answer before them.
+func falseRemoval(f answerFacts, fileTools bool) string {
+	if len(f.executed) > 0 || !claims.RemovesIt(f.content) {
+		return ""
+	}
+	for _, about := range []string{f.userMessage + "\n" + f.content, f.before} {
+		switch {
+		case claims.KeptThing(about):
+			return claims.RemoveCorrection
+		case claims.MentionsFile(about) && fileTools:
+			return claims.RemovalCorrection
+		}
+	}
+	return ""
+}
 
 // asksToRemoveIt tells whether the whole message asks to remove "it": "махни го", "изтрий това".
 func asksToRemoveIt(message string) bool {

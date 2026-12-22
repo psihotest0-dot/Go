@@ -74,3 +74,20 @@ func TestTheNewClaimWordsNeedAFileToCount(t *testing.T) {
 	assert.Equal(t, WriteCorrection, FileChange("Създадох файла notes.md.", false, false))
 	assert.Equal(t, "", FileChange("Създадох файла notes.md.", true, false), "a write was made")
 }
+
+func TestAnAnswerThatAddsToAList(t *testing.T) {
+	for _, a := range []string{"Добавих масло към списъка ти. 🧈", "Включих и яйцата в списъка, както поиска."} {
+		assert.True(t, AddedToList(a), a)
+	}
+	for _, a := range []string{
+		"Не го добавих в списъка.",
+		"Добавих наема в списъка.",
+		"Добавих масло.",
+		"Добавих масло в списъка:\n- хляб\n- масло",
+		"Списъкът е готов.",
+	} {
+		assert.False(t, AddedToList(a), a)
+	}
+	assert.True(t, AboutList("Сложи вътре и масло", "Добавих масло към списъка ти."))
+	assert.False(t, AboutList("Сложи наема", "Добавих наема в списъка."))
+}

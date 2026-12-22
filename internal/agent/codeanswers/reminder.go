@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -52,14 +51,14 @@ var (
 	recallWords = regexp.MustCompile(`(?i)напомн\p{L}*\s+ми\s+(?:отново\s+)?(?:какво|кой|коя|кое|кои|как|къде|защо|колко|за\s+какво\s+(?:говорихме|си\s+говорихме|ставаше))(?:[^\p{L}]|$)`)
 	// eventWords: a date of every year ("рожденият ден на мама е на 12 март").
 	eventWords = regexp.MustCompile(`(?i)(?:рожден\p{L}*\s+ден|имен\p{L}*\s+ден|годишнин\p{L}*|birthday|anniversary)`)
-	// reminderListWords: "какви напомняния имам?", "покажи напомнянията", "/reminders".
-	reminderListWords = regexp.MustCompile(`(?i)(?:(?:какви|кои|колко|покажи|изреди|списък|списъка|имам\s+ли)\p{L}*\s+(?:\p{L}+\s+){0,2}напомнян\p{L}*|напомнян\p{L}*\s+(?:\p{L}+\s+){0,1}(?:имам|са\s+записани|си\s+записала)|^\s*/?reminders\s*$)`)
+	// reminderListWords: "какви напомняния имам?", "покажи напомнянията", "кога ще ми напомниш", "/reminders".
+	reminderListWords = regexp.MustCompile(`(?i)(?:(?:какви|кои|колко|покажи|изреди|списък|списъка|имам\s+ли)\p{L}*\s+(?:\p{L}+\s+){0,2}напомнян\p{L}*|(?:^|[^\p{L}])кога\s+(?:точно\s+)?(?:ще\s+)?(?:ми\s+)?напомн(?:иш|яш|ите)(?:[^\p{L}]|$)|напомнян\p{L}*\s+(?:\p{L}+\s+){0,1}(?:имам|са\s+записани|си\s+записала)|^\s*/?reminders\s*$)`)
 	// reminderRemoveWords: "махни напомнянето за тока", "изтрий 2".
 	reminderRemoveWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:махни|махнете|изтрий|изтрийте|премахни|отмени|откажи|спри|изчисти|delete|remove|cancel)(?:[^\p{L}]|$)`)
 	// reminderChangeWords: "промени напомнянето …", "премести напомнянето за …", "искам да променя
 	// напомняне", "можеш ли да смениш напомнянето" (the live check of 2026-12-20: "Искам да променя
 	// напомняне" went to the model, which said "Промених" with nothing changed).
-	reminderChangeWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:промени|променете|променя|промениш|смени|сменете|сменя|смениш|премести|преместете|преместя|преместиш|измени|поправи|промяна|change|move)(?:[^\p{L}]|$)`)
+	reminderChangeWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:промени|променете|променя|промениш|смени|сменете|сменя|смениш|премести|преместете|преместя|преместиш|измени|поправи|промяна|отложи|отложете|отложа|отложиш|пренасрочи|пренасрочиш|change|move|postpone|reschedule)(?:[^\p{L}]|$)`)
 	// vaguelyEarlier: "малко по-рано" with no number - after a proposal the code asks how much,
 	// and the proposal waits (P119.0: on 2026-11-25 "Малко по рано" after a bill went to the model,
 	// which promised "ще те предупредя малко преди" and kept nothing). "3 дни по-рано" is read.
@@ -71,13 +70,6 @@ var (
 	// whole of what follows the verb. A number elsewhere is no number of the list: "махни
 	// напомнянето за 3 март" removed the 3rd reminder of the list, without asking (P138).
 	removeNumber = regexp.MustCompile(`(?i)^\s*(?:махни|махнете|изтрий|изтрийте|премахни|отмени|откажи|спри|delete|remove|cancel)\s+(?:напомнянето\s+)?(?:номер\s+|№\s*)?(\d{1,2})[\s.!]*$`)
-	// reminderStopWords are the words of a request to remove or to change that do not name a reminder.
-	reminderStopWords = map[string]bool{"махни": true, "изтрий": true, "премахни": true, "отмени": true, "откажи": true, "спри": true,
-		"моля": true, "напомнянето": true, "напомнянията": true, "напомняне": true, "напомняния": true, "искам": true, "повече": true,
-		"трябва": true, "нужно": true, "това": true, "онова": true, "всички": true,
-		"промени": true, "променя": true, "промениш": true, "смени": true, "сменя": true, "смениш": true, "премести": true,
-		"преместя": true, "преместиш": true, "измени": true, "поправи": true, "промяна": true, "можеш": true, "едно": true,
-		"някое": true, "мое": true, "моето": true}
 )
 
 // ReminderDesk is what the chat needs of the reminders.
@@ -101,10 +93,10 @@ func asksForReminderAt(message string, now time.Time, loc *time.Location) bool {
 	if message == "" || utf8.RuneCountInString(message) > reminderMaxRunes || asks.PageLink.MatchString(message) {
 		return false
 	}
-	if recallWords.MatchString(message) || asksForReminderList(message) || asksToRemoveReminder(message) || asksToChangeReminder(message) {
+	if recallWords.MatchString(message) || remindNoMore.MatchString(message) || asksForReminderList(message) || asksToRemoveReminder(message) || asksToChangeReminder(message) {
 		return false
 	}
-	if reminderVerbs.MatchString(message) {
+	if reminderVerbs.MatchString(message) || asksToBeTold(message, now, loc) {
 		return true
 	}
 	// "напомняне" or a birthday asks for a reminder only with a day or an hour, and not in a
@@ -141,7 +133,7 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 	if desk == nil {
 		return ""
 	}
-	message = strings.TrimSpace(message)
+	message = asReminderRequest(strings.TrimSpace(message))
 	now := desk.Now()
 
 	proposal, err := desk.Store.Proposed(ctx, userID, session)
@@ -166,7 +158,8 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 		case earlyOnly:
 			// "Един ден по-рано": only the early sending changes, by the code (reminders/early.go).
 			return desk.proposeEarly(ctx, userID, session, *proposal, earlyDays, now)
-		case asks.IsNo(message) && !readSomething && utf8.RuneCountInString(message) <= 15:
+		case asks.IsNo(message) && !readSomething && utf8.RuneCountInString(message) <= 15,
+			removeIt.MatchString(message):
 			logDropped(ctx, "reminder", desk.Store.DropProposed(ctx, userID, session))
 			metrics.Reminders.WithLabelValues("declined").Inc()
 			return "Добре, няма да го записвам."
@@ -184,16 +177,24 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 	}
 
 	if earlier == nil {
+		justKept := keptJustNow(history)
+		var old *reminders.Reminder
 		switch {
 		case asksForReminderList(message):
 			return desk.list(ctx, userID, now)
-		case asksToRemoveReminder(message) || removesFromList(history, message):
-			return desk.remove(ctx, userID, message, now)
+		case asksToRemoveReminder(message) || removesFromList(history, message) || justKept != "" && removeIt.MatchString(message):
+			return desk.remove(ctx, userID, message, justKept, now)
+		case remindNoMore.MatchString(message):
+			return desk.removeNamed(ctx, userID, message)
 		case asksToChangeReminder(message) || changesFromList(history, message):
-			old, answer := desk.toChange(ctx, userID, message, now)
-			if old == nil {
+			var answer string
+			if old, answer = desk.toChange(ctx, userID, message, justKept, now); old == nil {
 				return answer
 			}
+		default:
+			old = desk.movesKept(ctx, userID, message, justKept, now)
+		}
+		if old != nil {
 			d := reminders.Draft{Text: old.Text, Rule: old.Rule, Next: old.Next, Early: old.Early}
 			earlier = []reminders.Turn{{Role: "assistant", Content: reminders.ProposalText(d, now, desk.Loc, false)}}
 			base = &reminders.Reminder{ID: old.ID, Text: old.Text, Rule: old.Rule, Next: old.Next, Early: old.Early, Replaces: old.ID}
@@ -217,6 +218,10 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 		}
 		toRead = offerTaken + message
 	}
+	wake := earlier == nil && wakeAsk.MatchString(message)
+	if earlier == nil && !reminderVerbs.MatchString(message) && asksToBeTold(message, now, desk.Loc) {
+		toRead = saidTaken + message
+	}
 
 	fields, err := desk.Extractor.Extract(ctx, toRead, earlier, now, desk.Loc)
 	if err != nil {
@@ -224,6 +229,9 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 		slog.WarnContext(ctx, "the request for a reminder could not be read", "err", err)
 		return "Не успях да разчета напомнянето — моделът не отговори както трябва. Опитай пак след малко " +
 			"(например „напомни ми утре в 9 да платя тока“). Нищо не е записано."
+	}
+	if wake && wakeAsk.MatchString(fields.Text) {
+		fields.Text = wakeText
 	}
 	keepEarly := 0
 	if base != nil {
@@ -283,7 +291,11 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 	// The "да" that follows is for the reminder, not for a task or a bill that waited (the button of
 	// the reminders skips the answers that would have dropped them).
 	a.DropOtherProposals(ctx, userID, session, proposalReminder)
-	return reminders.ProposalText(draft, now, desk.Loc, desk.hasTelegram(ctx, userID, session))
+	text := reminders.ProposalText(draft, now, desk.Loc, desk.hasTelegram(ctx, userID, session))
+	if wake {
+		text += wakeNote
+	}
+	return text
 }
 
 // proposeEarly proposes again the reminder p with its early sending days ahead and nothing else
@@ -433,8 +445,9 @@ func removesFromList(history []openai.ChatCompletionMessage, message string) boo
 	return false
 }
 
-// remove is the answer to "махни напомнянето за тока" and "махни 2".
-func (d *ReminderDesk) remove(ctx context.Context, userID uuid.UUID, message string, now time.Time) string {
+// remove is the answer to "махни напомнянето за тока" and "махни 2". justKept is the text of the reminder
+// the last answer kept: "махни го" and "махни напомнянето" right after it are for that one.
+func (d *ReminderDesk) remove(ctx context.Context, userID uuid.UUID, message, justKept string, now time.Time) string {
 	active, err := d.Store.Active(ctx, userID)
 	if err != nil {
 		slog.WarnContext(ctx, "could not list the reminders", "err", err)
@@ -451,6 +464,8 @@ func (d *ReminderDesk) remove(ctx context.Context, userID uuid.UUID, message str
 			return fmt.Sprintf("Нямам напомняне с номер %d. ", n) + listText(active, now, d.Loc)
 		}
 		pick = []reminders.Reminder{active[n-1]}
+	} else if it := withText(active, justKept); it != nil && len(reminderNames(message)) == 0 {
+		pick = []reminders.Reminder{*it}
 	} else {
 		pick, whole = matchingReminders(active, message)
 	}
@@ -466,13 +481,7 @@ func (d *ReminderDesk) remove(ctx context.Context, userID uuid.UUID, message str
 			"Съвпада само част от думите, затова не го махам. Ако е то, кажи „махни %d“.",
 			reminderGuessHead, listIndex(active, pick[0]), pick[0].Text, reminders.AtText(pick[0].Next, now, d.Loc), listIndex(active, pick[0]))
 	case len(pick) == 1:
-		ok, err := d.Store.Cancel(ctx, userID, pick[0].ID)
-		if err != nil || !ok {
-			slog.WarnContext(ctx, "could not cancel the reminder", "err", err, "found", ok)
-			return "Не успях да махна напомнянето. Опитай пак след малко."
-		}
-		metrics.Reminders.WithLabelValues("cancelled").Inc()
-		return fmt.Sprintf("Махнах напомнянето „%s“ ✅", pick[0].Text)
+		return d.cancel(ctx, userID, pick[0])
 	}
 	var b strings.Builder
 	b.WriteString(reminderPickHead + " Кажи „махни“ и номера му:\n")
@@ -480,6 +489,34 @@ func (d *ReminderDesk) remove(ctx context.Context, userID uuid.UUID, message str
 		fmt.Fprintf(&b, "%d. „%s“ — %s\n", listIndex(active, r), r.Text, reminders.AtText(r.Next, now, d.Loc))
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+func (d *ReminderDesk) cancel(ctx context.Context, userID uuid.UUID, r reminders.Reminder) string {
+	ok, err := d.Store.Cancel(ctx, userID, r.ID)
+	if err != nil || !ok {
+		slog.WarnContext(ctx, "could not cancel the reminder", "err", err, "found", ok)
+		return "Не успях да махна напомнянето. Опитай пак след малко."
+	}
+	metrics.Reminders.WithLabelValues("cancelled").Inc()
+	return fmt.Sprintf("Махнах напомнянето „%s“ ✅", r.Text)
+}
+
+// removeNamed is the answer to "не ми напомняй повече за хляба": the reminder goes when all the words
+// name it and it is the only one. "" for the model, as "не ми напомняй за нея" is.
+func (d *ReminderDesk) removeNamed(ctx context.Context, userID uuid.UUID, message string) string {
+	names := reminderNames(message)
+	if len(names) == 0 || utf8.RuneCountInString(message) > correctionMaxRunes {
+		return ""
+	}
+	active, err := d.Store.Active(ctx, userID)
+	if err != nil {
+		slog.WarnContext(ctx, "could not list the reminders", "err", err)
+		return ""
+	}
+	if pick, whole := remindersNamed(active, names); whole && len(pick) == 1 {
+		return d.cancel(ctx, userID, pick[0])
+	}
+	return ""
 }
 
 var (
@@ -527,7 +564,7 @@ var changeNumber = regexp.MustCompile(`(?i)(?:промени|смени|прем
 
 // toChange finds the kept reminder a request to change names; when it finds none or more than one,
 // old is nil and answer says so.
-func (d *ReminderDesk) toChange(ctx context.Context, userID uuid.UUID, message string, now time.Time) (old *reminders.Reminder, answer string) {
+func (d *ReminderDesk) toChange(ctx context.Context, userID uuid.UUID, message, justKept string, now time.Time) (old *reminders.Reminder, answer string) {
 	active, err := d.Store.Active(ctx, userID)
 	if err != nil {
 		slog.WarnContext(ctx, "could not list the reminders", "err", err)
@@ -544,7 +581,9 @@ func (d *ReminderDesk) toChange(ctx context.Context, userID uuid.UUID, message s
 	}
 	switch {
 	case pick != nil:
-	case len(reminderStems(message)) == 0:
+	case len(reminderNames(message)) == 0 && withText(active, justKept) != nil:
+		pick = []reminders.Reminder{*withText(active, justKept)}
+	case len(reminderNames(message)) == 0:
 		// "промени напомнянето", "искам да променя едно напомняне": no reminder named - each is a
 		// choice (the live check of 2026-12-20 got "Не намерих такова напомняне").
 		pick = active
@@ -589,59 +628,4 @@ func listIndex(active []reminders.Reminder, r reminders.Reminder) int {
 		}
 	}
 	return 0
-}
-
-// matchingReminders are the reminders that share the most words with the message (by the first
-// five letters of a word, so that "тока" finds "тока" and "срещата" finds "среща"); whole tells
-// that every word of the message that names a reminder is in them.
-func matchingReminders(active []reminders.Reminder, message string) (best []reminders.Reminder, whole bool) {
-	want := reminderStems(message)
-	bestScore := 0
-	for _, r := range active {
-		score := 0
-		for s := range reminderStems(r.Text) {
-			if want[s] {
-				score++
-			}
-		}
-		switch {
-		case score == 0:
-		case score > bestScore:
-			best, bestScore = []reminders.Reminder{r}, score
-		case score == bestScore:
-			best = append(best, r)
-		}
-	}
-	return best, bestScore == len(want)
-}
-
-// reminderStems are the first five letters of the words of s that may name a reminder: no word of
-// two letters, no word of a request to remove or change one (reminderStopWords).
-func reminderStems(s string) map[string]bool {
-	out := map[string]bool{}
-	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
-		if utf8.RuneCountInString(w) < 3 || reminderStopWords[w] {
-			continue
-		}
-		rs := []rune(w)
-		out[string(rs[:min(5, len(rs))])] = true
-	}
-	return out
-}
-
-// agendaCommon are the stems (reminderStems) of an entry that do not name it.
-var agendaCommon = map[string]bool{"час": true, "часа": true, "часът": true, "ден": true, "деня": true, "денят": true, "запаз": true,
-	"имам": true, "има": true, "утре": true, "днес": true, "кога": true, "колко": true, "всеки": true, "всяка": true, "ново": true, "нещо": true,
-	"напом": true, "отида": true, "ходя": true, "взема": true, "купя": true, "пари": true, "сметк": true, "лили": true, "още": true,
-	"дата": true, "път": true, "при": true, "след": true, "преди": true, "годин": true, "месец": true, "седми": true}
-
-// NamesEntry tells whether the message has a word that names the text of an entry ("зъболекар").
-func NamesEntry(message, text string) bool {
-	want := reminderStems(message)
-	for s := range reminderStems(text) {
-		if want[s] && !agendaCommon[s] {
-			return true
-		}
-	}
-	return false
 }

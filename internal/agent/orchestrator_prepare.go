@@ -251,7 +251,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			turn.setAboutAttached(aboutAttachedOnly(req.Content, chatCtx.History, attached))
 			// "Сложи и яйца в списъка за пазаруване": the file is not named (append_force.go).
 			if turn.givenTool() == "" && len(attached) == 0 && hasTool(tools, filesStubTool) {
-				turn.setAppendTo(fileToAppendTo(req.Content, fileNamesOf(o.folderFiles(ctx, userID)), attached))
+				turn.setAppendTo(fileToAppendTo(req.Content, fileNamesOf(o.folderFiles(ctx, userID)), attached, fileJustWritten(chatCtx.History)))
 				if turn.appendTo() == "" && addsToNothing(req.Content, chatCtx.History) {
 					chatCtx.History = withNoteOnLastUser(chatCtx.History, nothingToAddTo)
 					turn.setRouted("")

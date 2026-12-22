@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -118,14 +119,9 @@ func (a *Answers) futureRemoveChosen(ctx context.Context, userID uuid.UUID, sess
 	return removedLine(e)
 }
 
-// sharesStem: a word of what (its first five letters) is in text: "интервю за работа" and
-// "…след като приключиш с интервюто утре".
+// sharesStem: a word of what is in text: "интервю за работа" and "…след като приключиш с интервюто
+// утре".
 func sharesStem(what, text string) bool {
-	in := reminderStems(text)
-	for stem := range reminderStems(what) {
-		if in[stem] {
-			return true
-		}
-	}
-	return false
+	in := reminderNames(text)
+	return slices.ContainsFunc(reminderNames(what), func(w string) bool { return hasName(in, w) })
 }

@@ -113,3 +113,95 @@ func TestAYesToHerOfferToNote(t *testing.T) {
 	_, ok = offeredToNote(nil, "утре в 9", reminderNow, reminders.Location())
 	assert.False(t, ok)
 }
+
+// P179: "махни напомнянето за хляба" did not find "да купя хляб".
+func TestANounWithItsArticleNamesTheReminder(t *testing.T) {
+	active := []reminders.Reminder{{ID: 1, Text: "да купя хляб"}, {ID: 2, Text: "да платя наема"}, {ID: 3, Text: "среща с Петър"}, {ID: 4, Text: "час за скенер"}}
+	for message, id := range map[string]int64{
+		"махни напомнянето за хляба":           1,
+		"махни напомнянето за наем":            2,
+		"махни напомнянето за срещата с Петър": 3,
+		"махни напомнянето за скенера":         4,
+	} {
+		got, whole := matchingReminders(active, message)
+		require.Len(t, got, 1, message)
+		assert.Equal(t, id, got[0].ID, message)
+		assert.True(t, whole, message)
+	}
+	for _, message := range []string{"махни напомнянето за хладилника", "махни напомнянето за часовника"} {
+		got, _ := matchingReminders(active, message)
+		assert.Empty(t, got, message)
+	}
+	got, whole := matchingReminders(active, "махни напомнянето за хляба и млякото")
+	assert.Len(t, got, 1)
+	assert.False(t, whole, "a part of the words is a guess")
+	assert.True(t, NamesEntry("Кога ще купя хляба?", "да купя хляб"))
+	assert.False(t, NamesEntry("Кога имам час?", "час за скенер"), "a word of every entry names none")
+}
+
+func TestTheReminderHeNoLongerNeeds(t *testing.T) {
+	for message, want := range map[string]string{
+		"Няма нужда вече от напомнянето за хляба":       "махни напомнянето за хляба",
+		"вече няма нужда от напомнянето за хляба":       "махни напомнянето за хляба",
+		"Не ми трябва повече напомнянето за хляба":      "махни напомнянето за хляба",
+		"Напомнянето за хляба вече не ми трябва.":       "махни напомнянето за хляба",
+		"не искам напомнянето":                          "махни напомнянето",
+		"премести хляба за 11":                          "премести хляба в 11",
+		"сложи ми будилник за 7:30 сутринта":            "сложи ми будилник в 7:30 сутринта",
+		"Няма нужда от напомняне":                       "Няма нужда от напомняне",
+		"не ми трябва напомняне за хляба":               "не ми трябва напомняне за хляба",
+		"премести хляба за 11 януари":                   "премести хляба за 11 януари",
+		"напомни ми за 3 неща":                          "напомни ми за 3 неща",
+		"няма нужда от напомнянията ти, сам ще се сетя": "няма нужда от напомнянията ти, сам ще се сетя",
+	} {
+		assert.Equal(t, want, asReminderRequest(message), message)
+	}
+}
+
+func TestWhichMessagesAskToBeToldOrWoken(t *testing.T) {
+	for _, yes := range []string{
+		"Събуди ме утре в 7", "можеш ли да ме събудиш в 6:30", "нагласи ми будилник за 7 часа", "Wake me at 7",
+		"След два часа ми кажи да извадя месото", "Пиши ми утре в 9 да платя тока", "кажи ми след 20 минути да спра фурната",
+		"подсети ме в петък за тока", "Подсети ме след час да се обадя",
+	} {
+		assert.True(t, asksToBeToldAt(yes), yes)
+	}
+	for _, no := range []string{
+		"Събуди ме с целувка", "не ме буди в 7", "да не ме събудиш в 7", "Събудих се в 7",
+		"Кажи ми нещо мило, преди да заспя в 11", "напиши ми едно писмо до шефа, че утре в 9 искам да изляза", "кажи ми в 5 изречения да се гордея ли",
+		"кажи ми утре в 9 да ходя ли на работа", "подсети ме какво правя утре в 9",
+		"кажи ми какво да направя в 9", "Кажи ми да или не", "кажи ми утре да взема ли чадър", "Кажи ми след колко време да го извадя",
+		"подсети ме за филма, който гледахме", "Подсети ме какво говорихме в петък", "пиши ми да знам",
+		"запиши в бележки.md: кажи ми утре в 9 да стана",
+	} {
+		assert.False(t, asksToBeToldAt(no), no)
+	}
+	assert.False(t, asksForReminder("не ми напомняй за нея"))
+	assert.True(t, asksForReminderList("Кога ще ми напомниш"))
+	assert.True(t, asksToChangeReminder("отложи напомнянето за тока за петък"))
+}
+
+// The hour of "за 2 часа" names no "час при зъболекаря", and "часа" does not spoil the name of one.
+func TestTheWordsOfTimeNameNoReminder(t *testing.T) {
+	active := []reminders.Reminder{{Text: "час при зъболекаря"}, {Text: "да купя хляб"}}
+	pick, _ := matchingReminders(active, "изтрий напомнянето за 2 часа")
+	assert.Empty(t, pick)
+	pick, whole := matchingReminders(active, "махни напомнянето за часа при зъболекаря")
+	assert.True(t, whole)
+	assert.Equal(t, active[:1], pick)
+	pick, whole = matchingReminders(active, "махни напомнянето за хляба и виното")
+	assert.False(t, whole, "a word that is not in it")
+	assert.Equal(t, active[1:], pick)
+}
+
+func asksToBeToldAt(message string) bool {
+	return asksToBeTold(asReminderRequest(message), reminderNow, reminders.Location())
+}
+
+func TestTheReminderTheLastAnswerKept(t *testing.T) {
+	kept := "Записах ✅ Ще ти напомня „да купя хляб“ — утре, сряда, 25.11.2026, в 10:00. Ще дойде тук, в разговора."
+	assert.Equal(t, "да купя хляб", keptJustNow(answerThen(kept, "махни го")))
+	assert.Empty(t, keptJustNow(answerThen("Ще ти напомня: „да купя хляб“\n🗓 утре", "махни го")), "only proposed")
+	assert.Empty(t, keptJustNow(append(answerThen(kept, "добре"), said("assistant", "Радвам се."), said("user", "махни го"))), "an answer between")
+	assert.Empty(t, keptJustNow(nil))
+}

@@ -73,6 +73,10 @@ func bases(word string) []string {
 	return out
 }
 
+// SameNoun tells whether two words in lower case are one noun with another ending: "хляб" and "хляба",
+// "кола" and "колата".
+func SameNoun(a, b string) bool { return shareBase(a, b) }
+
 func shareBase(a, b string) bool {
 	if a == b {
 		return true

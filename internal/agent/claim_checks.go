@@ -33,7 +33,9 @@ type answerFacts struct {
 	userMessage string
 	// userNamedFile: the message names a file.
 	userNamedFile bool
-	turn          *turnState
+	// before is the answer the message follows, with the record of its tools.
+	before string
+	turn   *turnState
 }
 
 // answerCheck is one check of a finished answer.
@@ -144,11 +146,11 @@ var answerChecks = []answerCheck{
 		// "Махни го" and "изтривам го веднага": no tool of the model removes anything (claim_remove.go).
 		name: "remove_claim", op: "remove_claim", result: "corrected",
 		logMsg: "the answer says it removes something and no tool removes anything; a correction is added",
-		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
+		note: func(_ context.Context, o *Orchestrator, f answerFacts) string {
 			if asksToRemoveIt(f.userMessage) && claims.ToRemove(f.content) {
 				return claims.RemoveCorrection
 			}
-			return ""
+			return falseRemoval(f, o.hasFileGroup())
 		},
 	},
 	{
@@ -183,6 +185,18 @@ var answerChecks = []answerCheck{
 		},
 	},
 	{
+		// "Не, сбърках, без мед го пия" right after a memory was saved, and "коригирам веднага" with nothing
+		// saved (claims/memory.go).
+		name: "memory_fix", op: "memory_claim", result: "corrected",
+		logMsg: "the answer says it corrected a memory and nothing was changed; a correction is added",
+		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
+			if len(f.executed) == 0 && savedMemory.MatchString(f.before) && claims.CorrectsIt(f.content) {
+				return claims.MemoryFixCorrection
+			}
+			return ""
+		},
+	},
+	{
 		// "Записах в базата", "ще те напомня седмица преди": the model keeps no bill and sets no
 		// reminder, the code does (claims/bill.go).
 		name: "bill_claim", op: "bill_claim", result: "corrected",
@@ -190,14 +204,17 @@ var answerChecks = []answerCheck{
 		note: func(_ context.Context, o *Orchestrator, f answerFacts) string {
 			if f.turn.hasAgenda() {
 				// The answer tells of what is kept; only "Записах го" with a day is no telling.
-				if !claims.NotedFor(f.content) {
+				if !claims.NotedFor(f.content) && (len(f.executed) > 0 || !claims.AtAnHour(f.content)) {
 					return ""
 				}
 				return claims.BillCorrection
 			}
 			if claims.BillOrReminder(f.content, len(f.executed) > 0) {
-				// "Сложи и яйца в списъка" is no bill.
+				// "Сложи и яйца в списъка" is no bill, and a list the answer shows has what it says.
 				if o.hasFileGroup() && claims.AboutList(f.userMessage, f.content) {
+					if claims.ShowsList(f.content) {
+						return ""
+					}
 					return claims.ListCorrection
 				}
 				return claims.BillCorrection

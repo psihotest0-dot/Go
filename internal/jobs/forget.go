@@ -15,12 +15,22 @@ import (
 // forgetMaxRunes: a request to forget is a sentence, not a story.
 const forgetMaxRunes = 300
 
+const (
+	forgetVerb = `(?:(?:лили|моля|please)[\s,!.]+){0,2}(?:забрави|забравете|изтрий|изтрийте|махни|махнете|премахни|изчисти|заличи|forget|delete|remove|erase)\s+`
+	fromMemory = `(?:от|from)\s+(?:(?:твоята|your)\s+)?(?:паметта|спомените|memory|memories)(?:\s+(?:си|ти))?`
+)
+
 var (
 	// forgetThat: "забрави, че …", "не помни, че …", "спри да помниш, че …", "forget that …", with
 	// "Лили," or "моля" before it. "Забрави за …" is left out: it also means "never mind".
 	forgetThat = regexp.MustCompile(`(?is)^(?:(?:лили|моля|please)[\s,!.]+){0,2}(?:забрави|забравете|не\s+помни|не\s+помнете|спри\s+да\s+помниш|forget)\s*,?\s+(?:че|that)\s+(.+)$`)
 	// forgetMemory: "изтрий спомена за …", "махни спомена, че …", "забрави спомена за …".
 	forgetMemory = regexp.MustCompile(`(?is)^(?:(?:лили|моля|please)[\s,!.]+){0,2}(?:забрави|забравете|изтрий|изтрийте|махни|махнете|премахни|forget|delete|remove)\s+(?:(?:този|тоя|твоя|моя|си|ми|the|my|your)\s+)?(?:спомен(?:а|ът|ите)?|memory|memories)\s*,?\s+(?:за|че|about|that)\s+(.+)$`)
+	// forgetFromMemory: "изтрий от паметта си това за граха", "махни от паметта си, че …" (P179,
+	// 2026-12-22: the model said "Вече го премахнах от паметта си", and the memory stayed).
+	// thisFromMemory: the same with the memory named last, "изтрий това за граха от паметта си".
+	forgetFromMemory = regexp.MustCompile(`(?is)^` + forgetVerb + `(?:(?:го|я|това)\s+)?` + fromMemory + `\s*[,:]?\s+(?:(?:това|онова|всичко|нещата|каквото\s+знаеш)\s*,?\s+)?(?:(?:за|че|about|that)\s+)?(.+)$`)
+	thisFromMemory   = regexp.MustCompile(`(?is)^` + forgetVerb + `(?:(?:това|онова|всичко|нещата)\s*,?\s+)?(?:(?:за|че|about|that)\s+)?(.+?)\s+` + fromMemory + `[\s.!]*$`)
 	// forgetStopWords are the words of a request that do not tell which memory it is.
 	forgetStopWords = map[string]bool{
 		"забрави": true, "забравиш": true, "спомен": true, "спомена": true, "спомените": true, "спомени": true,
@@ -39,8 +49,10 @@ func ForgetRequest(message string) (string, bool) {
 		return "", false
 	}
 	m := forgetThat.FindStringSubmatch(message)
-	if m == nil {
-		m = forgetMemory.FindStringSubmatch(message)
+	for _, words := range []*regexp.Regexp{forgetMemory, forgetFromMemory, thisFromMemory} {
+		if m == nil {
+			m = words.FindStringSubmatch(message)
+		}
 	}
 	if m == nil {
 		return "", false

@@ -304,3 +304,31 @@ func TestTheProposalSaysTheYear(t *testing.T) {
 	assert.Contains(t, text, "утре, сряда, 25.11.2026, в 09:00")
 	assert.Contains(t, text, "в Telegram и тук")
 }
+
+// P179: "след два часа" was left to the model, "след час и половина" was read as one hour, and "след 3 дни
+// в 9" as this hour of that day.
+func TestATimeFromNowInWords(t *testing.T) {
+	now := at(2026, 11, 24, 20, 41)
+	for message, want := range map[string]time.Duration{
+		"след два часа ми кажи да извадя месото": 2 * time.Hour,
+		"след час и половина":                    90 * time.Minute,
+		"след 2 часа и половина":                 150 * time.Minute,
+		"след десет минути":                      10 * time.Minute,
+		"след двайсет мин.":                      20 * time.Minute,
+		"след половин час":                       30 * time.Minute,
+		"след две седмици":                       14 * 24 * time.Hour,
+		"след 3 дни":                             3 * 24 * time.Hour,
+		"след двама души":                        0,
+	} {
+		assert.Equal(t, want, Read(message, now, berlin).FromNow, message)
+	}
+	for _, message := range []string{"след 3 дни в 9 да платя тока", "след три дни в 9 да платя тока"} {
+		r := Read(message, now, berlin)
+		require.NotNil(t, r.Day, message)
+		assert.Equal(t, Day{2026, 11, 27}, *r.Day, message)
+		require.NotNil(t, r.Minute, message)
+		assert.Equal(t, 9*60, *r.Minute, message)
+		assert.Zero(t, r.FromNow, message)
+		assert.True(t, r.DateSaid, message)
+	}
+}

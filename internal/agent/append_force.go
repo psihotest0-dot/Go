@@ -22,7 +22,7 @@ const maxAppendRunes = 400
 
 // appendNeedsLooking: what is to be added must be found or thought up first: "добави в бележки.md какво
 // казва Сенека за гнева", "допиши колко неща има", "добави резюме на…".
-var appendNeedsLooking = regexp.MustCompile(`(?i)(?:^|\P{L})(?:как|какво|каква|какъв|какви|кои|кой|коя|кое|колко|кога|къде|защо|според|прочети|виж|намери|потърси|провери|разгледай|сравни|преведи|резюм\p{L}*|обобщ\p{L}*|извлеч\p{L}*|сред\p{L}*|начал\p{L}*|отгоре|what|which|who|how|when|where|why|according|read|find|search|look|check|compare|translate|summar\p{L}*|extract\p{L}*|middle|beginning|top)(?:\P{L}|$)`)
+var appendNeedsLooking = regexp.MustCompile(`(?i)(?:^|\P{L})(?:как|какво|каквото|каква|какъв|какви|кои|кой|коя|кое|колко|кога|къде|защо|според|прочети|виж|намери|потърси|провери|разгледай|сравни|преведи|резюм\p{L}*|обобщ\p{L}*|извлеч\p{L}*|сред\p{L}*|начал\p{L}*|отгоре|what|which|who|how|when|where|why|according|read|find|search|look|check|compare|translate|summar\p{L}*|extract\p{L}*|middle|beginning|top)(?:\P{L}|$)`)
 
 // appendAsked: she is asked to do it; "добавих мляко в списък.txt" tells what he did.
 var appendAsked = regexp.MustCompile(`(?i)(?:^|\P{L})(?:добави|добавете|добавиш|добавяй|допиши|допишете|допишеш|дописвай|допълни|допълниш|прибави|прибавиш|append|add)(?:\P{L}|$)`)
@@ -30,6 +30,24 @@ var appendAsked = regexp.MustCompile(`(?i)(?:^|\P{L})(?:добави|добав�
 // putAsked: other words for it, that ask for a file only next to one: "сложи и яйца в списъка", "запиши в
 // бележките, че ключът е у Петър".
 var putAsked = regexp.MustCompile(`(?i)(?:^|\P{L})(?:сложи|сложиш|запиши|запишеш|впиши|впишеш|включи|отбележи|put|write|note)(?:\P{L}|$)`)
+
+var (
+	// intoIt: into what was just written - "сложи вътре и масло", "добави в него…", "добави и масло".
+	intoIt = regexp.MustCompile(`(?i)(?:^|\P{L})(?:вътре|там|(?:в|във|към)\s+(?:него|нея|файла)|(?:in|into|to)\s+(?:it|there)|` +
+		`(?:добави|добавиш|сложи|сложиш|допиши|допишеш|включи|запиши|впиши|прибави)\s+(?:и|още|също)|also)(?:\P{L}|$)`)
+	// elsewhere: a place that is no file of the folder.
+	elsewhere = regexp.MustCompile(`(?i)(?:библиотек|паметта|напомн|сметк|дневник|календар|library|memory)`)
+	// writtenNote is the record of a tool that wrote a file (tool_log.go).
+	writtenNote = regexp.MustCompile(`(?:write_file|append_file|save_page) "([^"]+)": (?:saved|text added)`)
+)
+
+// fileJustWritten is the last file the answer before the message wrote, "" for none.
+func fileJustWritten(history []openai.ChatCompletionMessage) string {
+	if all := writtenNote.FindAllStringSubmatch(answerBefore(history), -1); len(all) > 0 {
+		return all[len(all)-1][1]
+	}
+	return ""
+}
 
 // addsPlainly tells whether a message only says what to add, with nothing to find or think up first.
 func addsPlainly(message string) bool {
@@ -46,10 +64,17 @@ func asksToAppendToFile(message string) bool {
 // fileToAppendTo is the file of the folder a message adds to without its name: "сложи и яйца в списъка за
 // пазаруване" (P176, package E: "Добавих яйца към списъка" 3 of 3 times, with nothing written). "" when no
 // file, or more than one, can be meant: the list may be the one in the answer before.
-func fileToAppendTo(message string, known, attached []string) string {
+//
+// "Сложи вътре и масло" and "Добави и масло" right after a file was written (justWritten) are for that file
+// (P179, 2026-12-22: "Добавих масло към списъка ти" 3 of 3 times, with nothing written).
+func fileToAppendTo(message string, known, attached []string, justWritten string) string {
 	message = strings.TrimSpace(withoutClosingNote(message))
 	if !addsPlainly(message) || !appendAsked.MatchString(message) && !putAsked.MatchString(message) {
 		return ""
+	}
+	if slices.Contains(known, justWritten) && intoIt.MatchString(message) && !asks.MentionsFileName(message) &&
+		len(asks.ThingsToAddTo(message)) == 0 && !elsewhere.MatchString(message) {
+		return justWritten
 	}
 	if name := asks.FileToAddTo(message, slices.Concat(known, attached)); slices.Contains(known, name) {
 		return name

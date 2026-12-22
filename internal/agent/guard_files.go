@@ -74,6 +74,16 @@ func withNoteOnLastUser(messages []openai.ChatCompletionMessage, note string) []
 	return out
 }
 
+// answerBefore is the answer the last message follows, "" for none.
+func answerBefore(messages []openai.ChatCompletionMessage) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == openai.ChatMessageRoleAssistant {
+			return messages[i].Content
+		}
+	}
+	return ""
+}
+
 // generateGuarded runs the rounds (generateRounds, with the retries of generateChecked), puts
 // under the answer the line of the first check that finds it wrong (answerChecks) and, when links
 // were not added to the library in the turn, tells the person which. Which model runs them is
@@ -117,7 +127,7 @@ func (o *Orchestrator) generateGuarded(
 	userMessage := lastUserContent(finalMessages)
 	note := o.checkAnswer(ctx, answerFacts{
 		content: content, executed: executed, turn: turnFrom(ctx),
-		userMessage: userMessage, userNamedFile: claims.MentionsFile(userMessage),
+		userMessage: userMessage, userNamedFile: claims.MentionsFile(userMessage), before: answerBefore(finalMessages),
 	})
 	// The model was told which links were refused, and in the real runs it wrote that all of
 	// them were added over a link it had changed (plan item P53): the line is not left to it.
@@ -190,7 +200,9 @@ func (o *Orchestrator) generateChecked(
 
 	var retry *fileRetry
 	switch {
-	case claims.FileChange(content, turn.writeBacked(), userNamedFile && len(own) == 0) == claims.WriteCorrection && !usedFileTools(own):
+	case claims.FileChange(content, turn.writeBacked(), userNamedFile && len(own) == 0) == claims.WriteCorrection && !usedFileTools(own),
+		// "Добавих масло към списъка ти", of the file the answer before wrote.
+		len(own) == 0 && claims.AddedToList(content) && fileJustWritten(finalMessages) != "":
 		retry = &writeRetry
 	case ignored, stalled && !asks.ForStatus(userMessage) &&
 		(userNamedFile || claims.MentionsFile(content) || asks.ToSave(userMessage)):

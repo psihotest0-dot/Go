@@ -20,7 +20,7 @@ const MemoryCorrection = "⚠️ Поправка: в този отговор н
 var (
 	// rememberClaimDone: the assistant says it has remembered or saved something. With "не" before
 	// it the answer is honest ("не запомних") and is no claim.
-	rememberClaimDone = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(не\s+)?(?:запомних|запаметих|запомнила\s+съм|записах\s+си|отбелязах\s+си|` +
+	rememberClaimDone = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(не\s+)?(?:запомних|запаметих|запомнила\s+съм|записах\s+си|отбелязах\s+си|запомням|записвам\s+си|отбелязвам\s+си|` +
 		`i(?:\s+have|['’]ve)?\s+(?:remembered|memorized|noted\s+down)|i(?:\s+have|['’]ve)\s+saved\s+(?:it|that|this))(?:[^\p{L}]|$)`)
 	// rememberClaimWill: "ще го запомня", "I'll remember that" - a promise to keep it, said now. A
 	// condition or an offer ("ако искаш, ще го запомня") is none (see claimsToRemember).
@@ -35,6 +35,26 @@ var (
 	// notIntoMemory: "ще го запиша във файл вместо в паметта си" - the memory is what it is not put into.
 	notIntoMemory = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:вместо|не)\s+(?:\p{L}+\s+){0,3}?в\s+паметта`)
 )
+
+// MemoryFixCorrection goes under "Разбрах, коригирам веднага" right after a memory was saved: "Запомни, че
+// пия кафето с мед", "Не, сбърках, без мед го пия" - and the memory stayed "с мед" (P179, 2026-12-22, 3
+// times of 3).
+const MemoryFixCorrection = "⚠️ Поправка: споменът не е променен. Кажи ми вярното с „запомни, че …“, а старото махни със „Забрави, че …“."
+
+// correctsIt: "коригирам веднага", "поправих го".
+var correctsIt = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(не\s+(?:го\s+|я\s+)?)?(?:коригирам|коригираме|коригирах|(?:поправям|поправих|променям|промених|обновявам|обнових|актуализирам|актуализирах)\s+` +
+	`(?:го|я|това|веднага|информацията|записа|спомена)|(?:го|я)\s+(?:поправям|поправих|променям|промених|обнових))(?:[^\p{L}]|$)`)
+
+// CorrectsIt tells whether an answer says that what was noted is corrected. Meant for an answer right
+// after a memory was saved, in a turn that saved nothing.
+func CorrectsIt(answer string) bool {
+	for _, m := range correctsIt.FindAllStringSubmatch(answer, -1) {
+		if m[1] == "" {
+			return true
+		}
+	}
+	return false
+}
 
 // ToRemember tells whether an answer says it has remembered or saved something, or will
 // remember it now. Meant for a turn that did not call create_memory. A plain filter: a false alarm

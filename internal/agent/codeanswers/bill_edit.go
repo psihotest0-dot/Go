@@ -49,7 +49,7 @@ func (a *Answers) billEditAnswer(ctx context.Context, userID uuid.UUID, session,
 			return text
 		}
 	}
-	req, ok := bills.ReadEditRequest(message)
+	req, ok := bills.ReadEditRequest(asReminderRequest(message))
 	if !ok {
 		return ""
 	}
@@ -79,7 +79,7 @@ func (a *Answers) billEditYes(ctx context.Context, userID uuid.UUID, session, me
 	case !asks.IsYes(message):
 		return ""
 	}
-	req, ok := bills.ReadEditRequest(request)
+	req, ok := bills.ReadEditRequest(asReminderRequest(request))
 	if !ok {
 		return editChanged
 	}
@@ -153,7 +153,7 @@ func (a *Answers) restoreYes(ctx context.Context, userID uuid.UUID, message, que
 	case !asks.IsYes(message):
 		return ""
 	}
-	req, ok := bills.ReadEditRequest(request)
+	req, ok := bills.ReadEditRequest(asReminderRequest(request))
 	if !ok || !req.Restore {
 		return editChanged
 	}

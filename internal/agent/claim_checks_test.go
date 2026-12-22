@@ -34,7 +34,7 @@ func TestAnswerChecksHaveNamesOfTheirOwnAndTheFileChecksComeFirst(t *testing.T) 
 			assert.True(t, answerChecks[i-1].fileTools, "%s: the checks of the files come before the others", c.name)
 		}
 	}
-	assert.Equal(t, []string{"waits", "claim", "stall", "background", "ignored", "status", "remove_claim", "lookup", "memory_claim", "bill_claim", "weekday", "extraction"}, func() []string {
+	assert.Equal(t, []string{"waits", "claim", "stall", "background", "ignored", "status", "remove_claim", "lookup", "memory_claim", "memory_fix", "bill_claim", "weekday", "extraction"}, func() []string {
 		var names []string
 		for _, c := range answerChecks {
 			names = append(names, c.name)

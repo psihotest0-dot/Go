@@ -340,20 +340,24 @@ def server_env(run_dir):
 
 
 def exam_sources(run_dir):
-    """The files of the agent and of the answers of the code with the clock and the internet of the exam: {file: what is built}."""
+    """The files of the agent, of the answers of the code and of the sender of the reminders with the clock and the internet of
+    the exam: {file: what is built}."""
     overlay, agent = {}, REPO / "internal" / "agent"
-    answers = agent / "codeanswers"
+    answers, sender = agent / "codeanswers", REPO / "internal" / "reminders"
     changed = run_dir / "overlay"
     shutil.rmtree(changed, ignore_errors=True)
     changed.mkdir(parents=True)
-    (changed / "codeanswers").mkdir()
     overlay[str(agent / "zz_exam_clock.go")] = str(HERE / "exam_clock.go.txt")
-    clock = (HERE / "exam_clock.go.txt").read_text(encoding="utf-8").replace("package agent\n", "package codeanswers\n", 1)
-    own = changed / "codeanswers" / "zz_exam_clock.go"
-    own.write_text(clock + "\nvar promptClock = time.Now // the package of the answers has no clock of its own\n", encoding="utf-8")
-    overlay[str(answers / "zz_exam_clock.go")] = str(own)
-    desk = False
-    for f in [*agent.glob("*.go"), *answers.glob("*.go")]:
+    for package in (answers, sender):
+        (changed / package.name).mkdir()
+        clock = (HERE / "exam_clock.go.txt").read_text(encoding="utf-8").replace("package agent\n", f"package {package.name}\n", 1)
+        own = changed / package.name / "zz_exam_clock.go"
+        own.write_text(clock + "\nvar promptClock = time.Now // this package has no clock of its own\n", encoding="utf-8")
+        overlay[str(package / "zz_exam_clock.go")] = str(own)
+    desk, sends = False, False
+    # The sender by the real clock sent a reminder of the frozen day in the middle of a question, and it was gone from what is
+    # noted ahead (2026-12-22, 14:28).
+    for f in [*agent.glob("*.go"), *answers.glob("*.go"), sender / "runner.go"]:
         # The passport of an answer (turn_way*.go) only measures times.
         if f.name.endswith("_test.go") or f.name in ("outside_queue.go", "session_lock.go", "turn_way.go", "turn_way_store.go"):
             continue
@@ -367,11 +371,12 @@ def exam_sources(run_dir):
             new = new.replace(anchor, anchor + "\n\t\twebBaseURL: examWebURL,")
         if new != src:
             new += "\nvar _ time.Time // the import may have lost its last use\n"
-            own = changed / f.relative_to(agent)
+            own = changed / (f.relative_to(agent) if f.is_relative_to(agent) else Path(sender.name) / f.name)
             own.write_text(new, encoding="utf-8")
             overlay[str(f)] = str(own)
             desk = desk or bool(re.search(r"\bNow:\s*promptClock,", new))
-    if not desk:
+            sends = sends or f.parent == sender and "now: promptClock," in new
+    if not desk or not sends:
         die("the clock of the reminders has changed: exam.py cannot put its own in")
     return overlay
 

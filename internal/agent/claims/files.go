@@ -121,6 +121,29 @@ func PromisesWork(answer string) bool {
 // fileWillVerb: "ще създам", "ще го запиша", "ще изготвя" - a file promised for later.
 var fileWillVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+(?:(?:го|я|ги|ти|те)\s+)?(?:създам|запиша|запазя|изготвя|подготвя|направя|напиша|съставя|сложа|добавя|допиша|оформя)(?:[^\p{L}]|$)`)
 
+// fileNowVerb: a sentence that opens with the saving - "Записвам ти този списък в твоите файлове", under
+// it a question about the journey (P179, 2026-12-22). Said of now, it is false whatever comes after it.
+var fileNowVerb = regexp.MustCompile(`(?i)^\s*(?:(?:готово|добре|ок|окей|ето|сега|веднага|разбира\s+се|чудесно|супер|разбрах|дадено)[\s,.!:—–-]+){0,2}(?:(?:го|я|ги|ти)\s+)?` +
+	`(?:записвам|запазвам|съхранявам|създавам|дописвам|добавям|слагам)(?:[^\p{L}]|$)`)
+
+// filePurpose is the end of a sentence that says what the file is for: the "когато" of "ще запиша списъка в
+// файл, за да го имаш, когато се подготвяш" is no condition.
+var filePurpose = regexp.MustCompile(`(?i)[\s,]+(?:за\s+да|така\s+че|so\s+that|so\s+you)\s.*$`)
+
+// asksOfTheFile: a question about the file itself - "Искаш ли друго име?", "Да го запиша ли?".
+var asksOfTheFile = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:искаш|желаеш|предпочиташ|харесва|да|става|файл\p{L}*|папк\p{L}*|им(?:е|ето)|нарек\p{L}*|кръст\p{L}*|запиш\p{L}*|запаз\p{L}*|добав\p{L}*|включ\p{L}*|name|file|want|should|shall)(?:[^\p{L}]|$)`)
+
+// asksBack tells whether the answer ends with a question that hands the turn back. Under a list written
+// out a question about something else does not: "[списъкът] Ще запиша този списък в отделен файл… Къде
+// точно ще отиваш?" (P179, 2026-12-22) - the text is there and no file is.
+func asksBack(answer string) bool {
+	if !strings.HasSuffix(answer, "?") {
+		return false
+	}
+	sentences := sentenceEnd.Split(strings.TrimRight(answer, "?! "), -1)
+	return !ShowsList(answer) || asksOfTheFile.MatchString(sentences[len(sentences)-1])
+}
+
 // PromisesFile tells whether an answer promises a file for later: "Ще създам този файл в папката ти
 // като `OCR_Project_Guide.md`…" (the owner's Telegram, 2026-11-24, 21:35) closed an outline of the
 // file in the chat, and no tool was called; PromisesWork wants "веднага" or "в момента" and missed
@@ -129,11 +152,12 @@ var fileWillVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+(?:(?:го|я|г
 // called. A plain filter: a false alarm costs one more request to the model, with the file tools.
 func PromisesFile(answer string) bool {
 	answer = strings.TrimSpace(answer)
-	if answer == "" || strings.HasSuffix(answer, "?") {
-		return false
-	}
+	asks := asksBack(answer)
 	for _, sentence := range sentenceEnd.Split(answer, -1) {
-		if fileWillVerb.MatchString(sentence) && fileMention.MatchString(sentence) && !lookupCondition.MatchString(sentence) {
+		if !fileMention.MatchString(sentence) || lookupCondition.MatchString(filePurpose.ReplaceAllString(sentence, "")) {
+			continue
+		}
+		if fileNowVerb.MatchString(sentence) || !asks && fileWillVerb.MatchString(sentence) {
 			return true
 		}
 	}
@@ -177,6 +201,31 @@ func FileChange(answer string, wrote, askedAboutFile bool) string {
 	return ""
 }
 
+var (
+	// listAdd: "Добавих масло към списъка ти".
+	listAdd = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(не\s+(?:(?:го|я|ги|съм)\s+)?)?(?:добавих|включих|сложих|записах|вписах|допълних)(?:[^\p{L}]|$)`)
+	// listLine is a line of a list written in the answer itself.
+	listLine = regexp.MustCompile(`(?m)^\s*(?:[-*•]|\d{1,2}[.)])\s+\S`)
+)
+
+// ShowsList tells whether the answer has the list itself in it: what it says it added is there to see.
+func ShowsList(answer string) bool { return len(listLine.FindAllStringIndex(answer, 2)) == 2 }
+
+// AddedToList tells whether an answer says it put something in a list, and does not show the list. Meant
+// for a turn that called no tool, right after a file was written: "Сложи вътре и масло" got "Добавих масло
+// към списъка ти" and the file stayed as it was (P179, 2026-12-22).
+func AddedToList(answer string) bool {
+	if moneyMention.MatchString(answer) || ShowsList(answer) {
+		return false
+	}
+	for _, sentence := range sentenceEnd.Split(answer, -1) {
+		if m := listAdd.FindStringSubmatch(sentence); m != nil && m[1] == "" && listMention.MatchString(sentence) {
+			return true
+		}
+	}
+	return false
+}
+
 // SaysSaved tells whether an answer says that something is saved. Meant for a turn whose write waits for
 // the person's yes.
 func SaysSaved(answer string) bool {
@@ -188,10 +237,10 @@ func SaysSaved(answer string) bool {
 	return false
 }
 
-// AboutList tells whether the message is about a list that is a file: "сложи и яйца в списъка", not
-// the list of the bills or of the reminders.
+// AboutList tells whether the talk is about a list that is a file: "сложи и яйца в списъка", "Добавих масло
+// към списъка", not the list of the bills or of the reminders.
 func AboutList(message, answer string) bool {
-	return listMention.MatchString(message) && !moneyMention.MatchString(message) && !moneyMention.MatchString(answer)
+	return (listMention.MatchString(message) || listMention.MatchString(answer)) && !moneyMention.MatchString(message) && !moneyMention.MatchString(answer)
 }
 
 // MentionsFile tells whether a text is about a file: it names a file, a folder or a name with an
