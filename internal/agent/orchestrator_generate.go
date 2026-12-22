@@ -176,6 +176,8 @@ func bringsProgress(resp openai.ChatCompletionStreamResponse) bool {
 func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletionRequest, onDelta deltaFunc) (result streamResult, err error) {
 	seen := newStreamSeen(ctx, o, req)
 	defer func() { seen.done(result, err) }()
+	// The sentences she copies from an old answer are taken out (copied_sentences.go).
+	copied := newCopyFilter(turnFrom(ctx).oldSentences())
 
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -222,6 +224,15 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 		resp, recvErr := stream.Recv()
 		if errors.Is(recvErr, io.EOF) {
 			o.logUsage(ctx, req, usage, finishReason)
+			if rest := copied.finish(); rest != "" {
+				content.WriteString(rest)
+				if onDelta != nil {
+					if cbErr := onDelta(rest, ""); cbErr != nil {
+						return snapshot(), cbErr
+					}
+				}
+			}
+			copied.report(ctx)
 			break
 		}
 		if recvErr != nil {
@@ -255,7 +266,7 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 			return snapshot(), errRunawayCall
 		}
 
-		chunk := delta.Content
+		chunk := copied.push(delta.Content)
 		if chunk != "" {
 			content.WriteString(chunk)
 		}

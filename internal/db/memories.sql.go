@@ -530,6 +530,64 @@ func (q *Queries) GetMemoryVectors(ctx context.Context, arg GetMemoryVectorsPara
 	return items, nil
 }
 
+const getNearestLiveMemories = `-- name: GetNearestLiveMemories :many
+SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open FROM memories
+WHERE user_id = $1
+  AND status IN ('active', 'candidate')
+ORDER BY embedding <=> $2::vector
+LIMIT $3
+`
+
+type GetNearestLiveMemoriesParams struct {
+	UserID    uuid.UUID       `json:"user_id"`
+	Embedding pgvector.Vector `json:"embedding"`
+	MaxRows   int32           `json:"max_rows"`
+}
+
+// The memories in force closest in meaning to a statement: what a new fact is compared with, next
+// to the ones of its fact_key (P179, package G). A person has hundreds of memories at most.
+func (q *Queries) GetNearestLiveMemories(ctx context.Context, arg GetNearestLiveMemoriesParams) ([]Memory, error) {
+	rows, err := q.db.QueryContext(ctx, getNearestLiveMemories, arg.UserID, arg.Embedding, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Memory{}
+	for rows.Next() {
+		var i Memory
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Content,
+			&i.Status,
+			&i.Embedding,
+			&i.EmbeddingModel,
+			&i.SourceMessageID,
+			&i.Importance,
+			&i.Metadata,
+			&i.ContentHash,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.LastUsedAt,
+			&i.EmotionWeight,
+			&i.EmotionTone,
+			&i.EmotionHash,
+			&i.RaisedAt,
+			&i.RaiseOpen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getRaisableMemories = `-- name: GetRaisableMemories :many
 SELECT id, content, COALESCE(metadata->>'value', '')::text AS value,
        COALESCE(metadata->'themes', '[]'::jsonb)::text AS themes
@@ -632,6 +690,91 @@ func (q *Queries) GetTopMemories(ctx context.Context, arg GetTopMemoriesParams) 
 			&i.EmotionHash,
 			&i.RaisedAt,
 			&i.RaiseOpen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lastChatMemory = `-- name: LastChatMemory :one
+SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open FROM memories
+WHERE user_id = $1 AND status = 'active' AND created_at >= $2::timestamptz AND metadata->>'fact_key' IS NULL
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+type LastChatMemoryParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Since  time.Time `json:"since"`
+}
+
+// The newest memory saved in the chat (create_memory) since a moment: what "Не, сбърках, …" right after
+// "Запомни, че …" corrects (P179, package G). The nightly job writes a fact_key, the chat does not.
+func (q *Queries) LastChatMemory(ctx context.Context, arg LastChatMemoryParams) (Memory, error) {
+	row := q.db.QueryRowContext(ctx, lastChatMemory, arg.UserID, arg.Since)
+	var i Memory
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Content,
+		&i.Status,
+		&i.Embedding,
+		&i.EmbeddingModel,
+		&i.SourceMessageID,
+		&i.Importance,
+		&i.Metadata,
+		&i.ContentHash,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastUsedAt,
+		&i.EmotionWeight,
+		&i.EmotionTone,
+		&i.EmotionHash,
+		&i.RaisedAt,
+		&i.RaiseOpen,
+	)
+	return i, err
+}
+
+const listMemoriesSaidAt = `-- name: ListMemoriesSaidAt :many
+SELECT m.id, m.content, m.status, COALESCE(s.created_at, m.created_at)::timestamptz AS said_at
+FROM memories m
+LEFT JOIN messages s ON s.id = m.source_message_id AND s.user_id = m.user_id
+WHERE m.user_id = $1 AND m.status IN ('active', 'candidate')
+ORDER BY said_at, m.id
+`
+
+type ListMemoriesSaidAtRow struct {
+	ID      uuid.UUID `json:"id"`
+	Content string    `json:"content"`
+	Status  string    `json:"status"`
+	SaidAt  time.Time `json:"said_at"`
+}
+
+// The memories in force with the time the person said each: of the message it was read from, or, where
+// none is known, of the memory itself (P179, package G: "кога ти казах, че …").
+func (q *Queries) ListMemoriesSaidAt(ctx context.Context, userID uuid.UUID) ([]ListMemoriesSaidAtRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMemoriesSaidAt, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMemoriesSaidAtRow{}
+	for rows.Next() {
+		var i ListMemoriesSaidAtRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Content,
+			&i.Status,
+			&i.SaidAt,
 		); err != nil {
 			return nil, err
 		}

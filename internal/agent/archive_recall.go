@@ -5,13 +5,19 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
+	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/jobs"
+	"go-monolith/internal/pastday"
+	"go-monolith/internal/reminders"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
@@ -19,13 +25,16 @@ import (
 // "За какво говорихме миналата седмица за котката?" (plan item P107 part B; the owner on 2026-12-05:
 // "the code, by the words", not a tool for the model). A conversation deleted with "В архива" keeps
 // its messages under an "archived:" id (db.ArchiveSession). When a message speaks of an earlier
-// conversation, the code searches those messages for the words of the message and puts what it
+// conversation, the code searches the messages for the words of the message and puts what it
 // found next to the message, with the day and the name of each conversation; the model answers from
 // it. Without words to search for, the code gives the newest archived conversations. With nothing
 // found the note says so, so the model does not invent a conversation.
 //
-// On the real history (396 messages of the owner, 30.10-05.12) the words of pastTalk matched none:
-// the archive did not exist, and nothing else was asked about earlier conversations.
+// Until 2026-12-22 it searched the archived conversations alone. The talk with him goes on in
+// Telegram and in one conversation of Flet, both open, so everything since 12.12 was out of its
+// reach, and "Кога ти казах, че обичам месо с грах?" was given the last day of the archive (P179,
+// package G). Now every conversation is searched; a question when something was said has a note of
+// its own (when_said.go), and so has a day he names (past_day.go).
 
 const (
 	// archiveRecallRows is how many matching messages the search reads, newest first.
@@ -52,7 +61,7 @@ var (
 		`|(?:питах|питал|питала)\s+(?:съм\s+)?те|те\s+(?:съм\s+)?(?:питах|питал|питала)` +
 		`|(?:миналия|предишния|предния|последния|стария|онзи|оня)\s+(?:път|разговор|чат)` +
 		`|(?:в|от)\s+(?:архива|архивирания|архивираните|стария\s+(?:чат|разговор)|предишния\s+(?:чат|разговор))` +
-		`|помниш\s+ли\s+(?:какво|за\s+какво|когато|как|че)` +
+		`|(?:помниш|спомняш\s+си|спомняш)\s+ли\s+(?:си\s+)?(?:какво|за\s+какво|когато|как|че)` +
 		`|we\s+(?:talked|spoke|discussed|chatted)|did\s+we\s+(?:talk|speak|discuss|chat)|(?:we\s+were|were\s+we)\s+(?:talking|discussing)` +
 		`|did\s+i\s+(?:tell|ask)\s+you|i\s+(?:told|asked)\s+you` +
 		`|last\s+time|(?:earlier|previous|old|archived)\s+(?:conversation|chat)|in\s+the\s+archive` +
@@ -83,6 +92,18 @@ var (
 		"old": true, "archived": true, "archive": true, "conversation": true, "conversations": true,
 		"chat": true, "that": true, "this": true, "there": true, "something": true, "ago": true, "with": true,
 		"was": true, "were": true, "our": true, "your": true, "can": true, "could": true, "again": true,
+		"откога": true, "съм": true, "имам": true, "нямам": true, "имах": true, "беше": true, "бях": true, "нали": true,
+		"спомени": true, "сподели": true, "споделих": true, "научи": true, "разбра": true, "тая": true, "оная": true, "снощи": true,
+		"напоследък": true, "скоро": true, "днес": true, "сутрин": true, "сутринта": true, "вечер": true, "вечерта": true,
+		"правих": true, "правихме": true, "правил": true, "точно": true, "казахме": true, "казали": true, "каза": true, "разказа": true,
+		"понеделник": true, "вторник": true, "сряда": true, "четвъртък": true, "петък": true, "събота": true, "неделя": true, "уикенда": true,
+		"уикенд": true, "януари": true, "февруари": true, "март": true, "април": true, "май": true, "юни": true, "юли": true, "август": true,
+		"септември": true, "октомври": true, "ноември": true, "декември": true, "един": true, "една": true, "два": true, "две": true, "три": true,
+		"четири": true, "пет": true, "шест": true, "седем": true, "осем": true, "девет": true, "десет": true, "няколко": true, "последните": true,
+		"през": true, "около": true, "лили": true,
+		"mention": true, "mentioned": true, "say": true, "said": true, "know": true, "known": true, "learn": true, "days": true, "day": true,
+		"today": true, "night": true, "morning": true, "evening": true, "weekend": true, "monday": true, "tuesday": true, "wednesday": true,
+		"thursday": true, "friday": true, "saturday": true, "sunday": true, "have": true, "been": true, "since": true, "long": true, "first": true,
 	}
 )
 
@@ -129,23 +150,67 @@ func archivePatterns(words []string) []string {
 	return out
 }
 
-// archiveRecallNote is the note for a message about an earlier conversation, or "" for any other
-// message.
-func (o *Orchestrator) archiveRecallNote(ctx context.Context, userID uuid.UUID, message string) string {
-	message = strings.TrimSpace(withoutClosingNote(message))
-	if !asksAboutPastTalk(message) {
+// pastAsk is a question about something said earlier: whose, in which conversation, and when it was
+// asked - what is said later is not there.
+type pastAsk struct {
+	userID  uuid.UUID
+	session string
+	message string
+	now     time.Time
+	loc     *time.Location
+	// earlier are the words before the message: "А кога ти го казах?" asks about them.
+	earlier []openai.ChatCompletionMessage
+}
+
+// pastTalkNote is the note for a message that asks about something said earlier - when it was said, what
+// was said on a day, a fact about himself (about_him.go), or an earlier conversation by its subject - or
+// "" for any other message.
+func (o *Orchestrator) pastTalkNote(ctx context.Context, userID uuid.UUID, sessionID, message string, c chatContext) string {
+	ask := pastAsk{userID: userID, session: sessionID, message: strings.TrimSpace(withoutClosingNote(message)), now: promptClock(), loc: reminders.Location()}
+	if last := len(c.History) - 1; last >= 0 {
+		ask.earlier = c.History[:last]
+		if len(c.HistoryAt) == len(c.History) && !c.HistoryAt[last].IsZero() {
+			ask.now = c.HistoryAt[last]
+		}
+	}
+	if asksWhenSaid(ask.message) {
+		return o.whenSaidNote(ctx, ask)
+	}
+	past := asksAboutPastTalk(ask.message)
+	if span, ok := pastday.Read(ask.message, ask.now, ask.loc); ok && (past || asksWhatHeDid(ask.message)) {
+		return o.pastDayNote(ctx, ask, span)
+	}
+	// "Помниш ли как се казва брат ми?" asks for a fact, "Помниш ли какво ти казах за него?" for a talk.
+	if asksOfHimself(ask.message) && !asksWhatHeDid(ask.message) {
+		return o.aboutHimNote(ctx, ask)
+	}
+	if !past {
 		return ""
 	}
-	words := pastTalkWords(message)
+	return o.archiveRecallNote(ctx, ask)
+}
+
+// searchSpoken are the messages said before the question that hold one of the words, the newest first.
+func (o *Orchestrator) searchSpoken(ctx context.Context, ask pastAsk, words []string, onlyUser bool) ([]db.SearchSpokenMessagesRow, error) {
+	rows, err := o.db.Queries.SearchSpokenMessages(ctx, db.SearchSpokenMessagesParams{
+		UserID: ask.userID, Before: ask.now, Patterns: archivePatterns(words), OnlyUser: onlyUser, RowLimit: archiveRecallRows,
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "could not search the earlier conversations", "err", err)
+		metrics.ArchiveRecall.WithLabelValues("error").Inc()
+	}
+	return rows, err
+}
+
+// archiveRecallNote is the note for a message about an earlier conversation that names no day.
+func (o *Orchestrator) archiveRecallNote(ctx context.Context, ask pastAsk) string {
+	userID := ask.userID
+	words := pastTalkWords(ask.message)
 	if len(words) == 0 {
 		return o.archiveLatestNote(ctx, userID)
 	}
-	rows, err := o.db.Queries.SearchArchivedMessages(ctx, db.SearchArchivedMessagesParams{
-		UserID: userID, Patterns: archivePatterns(words), RowLimit: archiveRecallRows,
-	})
+	rows, err := o.searchSpoken(ctx, ask, words, false)
 	if err != nil {
-		slog.WarnContext(ctx, "could not search the archive of the conversations", "err", err)
-		metrics.ArchiveRecall.WithLabelValues("error").Inc()
 		return ""
 	}
 	hits := bestArchiveHits(rows, words)
@@ -158,33 +223,38 @@ func (o *Orchestrator) archiveRecallNote(ctx context.Context, userID uuid.UUID, 
 		}
 		metrics.ArchiveRecall.WithLabelValues("not_found").Inc()
 		if latest == "" {
-			return fmt.Sprintf("[Note for the answer: the person asks about an earlier conversation. The code searched the archive "+
-				"of earlier conversations for %s: the archive is empty. Say so plainly. What is in this conversation above you may use; "+
-				"never invent an earlier conversation or what was said in it.%s]", quotedWords(words), archiveSearchDone)
+			return fmt.Sprintf("[Note for the answer: the person asks about an earlier conversation. The code searched everything "+
+				"the two of you have said for %s and no message holds these words. Say so plainly. What is in this conversation above "+
+				"you may use; never invent an earlier conversation or what was said in it.%s]", quotedWords(words), archiveSearchDone)
 		}
-		return fmt.Sprintf("[Note for the answer: the person asks about an earlier conversation. The code searched the archive of "+
-			"earlier conversations for %s and no message holds these words. The newest conversations of the archive, newest first, "+
+		return fmt.Sprintf("[Note for the answer: the person asks about an earlier conversation. The code searched everything "+
+			"the two of you have said for %s and no message holds these words. The newest conversations of the archive, newest first, "+
 			"in case the person means one of them in other words or in another language:\n%s\nIf one of them is what the person "+
 			"means, answer from it and say which conversation and which day; if none is, say plainly that you found nothing about it. "+
 			"Never invent an earlier conversation or what was said in it.%s]", quotedWords(words), latest, archiveSearchDone)
 	}
 	metrics.ArchiveRecall.WithLabelValues("found").Inc()
 	var b strings.Builder
-	fmt.Fprintf(&b, "[Note for the answer: the person asks about an earlier conversation. The code searched the archive of "+
-		"earlier conversations for %s. What it found, newest first:\n", quotedWords(words))
-	for _, h := range hits {
-		fmt.Fprintf(&b, "\n— %s, %s:\n", archiveTitle(h.Name), h.CreatedAt.Local().Format("02.01.2006"))
-		if h.BeforeContent != "" {
-			fmt.Fprintf(&b, "%s: %s\n", archiveSpeaker(h.BeforeRole), archiveLine(h.BeforeContent, archiveNeighbourRunes))
-		}
-		fmt.Fprintf(&b, "%s: %s\n", archiveSpeaker(h.Role), archiveLine(h.Content, archiveHitRunes))
-		if h.AfterContent != "" {
-			fmt.Fprintf(&b, "%s: %s\n", archiveSpeaker(h.AfterRole), archiveLine(h.AfterContent, archiveNeighbourRunes))
-		}
-	}
+	fmt.Fprintf(&b, "[Note for the answer: the person asks about an earlier conversation. The code searched everything the two "+
+		"of you have said for %s. What it found, newest first:\n", quotedWords(words))
+	writeSpokenHits(&b, hits, ask)
 	b.WriteString("\nAnswer from these passages and from this conversation, and say in which conversation and on which day it was. " +
 		"What is not here you do not know: say so, and never invent what was said." + archiveSearchDone + "]")
 	return b.String()
+}
+
+// writeSpokenHits writes the found messages, each with the one before and the one after it.
+func writeSpokenHits(b *strings.Builder, hits []db.SearchSpokenMessagesRow, ask pastAsk) {
+	for _, h := range hits {
+		fmt.Fprintf(b, "\n— %s, %s:\n", talkTitle(h.SessionID, h.Name, ask.session), pastday.Name(h.CreatedAt, ask.now, ask.loc))
+		if h.BeforeContent != "" {
+			fmt.Fprintf(b, "%s: %s\n", archiveSpeaker(h.BeforeRole), archiveLine(h.BeforeContent, archiveNeighbourRunes))
+		}
+		fmt.Fprintf(b, "%s: %s\n", archiveSpeaker(h.Role), archiveLine(h.Content, archiveHitRunes))
+		if h.AfterContent != "" {
+			fmt.Fprintf(b, "%s: %s\n", archiveSpeaker(h.AfterRole), archiveLine(h.AfterContent, archiveNeighbourRunes))
+		}
+	}
 }
 
 // archiveNoteStart opens every note of the archive.
@@ -205,7 +275,7 @@ func withoutArchiveNote(content string) string {
 }
 
 // archiveSearchDone ends every note: the search is done, so the model offers no other.
-const archiveSearchDone = " The search of the archive is done and this is what it holds: do not offer to search it again. " +
+const archiveSearchDone = " The search of the earlier conversations is done and this is what it holds: do not offer to search it again. " +
 	"Never tell the person to call a tool."
 
 // archiveLatestNote is the note for "за какво говорихме миналия път?": the newest archived
@@ -253,31 +323,20 @@ func (o *Orchestrator) archiveLatest(ctx context.Context, userID uuid.UUID) (str
 // bestArchiveHits are the found messages that share the most of the words, newest first among
 // equals, at most archiveRecallHits. A message the database found inside another word (ILIKE
 // "%котк%" in "скотката") does not count: a word of the message must begin with the stem.
-func bestArchiveHits(rows []db.SearchArchivedMessagesRow, words []string) []db.SearchArchivedMessagesRow {
+func bestArchiveHits(rows []db.SearchSpokenMessagesRow, words []string) []db.SearchSpokenMessagesRow {
 	type scored struct {
-		row   db.SearchArchivedMessagesRow
+		row   db.SearchSpokenMessagesRow
 		score int
 	}
 	var all []scored
 	for _, r := range rows {
-		own := jobs.ForgetWords(r.Content)
-		score := 0
-		for _, w := range words {
-			stem := archiveStem(w)
-			for _, ow := range own {
-				if strings.HasPrefix(ow, stem) {
-					score++
-					break
-				}
-			}
-		}
-		if score > 0 {
+		if score := sharedWords(r.Content, words); score > 0 {
 			all = append(all, scored{r, score})
 		}
 	}
 	// rows are the newest first; a stable sort keeps that order among equal scores.
 	sort.SliceStable(all, func(i, j int) bool { return all[i].score > all[j].score })
-	out := make([]db.SearchArchivedMessagesRow, 0, archiveRecallHits)
+	out := make([]db.SearchSpokenMessagesRow, 0, archiveRecallHits)
 	for _, s := range all {
 		if len(out) == archiveRecallHits {
 			break
@@ -287,11 +346,37 @@ func bestArchiveHits(rows []db.SearchArchivedMessagesRow, words []string) []db.S
 	return out
 }
 
+// sharedWords counts the words of a question that text holds, in some form.
+func sharedWords(text string, words []string) int {
+	own, n := jobs.ForgetWords(text), 0
+	for _, w := range words {
+		stem := archiveStem(w)
+		if slices.ContainsFunc(own, func(ow string) bool { return strings.HasPrefix(ow, stem) }) {
+			n++
+		}
+	}
+	return n
+}
+
 func archiveSpeaker(role string) string {
 	if role == "user" {
 		return "The person"
 	}
 	return "You"
+}
+
+// talkTitle names the conversation of a message: an archived one by its name, the one the question is
+// asked in, Telegram, or another open one.
+func talkTitle(sessionID, name, current string) string {
+	switch {
+	case strings.TrimSpace(name) != "" || strings.HasPrefix(sessionID, db.ArchivedSessionPrefix):
+		return archiveTitle(name)
+	case sessionID == current:
+		return "this conversation"
+	case strings.HasPrefix(sessionID, api.TelegramSessionPrefix):
+		return "Telegram"
+	}
+	return "another conversation"
 }
 
 func archiveTitle(name string) string {

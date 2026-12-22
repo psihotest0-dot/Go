@@ -232,7 +232,7 @@ func (w *MemoryConsolidationWorker) readWindow(ctx context.Context, userID uuid.
 		slog.Error("failed to analyze a window of the conversation", "messages", len(window), "error", err)
 	}
 	for _, fact := range facts {
-		processCtx, processCancel := context.WithTimeout(ctx, 30*time.Second)
+		processCtx, processCancel := context.WithTimeout(ctx, processFactTimeout)
 		if err := w.processFact(processCtx, sourceOf(window, fact), fact); err != nil {
 			slog.Error("failed to process fact", "error", err)
 			failed = true

@@ -275,6 +275,9 @@ func firstToolOf(turn *turnState, tools []openai.Tool, message string) string {
 	if link := turn.linkTool(); link != "" {
 		return link
 	}
+	if turn.followedMemory() != nil && onlyTool(tools, createMemoryTool) != nil {
+		return createMemoryTool
+	}
 	if turn.wantsToneNote() && onlyTool(tools, styleNoteTool) != nil {
 		return styleNoteTool
 	}

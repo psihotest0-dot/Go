@@ -94,6 +94,15 @@ WHERE user_id = sqlc.arg('user_id')
   AND metadata->>'fact_key' = sqlc.arg('fact_key')::text
 ORDER BY created_at DESC;
 
+-- The memories in force closest in meaning to a statement: what a new fact is compared with, next
+-- to the ones of its fact_key (P179, package G). A person has hundreds of memories at most.
+-- name: GetNearestLiveMemories :many
+SELECT * FROM memories
+WHERE user_id = sqlc.arg('user_id')
+  AND status IN ('active', 'candidate')
+ORDER BY embedding <=> sqlc.arg('embedding')::vector
+LIMIT sqlc.arg('max_rows');
+
 -- name: GetAllMemoriesForReembedding :many
 SELECT * FROM memories
 WHERE (created_at, id) > (sqlc.arg('last_created_at')::TIMESTAMP WITH TIME ZONE, sqlc.arg('last_id')::UUID)
@@ -210,3 +219,20 @@ LIMIT 50;
 -- name: ReopenMemoryRaise :exec
 UPDATE memories SET raise_open = true
 WHERE id = sqlc.arg('id') AND user_id = sqlc.arg('user_id');
+
+-- The memories in force with the time the person said each: of the message it was read from, or, where
+-- none is known, of the memory itself (P179, package G: "кога ти казах, че …").
+-- name: ListMemoriesSaidAt :many
+SELECT m.id, m.content, m.status, COALESCE(s.created_at, m.created_at)::timestamptz AS said_at
+FROM memories m
+LEFT JOIN messages s ON s.id = m.source_message_id AND s.user_id = m.user_id
+WHERE m.user_id = sqlc.arg('user_id') AND m.status IN ('active', 'candidate')
+ORDER BY said_at, m.id;
+
+-- The newest memory saved in the chat (create_memory) since a moment: what "Не, сбърках, …" right after
+-- "Запомни, че …" corrects (P179, package G). The nightly job writes a fact_key, the chat does not.
+-- name: LastChatMemory :one
+SELECT * FROM memories
+WHERE user_id = sqlc.arg('user_id') AND status = 'active' AND created_at >= sqlc.arg('since')::timestamptz AND metadata->>'fact_key' IS NULL
+ORDER BY created_at DESC
+LIMIT 1;

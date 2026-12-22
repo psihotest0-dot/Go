@@ -2,7 +2,9 @@ package jobs
 
 import (
 	"context"
+	"fmt"
 	"go-monolith/internal/config"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +25,9 @@ type mockLLMClient struct {
 	callCount int
 	// requests are the JSON-schema requests it got.
 	requests []openai.ChatCompletionRequest
+	// relation answers the question how a new fact stands to a kept memory (memory_relation.go);
+	// nil is a model without an answer. These questions take no response and are not in requests.
+	relation func(kept, statement string) factRelation
 }
 
 func (m *mockLLMClient) Chat(ctx context.Context, req openai.ChatCompletionRequest) (openai.ChatCompletionResponse, error) {
@@ -34,6 +39,15 @@ func (m *mockLLMClient) ChatStream(ctx context.Context, req openai.ChatCompletio
 }
 
 func (m *mockLLMClient) ChatWithJSONSchema(ctx context.Context, req openai.ChatCompletionRequest, schema interface{}) (openai.ChatCompletionResponse, error) {
+	if req.Messages[0].Content == factRelationPrompt {
+		if m.relation == nil {
+			return openai.ChatCompletionResponse{}, nil
+		}
+		kept, statement, _ := strings.Cut(strings.TrimPrefix(req.Messages[1].Content, "OLD: "), "\nNEW: ")
+		return openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{
+			{Message: openai.ChatCompletionMessage{Content: fmt.Sprintf(`{"relation": %q}`, m.relation(kept, statement))}},
+		}}, nil
+	}
 	m.requests = append(m.requests, req)
 	if m.callCount >= len(m.responses) {
 		return openai.ChatCompletionResponse{}, nil

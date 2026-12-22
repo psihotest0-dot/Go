@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	pgvector "github.com/pgvector/pgvector-go"
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -152,4 +153,19 @@ func TestSearchMemoriesFindsWhatWasSaidInTheConversation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, res.(map[string]interface{})["results"])
 	assert.NotContains(t, res.(map[string]interface{}), "note")
+
+	// A memory comes with the day he said it (P179, package G); a line of the conversation has none.
+	content := "Ивайло държи ключове за мазето в кутия."
+	saved, err := e.db.Queries.CreateMemory(ctx, db.CreateMemoryParams{UserID: e.userID, Content: content, Status: "active",
+		Embedding: pgvector.NewVector(mockVector(t, content)), EmbeddingModel: "test", Importance: 1, ContentHash: db.GenerateHash(content)})
+	require.NoError(t, err)
+	said := time.Date(2026, 12, 13, 11, 40, 0, 0, time.UTC)
+	_, err = e.db.SqlDB.ExecContext(ctx, `UPDATE memories SET created_at = $1 WHERE id = $2`, said, saved.ID)
+	require.NoError(t, err)
+	res, err = e.reg.ExecuteTool(ctx, "search_memories", args)
+	require.NoError(t, err)
+	rows = res.(map[string]interface{})["results"].([]map[string]interface{})
+	require.Len(t, rows, 2)
+	assert.Contains(t, rows[0]["noted_on"], "неделя, 13.12.2026")
+	assert.NotContains(t, rows[1], "noted_on")
 }

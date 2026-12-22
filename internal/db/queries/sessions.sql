@@ -60,24 +60,45 @@ WHERE a.user_id = sqlc.arg('user_id')
 ORDER BY a.archived_at DESC, a.session_id
 LIMIT sqlc.arg('row_limit');
 
--- The messages of the archived conversations of a user that hold one of the patterns (ILIKE), newest
--- first, each with the message before and after it in its conversation and the conversation's name:
--- what the chat reads when the person asks about an earlier conversation (P107 part B).
--- name: SearchArchivedMessages :many
-WITH conv AS (
-    SELECT m.session_id, m.role, m.content, m.created_at,
-           COALESCE(lag(m.role) OVER w, '')::text AS before_role,
-           COALESCE(lag(m.content) OVER w, '')::text AS before_content,
-           COALESCE(lead(m.role) OVER w, '')::text AS after_role,
-           COALESCE(lead(m.content) OVER w, '')::text AS after_content
-    FROM messages m
-    WHERE m.user_id = sqlc.arg('user_id') AND m.session_id LIKE 'archived:%'
-    WINDOW w AS (PARTITION BY m.session_id ORDER BY m.created_at, m.id)
-)
-SELECT c.session_id, c.role, c.content, c.created_at::timestamptz AS created_at,
-       c.before_role, c.before_content, c.after_role, c.after_content, a.name
-FROM conv c
-JOIN archived_sessions a ON a.user_id = sqlc.arg('user_id') AND a.session_id = c.session_id
-WHERE c.content ILIKE ANY(sqlc.arg('patterns')::text[])
-ORDER BY c.created_at DESC
+-- The messages of a user, in every conversation, that hold one of the patterns (ILIKE), said before a
+-- moment, newest first, each with the message before and after it in its conversation and the name an
+-- archived conversation has: what the chat reads when the person asks about something said earlier
+-- (P107 part B; every conversation and not only the archived ones since P179, package G). only_user
+-- leaves the replies out.
+-- name: SearchSpokenMessages :many
+SELECT m.session_id, m.role, m.content, m.created_at::timestamptz AS created_at,
+       COALESCE(b.role, '')::text AS before_role, COALESCE(b.content, '')::text AS before_content,
+       COALESCE(n.role, '')::text AS after_role, COALESCE(n.content, '')::text AS after_content,
+       COALESCE(a.name, '')::text AS name
+FROM messages m
+LEFT JOIN archived_sessions a ON a.user_id = m.user_id AND a.session_id = m.session_id
+LEFT JOIN LATERAL (SELECT p.role, p.content FROM messages p
+                   WHERE p.user_id = m.user_id AND p.session_id = m.session_id AND (p.created_at, p.id) < (m.created_at, m.id)
+                   ORDER BY p.created_at DESC, p.id DESC LIMIT 1) b ON true
+LEFT JOIN LATERAL (SELECT p.role, p.content FROM messages p
+                   WHERE p.user_id = m.user_id AND p.session_id = m.session_id AND (p.created_at, p.id) > (m.created_at, m.id)
+                         AND p.created_at < sqlc.arg('before')::timestamptz
+                   ORDER BY p.created_at, p.id LIMIT 1) n ON true
+WHERE m.user_id = sqlc.arg('user_id') AND m.created_at < sqlc.arg('before')::timestamptz
+      AND (m.role = 'user' OR NOT sqlc.arg('only_user')::boolean)
+      AND m.content ILIKE ANY(sqlc.arg('patterns')::text[])
+ORDER BY m.created_at DESC, m.id DESC
 LIMIT sqlc.arg('row_limit');
+
+-- Everything said in a stretch of time, in every conversation, in its order (P179, package G: "какво си
+-- говорихме вчера").
+-- name: ListSpokenMessages :many
+SELECT m.session_id, m.role, m.content, m.created_at::timestamptz AS created_at, COALESCE(a.name, '')::text AS name
+FROM messages m
+LEFT JOIN archived_sessions a ON a.user_id = m.user_id AND a.session_id = m.session_id
+WHERE m.user_id = sqlc.arg('user_id') AND m.created_at >= sqlc.arg('since')::timestamptz AND m.created_at < sqlc.arg('before')::timestamptz
+ORDER BY m.created_at, m.id
+LIMIT sqlc.arg('row_limit');
+
+-- The last time the two spoke before a stretch of time and the first time after it, for a day on which
+-- nothing was said; the epoch for none.
+-- name: SpokenAround :one
+SELECT COALESCE((SELECT max(m.created_at) FROM messages m WHERE m.user_id = sqlc.arg('user_id')
+                        AND m.created_at < sqlc.arg('since')::timestamptz), 'epoch')::timestamptz AS last_before,
+       COALESCE((SELECT min(m.created_at) FROM messages m WHERE m.user_id = sqlc.arg('user_id')
+                        AND m.created_at >= sqlc.arg('until')::timestamptz AND m.created_at < sqlc.arg('before')::timestamptz), 'epoch')::timestamptz AS first_after;

@@ -35,6 +35,15 @@ func ids(ms ...db.Memory) []uuid.UUID {
 	return out
 }
 
+// unjudged are kept memories of the fact's key the model gave no answer about: the key decides.
+func unjudged(ms ...db.Memory) []keptMemory {
+	var kept []keptMemory
+	for _, m := range ms {
+		kept = append(kept, keptMemory{Memory: m})
+	}
+	return kept
+}
+
 func TestDecideFact(t *testing.T) {
 	sofia := memoryWithValue("active", "София")
 	varnaCandidate := memoryWithValue("candidate", "Варна")
@@ -45,34 +54,34 @@ func TestDecideFact(t *testing.T) {
 		assert.Equal(t, factAction{store: true, status: "active"}, got)
 	})
 	t.Run("the same statement is already active", func(t *testing.T) {
-		got := decideFact(Fact{FactKey: "location", Value: "София"}, &sofia, []db.Memory{sofia})
+		got := decideFact(Fact{FactKey: "location", Value: "София"}, &sofia, unjudged(sofia))
 		assert.False(t, got.store)
 	})
 	t.Run("explicit change replaces what it contradicts", func(t *testing.T) {
-		got := decideFact(Fact{FactKey: "location", Value: "Варна", IsExplicitChange: true}, nil, []db.Memory{sofia, burgasCandidate})
+		got := decideFact(Fact{FactKey: "location", Value: "Варна", IsExplicitChange: true}, nil, unjudged(sofia, burgasCandidate))
 		assert.True(t, got.store)
 		assert.Equal(t, "active", got.status)
 		assert.ElementsMatch(t, ids(sofia, burgasCandidate), got.supersede)
 	})
 	t.Run("a silent contradiction is only a candidate", func(t *testing.T) {
-		got := decideFact(Fact{FactKey: "location", Value: "Варна"}, nil, []db.Memory{sofia})
+		got := decideFact(Fact{FactKey: "location", Value: "Варна"}, nil, unjudged(sofia))
 		assert.True(t, got.store)
 		assert.Equal(t, "candidate", got.status)
 		assert.Empty(t, got.supersede, "the active fact stays in force")
 	})
 	t.Run("a newer silent claim replaces the older candidate, not the active fact", func(t *testing.T) {
-		got := decideFact(Fact{FactKey: "location", Value: "Пловдив"}, nil, []db.Memory{sofia, burgasCandidate})
+		got := decideFact(Fact{FactKey: "location", Value: "Пловдив"}, nil, unjudged(sofia, burgasCandidate))
 		assert.Equal(t, "candidate", got.status)
 		assert.Equal(t, ids(burgasCandidate), got.supersede)
 	})
 	t.Run("the same statement again confirms the candidate", func(t *testing.T) {
-		got := decideFact(Fact{FactKey: "location", Value: "Варна"}, &varnaCandidate, []db.Memory{sofia, varnaCandidate})
+		got := decideFact(Fact{FactKey: "location", Value: "Варна"}, &varnaCandidate, unjudged(sofia, varnaCandidate))
 		assert.True(t, got.store)
 		assert.Equal(t, "active", got.status)
 		assert.Equal(t, ids(sofia), got.supersede, "only the contradicted fact, not the candidate itself")
 	})
 	t.Run("the same value in other words confirms it too", func(t *testing.T) {
-		got := decideFact(Fact{FactKey: "location", Value: " варна "}, nil, []db.Memory{sofia, varnaCandidate})
+		got := decideFact(Fact{FactKey: "location", Value: " варна "}, nil, unjudged(sofia, varnaCandidate))
 		assert.Equal(t, "active", got.status)
 		assert.ElementsMatch(t, ids(sofia, varnaCandidate), got.supersede)
 	})

@@ -21,7 +21,9 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/db"
+	"go-monolith/internal/pastday"
 	"go-monolith/internal/proposals"
+	"go-monolith/internal/reminders"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/textutil"
@@ -459,6 +461,10 @@ func (r *DefaultToolRegistry) executeCreateMemory(ctx context.Context, userID uu
 		return nil, missingArgError("create_memory", "content", `{"content": "<fact about the user>"}`)
 	}
 
+	if turnFrom(ctx).onlyAsksOfThePast() {
+		return nil, errNothingToRemember
+	}
+
 	importance, err := importanceArg(args)
 	if err != nil {
 		return nil, err
@@ -466,6 +472,9 @@ func (r *DefaultToolRegistry) executeCreateMemory(ctx context.Context, userID uu
 	memory, err := proposals.NormalizeMemory(content, importance)
 	if err != nil {
 		return nil, proposalError("create_memory", err)
+	}
+	if err := turnFrom(ctx).whose(memory.Content); err != nil {
+		return nil, err
 	}
 
 	var metadata pqtype.NullRawMessage
@@ -478,6 +487,9 @@ func (r *DefaultToolRegistry) executeCreateMemory(ctx context.Context, userID uu
 	mem, err := r.retrieval.CreateMemory(ctx, userID, memory.Content, memory.Importance, "active", metadata)
 	if err != nil {
 		if errors.Is(err, db.ErrMemoryExists) {
+			if err := r.replaceCorrected(ctx, userID, mem); err != nil {
+				return nil, err
+			}
 			// If it's the exact same content, we can just return success
 			return map[string]interface{}{
 				"status":    "success",
@@ -487,6 +499,9 @@ func (r *DefaultToolRegistry) executeCreateMemory(ctx context.Context, userID uu
 			}, nil
 		}
 		return nil, fmt.Errorf("failed to create memory: %w", err)
+	}
+	if err := r.replaceCorrected(ctx, userID, mem); err != nil {
+		return nil, err
 	}
 
 	return map[string]interface{}{
@@ -556,14 +571,19 @@ func (r *DefaultToolRegistry) executeSearchMemories(ctx context.Context, userID 
 		return nil, fmt.Errorf("failed to search memories: %w", err)
 	}
 
+	notedOn := r.memoryDays(ctx, userID, len(results))
 	var formattedResults []map[string]interface{}
 	for _, res := range results {
 		content := textutil.Cut(res.Content, 1500, "...")
-		formattedResults = append(formattedResults, map[string]interface{}{
+		formatted := map[string]interface{}{
 			"id":      res.ID,
 			"content": content,
 			"score":   res.Score,
-		})
+		}
+		if day := notedOn[res.ID]; day != "" {
+			formatted["noted_on"] = day
+		}
+		formattedResults = append(formattedResults, formatted)
 	}
 	// What was said earlier in this conversation, outside the window: an empty search made
 	// the model deny a fact its own summary held (conversation_recall.go).
@@ -585,6 +605,26 @@ func (r *DefaultToolRegistry) executeSearchMemories(ctx context.Context, userID 
 		result["note"] = conversationRecallNote
 	}
 	return result, nil
+}
+
+// memoryDays is the day the person said each memory ("неделя, 13.12.2026"), for the results of
+// search_memories (P179, package G): without it the model made a date up. A failed read only leaves
+// the days out.
+func (r *DefaultToolRegistry) memoryDays(ctx context.Context, userID uuid.UUID, found int) map[uuid.UUID]string {
+	if found == 0 {
+		return nil
+	}
+	rows, err := r.db.Queries.ListMemoriesSaidAt(ctx, userID)
+	if err != nil {
+		slog.WarnContext(ctx, "could not read the days of the memories", "err", err)
+		return nil
+	}
+	now, loc := time.Now(), reminders.Location()
+	days := make(map[uuid.UUID]string, len(rows))
+	for _, m := range rows {
+		days[m.ID] = pastday.Date(m.SaidAt, now, loc)
+	}
+	return days
 }
 
 const (

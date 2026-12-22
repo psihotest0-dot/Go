@@ -58,6 +58,9 @@ const (
 	stepWholeFile      wayStepID = "whole_file"
 	stepAgenda         wayStepID = "agenda"
 	stepArchive        wayStepID = "archive"
+	stepMemoryMore     wayStepID = "memory_more"
+	stepAboutHim       wayStepID = "about_him"
+	stepCopied         wayStepID = "copied_sentences"
 	stepBooksLift      wayStepID = "books_lift"
 	stepBooksRerank    wayStepID = "books_rerank"
 	stepLibraryRerank  wayStepID = "library_rerank"
@@ -141,11 +144,13 @@ var waySteps = []wayStep{
 	{id: stepAnswerPlan, part: partRead, title: "План на отговора (лично съобщение)", on: func(o *Orchestrator) bool { return o.answerPlanner != nil }},
 	{id: stepCodeAnswer, part: partCode, title: "Кодът отговаря вместо модела"},
 	{id: stepMode, part: partRoad, title: "Бутон, избран от човека"},
+	{id: stepMemoryMore, part: partRoad, title: "Продължава или поправя „Запомни…“"},
 	{id: stepAgenda, part: partRoad, title: "Какво му е записано напред", on: func(o *Orchestrator) bool { return o.reminders != nil }},
 	{id: stepRoute, part: partRoad, title: "Моделът избира пътя", on: func(o *Orchestrator) bool { return o.routeByModel }},
 	{id: stepAnalysis, part: partRoad, title: "Анализ на файл с книгите"},
 	{id: stepWholeFile, part: partRoad, title: "Прочитане на целия файл"},
-	{id: stepArchive, part: partRoad, title: "Търсене в стари разговори"},
+	{id: stepAboutHim, part: partRoad, title: "Какво знае за него"},
+	{id: stepArchive, part: partRoad, title: "Търсене в казаното преди"},
 	{id: stepBooksLift, part: partRoad, title: "Книгите подпомагат разговора", on: func(o *Orchestrator) bool { return o.booksLift }},
 	{id: stepBooksRerank, part: partRoad, title: "Подреждане на откъсите", on: func(o *Orchestrator) bool { return o.booksLift && o.booksRerank != nil }},
 	{id: stepPlaces, part: partRoad, title: "Търсене на мястото в дълга страница или файл"},
@@ -170,6 +175,7 @@ var waySteps = []wayStep{
 	{id: stepBooksMiss, part: partModel, title: "В книгите няма нищо по темата"},
 	{id: stepRescue, part: partModel, title: "Спасяване на заседнал отговор"},
 	{id: stepRoundsOver, part: partModel, title: "Край на стъпките с инструменти"},
+	{id: stepCopied, part: partGuard, title: "Преписани изречения от стар отговор – махнати"},
 	{id: stepRetryFiles, part: partGuard, title: "Каза, че е записала, а не е – пита се пак"},
 	{id: stepRetryLookup, part: partGuard, title: "Каза, че е търсила, а не е – пита се пак"},
 	{id: stepRetryMemory, part: partGuard, title: "Каза, че е запомнила, а не е – пита се пак"},
@@ -201,7 +207,11 @@ var wayNotes = []wayNote{
 	{"the person is telling you something personal. ", stepAnswerPlan, ""},
 	{" - analyse the attached file ", stepAnalysis, ""},
 	{"more than this conversation holds at once, so it was read in parts", stepWholeFile, ""},
+	{"asks about an earlier conversation: when something was said", stepArchive, "when"},
+	{"asks about an earlier conversation, of a time he names", stepArchive, "day"},
 	{"the person asks about an earlier conversation", stepArchive, ""},
+	{"he asks you for a fact about himself", stepAboutHim, ""},
+	{"a moment ago you saved in your memory: ", stepMemoryMore, ""},
 	{"below are passages from his own books", stepBooksLift, "passages"},
 	{"below are ideas from his own books", stepBooksLift, "map"},
 	{"before you answer, picture him a little later", stepThinkAhead, ""},

@@ -12,6 +12,8 @@ import (
 
 	"go-monolith/internal/db"
 	"go-monolith/internal/dbtest"
+	"go-monolith/internal/pastday"
+	"go-monolith/internal/reminders"
 )
 
 func TestTheWordsOfAnEarlierConversation(t *testing.T) {
@@ -56,10 +58,10 @@ func TestTheSubjectOfTheQuestionIsSearchedFor(t *testing.T) {
 }
 
 func TestTheFoundMessagesWithTheMostWordsComeFirst(t *testing.T) {
-	row := func(content string) db.SearchArchivedMessagesRow {
-		return db.SearchArchivedMessagesRow{Content: content}
+	row := func(content string) db.SearchSpokenMessagesRow {
+		return db.SearchSpokenMessagesRow{Content: content}
 	}
-	rows := []db.SearchArchivedMessagesRow{ // the newest first, as the database gives them
+	rows := []db.SearchSpokenMessagesRow{ // the newest first, as the database gives them
 		row("котката спи"),
 		row("ескотката"), // found by "%котк%", but not the word
 		row("котката Миа яде"),
@@ -71,7 +73,7 @@ func TestTheFoundMessagesWithTheMostWordsComeFirst(t *testing.T) {
 	assert.Equal(t, []string{"котката Миа яде", "котката спи", "Миа"}, []string{hits[0].Content, hits[1].Content, hits[2].Content})
 	assert.Empty(t, bestArchiveHits(rows[1:2], []string{"котката"}))
 	// Another form of the word is the word: "котки" for "котката", "кафе" for "кафето".
-	forms := bestArchiveHits([]db.SearchArchivedMessagesRow{row("две котки"), row("пия кафе")}, []string{"котката", "кафето"})
+	forms := bestArchiveHits([]db.SearchSpokenMessagesRow{row("две котки"), row("пия кафе")}, []string{"котката", "кафето"})
 	assert.Len(t, forms, 2)
 }
 
@@ -129,18 +131,20 @@ func TestAnEarlierConversationIsReadFromTheArchive(t *testing.T) {
 	e.archive(t, "old-coffee", "Чат 3", day.AddDate(0, 0, 1), "Пия твърде много кафе", "Опитай с едно по-малко на ден.")
 	assert.Contains(t, helpOf(e.o), "• „За какво говорихме миналия път за …?“ — търся в архива на разговорите")
 
-	e.tell(t, "За какво говорихме миналата седмица за котката?")
+	named := func(n int) string { return pastday.Name(day.AddDate(0, 0, n), time.Now(), reminders.Location()) }
+
+	e.tell(t, "За какво говорихме онзи път за котката?")
 
 	note := e.note(t)
-	assert.Contains(t, note, "За какво говорихме миналата седмица за котката?", "the message is still there")
-	assert.Contains(t, note, `searched the archive of earlier conversations for "котката". What it found`)
+	assert.Contains(t, note, "За какво говорихме онзи път за котката?", "the message is still there")
+	assert.Contains(t, note, `searched everything the two of you have said for "котката". What it found`)
 	assert.NotContains(t, note, "deleted", "a note that spoke of deleting made the model talk of deleting files")
 	assert.Contains(t, note, "do not offer to search it again")
-	assert.Contains(t, note, `— conversation "Чат 2", 28.11.2026:`)
+	assert.Contains(t, note, `— conversation "Чат 2", `+named(0)+":\n")
 	assert.Contains(t, note, "The person: Котката ми се казва Миа и не яде сутрин\nYou: Може да ѝ е рано, опитай по-късно.\n")
 	assert.NotContains(t, note, "кафе", "another subject is not given")
 	assert.Contains(t, note, "never invent what was said")
-	assert.Contains(t, note, `— conversation "Чат 1", 18.11.2026:`+"\nThe person: Искам да си взема котка\nYou: Добра идея.\n")
+	assert.Contains(t, note, `— conversation "Чат 1", `+named(-10)+":\nThe person: Искам да си взема котка\nYou: Добра идея.\n")
 	assert.Less(t, strings.Index(note, "Чат 2"), strings.Index(note, "Чат 1"), "of the same words, the newest first")
 
 	e.tell(t, "Какво ти казах за мократа храна?")
@@ -197,6 +201,6 @@ func TestAnEmptyArchiveIsSaidToBeEmpty(t *testing.T) {
 	assert.Contains(t, e.note(t), "The archive of earlier conversations is empty.")
 
 	e.tell(t, "Какво ти казах за котката?")
-	assert.Contains(t, e.note(t), `for "котката": the archive is empty`, "another person's archive is not searched")
+	assert.Contains(t, e.note(t), `for "котката" and no message holds these words. Say so plainly.`, "another person's archive is not searched")
 	assert.NotContains(t, e.note(t), "чужд")
 }

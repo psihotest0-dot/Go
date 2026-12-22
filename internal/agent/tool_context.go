@@ -95,6 +95,17 @@ type turnState struct {
 	// toneWish: the message says how she should talk to him; the first round proposes a note of it
 	// (tone_note.go, P176).
 	toneWish bool
+	// memoryFollow: the message goes on with, or corrects, the memory saved in the turn before; the
+	// first round saves it (memory_follow.go, P179).
+	memoryFollow *memoryFollow
+	// onlyAsks: the message only asks when he said something or what is known of him; create_memory has
+	// nothing to save (memory_follow.go).
+	onlyAsks bool
+	// askedWhose: the model was asked once whose the fact is (memory_follow.go).
+	askedWhose bool
+	// ownSentences are the sentences of her earlier replies that the answer must not copy
+	// (copied_sentences.go, P179); nil in a turn that is no talk.
+	ownSentences []string
 	// linkCommand is the tool for what the message wants done with a link (linkCommand, P176).
 	linkCommand string
 	// listsAgenda: what is noted ahead stands next to the message (note_agenda.go), so "ще ти

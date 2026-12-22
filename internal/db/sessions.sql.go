@@ -192,6 +192,66 @@ func (q *Queries) ListArchivedSessions(ctx context.Context, arg ListArchivedSess
 	return items, nil
 }
 
+const listSpokenMessages = `-- name: ListSpokenMessages :many
+SELECT m.session_id, m.role, m.content, m.created_at::timestamptz AS created_at, COALESCE(a.name, '')::text AS name
+FROM messages m
+LEFT JOIN archived_sessions a ON a.user_id = m.user_id AND a.session_id = m.session_id
+WHERE m.user_id = $1 AND m.created_at >= $2::timestamptz AND m.created_at < $3::timestamptz
+ORDER BY m.created_at, m.id
+LIMIT $4
+`
+
+type ListSpokenMessagesParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Since    time.Time `json:"since"`
+	Before   time.Time `json:"before"`
+	RowLimit int32     `json:"row_limit"`
+}
+
+type ListSpokenMessagesRow struct {
+	SessionID string    `json:"session_id"`
+	Role      string    `json:"role"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+	Name      string    `json:"name"`
+}
+
+// Everything said in a stretch of time, in every conversation, in its order (P179, package G: "какво си
+// говорихме вчера").
+func (q *Queries) ListSpokenMessages(ctx context.Context, arg ListSpokenMessagesParams) ([]ListSpokenMessagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSpokenMessages,
+		arg.UserID,
+		arg.Since,
+		arg.Before,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSpokenMessagesRow{}
+	for rows.Next() {
+		var i ListSpokenMessagesRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Role,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveSessionMessages = `-- name: MoveSessionMessages :execrows
 
 UPDATE messages SET session_id = $1
@@ -265,33 +325,36 @@ func (q *Queries) RetireSessionMessages(ctx context.Context, arg RetireSessionMe
 	return result.RowsAffected()
 }
 
-const searchArchivedMessages = `-- name: SearchArchivedMessages :many
-WITH conv AS (
-    SELECT m.session_id, m.role, m.content, m.created_at,
-           COALESCE(lag(m.role) OVER w, '')::text AS before_role,
-           COALESCE(lag(m.content) OVER w, '')::text AS before_content,
-           COALESCE(lead(m.role) OVER w, '')::text AS after_role,
-           COALESCE(lead(m.content) OVER w, '')::text AS after_content
-    FROM messages m
-    WHERE m.user_id = $1 AND m.session_id LIKE 'archived:%'
-    WINDOW w AS (PARTITION BY m.session_id ORDER BY m.created_at, m.id)
-)
-SELECT c.session_id, c.role, c.content, c.created_at::timestamptz AS created_at,
-       c.before_role, c.before_content, c.after_role, c.after_content, a.name
-FROM conv c
-JOIN archived_sessions a ON a.user_id = $1 AND a.session_id = c.session_id
-WHERE c.content ILIKE ANY($2::text[])
-ORDER BY c.created_at DESC
-LIMIT $3
+const searchSpokenMessages = `-- name: SearchSpokenMessages :many
+SELECT m.session_id, m.role, m.content, m.created_at::timestamptz AS created_at,
+       COALESCE(b.role, '')::text AS before_role, COALESCE(b.content, '')::text AS before_content,
+       COALESCE(n.role, '')::text AS after_role, COALESCE(n.content, '')::text AS after_content,
+       COALESCE(a.name, '')::text AS name
+FROM messages m
+LEFT JOIN archived_sessions a ON a.user_id = m.user_id AND a.session_id = m.session_id
+LEFT JOIN LATERAL (SELECT p.role, p.content FROM messages p
+                   WHERE p.user_id = m.user_id AND p.session_id = m.session_id AND (p.created_at, p.id) < (m.created_at, m.id)
+                   ORDER BY p.created_at DESC, p.id DESC LIMIT 1) b ON true
+LEFT JOIN LATERAL (SELECT p.role, p.content FROM messages p
+                   WHERE p.user_id = m.user_id AND p.session_id = m.session_id AND (p.created_at, p.id) > (m.created_at, m.id)
+                         AND p.created_at < $1::timestamptz
+                   ORDER BY p.created_at, p.id LIMIT 1) n ON true
+WHERE m.user_id = $2 AND m.created_at < $1::timestamptz
+      AND (m.role = 'user' OR NOT $3::boolean)
+      AND m.content ILIKE ANY($4::text[])
+ORDER BY m.created_at DESC, m.id DESC
+LIMIT $5
 `
 
-type SearchArchivedMessagesParams struct {
+type SearchSpokenMessagesParams struct {
+	Before   time.Time `json:"before"`
 	UserID   uuid.UUID `json:"user_id"`
+	OnlyUser bool      `json:"only_user"`
 	Patterns []string  `json:"patterns"`
 	RowLimit int32     `json:"row_limit"`
 }
 
-type SearchArchivedMessagesRow struct {
+type SearchSpokenMessagesRow struct {
 	SessionID     string    `json:"session_id"`
 	Role          string    `json:"role"`
 	Content       string    `json:"content"`
@@ -303,18 +366,26 @@ type SearchArchivedMessagesRow struct {
 	Name          string    `json:"name"`
 }
 
-// The messages of the archived conversations of a user that hold one of the patterns (ILIKE), newest
-// first, each with the message before and after it in its conversation and the conversation's name:
-// what the chat reads when the person asks about an earlier conversation (P107 part B).
-func (q *Queries) SearchArchivedMessages(ctx context.Context, arg SearchArchivedMessagesParams) ([]SearchArchivedMessagesRow, error) {
-	rows, err := q.db.QueryContext(ctx, searchArchivedMessages, arg.UserID, pq.Array(arg.Patterns), arg.RowLimit)
+// The messages of a user, in every conversation, that hold one of the patterns (ILIKE), said before a
+// moment, newest first, each with the message before and after it in its conversation and the name an
+// archived conversation has: what the chat reads when the person asks about something said earlier
+// (P107 part B; every conversation and not only the archived ones since P179, package G). only_user
+// leaves the replies out.
+func (q *Queries) SearchSpokenMessages(ctx context.Context, arg SearchSpokenMessagesParams) ([]SearchSpokenMessagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, searchSpokenMessages,
+		arg.Before,
+		arg.UserID,
+		arg.OnlyUser,
+		pq.Array(arg.Patterns),
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SearchArchivedMessagesRow{}
+	items := []SearchSpokenMessagesRow{}
 	for rows.Next() {
-		var i SearchArchivedMessagesRow
+		var i SearchSpokenMessagesRow
 		if err := rows.Scan(
 			&i.SessionID,
 			&i.Role,
@@ -337,4 +408,37 @@ func (q *Queries) SearchArchivedMessages(ctx context.Context, arg SearchArchived
 		return nil, err
 	}
 	return items, nil
+}
+
+const spokenAround = `-- name: SpokenAround :one
+SELECT COALESCE((SELECT max(m.created_at) FROM messages m WHERE m.user_id = $1
+                        AND m.created_at < $2::timestamptz), 'epoch')::timestamptz AS last_before,
+       COALESCE((SELECT min(m.created_at) FROM messages m WHERE m.user_id = $1
+                        AND m.created_at >= $3::timestamptz AND m.created_at < $4::timestamptz), 'epoch')::timestamptz AS first_after
+`
+
+type SpokenAroundParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Since  time.Time `json:"since"`
+	Until  time.Time `json:"until"`
+	Before time.Time `json:"before"`
+}
+
+type SpokenAroundRow struct {
+	LastBefore time.Time `json:"last_before"`
+	FirstAfter time.Time `json:"first_after"`
+}
+
+// The last time the two spoke before a stretch of time and the first time after it, for a day on which
+// nothing was said; the epoch for none.
+func (q *Queries) SpokenAround(ctx context.Context, arg SpokenAroundParams) (SpokenAroundRow, error) {
+	row := q.db.QueryRowContext(ctx, spokenAround,
+		arg.UserID,
+		arg.Since,
+		arg.Until,
+		arg.Before,
+	)
+	var i SpokenAroundRow
+	err := row.Scan(&i.LastBefore, &i.FirstAfter)
+	return i, err
 }

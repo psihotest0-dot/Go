@@ -383,6 +383,14 @@ var (
 		Help: "Memories the weight job looked at, by result (weighed, changed, failed).",
 	}, []string{"result"})
 
+	// MemoryFactRelations counts what the local model said about a new fact and a memory kept next to
+	// it (P179, package G; jobs.relationTo): same (the memory already says it), contradicts, both
+	// (true side by side), failed (no answer; the key of the fact decides, as before).
+	MemoryFactRelations = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "memory_fact_relations_total",
+		Help: "Pairs of a new fact and a kept memory the local model compared, by its answer (same, contradicts, both, failed).",
+	}, []string{"relation"})
+
 	// MemoryRaise counts what happened to the light things of his she may raise herself (P155):
 	// noted (the note went with his message and the memory waits until he mentions it), judged_no
 	// (his words touched a memory, the local model said a friend would not mention it now), reopened
@@ -462,13 +470,21 @@ var (
 		Help: "Requests to forget a memory by event (asked_one, asked_many, not_found, forgot, kept, gone).",
 	}, []string{"event"})
 
-	// ArchiveRecall counts the messages about an earlier conversation (plan item P107 part B) by what
-	// the search of the archive gave the model: found, not_found, latest (no subject: the newest
-	// archived conversations), empty (no archive), error.
+	// ArchiveRecall counts the messages about something said earlier (plan item P107 part B, P179) by what
+	// the code gave the model: found, not_found, latest (no subject: the newest archived conversations),
+	// empty (no archive), day (what was said on a day), empty_day, fact (what is known of him, for a
+	// question about himself), fact_said (with messages of his that hold its words), error.
 	ArchiveRecall = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "archive_recall_total",
-		Help: "Messages about an earlier conversation by the result of the archive search (found, not_found, latest, empty, error).",
+		Help: "Messages about an earlier conversation by the result of the search (found, not_found, latest, empty, day, empty_day, fact, fact_said, error).",
 	}, []string{"event"})
+
+	// CopiedSentences counts the sentences of an old answer of hers that were taken out of a new one
+	// (P179, package G).
+	CopiedSentences = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "copied_sentences_total",
+		Help: "Sentences of an earlier answer taken out of a new one.",
+	})
 
 	// BooksLift counts the messages the local model read for the books of the conversation (P153) by
 	// the result: added (passages next to the message), no (the books have no place), empty (nothing

@@ -294,7 +294,7 @@ func (w *MemoryConsolidationWorker) Work(ctx context.Context, job *river.Job[Mem
 		hasErrors := false
 		if len(facts) > 0 {
 			for _, fact := range facts {
-				processCtx, processCancel := context.WithTimeout(ctx, 30*time.Second)
+				processCtx, processCancel := context.WithTimeout(ctx, processFactTimeout)
 				err = w.processFact(processCtx, msg, fact)
 				processCancel()
 				if err != nil {
@@ -349,6 +349,11 @@ const maxNameRunes = 40
 // Бремен"), and the memories read as if he had written them himself (2026-11-22).
 func (w *MemoryConsolidationWorker) knownName(ctx context.Context, userID uuid.UUID) string {
 	return personName(ctx, w.dbClient, userID)
+}
+
+// PersonName is personName for the chat (memory_follow.go of the agent).
+func PersonName(ctx context.Context, database *db.Database, userID uuid.UUID) string {
+	return personName(ctx, database, userID)
 }
 
 // personName is the name of the person from the remembered fact "name", or "" (the reflector and

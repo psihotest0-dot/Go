@@ -43,65 +43,77 @@ func memoryValue(m db.Memory) string {
 
 // decideFact applies the rules for a fact against what is already stored.
 //
-// stored is the memory with the very same statement (same content hash), if
-// there is one, in whatever status. live holds the memories in force (active or
-// candidate) that share the fact's fact_key.
+// stored is the memory with the very same statement (same content hash), if there is one, in
+// whatever status. kept holds the memories in force (active or candidate) next to the fact, those
+// of its fact_key and the closest in meaning, each with how the fact stands to it (keptNextTo).
 //
-//   - An identical statement that is already active changes nothing.
+//   - An identical statement that is already active changes nothing, and neither does a fact an
+//     active memory already says in other words.
 //   - A fact nobody contradicts becomes active.
-//   - An explicit change ("Преместих се във Варна") becomes active and replaces
-//     what it contradicts.
-//   - A silent contradiction only becomes a candidate: the active fact stays in
-//     force, so two facts that exclude each other are never both active. An older
-//     candidate for the same key is replaced, the newest unconfirmed claim wins.
-//   - A candidate becomes active when the user says it again: the same
-//     statement, or the same value in other words. That confirmation replaces
-//     the fact it contradicted.
-func decideFact(fact Fact, stored *db.Memory, live []db.Memory) factAction {
+//   - An explicit change ("Преместих се във Варна") becomes active and replaces what it
+//     contradicts, only that: his other tastes under the same key stay.
+//   - A silent contradiction only becomes a candidate: the active fact stays in force, so two facts
+//     that exclude each other are never both active. An older candidate it contradicts is replaced,
+//     the newest unconfirmed claim wins.
+//   - A candidate becomes active when the user says it again: the same statement, or the same in
+//     other words. That confirmation replaces the fact it contradicted.
+//
+// Where the model gave no answer for a memory of the same key, the key decides as it did until
+// 2026-12-22: the fact is taken for a contradiction, or for the same claim when the value is the same.
+func decideFact(fact Fact, stored *db.Memory, kept []keptMemory) factAction {
 	if stored != nil && stored.Status == "active" {
 		return factAction{}
 	}
 
-	var others []db.Memory
-	for _, m := range live {
-		if stored == nil || m.ID != stored.ID {
-			others = append(others, m)
+	value := strings.TrimSpace(fact.Value)
+	var contradicted, waiting []keptMemory // waiting: candidates that say the same
+	for _, m := range kept {
+		if stored != nil && m.ID == stored.ID {
+			continue
+		}
+		relation := m.relation
+		if relation == relationUnknown {
+			relation = relationContradicts
+			if m.Status == "candidate" && value != "" && strings.EqualFold(memoryValue(m.Memory), value) {
+				relation = relationSame
+			}
+		}
+		switch {
+		case relation == relationSame && m.Status == "active":
+			// Known already. A candidate with this very statement has nothing left to wait for.
+			if stored != nil {
+				return factAction{supersede: []uuid.UUID{stored.ID}}
+			}
+			return factAction{}
+		case relation == relationSame:
+			waiting = append(waiting, m)
+		case relation == relationContradicts:
+			contradicted = append(contradicted, m)
 		}
 	}
-	idsOf := func(ms []db.Memory, onlyCandidates bool) []uuid.UUID {
+	idsOf := func(onlyCandidates bool, lists ...[]keptMemory) []uuid.UUID {
 		var ids []uuid.UUID
-		for _, m := range ms {
-			if !onlyCandidates || m.Status == "candidate" {
-				ids = append(ids, m.ID)
+		for _, list := range lists {
+			for _, m := range list {
+				if !onlyCandidates || m.Status == "candidate" {
+					ids = append(ids, m.ID)
+				}
 			}
 		}
 		return ids
 	}
 
-	switch {
-	case len(others) == 0:
-		return factAction{store: true, status: "active"}
-	case fact.IsExplicitChange:
-		return factAction{store: true, status: "active", supersede: idsOf(others, false)}
-	case stored != nil && stored.Status == "candidate":
-		return factAction{store: true, status: "active", supersede: idsOf(others, false)}
+	saidAgain := len(waiting) > 0 || (stored != nil && stored.Status == "candidate")
+	if len(contradicted) == 0 || fact.IsExplicitChange || saidAgain {
+		return factAction{store: true, status: "active", supersede: idsOf(false, contradicted, waiting)}
 	}
-
-	value := strings.TrimSpace(fact.Value)
-	if value != "" {
-		for _, m := range others {
-			if m.Status == "candidate" && strings.EqualFold(memoryValue(m), value) {
-				return factAction{store: true, status: "active", supersede: idsOf(others, false)}
-			}
-		}
-	}
-	return factAction{store: true, status: "candidate", supersede: idsOf(others, true)}
+	return factAction{store: true, status: "candidate", supersede: idsOf(true, contradicted)}
 }
 
 // embedFact embeds the statement of a fact. It is done before a transaction is
-// opened: the embedder may take up to the 30 s limit of processFact, and a
+// opened: the embedder may take a good part of processFactTimeout, and a
 // transaction held open that long blocks every other writer of the rows it
-// touched.
+// touched. The questions of keptNextTo are asked before it for the same reason.
 func (w *MemoryConsolidationWorker) embedFact(ctx context.Context, statement string) (pgvector.Vector, error) {
 	vectors, err := w.embedder.EmbedTexts(ctx, []string{statement}, false)
 	if err != nil {
@@ -149,6 +161,22 @@ func (w *MemoryConsolidationWorker) processFact(ctx context.Context, msg db.Mess
 		if vec, err = w.embedFact(ctx, fact.Statement); err != nil {
 			return err
 		}
+	} else {
+		vec = stored.Embedding
+	}
+	near, err := w.dbClient.Queries.GetNearestLiveMemories(ctx, db.GetNearestLiveMemoriesParams{
+		UserID: msg.UserID, Embedding: vec, MaxRows: nearestMemories,
+	})
+	if err != nil {
+		return err
+	}
+	kept, err := w.keptNextTo(ctx, msg.UserID, fact, stored, near)
+	if err != nil {
+		return err
+	}
+	action := decideFact(fact, stored, kept)
+	if !action.store && len(action.supersede) == 0 {
+		return nil
 	}
 
 	tx, err := w.dbClient.SqlDB.BeginTx(ctx, &sql.TxOptions{})
@@ -158,22 +186,14 @@ func (w *MemoryConsolidationWorker) processFact(ctx context.Context, msg db.Mess
 	defer func() { _ = tx.Rollback() }()
 	q := w.dbClient.Queries.WithTx(tx)
 
-	var live []db.Memory
-	if fact.FactKey != "" {
-		live, err = q.GetLiveMemoriesByFactKey(ctx, db.GetLiveMemoriesByFactKeyParams{UserID: msg.UserID, FactKey: fact.FactKey})
-		if err != nil {
-			return err
-		}
-	}
-
-	action := decideFact(fact, stored, live)
-	if !action.store {
-		return nil
-	}
 	for _, id := range action.supersede {
 		if _, err := q.DeleteMemory(ctx, db.DeleteMemoryParams{ID: id, UserID: msg.UserID}); err != nil {
 			return err
 		}
+	}
+
+	if !action.store {
+		return tx.Commit()
 	}
 
 	if stored != nil {
