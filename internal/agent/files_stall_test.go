@@ -32,6 +32,7 @@ func TestPromisesWork(t *testing.T) {
 		"I'll start right away. Once I'm done I'll tell you.",
 		"I'll let you know when it is ready.",
 		"Щом са готови файловете, ще ти пиша.",
+		"Кажи ми, ако нещо липсва. Ще започна веднага.",
 		"Ще ги подготвя. Когато са готови, ще ти кажа.",
 	}
 	for _, a := range promises {
@@ -49,6 +50,8 @@ func TestPromisesWork(t *testing.T) {
 		"Ще те попитам нещо, когато си готов.",                        // about the user
 		"Окей, ще се чуем довечера.",                                  // small talk
 		"Файлът е готов: `a.md` съдържа три реда.",                    // done
+		// On his word (P176): the list of the folder got "не работя на заден план".
+		"Имам два файла. Ако искаш да добавим нещо в тях, просто кажи и ще го направя веднага.",
 		// She waits for his files (the owner's Flet, 2026-11-30, 20:22 and 21:07).
 		"Разбирам, ще изчакам спокойно да се качат. Когато са готови, просто ми кажи и ще ги разгледаме заедно.",
 		"След като качят новите данни, ще можем да ги съпоставим. Ще изчакам да ми кажеш, когато са готови за анализ.",
@@ -351,4 +354,3 @@ func TestAStatusQuestionThatNamesTheWritingIsNotRetried(t *testing.T) {
 	assert.Len(t, mock.Requests, 1, "no retry")
 	assert.Equal(t, answer, content)
 }
-

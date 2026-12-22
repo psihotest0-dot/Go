@@ -300,6 +300,17 @@ func (r *DefaultToolRegistry) executeWebFetch(ctx context.Context, args map[stri
 			turnFrom(ctx).markExternal(sourceWebFetch)
 			return result, nil
 		}
+		// A link the model copied with a letter changed: the one the person wrote (P176, twice in 39).
+		if written, corrected, ok := turnFrom(ctx).resolveURL(rawURL); ok && corrected {
+			if meant, err := webfetch.ValidateURL(written); err == nil {
+				slog.InfoContext(ctx, "web_fetch: the link of the person instead of a slightly wrong copy of it", "host", asks.HostOf(written))
+				pageURL = meant
+				if result, localReason = r.fetchLocally(ctx, pageURL); result != nil {
+					turnFrom(ctx).markExternal(sourceWebFetch)
+					return result, nil
+				}
+			}
+		}
 	}
 
 	// A page gone for this machine (404) is gone for the paid API too: its copy comes first (web_wayback.go).
@@ -341,6 +352,12 @@ const (
 	statusSkipped         = "skipped"
 )
 
+// sayItWaits ends what the model is told of a proposal: the request for a yes is a line of the code
+// (codeanswers.ConfirmLine), and a second question of the model would take the yes for itself.
+const sayItWaits = "Tell the user in one or two sentences of your own what you propose to save and that it waits for their confirmation; " +
+	"they see its exact text in a card under your answer, so do not copy it. " +
+	"Do not say that it is saved. The system asks for their yes in a line under your answer, so ask no question: end with a statement."
+
 // pendingApprovalResult is what the model is told when a write was turned into a
 // proposal: it must not claim the thing is saved.
 func pendingApprovalResult(p proposals.Proposal) map[string]interface{} {
@@ -348,9 +365,7 @@ func pendingApprovalResult(p proposals.Proposal) map[string]interface{} {
 		"status":      statusPendingApproval,
 		"proposal_id": p.ID,
 		"proposal":    p.Summary,
-		"message": "NOT saved yet. This is only a proposal and it waits for the user to confirm it. " +
-			"Tell the user briefly what you propose to save and that they can confirm or reject it. " +
-			"Do not say that it is saved.",
+		"message":     "NOT saved yet. This is only a proposal and it waits for the user to confirm it. " + sayItWaits,
 	}
 }
 

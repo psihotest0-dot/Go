@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	openai "github.com/sashabaranov/go-openai"
 	"github.com/sqlc-dev/pqtype"
 
 	"go-monolith/internal/agent/asks"
@@ -83,6 +84,15 @@ type turnState struct {
 	// routedSet says that it chose at all - without it the words of forcedFirstTool decide.
 	routed    string
 	routedSet bool
+	// given are the calls the code makes before the model is asked, and givenMessages the messages of
+	// those calls once they were run (given_calls.go, P176).
+	given         []openai.ToolCall
+	givenMessages []openai.ChatCompletionMessage
+	// toneWish: the message says how she should talk to him; the first round proposes a note of it
+	// (tone_note.go, P176).
+	toneWish bool
+	// linkCommand is the tool for what the message wants done with a link (linkCommand, P176).
+	linkCommand string
 	// listsAgenda: what is noted ahead stands next to the message (note_agenda.go), so "ще ти
 	// напомня" and "вече е записано" in the answer are true.
 	listsAgenda bool
@@ -455,17 +465,17 @@ func (t *turnState) markWriteProposed() {
 	t.writesProposed++
 }
 
-// writeBacked tells whether the turn backs what answer says of a write: it wrote a file, or it left a
-// write for the person to confirm and the answer says so (asks for the confirmation). "Записах го"
-// over a write that waits is still false: nothing is written yet.
-func (t *turnState) writeBacked(answer string) bool {
+// writeBacked tells whether the turn backs what an answer says of a write: it wrote a file, it put a
+// document into the library ("Добавих файла …" got a correction in 3 answers of the review of the tools,
+// P176), or it left a write for the person to confirm - "Записах го" over that one is the check "waits".
+func (t *turnState) writeBacked() bool {
 	if t == nil {
 		return false
 	}
 	t.mu.Lock()
-	wrote, proposed := t.fileWrites > 0, t.writesProposed > 0
-	t.mu.Unlock()
-	return wrote || (proposed && asksToConfirm.MatchString(answer))
+	defer t.mu.Unlock()
+	return t.fileWrites > 0 || t.writesProposed > 0 ||
+		slices.ContainsFunc(t.libraryRows, func(r addRow) bool { return r.Status == addQueued || r.Status == addDuplicate })
 }
 
 // madeProposals lists the proposals the turn made.

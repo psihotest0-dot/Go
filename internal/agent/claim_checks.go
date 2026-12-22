@@ -53,13 +53,25 @@ type answerCheck struct {
 // answerChecks are the checks, in the order they are asked.
 var answerChecks = []answerCheck{
 	{
+		// "Записах правилото" over a proposal that waits for his yes (P176). Not when the answer says
+		// that it waits.
+		name: "waits", op: "claim", result: "corrected",
+		logMsg: "the answer says that what waits for a yes is saved; a correction is added",
+		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
+			if len(f.turn.madeProposals()) > 0 && claims.SaysSaved(f.content) && !asksToConfirm.MatchString(f.content) {
+				return claims.WaitsCorrection
+			}
+			return ""
+		},
+	},
+	{
 		// "Записах го" / "изтрих го" and no file tool wrote (see guard_files.go). A write left for the
 		// person to confirm is no false claim: "Подготвих резюме в резюмета.md - потвърди" got the
 		// correction "не е извикан инструмент" four times in the live check of 2026-11-28.
 		name: "claim", fileTools: true, op: "claim", result: "corrected",
 		logMsg: "the answer claims a change of the files that did not happen; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
-			return claims.FileChange(f.content, f.turn.writeBacked(f.content), f.userNamedFile && len(f.executed) == 0)
+			return claims.FileChange(f.content, f.turn.writeBacked(), f.userNamedFile && len(f.executed) == 0)
 		},
 	},
 	{
@@ -159,7 +171,8 @@ var answerChecks = []answerCheck{
 		name: "memory_claim", op: "memory_claim", result: "corrected",
 		logMsg: "the answer says it remembered something and nothing was saved; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
-			if unbackedMemoryClaim(f.content, f.userMessage, f.executed) {
+			// With a rule or a note proposed, "Запомних го" is of that one (the check "waits").
+			if len(f.turn.madeProposals()) == 0 && unbackedMemoryClaim(f.content, f.userMessage, f.executed) {
 				return claims.MemoryCorrection
 			}
 			return ""
@@ -170,7 +183,7 @@ var answerChecks = []answerCheck{
 		// reminder, the code does (claims/bill.go).
 		name: "bill_claim", op: "bill_claim", result: "corrected",
 		logMsg: "the answer says a bill or a reminder was kept, and the model keeps neither; a correction is added",
-		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
+		note: func(_ context.Context, o *Orchestrator, f answerFacts) string {
 			if f.turn.hasAgenda() {
 				// The answer tells of what is kept; only "Записах го" with a day is no telling.
 				if !claims.NotedFor(f.content) {
@@ -179,6 +192,10 @@ var answerChecks = []answerCheck{
 				return claims.BillCorrection
 			}
 			if claims.BillOrReminder(f.content, len(f.executed) > 0) {
+				// "Сложи и яйца в списъка" is no bill.
+				if o.hasFileGroup() && claims.AboutList(f.userMessage, f.content) {
+					return claims.ListCorrection
+				}
 				return claims.BillCorrection
 			}
 			return ""

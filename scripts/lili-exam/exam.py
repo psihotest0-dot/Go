@@ -231,9 +231,10 @@ NOTES = [
     ("reproach", "he hurt you "), ("question", "end this reply with ONE short question"), ("light question", "you may end with ONE short question back"),
     ("light", "this is light talk."), ("statement", "end this reply with a statement"), ("plan of the answer", "telling you something personal"),
     ("archive", "asks about an earlier conversation"), ("agenda", "all that is noted ahead for him"), ("whole file", "the attached file"), ("pictures", "you do not see pictures"),
+    ("link left", "the link in this message was NOT opened"),
 ]
 # The short calls of the local model, by the fields of their schema.
-HELPERS = {"plan": "ahead?", "fits": "raise?", "road": "road?", "route": "road?", "books": "books?"}
+HELPERS = {"plan": "ahead?", "fits": "raise?", "road": "road?", "route": "road?", "books": "books?", "how_to_talk": "tone?"}
 
 
 def notes_of(text):
@@ -265,6 +266,13 @@ def stream_of(raw):
     return text, list(tools.values())
 
 
+def given_calls(messages):
+    """The calls the code made before the model was asked (given_calls.go): a page or a file the message names."""
+    after = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=-1) + 1
+    return [{"name": c["function"]["name"], "arguments": c["function"]["arguments"][:300], "by": "code"}
+            for m in messages[after:] for c in m.get("tool_calls") or [] if str(c.get("id", "")).startswith("given_")]
+
+
 def way_of(calls):
     """What the calls of one turn say about its way."""
     way = {"notes": [], "helpers": [], "tools": [], "rounds": 0, "system": "", "clock": "", "prompt_chars": 0}
@@ -281,6 +289,8 @@ def way_of(calls):
             way["helpers"].append({"what": name, "said": text[:300], "seconds": round(c["end"] - c["start"], 2)})
             continue
         way["rounds"] += 1
+        if way["rounds"] == 1:
+            way["tools"] += given_calls(req["messages"])
         way["tools"] += [{"name": t["name"], "arguments": t["arguments"][:300]} for t in tools]
         if way["rounds"] == 1:
             users = [m for m in req["messages"] if m["role"] == "user"]

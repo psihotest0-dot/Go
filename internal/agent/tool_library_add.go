@@ -120,6 +120,13 @@ func (r *DefaultToolRegistry) WithLibraryAdd(f documentFetcher, a libraryAdder) 
 
 var (
 	libraryWord = regexp.MustCompile(`(?i)(библиотек|\blibrary\b)`)
+	// besideTheBooks: the library said in other words, "сложи я при книгите ми".
+	besideTheBooks = regexp.MustCompile(`(?i)(?:^|\P{L})(?:(?:при|към|до|сред)\s+(?:\p{L}+\s+)?книгите|в\s+книгите\s+(?:ми|си|ни))(?:\P{L}|$)`)
+	// whetherToAdd: he asks whether the document should be in the library, or is there; it is no request
+	// ("Струва ли си да добавя това в библиотеката?" was added 3 times of 3, P176).
+	whetherToAdd = regexp.MustCompile(`(?i)(?:струва\s+ли|си\s+струва|заслужава|има\s+ли\s+смисъл|(?:добавя|кача|сложа|запазя|прибавя)\s+ли|(?:имам|имаме|имаш)\s+ли|(?:ли|дали)\s+(?:я\s+|го\s+)?(?:вече\s+)?(?:е|има(?:м|ме|ш)?)\s+(?:вече\s+)?в\s+библиотек|should\s+(?:i|we)|\bworth\b|(?:do|have)\s+(?:i|we)\s+(?:already\s+)?(?:have|got))`)
+	// earlierPageWord: what was shown before - "я", "го", "статията", "това".
+	earlierPageWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:я|го|ги|това|този|тази|тези|статията|страницата|линка|документа|it|this|that|them|the\s+(?:article|page|paper|link|document))(?:\P{L}|$)`)
 	// libraryAddVerb: a word for adding, uploading, saving. A Bulgarian stem counts only at the start
 	// of a word (P65): "качи" inside "прикачих", "разкачих", "закачи", "откачи" is attaching a file to
 	// the conversation or pinning a book, not adding to the library - and "провери го отново, сега
@@ -139,7 +146,29 @@ func asksToAddToLibrary(message string) bool {
 		return false
 	}
 	text := asks.PageLink.ReplaceAllString(message, " ")
-	return libraryWord.MatchString(text) && libraryAddVerb.MatchString(text)
+	return addsToTheLibrary(text) && !asksWhetherToAdd(text)
+}
+
+// addsToTheLibrary: the library and a word for adding, in a text without links.
+func addsToTheLibrary(text string) bool {
+	return (libraryWord.MatchString(text) || besideTheBooks.MatchString(text)) && libraryAddVerb.MatchString(text)
+}
+
+// asksWhetherToAdd tells whether a message asks if a document should be added, or is there already.
+func asksWhetherToAdd(message string) bool {
+	return libraryAddVerb.MatchString(message) && whetherToAdd.MatchString(message)
+}
+
+// maxEarlierLinkRunes: "добави я в библиотеката" and "запиши я цялата във файл" are short.
+const maxEarlierLinkRunes = 120
+
+// asksToAddEarlier tells whether a message without a link asks for the page of a message before to go
+// into the library: "добави я в библиотеката" (once of 3 only said to be done, P176). The caller knows
+// whether there is such a link (earlierLinks).
+func asksToAddEarlier(message string) bool {
+	message = strings.TrimSpace(withoutClosingNote(message))
+	return message != "" && utf8.RuneCountInString(message) <= maxEarlierLinkRunes && !asks.PageLink.MatchString(message) &&
+		earlierPageWord.MatchString(message) && addsToTheLibrary(message) && !asksWhetherToAdd(message)
 }
 
 // offersLibraryAdd tells whether a turn offers add_to_library: the person wrote a link in the
@@ -255,10 +284,15 @@ func (r *DefaultToolRegistry) executeAddToLibrary(ctx context.Context, userID uu
 			duplicates++
 		}
 	}
+	note := "queued = saved and waiting to be processed (it can be searched in a few minutes), not ready. You cannot tell the user when it is ready: say that they can ask you later. A file is named as the user named it, else after its page; tell the user the name it got. Tell the user plainly which links were not added and why."
+	if queued+duplicates == 0 {
+		// "Добавих линка в библиотеката ти, но сайтът върна грешка 404" (P176).
+		note = "NOTHING was added to the library. Say that first, and why, in one or two sentences; do not say that you added the link and give no name of a file."
+	}
 	return map[string]interface{}{
 		"results": rows,
 		"summary": fmt.Sprintf("%d of %d queued, %d already in the library, %d not added", queued, len(rows), duplicates, len(rows)-queued-duplicates),
-		"note":    "queued = saved and waiting to be processed (it can be searched in a few minutes), not ready. You cannot tell the user when it is ready: say that they can ask you later. A file is named as the user named it, else after its page; tell the user the name it got. Tell the user plainly which links were not added and why.",
+		"note":    note,
 	}, nil
 }
 
@@ -290,6 +324,11 @@ func (r *DefaultToolRegistry) addOne(ctx context.Context, userID uuid.UUID, link
 	}
 	defer doc.Close()
 
+	// A page with a title keeps it: the model gave names of its own ("Битката за чиповете: Защо светът
+	// зависи и каква роля играят", P176). Its name stays where the page has none (a PDF named 12345).
+	if doc.Title != "" && !namedByPerson(currentQuery(ctx), name) {
+		name = ""
+	}
 	added, err := r.adder.Add(ctx, userID, libraryFileName(name, doc.Name), doc.Body)
 	if err != nil {
 		r.refuse(ctx, link, row, err)
@@ -309,6 +348,14 @@ func (r *DefaultToolRegistry) addOne(ctx context.Context, userID uuid.UUID, link
 	}
 	metrics.LibraryAdd.WithLabelValues("queued").Inc()
 	slog.InfoContext(ctx, "library add: queued", "host", asks.HostOf(link), "kind", doc.Kind, "bytes", added.Size)
+}
+
+// namedByPerson tells whether the words of a name are in the message, in their order.
+func namedByPerson(message, name string) bool {
+	words := func(s string) string {
+		return " " + strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ") + " "
+	}
+	return strings.TrimSpace(words(name)) != "" && strings.Contains(words(withoutLinks(message)), words(name))
 }
 
 // refuse writes why a link was not added in row, and counts it.

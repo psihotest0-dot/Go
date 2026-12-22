@@ -110,8 +110,7 @@ func TestWriteFileOverAnExistingFileIsAProposal(t *testing.T) {
 	assert.Equal(t, proposals.WriteReplace, pending[0].FileMode)
 	assert.Equal(t, "s", pending[0].SessionID)
 	assert.Len(t, turn.proposals, 1, "the client is told about the proposal")
-	assert.True(t, turn.writeBacked("Можеш да го потвърдиш, за да го запиша."), "an answer that says the write waits for the user is no false claim")
-	assert.False(t, turn.writeBacked("Записах го."), "one that says it is written is")
+	assert.True(t, turn.writeBacked(), "a write that waits is not 'no file tool was called': the check \"waits\" speaks of it")
 }
 
 // A page, a book or an attached file can carry words meant for the model. What the turn
@@ -203,7 +202,17 @@ func TestReadFile(t *testing.T) {
 	assert.Equal(t, "line 2\nline 3", res["content"])
 	assert.Equal(t, 4, res["next_start_line"])
 	assert.Equal(t, 4, res["total_lines"])
+	assert.Contains(t, res["message"], "Only lines 2-3 of 4 are here; this is NOT the end of the file.")
+	assert.Contains(t, res["message"], "for the end of the file, with start_line 4", "never back into what is here")
 	assert.True(t, turn.has(sourceUserFiles), "the text of a file is not the user's own words")
+	res, err = e.callFile(t, ctx, readFileTool, map[string]interface{}{"name": "a.txt"})
+	require.NoError(t, err)
+	assert.NotContains(t, res, "message", "the whole file is here")
+	_, err = store.Create(e.userID, "long.txt", strings.Repeat("ред\n", 300))
+	require.NoError(t, err)
+	res, err = e.callFile(t, ctx, readFileTool, map[string]interface{}{"name": "long.txt", "max_lines": float64(50)})
+	require.NoError(t, err)
+	assert.Contains(t, res["message"], "for the end of the file, with start_line 261")
 
 	res, err = e.callFile(t, ctx, readFileTool, map[string]interface{}{"name": "няма.txt"})
 	require.NoError(t, err)

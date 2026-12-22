@@ -188,6 +188,9 @@ func forcedFirstTool(tools []openai.Tool, message string) string {
 	switch {
 	case asks.ForManySteps(message) && onlyTool(tools, planStubTool) != nil:
 		return planStubTool
+	// "Отсега нататък пиши…": a rule is proposed, not only promised (rule_force.go).
+	case asksForRule(message) && onlyTool(tools, ruleTool) != nil:
+		return ruleTool
 	// "Запомни, че …": the memory is saved, not only promised (remember_force.go).
 	case asksToRemember(message) && onlyTool(tools, "create_memory") != nil:
 		return "create_memory"

@@ -11,6 +11,7 @@ import (
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/metrics"
 )
 
@@ -110,6 +111,9 @@ func (o *Orchestrator) generateGuarded(
 		return content, executed, err
 	}
 	way.no(stepRetryMemory, time.Time{})
+	// Only the code asks for a yes: a line of the model's own (a page can tell it to write one) would
+	// give the next "да" to a proposal he was not shown.
+	content = codeanswers.WithoutConfirmLine(content)
 	userMessage := lastUserContent(finalMessages)
 	note := o.checkAnswer(ctx, answerFacts{
 		content: content, executed: executed, turn: turnFrom(ctx),
@@ -131,7 +135,9 @@ func (o *Orchestrator) generateGuarded(
 		}
 	}
 	way.count(stepReports, reports)
-	for _, line := range []string{note, report, copies, unread} {
+	// What waits for his yes, last: the next "да" is for it (codeanswers/proposal_yes.go, P176).
+	confirm := codeanswers.ConfirmLine(turnFrom(ctx).madeProposals())
+	for _, line := range []string{note, report, copies, unread, confirm} {
 		if line == "" {
 			continue
 		}
@@ -171,15 +177,20 @@ func (o *Orchestrator) generateChecked(
 	turn := turnFrom(ctx)
 	userMessage := lastUserContent(finalMessages)
 	userNamedFile := claims.MentionsFile(userMessage)
+	// The reading of a page or a file by the code (given_calls.go) is no work on the file he asked for.
+	own := executed
+	if asks.ToWrite(userMessage) {
+		own = modelCalls(executed)
+	}
 	// stalled: the answer promises work for later or says it is going on, and no tool of
 	// any kind was called in the turn. ignored: the message asked for a change of a file, no
 	// tool of any kind was called, and the answer neither asks nor refuses (claims.LeavesTheWork).
-	stalled := len(executed) == 0 && (claims.PromisesWork(content) || claims.PromisesFile(content))
-	ignored := len(executed) == 0 && !asks.ForStatus(userMessage) && asks.ToWrite(userMessage) && claims.LeavesTheWork(content)
+	stalled := len(own) == 0 && (claims.PromisesWork(content) || claims.PromisesFile(content))
+	ignored := len(own) == 0 && !asks.ForStatus(userMessage) && asks.ToWrite(userMessage) && claims.LeavesTheWork(content)
 
 	var retry *fileRetry
 	switch {
-	case claims.FileChange(content, turn.writeBacked(content), userNamedFile && len(executed) == 0) == claims.WriteCorrection && !usedFileTools(executed):
+	case claims.FileChange(content, turn.writeBacked(), userNamedFile && len(own) == 0) == claims.WriteCorrection && !usedFileTools(own):
 		retry = &writeRetry
 	case ignored, stalled && !asks.ForStatus(userMessage) &&
 		(userNamedFile || claims.MentionsFile(content) || asks.ToSave(userMessage)):
@@ -240,6 +251,9 @@ func (o *Orchestrator) retryFileTools(tools []openai.Tool, turn *turnState) (ope
 		return nil, nil
 	}
 	open = replaceTool(tools, filesStubTool, fileToolDefinitions())
+	if turn.has(sourceUserFiles) {
+		open = withoutTools(open, "web_search", "web_fetch")
+	}
 	if turn.has(sourceWebSearch) || turn.has(sourceWebFetch) {
 		open = withoutTools(open, readFileTool)
 	}

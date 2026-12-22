@@ -163,6 +163,33 @@ func TestSavePageChecksTheAddressAndAsksForIt(t *testing.T) {
 	assert.Zero(t, pages.calls)
 }
 
+// What is to be done with a link is the first tool of the turn, so no note asks for a question next to it:
+// "да" would be the answer to that question and not to the page that waits (P176).
+func TestACommandForALinkIsTheFirstTool(t *testing.T) {
+	o := (&Orchestrator{}).WithFileTools()
+	library := openai.Tool{Type: openai.ToolTypeFunction, Function: &openai.FunctionDefinition{Name: addToLibraryTool}}
+	tools := append(o.turnTools(), library)
+	seen := []openai.ChatCompletionMessage{chatLine(openai.ChatMessageRoleUser, "Виж "+pageOne), chatLine(openai.ChatMessageRoleAssistant, "Интересно е.")}
+	command := func(tools []openai.Tool, message string, before ...openai.ChatCompletionMessage) string {
+		return linkCommand(tools, message, append(before, chatLine(openai.ChatMessageRoleUser, message)))
+	}
+
+	assert.Equal(t, savePageTool, command(tools, "Запиши цялата статия във файл: "+pageOne))
+	assert.Equal(t, savePageTool, command(tools, "Запиши я цялата във файл", seen...))
+	assert.Equal(t, addToLibraryTool, command(tools, "Добави в библиотеката "+pageOne))
+	assert.Equal(t, addToLibraryTool, command(tools, "Добави я в библиотеката", seen...))
+	assert.Empty(t, command(tools, "Добави я в библиотеката"), "no page before")
+	assert.Empty(t, command(tools, "Запиши я цялата във файл"), "no page before")
+	assert.Empty(t, command(tools, "Виж "+pageOne))
+	assert.Empty(t, command([]openai.Tool{library}, "Запиши цялата статия във файл: "+pageOne), "no file tools")
+	assert.Empty(t, command(o.turnTools(), "Добави в библиотеката "+pageOne), "no library")
+
+	turn := &turnState{}
+	turn.setLinkCommand(savePageTool)
+	turn.setRouted("")
+	assert.Equal(t, savePageTool, firstToolOf(turn, tools, "Запиши я цялата във файл"))
+}
+
 func TestPageFileNames(t *testing.T) {
 	for _, c := range []struct{ given, title, want string }{
 		{"", "Betting Against Beta | NBER", "Betting Against Beta NBER.md"},
@@ -172,7 +199,7 @@ func TestPageFileNames(t *testing.T) {
 		{"", "--- x", "x.md"},
 		{"article.txt", "T", "article.txt"},
 		{" статия ", "T", "статия.md"},
-		{"", strings.Repeat("дълго ", 40), strings.TrimSpace(string([]rune(strings.Repeat("дълго ", 40))[:userfiles.MaxNameRunes-len(".md")-len(" (99)")])) + ".md"},
+		{"", strings.Repeat("дълго ", 40), strings.TrimSpace(strings.Repeat("дълго ", (userfiles.MaxNameRunes-len(".md")-len(" (99)"))/6)) + ".md"}, // whole words only,
 	} {
 		got := pageFileName(c.given, c.title)
 		assert.Equal(t, c.want, got, "%q %q", c.given, c.title)
@@ -237,15 +264,16 @@ func TestTheWholePageAsAFileIsForced(t *testing.T) {
 	assert.Contains(t, toolNames(mock.Requests[1].Tools), filesStubTool, "the rest of the turn as before")
 }
 
-// A summary into a file is the model's own text: nothing is forced.
-func TestASummaryOfAPageIsNotForced(t *testing.T) {
+// A summary into a file is the model's own text: the page is read (by the code in a real turn,
+// given_calls.go), no save_page.
+func TestASummaryOfAPageReadsItAndIsNotSavePage(t *testing.T) {
 	mock := &llm.MockLLM{StreamChunks: []openai.ChatCompletionStreamResponse{textChunk("Добре.")}}
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{})
 	_, _, err := o.generateResponse(t.Context(),
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Прочети https://arxiv.org/abs/1706.03762 и запиши кратко резюме в resume.md"}}, o.turnTools(), nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, mock.Requests)
-	assert.Empty(t, mock.Requests[0].ToolChoice)
+	assert.Equal(t, []string{"web_fetch"}, toolNames(mock.Requests[0].Tools))
 }
 
 // Without the files there is no save_page to force.

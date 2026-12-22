@@ -44,6 +44,18 @@ class Reading(unittest.TestCase):
         self.assertEqual([t["name"] for t in way["tools"]], ["search_documents"])
         self.assertEqual((way["rounds"], way["notes"], way["clock"]), (2, ["light"], "Monday, 2026-12-21, about 09:00"))
 
+    def test_the_calls_of_the_code_count(self):
+        """A page the code opened before it asked the model (P176) stands in the first request, once for all its rounds."""
+        def asked(*calls):
+            return {"role": "assistant", "content": "", "tool_calls": [{"id": i, "type": "function", "function": {"name": n, "arguments": "{}"}} for i, n in calls]}
+        old = [{"role": "system", "content": "x"}, {"role": "user", "content": "виж А"}, asked(("given_1", "read_file")), {"role": "tool", "content": "A"}, {"role": "user", "content": "виж Б"}]
+        now = [*old, asked(("given_1", "web_fetch"), ("given_2", "web_fetch")), {"role": "tool", "content": "Б"}]
+        turn = [{"path": "/v1/chat/completions", "request": {"stream": True, "messages": m}, "start": 1.0, "end": 2.0,
+                 "response": json.dumps({"choices": [{"message": a}]}).encode()}
+                for m, a in ((now, {"tool_calls": [{"function": {"name": "web_search", "arguments": "{}"}}]}),
+                             ([*now, asked(("c1", "web_search")), {"role": "tool", "content": "В"}], {"content": "Ето."}))]
+        self.assertEqual([(t["name"], t.get("by")) for t in exam.way_of(turn)["tools"]], [("web_fetch", "code"), ("web_fetch", "code"), ("web_search", None)])
+
 
 class Judging(unittest.TestCase):
     def test_what_a_task_must_do(self):

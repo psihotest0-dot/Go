@@ -26,7 +26,7 @@ func TestKeptPercent(t *testing.T) {
 		"the same text":                        {"а\nб", "а\nб", 100},
 		"a line cut in two is not kept":        {"един дълъг ред", "един дълъг\nред", 0},
 	} {
-		assert.Equal(t, tc.want, keptPercent(tc.old, tc.next), name)
+		assert.Equal(t, tc.want, KeptPercent(tc.old, tc.next), name)
 	}
 }
 

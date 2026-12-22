@@ -148,6 +148,34 @@ func TestTheTableTellsWhatHappenedToEachLink(t *testing.T) {
 	assert.Contains(t, a.added["one.pdf"], "%PDF", "the document went to the library as it was")
 }
 
+// The model names a document in its own words; the page has a title (P176).
+func TestATitleOfThePageWinsOverANameOfTheModel(t *testing.T) {
+	const link = "https://a.org/one.pdf"
+	for name, tc := range map[string]struct{ message, title, want string }{
+		"the model's own":              {"Добави я в библиотеката", "Битката за чипове", "Битката за чипове.pdf"},
+		"the person's":                 {"Добави в библиотеката под заглавие „Чипове: втора част“ " + link, "Битката за чипове", "Чипове втора част.pdf"},
+		"the page has none":            {"Добави я в библиотеката", "", "Чипове втора част.pdf"},
+		"a part of a word is not said": {"Добави чипове: втора частица", "Битката за чипове", "Битката за чипове.pdf"},
+	} {
+		ctx, _ := libraryAddCtx(t, link)
+		doc := pdfDoc("Битката за чипове.pdf")
+		doc.Title = tc.title
+		a := &fakeAdder{}
+		r := addTool(&fakeFetcher{docs: map[string]*webfetch.Document{link: doc}}, a)
+		_, err := r.executeAddToLibrary(context.WithValue(ctx, currentQueryKey{}, tc.message), uuid.New(), map[string]interface{}{"urls": link, "name": "Чипове: втора част"})
+		require.NoError(t, err)
+		assert.Contains(t, a.added, tc.want, name)
+	}
+}
+
+func TestNothingAddedIsSaidFirst(t *testing.T) {
+	ctx, _ := libraryAddCtx(t, "https://a.org/none")
+	r := addTool(&fakeFetcher{errs: map[string]error{"https://a.org/none": &webfetch.Error{Reason: webfetch.ReasonNotFound}}}, &fakeAdder{})
+	out := call(t, r, ctx, "https://a.org/none")
+	assert.Contains(t, out["note"], "NOTHING was added")
+	assert.Equal(t, "0 of 1 queued, 0 already in the library, 1 not added", out["summary"], "the plan reads it")
+}
+
 func TestTheModelGetsNoTextOnlyATable(t *testing.T) {
 	ctx, _ := libraryAddCtx(t, "https://a.org/one.pdf")
 	r := addTool(&fakeFetcher{docs: map[string]*webfetch.Document{"https://a.org/one.pdf": pdfDoc("one.pdf")}}, &fakeAdder{})

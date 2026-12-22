@@ -20,6 +20,10 @@ func TestTheAnswersOfTheCodeKeepTheirOrder(t *testing.T) {
 	}
 	before := []struct{ first, then, why string }{
 		{"memory_forget", "task_run", "the task would take the yes to „Да го забравя ли?“ as one for itself"},
+		{"yes_after_notice", "proposal_yes", "a yes after a notice of the server is asked again, not taken by the proposal that waited"},
+		{"proposal_yes", "task_run", "the line of the code was the last question: the yes is not for a task that waits"},
+		{"proposal_yes", "bill", "the same, not for a bill"},
+		{"proposal_yes", "reminder", "the same, not for a reminder"},
 		{"yes_after_notice", "bill", "a yes after a notice of the server is asked again, not taken by the bill that waited"},
 		{"yes_after_notice", "reminder", "a yes after a notice of the server is asked again, not taken by the reminder that waited"},
 		{"yes_after_notice", "task_run", "a yes after a notice of the server is asked again, not taken by the task that waited"},

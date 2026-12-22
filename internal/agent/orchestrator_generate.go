@@ -531,8 +531,13 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 				note = ""
 			}
 			cut = true
+			// Only the beginning of a page is left: the model told the end of an article it had not seen
+			// (P176).
+			if tc.Function.Name == "web_fetch" && results[i] != nil && allowed[i]-estimateTokens(pageCutNote) >= minToolResultTokens {
+				note = pageCutNote + note
+			}
 			fitted, end, ok := "", 0, false
-			if tc.Function.Name == readAttachmentTool {
+			if tc.Function.Name == readAttachmentTool || tc.Function.Name == readFileTool {
 				fitted, end, ok = fitAttachmentRead(results[i], allowed[i]-estimateTokens(note))
 			}
 			if ok {
@@ -612,8 +617,25 @@ func (o *Orchestrator) runRounds(
 	// and requires a call: llama-server ignores a tool_choice that names a function,
 	// but it keeps "required" - and with one tool on offer that is the same thing.
 	forced, thenForced := "", ""
+	// The question is kept now: after a round the messages end with the results of the tools.
+	question := lastUserContent(messages)
+	// The page or the file the message names is read before anything (given_calls.go). In a retry of the
+	// turn what was read is in the messages again.
+	given, opened := false, false
+	messages, tools, opened = o.withGivenCalls(ctx, messages, tools)
+	if calls, _ := turnFrom(ctx).givenCalls(); len(calls) > 0 {
+		given = true
+		if len(require) == 0 {
+			executed = append(executed, calls...)
+			forced = afterGiven(tools, question)
+			// "Сравни статията с прикачения файл": the file is read too (attachment_force.go).
+			if turnFrom(ctx).givenTool() != readAttachmentTool && readsAttachmentFirst(turnFrom(ctx), question) && onlyTool(tools, readAttachmentTool) != nil {
+				forced, thenForced = readAttachmentTool, forced
+			}
+		}
+	}
 	// The analysis has its document and its books in the note of the message (analyze.go): nothing is forced.
-	if len(require) == 0 && turnFrom(ctx).modeName() != ModeAnalyze {
+	if len(require) == 0 && !given && turnFrom(ctx).modeName() != ModeAnalyze {
 		forced = firstToolOf(turnFrom(ctx), tools, lastUserContent(messages))
 		// The books and then the internet, for a message that asks for both (books_web.go).
 		if forced == searchDocumentsTool && booksAndWebTurn(tools, lastUserContent(messages)) {
@@ -631,16 +653,14 @@ func (o *Orchestrator) runRounds(
 			}
 			forced = readAttachmentTool
 		}
-		// The whole page behind a link as a file: save_page, which is in the group of the files
-		// (tool_save_page.go). It is forced only where that group is on offer.
-		if (hasTool(tools, filesStubTool) || hasTool(tools, savePageTool)) && asksToSavePage(lastUserContent(messages)) {
-			forced = savePageTool
+		// "Добави в списък.txt мляко": the text goes at the end of the file he names (append_force.go).
+		if forced == "" && appendsToNamedFile(turnFrom(ctx), tools, question) {
+			forced = appendFileTool
 		}
-		// A link for the library: add_to_library, which a turn offers when the conversation has a
-		// link the person wrote (tool_library_add.go). It wins over a forced look at the books
-		// ("добави книгата … в библиотеката"): the message is about the link.
-		if hasTool(tools, addToLibraryTool) && asksToAddToLibrary(lastUserContent(messages)) {
-			forced = addToLibraryTool
+		// A page kept whole, or a link for the library. It wins over a forced look at the books ("добави
+		// книгата … в библиотеката"): the message is about the link.
+		if command := linkCommand(tools, question, messages); command != "" {
+			forced = command
 		}
 		// An explanation from the library searches first, as a question to the books does (explain.go).
 		if forced == "" && turnFrom(ctx).explaining() && onlyTool(tools, searchDocumentsTool) != nil {
@@ -667,9 +687,8 @@ func (o *Orchestrator) runRounds(
 	}
 	// A question to the books: whether any passage of its search is on the subject is checked after
 	// the round of the search, and when none is the code answers (books_miss.go).
-	// The question is kept now: after a round the messages end with the results of the tools.
-	question := lastUserContent(messages)
-	checkMiss := (forced == searchDocumentsTool || thenForced == searchDocumentsTool || hasTool(require, searchDocumentsTool)) &&
+	// Not after a page or a file the code read: the answer is about that one, the books are beside it.
+	checkMiss := !given && (forced == searchDocumentsTool || thenForced == searchDocumentsTool || hasTool(require, searchDocumentsTool)) &&
 		booksMissTurn(turnFrom(ctx), tools, question)
 	if checkMiss {
 		turnFrom(ctx).watchBookSearch()
@@ -679,7 +698,7 @@ func (o *Orchestrator) runRounds(
 	// model asks for it (see toolGroup).
 	active := tools
 	toolRounds, unlocks := 0, 0
-	if len(require) > 0 {
+	if len(require) > 0 || opened {
 		unlocks = 1
 	}
 	// asked are the tools the model has just unlocked. The round after the unlock must
@@ -696,9 +715,9 @@ func (o *Orchestrator) runRounds(
 		switch {
 		case forced != "" && toolRounds == 0:
 			req.Tools = onlyTool(active, forced)
-			if req.Tools == nil && forced == savePageTool {
+			if req.Tools == nil && (forced == savePageTool || forced == appendFileTool) {
 				// Behind the stub of its group: offered on its own, the group stays locked.
-				req.Tools = []openai.Tool{savePageDefinition()}
+				req.Tools = onlyTool(fileToolDefinitions(), forced)
 			}
 			req.ToolChoice = "required"
 		case len(asked) > 0:

@@ -163,6 +163,9 @@ func answersServerNotice(history []openai.ChatCompletionMessage) bool {
 	return false
 }
 
+// noticeQuestion is a piece of the text of yesAfterServerNotice.
+const noticeQuestion = "затова не го приемам за отговор"
+
 // yesAfterServerNotice is the answer of the code to a yes that follows a reminder or a report the
 // server wrote into the conversation while a proposal waited from before it, "" otherwise. The
 // "добре" to "⏰ Напомняне: …" kept the bill proposed before the reminder (the code review of
@@ -170,10 +173,13 @@ func answersServerNotice(history []openai.ChatCompletionMessage) bool {
 // and the next yes, after this question, is for it.
 func (a *Answers) yesAfterServerNotice(ctx context.Context, userID uuid.UUID, session, message string, history []openai.ChatCompletionMessage) string {
 	message = strings.TrimSpace(message)
-	if !asks.IsYes(message) || !answersServerNotice(history) || !a.proposalWaits(ctx, userID, session) {
+	if !asks.IsYes(message) || !answersServerNotice(history) {
+		return ""
+	}
+	if saved, err := a.savedWaits(ctx, userID, history); (err != nil || !saved) && !a.proposalWaits(ctx, userID, session) {
 		return ""
 	}
 	slog.InfoContext(ctx, "a yes after a notice of the server; the proposal before it is asked about again", "session_id", session)
-	return fmt.Sprintf("„%s“ идва след известието ми по-горе (напомняне или справка), затова не го приемам за отговор на въпроса преди него. "+
+	return fmt.Sprintf("„%s“ идва след известието ми по-горе (напомняне или справка), "+noticeQuestion+" на въпроса преди него. "+
 		"Той още чака: кажи „да“, ако е за него, или „не“.", message)
 }

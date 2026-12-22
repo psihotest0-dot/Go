@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/agent/codeanswers"
 )
 
 // Livelier replies (plan item P173, CURIOUS_REPLIES_ENABLED).
@@ -116,6 +118,18 @@ func withoutStock(reply string) string {
 	out := strings.TrimSpace(stockGap.ReplaceAllString(b.String(), "\n\n"))
 	if utf8.RuneCountInString(out) < 3 {
 		return reply
+	}
+	return out
+}
+
+// withoutConfirmLines is a copy of history whose replies of hers are without the line that asks for a yes
+// to a proposal.
+func withoutConfirmLines(history []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
+	out := slices.Clone(history)
+	for i := range out {
+		if out[i].Role == openai.ChatMessageRoleAssistant {
+			out[i].Content = codeanswers.WithoutConfirmLine(out[i].Content)
+		}
 	}
 	return out
 }

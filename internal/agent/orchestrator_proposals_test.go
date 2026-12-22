@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/prompts"
@@ -84,8 +85,8 @@ func TestProcessChatTurnReturnsTheProposals(t *testing.T) {
 	turn, err := o.ProcessChatTurn(context.Background(), e.userID, ChatRequest{SessionID: "tg-1", Content: "Говори по-кратко"})
 
 	require.NoError(t, err)
-	assert.Equal(t, "Предлагам да го запомня — потвърди ми.", turn.Answer)
 	require.Len(t, turn.Proposals, 1)
+	assert.Equal(t, "Предлагам да го запомня — потвърди ми.\n\n"+codeanswers.ConfirmLine(turn.Proposals), turn.Answer)
 	assert.Equal(t, proposals.KindSaveRule, turn.Proposals[0].Kind)
 	assert.Equal(t, "tg-1", turn.Proposals[0].SessionID)
 	assert.Empty(t, e.rules(t))

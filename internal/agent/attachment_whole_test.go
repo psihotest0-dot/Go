@@ -115,7 +115,7 @@ func midFile() string {
 }
 
 // A file two readings carry is read with the tool, as before; so is a question about one place of
-// a big file.
+// a big file that has no name of the file in it (attachment_place_test.go has the ones that do).
 func TestAFileTheTurnCanReadIsReadWithTheTool(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.attach(t, e.userID, "w2", "mid.go", midFile())
@@ -129,7 +129,7 @@ func TestAFileTheTurnCanReadIsReadWithTheTool(t *testing.T) {
 
 	e.attach(t, e.userID, "w3", "huge.go", bigFile())
 	model = analysisModel(t, docTopic{})
-	sendMessage(t, analysisOrchestrator(t, e, model), e.userID, "w3", "къде е handler42 в този файл")
+	sendMessage(t, analysisOrchestrator(t, e, model), e.userID, "w3", "на кой ред е първата функция в този файл")
 	require.NotEmpty(t, model.Requests)
 	assert.Equal(t, "required", model.Requests[0].ToolChoice)
 	assert.Empty(t, model.parts)

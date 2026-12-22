@@ -16,6 +16,7 @@ import (
 	"go-monolith/internal/future"
 	"go-monolith/internal/jobs"
 	"go-monolith/internal/llm"
+	"go-monolith/internal/proposals"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/taskplan"
 )
@@ -28,12 +29,12 @@ func (noWaker) Wake() {}
 // put an answer off without a word.
 func TestTheAnswersOfTheCodeGetAllThatIsOn(t *testing.T) {
 	o := &Orchestrator{
-		db: &db.Database{}, retrieval: &retrieval.RetrievalService{}, llmClient: &llm.MockLLM{}, tools: &fakeToolRegistry{},
+		db: &db.Database{}, retrieval: &retrieval.RetrievalService{}, llmClient: &llm.MockLLM{}, tools: &DefaultToolRegistry{proposals: &proposals.Service{}},
 		attachments: &attachments.Service{}, bot: &fakeBotReporter{}, bills: &bills.Service{}, future: &future.Store{},
 		runPlans: &taskplan.Store{}, runner: noWaker{}, paid: &llm.MockLLM{}, version: &db.CodeVersion{},
 		distillation: func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return nil, nil },
 	}
-	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithRelationLevels().WithReminders(nil, nil, nil)
+	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithToneNotes().WithRelationLevels().WithReminders(nil, nil, nil)
 	on := reflect.ValueOf(*o.codeAnswers())
 	for i := range on.NumField() {
 		assert.False(t, on.Field(i).IsZero(), on.Type().Field(i).Name)

@@ -16,6 +16,12 @@ const (
 		"Можеш да го направиш сам от таба „Файлове на Лили“ (кошчето)."
 	WriteCorrection = "⚠️ Поправка: в това съобщение нищо не е записано и не е добавено във файл — не е извикан инструмент за файлове. " +
 		"Кажи ми пак какво да направя."
+	// WaitsCorrection goes under an answer that says it saved what only waits for the person's yes: the
+	// line of the code with the number of the proposal follows it (codeanswers.ConfirmLine).
+	WaitsCorrection = "⚠️ Поправка: още нищо не е записано — чака твоето „да“."
+	// ListCorrection goes under "Добавих яйца в списъка" with no tool called: a list is a file.
+	ListCorrection = "⚠️ Поправка: нищо не е добавено в списъка — не е извикан инструмент за файлове. " +
+		"Кажи ми името на файла, например „добави яйца в списък.md“."
 	// StallCorrection goes under an answer that still promises work for later or says it
 	// is going on, after no tool was called. Nothing happens between two messages.
 	StallCorrection = "⚠️ Поправка: не работя на заден план — нищо не се прави между съобщенията ми и в този отговор не е направено нищо. " +
@@ -33,6 +39,12 @@ var (
 	// the model answered "Създадох файла …" with no call in 8 of 8 replays of the real chat.
 	// Such a word counts only in an answer about a file (FileChange).
 	writeClaim = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:записах|запазих|съхраних|добавих|прехвърлих|създадох|направих|подготвих|изготвих|пренаписах|презаписах|обнових|замених|замянах|saved|wrote|created)(?:[^\p{L}]|$)`)
+	// savedClaim: it says that something is saved already, a file or not; the first group is a "не"
+	// before the word ("още не го записах").
+	savedClaim = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(не\s+(?:(?:го|я|ги|съм)\s+)?)?(?:записах|запазих|съхраних|добавих|запомних|запаметих|пренаписах|презаписах|обнових|замених|замянах|записано\s+е|запазено\s+е|saved|wrote|added)(?:[^\p{L}]|$)`)
+	// listMention and moneyMention: a list that is not one of bills or reminders.
+	listMention  = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:списък\p{L}*|(?:shopping|to-?do)\s+list|list)(?:[^\p{L}]|$)`)
+	moneyMention = regexp.MustCompile(`(?i)(?:сметк|наем|плащан|платих|разход|напомн|вноск|абонамент)`)
 	// fileMention: the sentence is about a file.
 	fileMention = regexp.MustCompile(`(?i)(?:файл|папк|\.(?:txt|md|csv|json|ya?ml|log)(?:[^\p{L}]|$)|(?:^|[^\p{L}])(?:file|folder)(?:[^\p{L}]|$))`)
 
@@ -65,6 +77,9 @@ var (
 		`)`)
 	// afterCondition: what follows "веднага" when it is the start of a condition.
 	afterCondition = regexp.MustCompile(`(?i)^\s+(?:щом|след|като|когато|ако|as\s+soon|once|when|after)`)
+	// onHisWord: the sentence before it waits for his word: "просто кажи и ще го направя веднага" got "не
+	// работя на заден план" under a list of the folder (P176).
+	onHisWord = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ако|щом|кажи|кажеш|пожелаеш|потвърди|потвърдиш|if|once|tell\s+me|just\s+say|say\s+so)(?:[^\p{L}.!?\n][^.!?\n]*)?$`)
 	// refusal: the assistant says it cannot, or has nothing to do it with.
 	refusal = regexp.MustCompile(`(?i)(?:не\s+мога|нямам|не\s+разполагам|не\s+е\s+възможно|не\s+съм\s+в\s+състояние|i\s+can['’]?t|cannot|i\s+don['’]?t\s+have|unable\s+to)`)
 	// asksTheUser: the answer asks for what it needs ("кажи ми името на файла") without a
@@ -96,7 +111,7 @@ func PromisesWork(answer string) bool {
 		return false
 	}
 	for _, at := range workStartsNow.FindAllStringIndex(answer, -1) {
-		if !afterCondition.MatchString(answer[at[1]:]) {
+		if !afterCondition.MatchString(answer[at[1]:]) && !onHisWord.MatchString(answer[:at[0]]) {
 			return true
 		}
 	}
@@ -160,6 +175,23 @@ func FileChange(answer string, wrote, askedAboutFile bool) string {
 		return WriteCorrection
 	}
 	return ""
+}
+
+// SaysSaved tells whether an answer says that something is saved. Meant for a turn whose write waits for
+// the person's yes.
+func SaysSaved(answer string) bool {
+	for _, m := range savedClaim.FindAllStringSubmatch(answer, -1) {
+		if m[1] == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// AboutList tells whether the message is about a list that is a file: "сложи и яйца в списъка", not
+// the list of the bills or of the reminders.
+func AboutList(message, answer string) bool {
+	return listMention.MatchString(message) && !moneyMention.MatchString(message) && !moneyMention.MatchString(answer)
 }
 
 // MentionsFile tells whether a text is about a file: it names a file, a folder or a name with an

@@ -108,6 +108,9 @@ type Orchestrator struct {
 	// thinkAhead: a plan he tells gets the note "picture him a little later" when the local model says
 	// it is one (THINK_AHEAD_ENABLED, think_ahead.go, P157).
 	thinkAhead bool
+	// toneNotes: a wish for the way she talks is read by the local model and proposed as a note
+	// (TONE_NOTES_ENABLED, tone_note.go, P176).
+	toneNotes bool
 	// routeByModel: the local model chooses where the first round of a candidate message goes - the
 	// books, the internet, the list of the library or nowhere (ROUTE_BY_MODEL_ENABLED,
 	// route_by_model.go, P171).

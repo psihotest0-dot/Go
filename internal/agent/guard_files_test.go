@@ -131,7 +131,7 @@ func TestAProposalIsNotAWriteForTheGuard(t *testing.T) {
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Запиши наново plan.md"}}, o.turnTools(), nil)
 
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(content, claims.WriteCorrection), "the file was not written; it waits for the user: %s", content)
+	assert.Contains(t, content, claims.WaitsCorrection+"\n\n📝 Предложение ", "the file was not written; it waits for the user")
 	assert.Equal(t, "стар", e.fileText(t, store, "plan.md"))
 }
 

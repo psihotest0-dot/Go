@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/proposals"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/userfiles"
@@ -94,6 +95,9 @@ func fileToolDefinitions() []openai.Tool {
 		savePageDefinition(),
 	}
 }
+
+// endOfFileLines is how many lines the end of a file is, in the advice of read_file.
+const endOfFileLines = 40
 
 // WithFiles lets the file tools work on the folder of the user's files.
 func (r *DefaultToolRegistry) WithFiles(store *userfiles.Store) *DefaultToolRegistry {
@@ -268,8 +272,18 @@ func (r *DefaultToolRegistry) executeReadFile(ctx context.Context, userID uuid.U
 		"next_start_line": part.NextStartLine,
 		"content":         part.Content,
 	}
-	if part.Content == "" {
+	switch {
+	case part.Content == "":
 		result["message"] = fmt.Sprintf("The file has only %d lines.", part.TotalLines)
+	case part.NextStartLine > 0 && !part.Truncated:
+		// Day 77 of 240 was told as "the last day" of a diary, and the text of the last line of a file as
+		// missing (P176): the model took the part for the file.
+		result["message"] = fmt.Sprintf("Only lines %d-%d of %d are here; this is NOT the end of the file. To read on, call again with start_line %d; "+
+			"for the end of the file, with start_line %d. Do not tell what the file says at its end, or that something is not in it, before you have read there.",
+			part.StartLine, part.EndLine, part.TotalLines, part.NextStartLine, max(part.NextStartLine, part.TotalLines-endOfFileLines+1))
+	case part.Truncated:
+		result["message"] = fmt.Sprintf("Line %d is too long to read whole: only its beginning is here, and its end cannot be read. "+
+			"Tell the user so if the answer may be in the rest of it.", part.StartLine)
 	}
 	return result, nil
 }
@@ -291,6 +305,14 @@ func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.
 	if statErr != nil && !errors.Is(statErr, userfiles.ErrNotFound) {
 		fileOp("write", "failed")
 		return nil, r.fileToolError(writeFileTool, statErr)
+	}
+
+	// "Добави в списък.txt мляко и кафе" is never a replacement that loses the list (P176): the model
+	// proposed one, "мляко, кафе", and only the confirmation kept the old text.
+	if exists && asks.ToAppend(currentQuery(ctx)) && r.losesText(userID, name, content) {
+		fileOp("write", "refused")
+		return nil, &toolArgumentError{tool: writeFileTool, reason: "the user asked to ADD to a file, and this text would replace what is in it. " +
+			"Call " + appendFileTool + " with only the new part"}
 	}
 
 	// Replacing a file, or writing in a turn that read text from outside, is not done at
@@ -324,6 +346,30 @@ func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.
 	}, nil
 }
 
+// losesText tells whether a new text of a file would lose what is in it now. A line that is only
+// longer ("хляб, сирене" -> "хляб, сирене, мляко") is not a loss.
+func (r *DefaultToolRegistry) losesText(userID uuid.UUID, name, next string) bool {
+	old, _, err := r.files.Text(userID, name)
+	if err != nil {
+		return false
+	}
+	return proposals.KeptPercent(old, next) < proposals.LossyKeptPercent && !strings.Contains(next, strings.TrimSpace(old))
+}
+
+// noFileToAppend is what the model is told when the file it wants to add to is not there. A file the
+// person named is not replaced by another: for "Добави хляб в покупки.txt" the model read список.txt
+// and said that the bread was there already (P176).
+func (r *DefaultToolRegistry) noFileToAppend(ctx context.Context, userID uuid.UUID) map[string]interface{} {
+	message := "No file with this name. Files: " + r.fileNames(userID) + ". "
+	if asked := currentQuery(ctx); asks.ToAppend(asked) && len(asks.FileNames(asked)) > 0 {
+		message += "Nothing is written. Do not use another file instead and do not make a new one yet: tell the user that there is no such file, " +
+			"name the files there are, and ask whether to make it or which one they meant."
+	} else {
+		message += "Create it with " + writeFileTool + "."
+	}
+	return map[string]interface{}{"status": statusNotFound, "message": message}
+}
+
 func (r *DefaultToolRegistry) executeAppendFile(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	const example = `{"name": "notes.md", "content": "<the text to add>"}`
 	name, ok := stringArg(args, "name")
@@ -344,10 +390,7 @@ func (r *DefaultToolRegistry) executeAppendFile(ctx context.Context, userID uuid
 	case err == nil:
 	case errors.Is(err, userfiles.ErrNotFound):
 		fileOp("append", "not_found")
-		return map[string]interface{}{
-			"status":  statusNotFound,
-			"message": "No file with this name. Create it with " + writeFileTool + ". Files: " + r.fileNames(userID),
-		}, nil
+		return r.noFileToAppend(ctx, userID), nil
 	default:
 		fileOp("append", "refused")
 		return nil, r.fileToolError(appendFileTool, err)
@@ -371,10 +414,7 @@ func (r *DefaultToolRegistry) proposeWrite(ctx context.Context, userID uuid.UUID
 	case err == nil:
 	case errors.Is(err, userfiles.ErrNotFound):
 		fileOp("propose", "not_found")
-		return map[string]interface{}{
-			"status":  statusNotFound,
-			"message": "No file with this name. Create it with " + writeFileTool + ". Files: " + r.fileNames(userID),
-		}, nil
+		return r.noFileToAppend(ctx, userID), nil
 	case errors.Is(err, userfiles.ErrExists):
 		fileOp("propose", "exists")
 		return nil, &toolArgumentError{tool: tool, reason: "a file with this name exists; the user must confirm replacing it. Call " + writeFileTool + " again"}
@@ -389,16 +429,14 @@ func (r *DefaultToolRegistry) proposeWrite(ctx context.Context, userID uuid.UUID
 	switch mode {
 	case proposals.WriteReplace:
 		result["message"] = "NOT saved yet. A file with this name exists, and replacing it needs the user's confirmation " +
-			"(the old text is kept as the previous version). Tell the user briefly what you propose and that they can confirm or reject it. " +
-			"Do not say that it is saved."
+			"(the old text is kept as the previous version). " + sayItWaits
 		if p.OldRunes > 0 && p.KeptPercent < proposals.LossyKeptPercent {
 			result["message"] = fmt.Sprintf("%s WARNING: the new text keeps only %d%% of the lines the file has now (%d characters now, %d in your text). "+
 				"If the user wanted to ADD to the file, this is the wrong call: tell the user so, and call %s with only the new part.",
 				result["message"], p.KeptPercent, p.OldRunes, utf8.RuneCountInString(content), appendFileTool)
 		}
 	default:
-		result["message"] = "NOT saved yet. This write waits for the user to confirm it, because this message used text from outside. " +
-			"Tell the user briefly what you propose and that they can confirm or reject it. Do not say that it is saved."
+		result["message"] = "NOT saved yet. This write waits for the user to confirm it, because this message used text from outside. " + sayItWaits
 	}
 	return result, nil
 }

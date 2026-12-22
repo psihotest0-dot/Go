@@ -212,10 +212,11 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		historyTokens = max(0, historyTokens-planToolTokens)
 		turn.markPlanActive()
 	}
-	if o.offersLibraryAdd(userURLs) {
+	turn.setUserURLs(userURLs)
+	// "Струва ли си да добавя това в библиотеката?" is a question: she must not add it (P176).
+	if o.offersLibraryAdd(userURLs) && !asksWhetherToAdd(withoutLinks(req.Content)) {
 		tools = append(tools, addToLibraryDefinition())
 		historyTokens = max(0, historyTokens-libraryAddTokens)
-		turn.setUserURLs(userURLs)
 	}
 	// The button of the message: its tools must be on offer, or the code says why not.
 	if req.Mode == ModeReminder {
@@ -238,8 +239,32 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		//
 		// A question about what he has ahead gets the list next to it (note_agenda.go, P175): there is
 		// nothing to search, so no road is chosen and no other note about the subject is added.
+		//
+		// First of all the page or the file the message names: the code reads it, and no other road is
+		// chosen (given_calls.go, P176).
+		if statusPlan == nil {
+			turn.setGiven(o.givenCalls(ctx, userID, req.Content, chatCtx.History, tools, attached))
+			// "А save_report къде записва?" with a file attached: the place is read (attachment_place.go).
+			if turn.givenTool() == "" {
+				turn.setGiven(o.attachmentPlaceCalls(ctx, userID, req.SessionID, req.Content, hidden, attached))
+			}
+			if turn.givenTool() == "" {
+				turn.setLinkCommand(linkCommand(tools, strings.TrimSpace(withoutClosingNote(req.Content)), chatCtx.History))
+			}
+		}
+		// "Не ми давай съвети, когато съм уморен": a wish for the way she talks is proposed as a note
+		// (tone_note.go, P176).
+		if o.toneTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, turn) {
+			o.readToneWish(ctx, req.Content, turn)
+		}
+		if turn.givenTool() == "" && leavesLink(req.Content) {
+			chatCtx.History = withNoteOnLastUser(chatCtx.History, linkLeftNote)
+			turn.setRouted("")
+		}
+		// The road is chosen already: nothing more is asked about the message.
+		chosen := turn.givenTool() != "" || turn.linkTool() != "" || turn.wantsToneNote()
 		agenda := ""
-		if len(plan.files) == 0 && statusPlan == nil {
+		if len(plan.files) == 0 && statusPlan == nil && !chosen {
 			if o.reminders != nil {
 				way.no(stepAgenda, time.Time{})
 			}
@@ -249,13 +274,16 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, strings.TrimSpace(agenda))
 			turn.setRouted("")
 			turn.showAgenda(agenda)
-		} else if o.routeByModel && len(plan.files) == 0 && statusPlan == nil && !chatCtx.HasBook && !turn.explaining() && !turn.asksMoreOfBook() {
+		} else if o.routeByModel && len(plan.files) == 0 && statusPlan == nil && !chatCtx.HasBook && !turn.explaining() && !turn.asksMoreOfBook() &&
+			!chosen && !leavesLink(req.Content) {
 			o.routeTurn(ctx, req.Content, chatCtx.LastAnswer, turn)
 		}
 		if len(plan.files) > 0 && asksToAnalyseByTheBooks(req.Content, attached) {
 			// "Как от всички книги ще го анализираш" with a file attached: the road of the button (P63,
 			// analyze_words.go). It forces nothing, so no plan either.
 			chatCtx.History = o.analyse(ctx, userID, req.SessionID, req.Content, plan.files, true, turn, chatCtx.History)
+		} else if turn.givenTool() == readAttachmentTool {
+			// One place of the file: it is read already.
 		} else if note, name := o.wholeFileNote(ctx, userID, req.SessionID, req.Content, hidden); note != "" {
 			// A question about the whole of an attached file the conversation cannot hold: the code
 			// reads it in parts, as "Анализ" does (attachment_whole.go). No reading is forced: with the
@@ -328,7 +356,9 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		}
 	}
 	// Everything that reads her old replies as they were stored is above; the model reads them
-	// without her stock phrases (note_curious.go, P173).
+	// without the line of the code that asks for a yes (codeanswers/proposal_yes.go), and without her
+	// stock phrases (note_curious.go, P173).
+	chatCtx.History = withoutConfirmLines(chatCtx.History)
 	if o.curiousReplies {
 		chatCtx.Curious = true
 		way.used(stepStockPhrases, "")

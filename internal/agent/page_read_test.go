@@ -20,13 +20,14 @@ func TestAsksAboutPage(t *testing.T) {
 		"https://go.dev/blog/go1.22",
 		"какво мислиш за https://go.dev/blog/go1.22 ?",
 		"прочети https://arxiv.org/pdf/2603.11838 и ми кажи за какво е",
+		"прочетох https://go.dev/blog/go1.22 и мисля, че са прави", // any words at all (P176)
 	} {
 		assert.True(t, asksAboutPage(m), m)
 	}
 	for _, m := range []string{
 		"добави в библиотеката: https://arxiv.org/pdf/2603.11838",                  // add_to_library
 		"запиши цялата статия във файл: https://go.dev/blog/go1.22",                // save_page
-		"ето източниците: https://a.example/x.pdf https://b.example/y",             // two links
+		"ето източниците: https://a.example/x.pdf https://b.example/y",             // two links and nothing asked
 		"запомни този линк https://go.dev/blog/go1.22",                             // no word for a look
 		"за всеки линк ми кажи какво е и колко е голям https://go.dev/blog/go1.22", // the link check
 		"виж това",        // no link
@@ -54,6 +55,7 @@ func TestAShownPageIsReadFirstAndStaysWhereTheTurnIs(t *testing.T) {
 	assert.Equal(t, "local", by.Provider, "reading a page is no question to the library: it does not go to the cloud")
 	assert.Empty(t, paid.Requests)
 	require.NotEmpty(t, local.Requests)
+	// Without the call of the code (a task in progress: given_calls.go) the model is made to read it.
 	assert.Equal(t, []string{"web_fetch"}, toolNames(local.Requests[0].Tools))
 	assert.Equal(t, "required", local.Requests[0].ToolChoice)
 }

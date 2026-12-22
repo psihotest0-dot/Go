@@ -203,6 +203,10 @@ type Config struct {
 	// picture him a little later doing it (P157, internal/agent/think_ahead.go); the words pick the
 	// candidates and one short call of the local model says yes or no. Off by default.
 	ThinkAheadEnabled bool
+	// ToneNotesEnabled (TONE_NOTES_ENABLED): a message that says how Lili should talk to him ("не ми давай
+	// съвети, когато съм уморен") is read by the local model and proposed as a note on how to talk
+	// (internal/agent/tone_note.go, P176).
+	ToneNotesEnabled bool
 	// RouteByModelEnabled (ROUTE_BY_MODEL_ENABLED): the local model chooses where the first round of a
 	// question goes - the books, the internet, the list of the library or nowhere - and the broad
 	// words of forcedFirstTool step back (P171, internal/agent/route_by_model.go). Off by default.
@@ -498,6 +502,7 @@ func Load() *Config {
 		BooksLiftEnabled:      boolEnv("BOOKS_LIFT_ENABLED", false),
 		BooksLiftRerankModel:  strings.TrimSpace(os.Getenv("BOOKS_LIFT_RERANK_MODEL")),
 		ThinkAheadEnabled:     boolEnv("THINK_AHEAD_ENABLED", false),
+		ToneNotesEnabled:      boolEnv("TONE_NOTES_ENABLED", false),
 		RouteByModelEnabled:   boolEnv("ROUTE_BY_MODEL_ENABLED", false),
 		RelationLevelsEnabled: boolEnv("RELATION_LEVELS_ENABLED", false),
 		RelationThoughtsEnabled: boolEnv("RELATION_LEVELS_ENABLED", false) &&

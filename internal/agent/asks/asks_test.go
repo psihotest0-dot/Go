@@ -35,8 +35,13 @@ func TestAsksForStatusAndToSave(t *testing.T) {
 		// ... and a request next to it is still one.
 		"Запиши и ми напомни една седмица предварително че имам запазен час за фризьор": true,
 		"запазих го грешно, запази го пак":                                              true,
-		"запиши си го":           true,
-		"да го запишем във файл": true,
+		"запиши си го": true,
+		// The name of a function is not the person's word (P176).
+		"А save_report къде записва?":     false,
+		"какво прави append() в този код": false,
+		"защо saveRows е бавна":           false,
+		"запиши какво прави save_report":  true,
+		"да го запишем във файл":          true,
 	} {
 		assert.Equal(t, want, ToSave(m), m)
 	}
@@ -44,13 +49,15 @@ func TestAsksForStatusAndToSave(t *testing.T) {
 
 func TestAsksToWrite(t *testing.T) {
 	for m, want := range map[string]bool{
-		"опитай да запишеш цялата статия": true,
-		"добави във файла notes.txt хляб": true,
-		"създай файл ideas.txt":           true,
-		"запази го":                       true,
-		"какво има във файла notes.txt?":  false,
-		"виждаш ли файла който закрепих":  false,
-		"напиши ми стихотворение":         false,
+		"опитай да запишеш цялата статия":           true,
+		"добави във файла notes.txt хляб":           true,
+		"създай файл ideas.txt":                     true,
+		"какво прави create_file с файла notes.txt": false,
+		"добави create_file във файла notes.txt":    true,
+		"запази го": true,
+		"какво има във файла notes.txt?": false,
+		"виждаш ли файла който закрепих": false,
+		"напиши ми стихотворение":        false,
 		"здравей": false,
 	} {
 		assert.Equal(t, want, ToWrite(m), m)

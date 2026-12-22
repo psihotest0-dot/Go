@@ -11,6 +11,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"pin_not_found":      "няма такава книга за закачане",
 	"memory_forget":      "забравя спомен",
 	"yes_after_notice":   "„да“ след известие",
+	"proposal_yes":       "„да“ или „не“ за предложение",
 	"distillation":       "докъде е дистилацията",
 	"work_status":        "докъде е работата",
 	"task_run":           "задача на сървъра",
@@ -30,6 +31,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 
 	// The checks of an answer (claim_checks.go).
 	"claim":        "каза, че е записала файл, а не е",
+	"waits":        "каза, че е записала това, което чака „да“",
 	"stall":        "обеща работа за после",
 	"background":   "каза, че работи на заден план",
 	"ignored":      "не направи нищо с файла",

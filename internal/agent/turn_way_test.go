@@ -129,6 +129,7 @@ var featureSteps = map[string]wayStepID{
 	"WithTaskPlans":          stepTaskPlan,
 	"WithTaskRun":            stepCodeAnswer,
 	"WithThinkAhead":         stepThinkAhead,
+	"WithToneNotes":          stepToneWish,
 }
 
 func TestEveryFeatureHasItsStep(t *testing.T) {
@@ -165,6 +166,7 @@ var questionSteps = map[string]wayStepID{
 	"note_raise.go":           stepRaise,
 	"route_by_model.go":       stepRoute,
 	"think_ahead.go":          stepThinkAhead,
+	"tone_note.go":            stepToneWish,
 	"summary.go":              stepSummary, // written after the answer, read by the next
 	"codeanswers/research.go": "",          // a task of the server, outside a turn
 }

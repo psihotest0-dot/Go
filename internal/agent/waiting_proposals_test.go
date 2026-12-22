@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/bills"
+	"go-monolith/internal/proposals"
 	"go-monolith/internal/reminders"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/taskrun"
@@ -173,4 +175,26 @@ func TestTheDailyCurveTakesNoToolForTheServer(t *testing.T) {
 	for tool := range knownTools {
 		assert.False(t, byServer.MatchString(tool+": "), tool)
 	}
+}
+
+// She proposed a rule while a task waited for its yes: the yes is for the rule, and the task does not take
+// the next one (P176).
+func TestAYesToARuleDropsTheTaskThatWaited(t *testing.T) {
+	e := newAttachmentEnv(t)
+	o := orchestratorWith(t, e, answeringModel())
+	plans := withTasks(e, o)
+	proposeTask(t, e, plans, "s")
+	rule, err := e.reg.proposals.ProposeRule(context.Background(), e.userID, "s", "числа", "с цифри", nil)
+	require.NoError(t, err)
+	storeTurnMessages(t, e, "s", [2]string{"user", "Отсега нататък пиши числата с цифри"},
+		[2]string{"assistant", "Предлагам това правило.\n\n" + codeanswers.ConfirmLine([]proposals.Proposal{rule})})
+
+	assert.Contains(t, liftChat(t, o, e, "s", "да"), "Запазено")
+
+	waits, err := plans.Proposed(context.Background(), e.userID, "s")
+	require.NoError(t, err)
+	assert.Nil(t, waits)
+	running, err := plans.Running(context.Background(), e.userID, "s")
+	require.NoError(t, err)
+	assert.Nil(t, running, "the yes started no task")
 }

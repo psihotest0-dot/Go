@@ -61,6 +61,7 @@ const (
 	stepBooksLift      wayStepID = "books_lift"
 	stepBooksRerank    wayStepID = "books_rerank"
 	stepThinkAhead     wayStepID = "think_ahead"
+	stepToneWish       wayStepID = "tone_wish"
 	stepRaise          wayStepID = "raise"
 	stepRelationLevel  wayStepID = "relation_level"
 	stepRelationThinks wayStepID = "relation_thoughts"
@@ -72,6 +73,7 @@ const (
 	stepPaidModel      wayStepID = "paid_model"
 	stepImageNote      wayStepID = "image_note"
 	stepRemoveNote     wayStepID = "remove_note"
+	stepLinkLeft       wayStepID = "link_left"
 	stepForcedTool     wayStepID = "forced_tool"
 	stepTools          wayStepID = "tools"
 	stepBooksMiss      wayStepID = "books_miss"
@@ -142,6 +144,7 @@ var waySteps = []wayStep{
 	{id: stepArchive, part: partRoad, title: "Търсене в стари разговори"},
 	{id: stepBooksLift, part: partRoad, title: "Книгите подпомагат разговора", on: func(o *Orchestrator) bool { return o.booksLift }},
 	{id: stepBooksRerank, part: partRoad, title: "Подреждане на откъсите", on: func(o *Orchestrator) bool { return o.booksLift && o.booksRerank != nil }},
+	{id: stepToneWish, part: partRoad, title: "Молба как да говори", on: func(o *Orchestrator) bool { return o.toneNotes }},
 	{id: stepThinkAhead, part: partTone, title: "Мисли напред за плана му", on: func(o *Orchestrator) bool { return o.thinkAhead }},
 	{id: stepRaise, part: partTone, title: "Връзка с нещо негово", on: func(o *Orchestrator) bool { return o.memoryRaise }},
 	{id: stepRelationLevel, part: partTone, title: "Ниво на връзката", on: func(o *Orchestrator) bool { return o.relationLevels }},
@@ -154,6 +157,7 @@ var waySteps = []wayStep{
 	{id: stepPaidModel, part: partModel, title: "Облачният модел отговаря", on: func(o *Orchestrator) bool { return o.paid != nil }},
 	{id: stepImageNote, part: partModel, title: "Напомняне, че не вижда снимки"},
 	{id: stepRemoveNote, part: partModel, title: "Напомняне, че не може да трие"},
+	{id: stepLinkLeft, part: partModel, title: "Линк, който остава неотворен"},
 	{id: stepForcedTool, part: partModel, title: "Кодът задължава инструмент"},
 	{id: stepTools, part: partModel, title: "Инструменти"},
 	{id: stepBooksMiss, part: partModel, title: "В книгите няма нищо по темата"},
@@ -200,6 +204,7 @@ var wayNotes = []wayNote{
 	{"you do not see pictures", stepImageNote, ""},
 	{"you have no tool that deletes, renames or moves a file", stepRemoveNote, "file"},
 	{"you have no tool that deletes or removes anything", stepRemoveNote, "thing"},
+	{"the link in this message was NOT opened", stepLinkLeft, ""},
 	{"said that a file was written", stepRetryFiles, "claim"},
 	{"promised to do the work later", stepRetryFiles, "stall"},
 	{"said that you had looked, or would look, in ", stepRetryLookup, "place"},

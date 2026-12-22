@@ -18,7 +18,7 @@ func userURLKeys(messages []openai.ChatCompletionMessage) map[string]string {
 		if m.Role != openai.ChatMessageRoleUser {
 			continue
 		}
-		for _, u := range asks.URLs(m.Content) {
+		for _, u := range linksOf(m.Content) {
 			if k := asks.URLKey(u); k != "" {
 				if _, known := keys[k]; !known {
 					keys[k] = u

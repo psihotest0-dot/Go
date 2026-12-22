@@ -150,8 +150,9 @@ func (o *Orchestrator) generateResponse(
 		return content, executed, nil
 	}
 
-	// The request ended (the client left or the time ran out): nothing to retry for.
-	if ctx.Err() != nil || len(executed) > 0 || strings.TrimSpace(content) != "" {
+	// The request ended (the client left or the time ran out): nothing to retry for. The page the code
+	// read before the model was asked (given_calls.go) is read for the local model too.
+	if ctx.Err() != nil || len(modelCalls(executed)) > 0 || strings.TrimSpace(content) != "" {
 		metrics.ChatRoutes.WithLabelValues("paid_failed", reason).Inc()
 		return content, executed, err
 	}

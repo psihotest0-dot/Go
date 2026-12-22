@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -144,6 +145,8 @@ type Fetcher struct {
 	checkURL     func(string) error
 	userAgent    string
 	wayback      string
+	// paperPage is the page that tells the title of a PDF with only a number in its link.
+	paperPage func(*url.URL) string
 }
 
 // New builds a Fetcher.
@@ -155,6 +158,7 @@ func New(opts Options) *Fetcher {
 		checkURL:     opts.CheckURL,
 		userAgent:    opts.UserAgent,
 		wayback:      strings.TrimRight(opts.WaybackURL, "/"),
+		paperPage:    arxivPage,
 	}
 	if f.wayback == "" {
 		f.wayback = DefaultWaybackURL
@@ -248,7 +252,12 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, origin *url.URL, fil
 	head, _ := body.Peek(headBytesForPDF)
 
 	if isPDF(head) {
-		return f.pdfDocument(resp, body, "")
+		title := f.paperTitle(ctx, resp.Request.URL)
+		doc, perr := f.pdfDocument(resp, body, nameFromTitle(title, ".pdf"))
+		if perr == nil {
+			doc.Title = title
+		}
+		return doc, perr
 	}
 	if !isHTML(resp.Header.Get("Content-Type"), head) {
 		_ = resp.Body.Close()
@@ -524,13 +533,17 @@ type pageMeta struct {
 }
 
 // readMeta reads citation_pdf_url, citation_title and <title> from the head of a page.
+//
+// The page is read in its own encoding: the title of a page in Windows-1251 came broken, the file of it
+// was named "страница.md" and its text was refused as no UTF-8 (P176, 2026-12-22).
 func readMeta(page []byte) pageMeta {
-	if len(page) > maxHeadBytes {
-		page = page[:maxHeadBytes]
+	var head io.Reader = bytes.NewReader(page)
+	if decoded, err := ingest.PageReader(bytes.NewReader(page)); err == nil {
+		head = decoded
 	}
 	var meta pageMeta
 	var fallbackTitle string
-	z := html.NewTokenizer(bytes.NewReader(page))
+	z := html.NewTokenizer(io.LimitReader(head, maxHeadBytes))
 	inTitle := false
 	for {
 		switch z.Next() {
@@ -599,7 +612,10 @@ func nameFromURL(u *url.URL, ext string) string {
 	if base == "." || base == "/" || base == "" {
 		return safeName(u.Hostname()) + ext
 	}
-	base = strings.TrimSuffix(base, path.Ext(base))
+	// "1706.03762" is the number of a paper, not a name with an extension.
+	if ext := path.Ext(base); len(ext) < 2 || ext[1] < '0' || ext[1] > '9' {
+		base = strings.TrimSuffix(base, ext)
+	}
 	if base == "" {
 		return safeName(u.Hostname()) + ext
 	}
@@ -610,20 +626,81 @@ func nameFromURL(u *url.URL, ext string) string {
 // the name as the user will see it in the library, so it is not made ugly: the spaces stay.
 func safeName(s string) string {
 	var b strings.Builder
-	for _, r := range s {
+	runes := []rune(s)
+	inWord := func(i int) bool {
+		return i >= 0 && i < len(runes) && (unicode.IsLetter(runes[i]) || unicode.IsDigit(runes[i]))
+	}
+	for i, r := range runes {
 		switch {
-		case unicode.IsLetter(r) || unicode.IsDigit(r), strings.ContainsRune(" -_.,()", r):
+		case inWord(i), strings.ContainsRune(" -_.,()", r):
 			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
+		case inWord(i-1) && inWord(i+1):
+			b.WriteByte('_') // "AC/DC"
 		}
+		// The rest goes: "Битката за чипове: защо" is no "Битката за чипове_ защо".
 	}
 	name := strings.Trim(strings.TrimSpace(b.String()), "._ ")
-	if runes := []rune(name); len(runes) > maxNameRunes {
-		name = strings.TrimSpace(string(runes[:maxNameRunes]))
-	}
-	if name == "" {
+	if name = CutName(name, maxNameRunes); name == "" {
 		return "document"
 	}
 	return name
+}
+
+// CutName keeps at most limit characters of a name and ends it at a word: "… Is All You Nee" reads as
+// a mistake (P176). A name of one long word is cut where the limit is.
+func CutName(name string, limit int) string {
+	runes := []rune(name)
+	if len(runes) <= limit {
+		return name
+	}
+	cut := limit
+	if inWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }; inWord(runes[limit]) && inWord(runes[limit-1]) {
+		for i := limit - 1; i > limit/2; i-- {
+			if !inWord(runes[i]) {
+				cut = i
+				break
+			}
+		}
+	}
+	return strings.TrimRight(string(runes[:cut]), "._ -,(")
+}
+
+// arxivNumber is the number of a paper of arXiv in the path of its PDF: "1706.03762v5", "cs/0112017".
+var arxivNumber = regexp.MustCompile(`^/pdf/((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?)(?:\.pdf)?/?$`)
+
+// arxivPage is the page of the paper whose PDF u is, "" when it is not a PDF of arXiv.
+func arxivPage(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	m := arxivNumber.FindStringSubmatch(u.Path)
+	if m == nil || (host != "arxiv.org" && !strings.HasSuffix(host, ".arxiv.org")) {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host + "/abs/" + m[1]
+}
+
+// paperTitleTimeout bounds the look at the page of a paper: the PDF is the one that matters.
+const paperTitleTimeout = 6 * time.Second
+
+// paperTitle is the title of the paper whose PDF u is, "" when there is no page that tells it. Such a
+// link has only a number in it, and the library would hold "1706.03762.pdf" (P176).
+func (f *Fetcher) paperTitle(ctx context.Context, u *url.URL) string {
+	page := f.paperPage(u)
+	if page == "" || f.allowed(page) != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, paperTitleTimeout)
+	defer cancel()
+	resp, err := f.get(ctx, page)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHeadBytes))
+	if err != nil {
+		return ""
+	}
+	if meta := readMeta(body); meta.citation {
+		return strings.Join(strings.Fields(meta.title), " ")
+	}
+	return ""
 }

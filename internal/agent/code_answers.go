@@ -30,6 +30,7 @@ func (o *Orchestrator) codeAnswers() *codeanswers.Answers {
 		Bills:            o.bills,
 		Reminders:        o.reminders,
 		Future:           o.future,
+		Proposals:        proposalDeskOf(o.tools),
 		RunPlans:         o.runPlans,
 		Runner:           o.runner,
 		Say:              sayStatus,
@@ -39,10 +40,19 @@ func (o *Orchestrator) codeAnswers() *codeanswers.Answers {
 		BooksLift:        o.booksLift,
 		MemoryRaise:      o.memoryRaise,
 		ThinkAhead:       o.thinkAhead,
+		ToneNotes:        o.toneNotes,
 		RelationLevels:   o.relationLevels,
 		PaidModel:        o.paid != nil,
 		Passports:        o.version != nil,
 	}
+}
+
+// proposalDeskOf is where the writes the tools proposed are decided, nil when the tools have none.
+func proposalDeskOf(tools ToolRegistry) codeanswers.ProposalDesk {
+	if r, ok := tools.(*DefaultToolRegistry); ok && r.proposals != nil {
+		return r.proposals
+	}
+	return nil
 }
 
 // asWritten is the history with the message of the turn as the person wrote it: the notes the server
@@ -160,4 +170,4 @@ func (t *turnState) codeAnswerName() string {
 // the bill is kept in its own table, and a memory of it repeats it, goes stale once its day has
 // passed and contradicts a change ("час за зъболекар в 9:00" and "в 10:30" were both active
 // memories while the reminder said 10:30; the owner, 2026-12-06: no such memories).
-var notForMemory = map[string]bool{"reminder": true, "bill": true, "future_remove": true}
+var notForMemory = map[string]bool{"reminder": true, "bill": true, "future_remove": true, "proposal_yes": true}

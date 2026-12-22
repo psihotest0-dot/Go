@@ -37,6 +37,8 @@ type Answers struct {
 	Reminders    *ReminderDesk
 	// Future keeps the events of the person's future (future.go).
 	Future *future.Store
+	// Proposals decides the writes the model proposed (proposal_yes.go).
+	Proposals ProposalDesk
 	// RunPlans keeps the plans of the tasks the server walks, and Runner walks them (task_run.go).
 	RunPlans *taskplan.Store
 	Runner   TaskRunWaker
@@ -51,7 +53,7 @@ type Answers struct {
 	RelationThoughts bool
 
 	// What is on besides, for the list of what she can do (help.go).
-	BooksLift, MemoryRaise, ThinkAhead, RelationLevels, PaidModel, Passports bool
+	BooksLift, MemoryRaise, ThinkAhead, ToneNotes, RelationLevels, PaidModel, Passports bool
 }
 
 func (a *Answers) say(ctx context.Context, status string) {
@@ -109,6 +111,11 @@ var codeAnswers = []codeAnswer{
 	// again which question it is for (waiting.go).
 	{"yes_after_notice", func(a *Answers, ctx context.Context, in Input) string {
 		return a.yesAfterServerNotice(ctx, in.UserID, in.SessionID, in.Message, in.History)
+	}},
+	// A yes or a no right after an answer that left a write to confirm (proposal_yes.go). Before every
+	// answer that takes a yes for a question of its own: the line of the code was the last one.
+	{"proposal_yes", func(a *Answers, ctx context.Context, in Input) string {
+		return a.proposalYesAnswer(ctx, in.UserID, in.SessionID, in.Message, in.History)
 	}},
 	// "До къде стигна дистилацията на файловете?": before "докъде стигна" of other work
 	// (distillation.go).

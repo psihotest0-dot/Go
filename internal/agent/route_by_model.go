@@ -224,6 +224,8 @@ func narrowFirstTool(tools []openai.Tool, message string) string {
 	switch {
 	case asks.ForManySteps(message) && onlyTool(tools, planStubTool) != nil:
 		return planStubTool
+	case asksForRule(message) && onlyTool(tools, ruleTool) != nil:
+		return ruleTool
 	case asksToRemember(message) && onlyTool(tools, "create_memory") != nil:
 		return "create_memory"
 	case booksAndWebTurn(tools, message):
@@ -238,9 +240,24 @@ func narrowFirstTool(tools []openai.Tool, message string) string {
 	return ""
 }
 
-// firstToolOf is the tool the first round of the turn must call, or "": the narrow words, then the
-// road the local model chose; when it did not choose (off, not asked, failed), forcedFirstTool.
+// firstToolOf is the first tool of the turn, or "": the one the code calls itself (given_calls.go), what
+// is to be done with a link (linkCommand: a question of hers next to "Запиши цялата статия" would take
+// the yes the page waits for), then
+// the narrow words, then the road the local model chose; when it did not choose (off, not asked,
+// failed), forcedFirstTool.
 func firstToolOf(turn *turnState, tools []openai.Tool, message string) string {
+	if given := turn.givenTool(); given != "" {
+		return given
+	}
+	if link := turn.linkTool(); link != "" {
+		return link
+	}
+	if turn.wantsToneNote() && onlyTool(tools, styleNoteTool) != nil {
+		return styleNoteTool
+	}
+	if appendsToNamedFile(turn, tools, message) {
+		return appendFileTool
+	}
 	routed, chosen := turn.routedTool()
 	if !chosen {
 		return forcedFirstTool(tools, message)

@@ -29,11 +29,12 @@ func TestAnswerChecksHaveNamesOfTheirOwnAndTheFileChecksComeFirst(t *testing.T) 
 		seen[c.name] = true
 		assert.NotEmpty(t, c.logMsg, c.name)
 		assert.NotEmpty(t, c.op, c.name)
-		if i > 0 && c.fileTools {
+		// What waits for his yes is asked about first: a file, a rule or a note.
+		if i > 1 && c.fileTools {
 			assert.True(t, answerChecks[i-1].fileTools, "%s: the checks of the files come before the others", c.name)
 		}
 	}
-	assert.Equal(t, []string{"claim", "stall", "background", "ignored", "status", "remove_claim", "lookup", "memory_claim", "bill_claim", "weekday", "extraction"}, func() []string {
+	assert.Equal(t, []string{"waits", "claim", "stall", "background", "ignored", "status", "remove_claim", "lookup", "memory_claim", "bill_claim", "weekday", "extraction"}, func() []string {
 		var names []string
 		for _, c := range answerChecks {
 			names = append(names, c.name)

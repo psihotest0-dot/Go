@@ -53,9 +53,11 @@ func savePageDefinition() openai.Tool {
 var (
 	pageSaveVerb = regexp.MustCompile(`(?i)(запиш|запаз|свал|съхран|\bsave\b|download|\bkeep\b|\bstore\b)`)
 	pageAsFile   = regexp.MustCompile(`(?i)(файл|\bfile\b|\.(md|txt)\b)`)
-	pageWhole    = regexp.MustCompile(`(?i)(цял(ата|ия|ото|ост)?\b|целия|целият|\bwhole\b|\bentire\b|\bfull\b|текста на|the text of)`)
-	// pageOwnWords: the person wants the model's own text about the page, which write_file is for.
-	pageOwnWords = regexp.MustCompile(`(?i)(резюм|обобщ|бележк|накратко|кратк|основн|ключов|преразка|превед|summar|\bnotes?\b|key points|translat|библиотек|library)`)
+	pageWhole    = regexp.MustCompile(`(?i)((?:^|\P{L})цял(?:ата|ото|ост|а|о)?(?:\P{L}|$)|целия|целият|\bwhole\b|\bentire\b|\bfull\b|текста на|the text of)`)
+	// pageOwnText: the person wants the model's own text about the page, which write_file is for.
+	pageOwnText = regexp.MustCompile(`(?i)(резюм|обобщ|бележк|накратко|кратк|основн|ключов|преразка|превед|summar|\bnotes?\b|key points|translat)`)
+	// pageOffline: "искам да си я имам цялата и без интернет" is a page kept as a file.
+	pageOffline = regexp.MustCompile(`(?i)(?:без\s+(?:интернет|мрежа|нет)|офлайн|\boffline\b)`)
 )
 
 // asksToSavePage tells whether a message asks for the whole page behind a link as a file. Left to
@@ -69,11 +71,61 @@ func asksToSavePage(message string) bool {
 		return false
 	}
 	text := asks.PageLink.ReplaceAllString(message, " ")
-	if pageOwnWords.MatchString(text) {
+	return savesWholePage(text)
+}
+
+// savesWholePage: the words of saving a page whole, in a text without links.
+func savesWholePage(text string) bool {
+	if pageOwnText.MatchString(text) || libraryWord.MatchString(text) || besideTheBooks.MatchString(text) {
 		return false
 	}
-	asFile := pageAsFile.MatchString(text)
-	return (pageSaveVerb.MatchString(text) && (asFile || pageWhole.MatchString(text))) || (asFile && pageWhole.MatchString(text))
+	verb, asFile, whole := pageSaveVerb.MatchString(text), pageAsFile.MatchString(text), pageWhole.MatchString(text)
+	offline := pageOffline.MatchString(text)
+	return (verb && (asFile || whole || offline)) || (asFile && whole) || (whole && offline)
+}
+
+// asksToSaveEarlier tells whether a message without a link asks for the page of a message before as a
+// file: "запиши я цялата във файл" (once of 3 the file was the model's own text, P176). The whole page
+// must be said: "запиши го във файл" may be about her last answer.
+func asksToSaveEarlier(message string) bool {
+	message = strings.TrimSpace(withoutClosingNote(message))
+	return message != "" && utf8.RuneCountInString(message) <= maxEarlierLinkRunes && !asks.PageLink.MatchString(message) &&
+		earlierPageWord.MatchString(message) && pageWhole.MatchString(message) && pageSaveVerb.MatchString(message) && savesWholePage(message)
+}
+
+// linkCommand is the tool of a message that wants something done with a link, "" for none: save_page for
+// the whole page as a file (it is in the group of the files, so only where that group is on offer), and
+// add_to_library, which a turn offers when the conversation has a link the person wrote
+// (tool_library_add.go). "Добави я в библиотеката" and "запиши я цялата във файл" are about the page of a
+// message before (P176). history ends with the message.
+func linkCommand(tools []openai.Tool, message string, history []openai.ChatCompletionMessage) string {
+	files, library := hasTool(tools, filesStubTool) || hasTool(tools, savePageTool), hasTool(tools, addToLibraryTool)
+	switch {
+	case library && (asksToAddToLibrary(message) || (asksToAddEarlier(message) && len(earlierLinks(history)) > 0)):
+		return addToLibraryTool
+	case files && (asksToSavePage(message) || (asksToSaveEarlier(message) && len(earlierLinks(history)) > 0)):
+		return savePageTool
+	}
+	return ""
+}
+
+func (t *turnState) setLinkCommand(tool string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.linkCommand = tool
+}
+
+// linkTool is the tool linkCommand chose for the turn, "" for none.
+func (t *turnState) linkTool() string {
+	if t == nil {
+		return ""
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.linkCommand
 }
 
 // pageForFile is the text of a page as the file holds it.
@@ -117,7 +169,7 @@ func pageFileName(given, title string) string {
 	}
 	stem := strings.Trim(b.String(), " -_")
 	if limit := userfiles.MaxNameRunes - len(".md") - len(" (99)"); utf8.RuneCountInString(stem) > limit {
-		stem = strings.TrimRight(string([]rune(stem)[:limit]), " -_")
+		stem = webfetch.CutName(stem, limit)
 	}
 	if stem == "" || !(unicode.IsLetter([]rune(stem)[0]) || unicode.IsDigit([]rune(stem)[0])) {
 		stem = "страница"
@@ -187,13 +239,13 @@ func (r *DefaultToolRegistry) executeSavePage(ctx context.Context, userID uuid.U
 		return nil, proposalError(savePageTool, err)
 	}
 	turn.addProposal(p)
+	turn.markWriteProposed()
 	fileOp("save_page", "proposed")
 	result := pendingApprovalResult(p)
 	result["file_name"] = name
 	result["characters"] = utf8.RuneCountInString(text)
 	result["message"] = fmt.Sprintf("NOT saved yet. The whole text of the page (%d characters, title %q) waits for the user to confirm the file %q. "+
-		"Tell the user briefly that the page is ready to be saved and that they can confirm or reject it. Do not say that it is saved, "+
-		"and do not describe what the page says: you have not read it.", utf8.RuneCountInString(text), title, name)
+		sayItWaits+" Do not describe what the page says: you have not read it.", utf8.RuneCountInString(text), title, name)
 	if archived != "" {
 		result["archived_copy"] = archived
 	}

@@ -3,6 +3,7 @@ package asks
 import (
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"go-monolith/internal/agent/claims"
@@ -37,6 +38,28 @@ var (
 	ownSaveWord = regexp.MustCompile(`(?i)^(?:запиша|запазя|съхраня|допиша|запазих|съхраних|запазен\p{L}*|съхранен\p{L}*)$`)
 )
 
+// codeName is a name of a program in a message: "save_report", "appendRow", "append(". Its words are not
+// the person's: "А save_report къде записва?" was taken for a request to save (P176, 2026-12-22).
+var codeName = regexp.MustCompile(`[A-Za-z0-9]*_[A-Za-z0-9_]*|[a-z]+[A-Z][A-Za-z0-9]*|[A-Za-z][A-Za-z0-9]*\(`)
+
+func withoutCodeNames(message string) string { return codeName.ReplaceAllString(message, " ") }
+
+// fileNameWord is a name with an extension of the file tools, without a space in it.
+var fileNameWord = regexp.MustCompile(`(?i)[\p{L}\p{N}_][\p{L}\p{N}_.()-]*\.(?:md|txt|csv|json|ya?ml|log)(?:[^\p{L}\p{N}]|$)`)
+
+// FileNames are the names with an extension of the file tools in a message ("бележки.md"). A name with
+// spaces gives only its last word.
+func FileNames(message string) []string {
+	var out []string
+	for _, found := range fileNameWord.FindAllString(URLPattern.ReplaceAllString(message, " "), -1) {
+		out = append(out, strings.TrimRightFunc(found, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }))
+	}
+	return out
+}
+
+// MentionsFileName tells whether a message names a file with an extension of the file tools.
+func MentionsFileName(message string) bool { return len(FileNames(message)) > 0 }
+
 // ToRemoveFile tells whether a message asks to delete, rename or move a file. A plain
 // filter, not a judgement: a false alarm only adds a note that nothing was changed.
 func ToRemoveFile(message string) bool {
@@ -50,6 +73,7 @@ func ToRemoveFile(message string) bool {
 // ToAppend tells whether a message asks to add to a file and not to make one. A plain
 // filter: when the message also speaks of creating or of a new file it is not one.
 func ToAppend(message string) bool {
+	message = withoutCodeNames(message)
 	return appendVerb.MatchString(message) && !createVerb.MatchString(message)
 }
 
@@ -59,7 +83,7 @@ func ForStatus(message string) bool { return statusQuestion.MatchString(message)
 // ToSave tells whether a message asks to keep something: "запиши цялата статия". A word of the
 // person keeping it himself ("ще си го запазя") is no request (ownSaveWord).
 func ToSave(message string) bool {
-	for _, w := range saveVerb.FindAllStringSubmatch(message, -1) {
+	for _, w := range saveVerb.FindAllStringSubmatch(withoutCodeNames(message), -1) {
 		if !ownSaveWord.MatchString(w[1]) {
 			return true
 		}
@@ -70,5 +94,6 @@ func ToSave(message string) bool {
 // ToWrite tells whether a message asks for a change of a file: to keep something, or to
 // add to or make a file it names.
 func ToWrite(message string) bool {
-	return ToSave(message) || (claims.MentionsFile(message) && (appendVerb.MatchString(message) || createVerb.MatchString(message)))
+	words := withoutCodeNames(message)
+	return ToSave(message) || (claims.MentionsFile(message) && (appendVerb.MatchString(words) || createVerb.MatchString(words)))
 }

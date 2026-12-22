@@ -66,7 +66,7 @@ func (o *Orchestrator) retryUnbackedMemory(
 	onDelta deltaFunc,
 ) (string, []openai.ToolCall, error) {
 	turn := turnFrom(ctx)
-	if turn.wasAskedAgain() || !unbackedMemoryClaim(content, lastUserContent(messages), executed) {
+	if turn.wasAskedAgain() || len(turn.madeProposals()) > 0 || !unbackedMemoryClaim(content, lastUserContent(messages), executed) {
 		return content, executed, nil
 	}
 	required := onlyTool(tools, createMemoryTool)

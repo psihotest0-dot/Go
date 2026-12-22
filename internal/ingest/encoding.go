@@ -55,6 +55,10 @@ func decodeUTF16(b []byte, order unicode.Endianness) string {
 	return string(out)
 }
 
+// PageReader gives a page as UTF-8 text, as the text of the page is read (PageText): for a reader of its
+// head (the title), which would otherwise see a page in Windows-1251 as broken text (P176).
+func PageReader(r io.Reader) (io.Reader, error) { return newHTMLReader(r) }
+
 // newHTMLReader returns r re-encoded as UTF-8, honouring a BOM or a
 // <meta charset>/<?xml encoding?> declaration.
 //

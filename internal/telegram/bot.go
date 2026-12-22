@@ -794,7 +794,6 @@ func (b *Bot) handleProposalCommand(ctx context.Context, chatID int64, userID uu
 		decide = b.desk.Reject
 	}
 	p, err := decide(ctx, userID, id)
-	var applyErr *proposals.ApplyError
 	switch {
 	case err == nil:
 		if command == "approve" {
@@ -802,21 +801,12 @@ func (b *Bot) handleProposalCommand(ctx context.Context, chatID int64, userID uu
 		} else {
 			b.sendReply(chatID, "🗑 Отхвърлено: "+p.Summary)
 		}
-	case errors.Is(err, proposals.ErrNotFound):
-		b.sendReply(chatID, "Няма такова предложение.")
-	case errors.Is(err, proposals.ErrNotPending):
-		b.sendReply(chatID, "Това предложение вече е решено.")
-	case errors.Is(err, proposals.ErrExpired):
-		b.sendReply(chatID, fmt.Sprintf("Това предложение е изтекло (чакаше повече от %d дни) — помоли ме да го предложа пак.", int(proposals.PendingTTL.Hours()/24)))
-	case errors.Is(err, proposals.ErrTooManyRules):
-		b.sendReply(chatID, fmt.Sprintf("Вече има %d глобални правила — първо изтрий някое от приложението.", proposals.MaxActiveRules))
-	case errors.Is(err, proposals.ErrTooManyStyleNotes):
-		b.sendReply(chatID, fmt.Sprintf("Вече има %d бележки „как говорим“ — първо изтрий някоя от приложението.", proposals.MaxStyleNotes))
-	case errors.As(err, &applyErr):
-		b.sendReply(chatID, applyErr.Reason)
 	default:
-		slog.Error("Failed to decide a proposal", slog.Any("error", err), slog.Int64("chat_id", chatID), slog.Int64("proposal_id", id))
-		b.sendReply(chatID, "Възникна грешка. Опитай отново.")
+		text, known := codeanswers.ProposalErrorText(err)
+		if !known {
+			slog.Error("Failed to decide a proposal", slog.Any("error", err), slog.Int64("chat_id", chatID), slog.Int64("proposal_id", id))
+		}
+		b.sendReply(chatID, text)
 	}
 }
 

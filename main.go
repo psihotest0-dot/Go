@@ -323,6 +323,9 @@ func run() error {
 			logger.Info("a reranker chooses the passages of the books next to a message (P165)", "model", cfg.BooksLiftRerankModel)
 		}
 	}
+	if cfg.ToneNotesEnabled {
+		orchestrator.WithToneNotes()
+	}
 	if cfg.ThinkAheadEnabled {
 		orchestrator.WithThinkAhead()
 		logger.Info("Lili thinks ahead of a plan he tells (P157)")

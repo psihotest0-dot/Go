@@ -192,10 +192,10 @@ type WritePayload struct {
 // it is shown as a loss: the user is warned, and so is the model.
 const LossyKeptPercent = 50
 
-// keptPercent is the share, in whole percent, of the non-empty lines of old that are lines of
+// KeptPercent is the share, in whole percent, of the non-empty lines of old that are lines of
 // next as well (compared with the white space at the ends cut off). 100 for a text with no
 // line at all.
-func keptPercent(old, next string) int {
+func KeptPercent(old, next string) int {
 	lines := func(text string) []string {
 		var out []string
 		for _, line := range strings.Split(text, "\n") {
@@ -398,7 +398,7 @@ func (s *Service) ProposeWrite(ctx context.Context, userID uuid.UUID, sessionID,
 		}
 		if err == nil && old != "" {
 			payload.OldRunes = utf8.RuneCountInString(old)
-			payload.KeptPercent = keptPercent(old, content)
+			payload.KeptPercent = KeptPercent(old, content)
 		}
 	}
 	p, err := s.propose(ctx, userID, sessionID, KindWriteFile, payload, external)

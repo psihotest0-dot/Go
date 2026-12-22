@@ -484,6 +484,13 @@ var (
 		Help: "Messages whose words may tell a plan, by the local model's answer (yes, no, error).",
 	}, []string{"event"})
 
+	// ToneNotes counts the messages that may say how Lili should talk (P176, agent/tone_note.go) by the
+	// local model's answer: yes (a note is proposed), no, error.
+	ToneNotes = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "tone_notes_total",
+		Help: "Messages that may say how Lili should talk, by the local model's answer (yes, no, error).",
+	}, []string{"event"})
+
 	// RelationDays counts the days of the relationship the nightly job read (P163, jobs/relation_days.go)
 	// by what they held: warm (a compliment, something personal or a warm moment), cool, failed (the
 	// model failed; the day is read again), raised (the level went up one step after the day).

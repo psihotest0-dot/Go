@@ -29,6 +29,11 @@ import (
 // it again, to what the turn has room for. save_page keeps the whole text.
 const webFetchMaxRunes = 200_000
 
+// pageCutNote is put after a page that is longer than the room the turn has for it: a page has no way to
+// read on, so the model must not speak of its end.
+const pageCutNote = "\n\n[Only the beginning of the page is above; the rest did not fit and you have not seen it. " +
+	"If the user asks about the end or about something that is not here, say that you saw only the beginning.]"
+
 // pageFetcher takes the text of a page or a PDF from this machine (webfetch.PageReader).
 type pageFetcher interface {
 	FetchText(ctx context.Context, rawURL string) (title, text, final string, err error)

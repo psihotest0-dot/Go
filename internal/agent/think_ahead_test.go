@@ -108,10 +108,16 @@ func TestTheNoteOfThinkingAheadIsNotHisWords(t *testing.T) {
 // aheadCount is the counter of thinking ahead for event.
 func aheadCount(t *testing.T, event string) float64 {
 	t.Helper()
+	return eventCount(t, "think_ahead_total", event)
+}
+
+// eventCount is what the counter name has for event.
+func eventCount(t *testing.T, name, event string) float64 {
+	t.Helper()
 	families, err := prometheus.DefaultGatherer.Gather()
 	require.NoError(t, err)
 	for _, f := range families {
-		if f.GetName() != "think_ahead_total" {
+		if f.GetName() != name {
 			continue
 		}
 		for _, m := range f.GetMetric() {
@@ -122,7 +128,7 @@ func aheadCount(t *testing.T, event string) float64 {
 			}
 		}
 	}
-	t.Fatalf("no counter for %q", event)
+	t.Fatalf("no counter %s for %q", name, event)
 	return 0
 }
 

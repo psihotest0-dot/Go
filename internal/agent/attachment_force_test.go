@@ -136,7 +136,7 @@ func TestTheTurnReadsABigAttachedFileFirst(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.attach(t, e.userID, "big", "huge.go", bigFile())
 	model := answeringModel()
-	sendMessage(t, orchestratorWith(t, e, model), e.userID, "big", "къде е handler42 в този файл")
+	sendMessage(t, orchestratorWith(t, e, model), e.userID, "big", "къде започва програмата в този файл")
 	require.NotEmpty(t, model.Requests)
 	assert.Equal(t, "required", model.Requests[0].ToolChoice)
 	assert.Equal(t, []string{readAttachmentTool}, toolNames(model.Requests[0].Tools))
