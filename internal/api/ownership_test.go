@@ -119,6 +119,17 @@ func TestCategoryOfADeletedFileIsNotChangeable(t *testing.T) {
 	assert.NotEqual(t, "law", stored.Category)
 }
 
+// uniqueWord is a word no other test has, of letters only: the digits of a UUID are now and then the number
+// of a card, which no memory may hold.
+func uniqueWord() string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return 'g' + r - '0'
+		}
+		return r
+	}, uuid.NewString())
+}
+
 // createMemoryViaAPI stores a memory through the handler and returns its id.
 func createMemoryViaAPI(t *testing.T, a *api.API, userID uuid.UUID, content string) string {
 	t.Helper()
@@ -150,7 +161,7 @@ func memoryCount(t *testing.T, database *db.Database, userID uuid.UUID) int {
 
 func TestMemoryPathIsExactlyMemoriesAndTheId(t *testing.T) {
 	a, database, owner := setupAPI(t)
-	id := createMemoryViaAPI(t, a, owner, "Обича кафе "+uuid.NewString())
+	id := createMemoryViaAPI(t, a, owner, "Обича кафе "+uniqueWord())
 
 	for _, path := range []string{
 		"/memories/" + id + "/something",
@@ -173,7 +184,7 @@ func TestMemoryPathIsExactlyMemoriesAndTheId(t *testing.T) {
 func TestDeletingAMemory(t *testing.T) {
 	a, database, owner := setupAPI(t)
 	stranger := newStranger(t, database)
-	id := createMemoryViaAPI(t, a, owner, "Спомен за изтриване "+uuid.NewString())
+	id := createMemoryViaAPI(t, a, owner, "Спомен за изтриване "+uniqueWord())
 
 	// Another user's memory is not there as far as the stranger can tell.
 	assert.Equal(t, http.StatusNotFound, memoryRequest(a, stranger, http.MethodDelete, "/memories/"+id).Code)

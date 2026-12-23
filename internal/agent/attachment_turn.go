@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/places"
+	"go-monolith/internal/attachments"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
@@ -102,7 +105,11 @@ func ofFileInput(message string, files []promptFile, history []openai.ChatComple
 	slices.SortStableFunc(files, func(a, b promptFile) int { return b.AttachedAt.Compare(a.AttachedAt) })
 	var parts []string
 	for _, f := range files[:min(len(files), ofFileMax)] {
-		parts = append(parts, "The document: "+f.Name+". It begins: "+textutil.Fit(f.Start, ofFileStartRunes))
+		part := "The document: " + f.Name + ". It begins: " + textutil.Fit(f.Start, ofFileStartRunes)
+		if len(f.Named) > 0 {
+			part += "\nWhat of his message stands further on in this document: " + strings.Join(f.Named, ", ")
+		}
+		parts = append(parts, part)
 	}
 	before, answer := "", ""
 	for i := len(history) - 2; i >= 0 && before == ""; i-- {
@@ -158,6 +165,25 @@ func (o *Orchestrator) readOfFile(ctx context.Context, message string, files []p
 	return v.About, nil
 }
 
+// oneBookWords: a book he speaks of as known, with no title after it.
+var oneBookWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:(?:книгата|книжката|романа|романът|разказа|разказът|учебника|учебникът|повестта)(?:\s*[?.!,]|\s*$|\s+(?-i:\p{Ll}))|(?:the|this)\s+(?:book|novel|story|textbook)(?:\P{L}|$))`)
+
+// namesOneBook tells whether a message speaks of one book as known.
+func namesOneBook(message string) bool {
+	return oneBookWords.MatchString(message)
+}
+
+// quotedTitle: "Обобщи книгата „Тайната“" names a book of the library.
+var quotedTitle = regexp.MustCompile(`[„“"«][^„“”"«»]{2,}[“”"»]`)
+
+// hidesDocument tells whether a document is attached that the prompt does not show, and no book is pinned.
+func (t *turnState) hidesDocument() bool {
+	if _, pinned := t.pinnedBook(); pinned {
+		return false
+	}
+	return slices.ContainsFunc(t.hiddenAttachmentNames(), isDocument)
+}
+
 // ofFileByWords is the answer of the words, "" when they do not say.
 func ofFileByWords(turn *turnState, tools []openai.Tool, message string, attached []string) string {
 	message = strings.TrimSpace(withoutClosingNote(message))
@@ -166,6 +192,10 @@ func ofFileByWords(turn *turnState, tools []openai.Tool, message string, attache
 		return aboutDocument
 	case isLightTalk(message), goingToBed.MatchString(message):
 		return aboutOther
+	// "Обобщи книгата", "Обобщи ми третата глава" with a novel attached: the library was asked, or he was,
+	// which book he means (P190).
+	case (namesOneBook(message) || asksForPart(message)) && !quotedTitle.MatchString(message) && turn.givenTool() == "" && !asksByTheBooks(message) && turn.hidesDocument():
+		return ""
 	// A page, a file of the folder, "Запомни, че", "според книгите", "потърси в интернет": the road is named.
 	case turn.givenTool() != "", narrowFirstTool(tools, message) != "":
 		return aboutOther
@@ -173,9 +203,36 @@ func ofFileByWords(turn *turnState, tools []openai.Tool, message string, attache
 	return ""
 }
 
+// withNamed adds to the files the prompt does not show the names of the message that stand in them, and the
+// chapter it asks for. "Кой е Филби?" next to an attached novel was "other": the model sees how a document
+// begins, not who is in it.
+func (o *Orchestrator) withNamed(ctx context.Context, userID uuid.UUID, session, message string, files []promptFile) []promptFile {
+	if o.attachments == nil || !slices.ContainsFunc(files, func(f promptFile) bool { return f.Inline == "" && isDocument(f.Name) }) {
+		return files
+	}
+	whole, err := o.attachments.Files(ctx, userID, session)
+	if err != nil {
+		slog.WarnContext(ctx, "the attached files could not be read for the names in the message", "err", err)
+		return files
+	}
+	files = slices.Clone(files)
+	for i, f := range files {
+		at := slices.IndexFunc(whole, func(w attachments.File) bool { return w.Name == f.Name })
+		if at >= 0 && f.Inline == "" && isDocument(f.Name) {
+			files[i].Named = places.NamesIn(message, whole[at].Content)
+			if kind, n, ok := places.ChapterAsked(message); ok {
+				if _, _, there := places.Chapter(attachments.SplitLines(whole[at].Content), kind, n); there {
+					files[i].Named = append(files[i].Named, "the "+kind+" he asks for")
+				}
+			}
+		}
+	}
+	return files
+}
+
 // takenByFile tells whether the message is about an attached file, so that the roads of a talk stay
 // closed for it. history ends with the message of the turn.
-func (o *Orchestrator) takenByFile(ctx context.Context, userID uuid.UUID, message string, files []promptFile, history []openai.ChatCompletionMessage,
+func (o *Orchestrator) takenByFile(ctx context.Context, userID uuid.UUID, session, message string, files []promptFile, history []openai.ChatCompletionMessage,
 	tools []openai.Tool, turn *turnState) bool {
 	if len(files) == 0 {
 		return false
@@ -189,8 +246,16 @@ func (o *Orchestrator) takenByFile(ctx context.Context, userID uuid.UUID, messag
 	if about == "" && o.agendaNote(ctx, userID, message) != "" {
 		about = aboutOther // "Какво ми предстои тази седмица?"
 	}
+	if about == "" && turn.cameAfterUpload() && turn.hidesDocument() && asksForPart(message) {
+		// "Как започва?", "обобщи ми третата глава" right after a book was attached: the model that decides
+		// answered "other", and he was asked which book.
+		about = aboutDocument
+		turn.setFileByModel()
+		turn.setRouted("")
+	}
 	if about == "" {
-		said, err := o.readOfFile(ctx, strings.TrimSpace(withoutClosingNote(message)), files, history)
+		asked := strings.TrimSpace(withoutClosingNote(message))
+		said, err := o.readOfFile(ctx, asked, o.withNamed(ctx, userID, session, asked, files), history)
 		if err != nil {
 			slog.WarnContext(ctx, "could not read whether the message is about the attached file; it is taken for one about it", "err", err)
 			metrics.AboutAttached.WithLabelValues(aboutFailed).Inc()

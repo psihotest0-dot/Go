@@ -270,7 +270,7 @@ func TestThePartsOfALongFileAreCountedAsTheyAreRead(t *testing.T) {
 	lines := []string{"първи ред", "втори ред", "трети ред"}
 	parts := []docPart{{from: 1, to: 1}, {from: 2, to: 2}, {from: 3, to: 3}}
 
-	o.readParts(ctx, "дълъг файл.txt", lines, parts)
+	o.readParts(ctx, "дълъг файл.txt", partNotesPrompt, lines, parts)
 
 	assert.Equal(t, []string{"Чета част 2 от 3 на „дълъг файл.txt“…", "Чета част 3 от 3 на „дълъг файл.txt“…"}, statusesIn(t, rec.Body.String()),
 		"the first part goes to the answer whole and is not read here")

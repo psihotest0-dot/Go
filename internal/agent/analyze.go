@@ -424,7 +424,7 @@ func (o *Orchestrator) analysisNote(ctx context.Context, userID uuid.UUID, sessi
 	if !shown[file.Name] {
 		lines := attachments.SplitLines(file.Content)
 		parts, unseen = splitParts(lines, analyzeDocTokens)
-		o.readParts(ctx, file.Name, lines, parts)
+		o.readParts(ctx, file.Name, partNotesPrompt, lines, parts)
 	}
 	return analysisText(file, topic, books, shown[file.Name], parts, unseen, byWords), ""
 }
@@ -443,18 +443,23 @@ type docPart struct {
 // analyzeBigPartTokens (P117: the paperclip takes 1 MB since 2026-12-06): more parts would make more
 // notes in the prompt, a bigger part only a longer request of its own.
 func splitParts(lines []string, first int) (parts []docPart, unseen int) {
+	return splitPartsTo(lines, first, analyzeMaxParts)
+}
+
+// splitPartsTo is splitParts with at most most parts.
+func splitPartsTo(lines []string, first, most int) (parts []docPart, unseen int) {
 	size := analyzePartTokens
 	total := 0
 	for _, l := range lines {
 		total += attachments.EstimateTokens(len(l) + 8)
 	}
-	if rest := total - first; rest > (analyzeMaxParts-1)*analyzePartTokens {
+	if rest := total - first; rest > (most-1)*analyzePartTokens {
 		// A tenth more: a part ends at a whole line, so it is a little short of its size.
-		even := rest / (analyzeMaxParts - 1)
+		even := rest / (most - 1)
 		size = min(analyzeBigPartTokens, even+even/10)
 	}
 	at := 0
-	for at < len(lines) && len(parts) < analyzeMaxParts {
+	for at < len(lines) && len(parts) < most {
 		limit := size
 		if len(parts) == 0 {
 			limit = first
@@ -477,17 +482,22 @@ func splitParts(lines []string, first int) (parts []docPart, unseen int) {
 	return parts, unseen
 }
 
-// readParts has the local model write the notes on the parts after the first.
-func (o *Orchestrator) readParts(ctx context.Context, name string, lines []string, parts []docPart) {
+// readParts has the local model write the notes on the parts after the first, as prompt says. The notes on
+// the same text are kept (partNotes): the next question about the file does not wait for them again.
+func (o *Orchestrator) readParts(ctx context.Context, name, prompt string, lines []string, parts []docPart) {
 	for i := 1; i < len(parts); i++ {
 		p := &parts[i]
+		text := renumber(attachments.Inline(attachments.File{Content: strings.Join(lines[p.from-1:p.to], "\n")}), p.from)
+		if notes, ok := o.partNotes.get(prompt, text); ok {
+			p.notes = notes
+			continue
+		}
 		// The first part goes to the answer in full; the person counts the parts as they are read.
 		sayStatus(ctx, fmt.Sprintf(statusReadingPart, i+1, len(parts), statusDetail(name)))
-		text := renumber(attachments.Inline(attachments.File{Content: strings.Join(lines[p.from-1:p.to], "\n")}), p.from)
 		callCtx, cancel := context.WithTimeout(ctx, analyzePartTimeout)
 		resp, err := o.llmClient.Chat(callCtx, openai.ChatCompletionRequest{
 			Messages: []openai.ChatCompletionMessage{
-				{Role: openai.ChatMessageRoleSystem, Content: partNotesPrompt},
+				{Role: openai.ChatMessageRoleSystem, Content: prompt},
 				{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf("Lines %d-%d of %q (part %d of %d):\n%s", p.from, p.to, name, i+1, len(parts), text)},
 			},
 			//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
@@ -505,6 +515,7 @@ func (o *Orchestrator) readParts(ctx context.Context, name string, lines []strin
 			continue
 		}
 		p.notes = cutWords(sanitizeAssistantText(resp.Choices[0].Message.Content), analyzePartMaxWords)
+		o.partNotes.keep(prompt, text, p.notes)
 		metrics.Analyses.WithLabelValues("part").Inc()
 	}
 }
@@ -556,15 +567,28 @@ func partsText(name string, lines []string, parts []docPart, unseen int) string 
 	return b.String()
 }
 
+// The note of an analysis begins with why it is made and ends with analysisEnd: what is between is not in
+// the words of the message.
+const (
+	analysisByButton = `[Note for the answer: the person pressed the button "Анализ"`
+	analysisByWords  = "[Note for the answer: the person asked for an analysis by the books"
+	analysisEnd      = "Do not end with a question.]"
+)
+
+func withoutAnalysisNote(content string) string {
+	content = withoutNoteBetween(content, "\n\n"+analysisByButton, analysisEnd)
+	return withoutNoteBetween(content, "\n\n"+analysisByWords, analysisEnd)
+}
+
 // analysisText is the note itself.
 func analysisText(file attachments.File, topic docTopic, books []bookPassages, inPrompt bool, parts []docPart, unseen int, byWords bool) string {
 	var b strings.Builder
 	subject := strings.Join(slices.DeleteFunc(append([]string{topic.Language}, topic.Keywords...), func(s string) bool { return s == "" }), ", ")
-	asked := `the person pressed the button "Анализ"`
+	asked := analysisByButton
 	if byWords {
-		asked = "the person asked for an analysis by the books"
+		asked = analysisByWords
 	}
-	fmt.Fprintf(&b, "[Note for the answer: %s - analyse the attached file %q (%d lines; subject: %s, %s).", asked, file.Name, file.Lines, topic.Category, subject)
+	fmt.Fprintf(&b, "%s - analyse the attached file %q (%d lines; subject: %s, %s).", asked, file.Name, file.Lines, topic.Category, subject)
 	if inPrompt {
 		b.WriteString(" Its text is above, in the attached files.")
 	} else {
@@ -590,6 +614,6 @@ func analysisText(file attachments.File, topic docTopic, books []bookPassages, i
 		"2) what is good in it; 3) its problems or weak points, with line numbers for code; 4) what the books above say that applies to it - name each book you use, " +
 		"and take from a book only what its passage says (skip a book whose passage does not apply); 5) three concrete next steps. " +
 		"You see only this file: do not say what other files, modules or tests do or lack - if it matters, say that you cannot see them. " +
-		"Never write that something has no test or is not tested: the tests are in files you cannot see. Do not end with a question.]")
+		"Never write that something has no test or is not tested: the tests are in files you cannot see. " + analysisEnd)
 	return b.String()
 }

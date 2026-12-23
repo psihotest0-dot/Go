@@ -22,7 +22,7 @@ import (
 const (
 	// maxFileParts and maxFilePartsBytes bound the parts given back; maxFoundLines and foundLineRunes the
 	// lines with the words of the question.
-	maxFileParts, maxFilePartsBytes = 5, 6000
+	maxFileParts, maxFilePartsBytes = 10, 10000
 	maxFoundLines, foundLineRunes   = 12, 160
 	// fewLines: so many lines with the words name the place by themselves, whatever the ranking says.
 	fewLines = 3

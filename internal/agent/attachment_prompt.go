@@ -42,6 +42,9 @@ type promptFile struct {
 	Inline string
 	// Start is how its text begins (attachment_turn.go).
 	Start string
+	// Named is what of the message stands in a text the prompt does not show: names, a chapter
+	// (attachment_turn.go).
+	Named []string
 	// AttachedAt is when it was attached last (attachment_just.go).
 	AttachedAt time.Time
 }

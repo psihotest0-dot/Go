@@ -109,12 +109,14 @@ type topicModel struct {
 	// parts are the parts of a file the model was asked to write notes on; failPart makes the
 	// call for that part fail.
 	parts    []string
+	prompts  []string // of the calls for the parts
 	thinking []any
 	failPart int
 }
 
 func (m *topicModel) Chat(_ context.Context, req openai.ChatCompletionRequest) (openai.ChatCompletionResponse, error) {
 	m.parts = append(m.parts, req.Messages[1].Content)
+	m.prompts = append(m.prompts, req.Messages[0].Content)
 	m.thinking = append(m.thinking, req.ChatTemplateKwargs["enable_thinking"])
 	if len(m.parts) == m.failPart {
 		return openai.ChatCompletionResponse{}, assert.AnError

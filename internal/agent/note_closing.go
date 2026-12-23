@@ -75,6 +75,8 @@ func withoutClosingNote(content string) string {
 	// Nor the one about a document attached right before the message (attachment_just.go).
 	content = withoutJustAttachedNote(content)
 	content = withoutAboutFileNote(content)
+	content = withoutWholeFileNote(content)
+	content = withoutAnalysisNote(content)
 	content = withoutWaitingBillNote(content)
 	content = withoutOffReminderNote(content)
 	content = withoutTimeGapNote(content)

@@ -201,10 +201,12 @@ func (o *Orchestrator) attachmentPlaceCalls(ctx context.Context, userID uuid.UUI
 // attachmentQuestionCall reads the parts of a long attached document nearest to a question about it, nil for
 // any other message. Forced to read, the model took the first lines: of a contract of 95 articles "Колко
 // дни отпуск имам?" was answered with "не е посочено", and the days were in article 90 (P180, 2026-12-23).
-// A question about the end gets the last lines. A question about all of the file is read otherwise, and so
-// is a program: there the model asks for the lines itself, as measured (P176).
+// A question about the end gets the last lines, about the start the first, and one about a chapter the
+// chapter (P190). A question about all of the file is read otherwise, and so is a program: there the model
+// asks for the lines itself, as measured (P176).
 func (o *Orchestrator) attachmentQuestionCall(ctx context.Context, userID uuid.UUID, session, message string, hidden, attached []string) []openai.ToolCall {
-	if o.attachments == nil || asksAboutWholeFile(message, hidden) || asksToAnalyseByTheBooks(message, attached) {
+	kind, chapter, byChapter := places.ChapterAsked(withoutClosingNote(message))
+	if o.attachments == nil || !byChapter && asksAboutWholeFile(message, hidden) || asksToAnalyseByTheBooks(message, attached) {
 		return nil
 	}
 	files, err := o.attachments.Files(ctx, userID, session)
@@ -218,18 +220,44 @@ func (o *Orchestrator) attachmentQuestionCall(ctx context.Context, userID uuid.U
 	}
 	question := strings.Join(strings.Fields(cutNameIn(strings.TrimSpace(withoutClosingNote(message)), file.Name)), " ")
 	args := map[string]interface{}{"name": file.Name}
-	switch {
-	case asks.ToWrite(question) || utf8.RuneCountInString(question) > attachmentAskMaxRunes:
+	if asks.ToWrite(question) || utf8.RuneCountInString(question) > attachmentAskMaxRunes {
 		return nil
-	case (wholeFileWords.MatchString(question) || opinionAsk.MatchString(question)) && !oneThingAsk.MatchString(question):
+	}
+	if byChapter {
+		if calls := chapterCalls(file, kind, chapter); calls != nil {
+			return calls
+		}
+	}
+	switch {
+	case asksOfWholeText(question):
 		// "Провери договора за грешки", "Как ти се струва?": no part is nearest to that.
 		return nil
 	case asks.ForTheEnd(question):
 		args["start_line"] = max(1, len(attachments.SplitLines(file.Content))-endOfFileLines+1)
+	case asks.ForTheStart(question):
+		args["start_line"] = 1
 	case len(places.Words(question)) > 0:
 		args[questionArg] = textutil.Fit(question, maxFindRunes)
 	default:
 		return nil
 	}
 	return []openai.ToolCall{givenCall(0, readAttachmentTool, args)}
+}
+
+// chapterReadings is how many readings of read_attachment a chapter gets at most, as many as wholeFileTurnTokens
+// counts on.
+const chapterReadings = 2
+
+// chapterCalls read a chapter of an attached document, nil when it has no heading with that number.
+func chapterCalls(file attachments.File, kind string, n int) []openai.ToolCall {
+	from, to, ok := places.Chapter(attachments.SplitLines(file.Content), kind, n)
+	if !ok {
+		return nil
+	}
+	var calls []openai.ToolCall
+	for from > 0 && from <= to && len(calls) < chapterReadings {
+		calls = append(calls, givenCall(len(calls), readAttachmentTool, map[string]interface{}{"name": file.Name, "start_line": from, "max_lines": to - from + 1}))
+		from = attachments.Read(file, from, to-from+1).NextStartLine
+	}
+	return calls
 }

@@ -177,15 +177,15 @@ func TestAMessageAboutTheFileIsNotSearchedElsewhere(t *testing.T) {
 
 	turn := &turnState{}
 	o.llmClient = liftModel(t, map[string]any{"about": aboutDocument})
-	assert.True(t, o.takenByFile(context.Background(), e.userID, message, files, nil, tools, turn))
+	assert.True(t, o.takenByFile(context.Background(), e.userID, "s", message, files, nil, tools, turn))
 	assert.Empty(t, firstToolOf(turn, tools, message))
 	assert.Empty(t, firstToolOf(turn, tools, when))
 
 	turn = &turnState{}
 	o.llmClient = liftModel(t, map[string]any{"about": aboutOther})
-	assert.False(t, o.takenByFile(context.Background(), e.userID, message, files, nil, tools, turn))
+	assert.False(t, o.takenByFile(context.Background(), e.userID, "s", message, files, nil, tools, turn))
 	assert.Equal(t, searchDocumentsTool, firstToolOf(turn, tools, message))
-	assert.False(t, o.takenByFile(context.Background(), e.userID, message, nil, nil, tools, turn), "no file")
+	assert.False(t, o.takenByFile(context.Background(), e.userID, "s", message, nil, nil, tools, turn), "no file")
 }
 
 // "Колко дни отпуск имам?" next to a contract too big for the prompt: it is read, not the books.
@@ -198,7 +198,7 @@ func TestAQuestionAboutABigFileReadsItFirst(t *testing.T) {
 	turn.setHiddenAttachments([]string{"dogovor.txt"}, false)
 	assert.False(t, readsAttachmentFirst(turn, "Колко дни отпуск имам?"), "nobody has said that it is about the file")
 	o.llmClient = liftModel(t, map[string]any{"about": aboutDocument})
-	require.True(t, o.takenByFile(context.Background(), e.userID, "Колко дни отпуск имам?", files, nil, tools, turn))
+	require.True(t, o.takenByFile(context.Background(), e.userID, "s", "Колко дни отпуск имам?", files, nil, tools, turn))
 	assert.True(t, readsAttachmentFirst(turn, "Колко дни отпуск имам?"))
 	assert.False(t, readsAttachmentFirst(turn, "жалко"), "there is nothing to look for")
 	turn.setHiddenAttachments(nil, false)
@@ -287,13 +287,14 @@ func TestWhatIsSaidOfTheFileNextToAMessage(t *testing.T) {
 		fresh               bool
 		note                bool   // the note about the file
 		first               string // the tool of the first round
+		whole               bool   // the file was read in parts: the question is about all of it
 		read                bool   // the code read the place of the question before it
 		says, what          string // the model, "" for the document; the passport
 	}{
 		{name: "shown", message: "А спирачките колко са?", text: "Регулиране на спирачки 12 EUR", note: true, what: aboutDocument},
 		{name: "too big", message: "А спирачките колко са?", text: bigFile(), read: true, what: aboutDocument},
 		{name: "something else, too big, right after the upload", message: "Уморих се днес, а ти как си?", text: bigFile(), fresh: true, says: aboutOther, what: aboutOther},
-		{name: "about it, too big, right after the upload", message: "Как ти се струва?", text: bigFile(), fresh: true, first: readAttachmentTool, what: aboutDocument},
+		{name: "about it, too big, right after the upload", message: "Как ти се струва?", text: bigFile(), fresh: true, whole: true, what: aboutDocument},
 		{name: "a day of the past", message: "Какво ти казах вчера?", text: "Цени", what: aboutDocument},
 		{name: "to keep right after the upload", message: "Запази го накратко във файл", text: "Писмо", fresh: true, note: true, what: aboutDocument},
 		{name: "what is noted ahead", message: "Какво ми предстои тази седмица?", text: "Цени", what: aboutOther},
@@ -313,6 +314,7 @@ func TestWhatIsSaidOfTheFileNextToAMessage(t *testing.T) {
 			said := liftLastUser(t, model)
 			assert.Equal(t, c.note, strings.Contains(said, aboutFileNote(names)), said)
 			assert.NotContains(t, said, justAttachedNote(names))
+			assert.Equal(t, c.whole, strings.Contains(said, "so it was read in parts"))
 			_, rec, _ := passportOf(t, e, "curious")
 			assert.Equal(t, c.what, stepOf(t, rec, stepOfFile).What)
 			assert.Equal(t, c.read, slices.ContainsFunc(model.Requests[0].Messages, func(m openai.ChatCompletionMessage) bool {

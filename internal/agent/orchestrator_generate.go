@@ -649,8 +649,9 @@ func (o *Orchestrator) runRounds(
 			}
 		}
 	}
-	// The analysis has its document and its books in the note of the message (analyze.go): nothing is forced.
-	if len(require) == 0 && !given && turnFrom(ctx).modeName() != ModeAnalyze {
+	// The analysis has its document and its books in the note of the message (analyze.go), and so has a
+	// question about the whole of a file (attachment_whole.go): nothing is forced.
+	if len(require) == 0 && !given && turnFrom(ctx).modeName() != ModeAnalyze && turnFrom(ctx).wholeFileName() == "" {
 		forced = firstToolOf(turnFrom(ctx), tools, lastUserContent(messages))
 		// The books and then the internet, for a message that asks for both (books_web.go).
 		if forced == searchDocumentsTool && booksAndWebTurn(tools, lastUserContent(messages)) {

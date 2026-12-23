@@ -135,8 +135,8 @@ func (o *Orchestrator) givenCalls(ctx context.Context, userID uuid.UUID, message
 	return nil
 }
 
-// fileReading are the arguments of the reading of a file: its end, the parts about what the message asks
-// (file_find.go), or its beginning.
+// fileReading are the arguments of the reading of a file: its end, its beginning, or the parts about what
+// the message asks (file_find.go).
 func fileReading(message, name string, files []userfiles.Info) map[string]interface{} {
 	args := map[string]interface{}{"name": name}
 	i := slices.IndexFunc(files, func(f userfiles.Info) bool { return f.Name == name })
@@ -147,6 +147,8 @@ func fileReading(message, name string, files []userfiles.Info) map[string]interf
 	switch {
 	case asks.ForTheEnd(question):
 		args["start_line"] = -endOfFileLines
+	case asks.ForTheStart(question):
+		// Read from its first line.
 	case len(places.Words(question)) > 0:
 		args["find"] = textutil.Fit(question, maxFindRunes)
 	}

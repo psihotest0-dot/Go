@@ -29,7 +29,7 @@ const (
 	// blockRunes is the size of a block, as measured; a text of more than maxBlocks of them has bigger
 	// ones, so that the ranking stays within its time.
 	blockRunes = 900
-	maxBlocks  = 160
+	maxBlocks  = 400
 	// rankTimeout bounds the reranking: 139 blocks took 1.4 s, and 4.4 s when the server had other work.
 	rankTimeout = 8 * time.Second
 	// questionRunes cuts the question for the reranker.

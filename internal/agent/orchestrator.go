@@ -79,6 +79,8 @@ type Orchestrator struct {
 	adaptiveSkip bool
 	// attachments holds the files attached to a conversation; nil means none can be.
 	attachments *attachments.Service
+	// partNotes are the notes on the parts of long files read lately (part_notes.go).
+	partNotes partNotes
 	// groups are the tools that are not on offer until the model asks for them (see
 	// toolGroup).
 	groups []toolGroup

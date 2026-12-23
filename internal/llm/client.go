@@ -131,6 +131,8 @@ func NewLemonadeClientWithOptions(opts Options) *LemonadeClient {
 	if opts.Dialect == DialectDeepSeek {
 		httpClient.Transport = newDeepSeekTransport(opts.Spend)
 		apiKey = opts.APIKey
+	} else {
+		httpClient.Transport = newLocalTransport()
 	}
 
 	clientConfig := openai.DefaultConfig(apiKey)
@@ -149,6 +151,16 @@ func NewLemonadeClientWithOptions(opts Options) *LemonadeClient {
 		limiter:        newSlotLimiter(opts.Slots, opts.BackgroundSlots),
 		retryBaseDelay: defaultRetryBaseDelay,
 	}
+}
+
+// newLocalTransport opens a connection for every request. After a streamed answer Lemonade says "keep-alive"
+// and closes the connection, so the next request on it fails. A request that waits for a slot gets it in the
+// very moment a stream ends, with that connection: four such in a row, and the person got "Failed to
+// generate a response" (3 of 18 messages sent three at a time, 2026-12-23).
+func newLocalTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableKeepAlives = true
+	return t
 }
 
 // resolveModel returns the model name to send: the pinned one, otherwise the one

@@ -265,7 +265,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			}
 			turn.setAboutAttached(aboutAttachedOnly(req.Content, chatCtx.History, attached))
 			// The files of the conversation take only the messages about them (attachment_turn.go, P180).
-			if ofFile = o.takenByFile(ctx, userID, req.Content, plan.files, chatCtx.History, tools, turn); !ofFile {
+			if ofFile = o.takenByFile(ctx, userID, req.SessionID, req.Content, plan.files, chatCtx.History, tools, turn); !ofFile {
 				// Nor is a file attached a moment ago read first, or named next to the message.
 				justShown = nil
 				turn.setHiddenAttachments(hidden, false)
@@ -355,7 +355,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			chatCtx.History = o.analyse(ctx, userID, req.SessionID, req.Content, plan.files, true, turn, chatCtx.History)
 		} else if turn.givenTool() == readAttachmentTool {
 			// One place of the file: it is read already.
-		} else if note, name := o.wholeFileNote(ctx, userID, req.SessionID, req.Content, hidden); note != "" {
+		} else if note, name := o.wholeFileNote(ctx, userID, req.SessionID, req.Content, hidden, turn.isFileByModel()); note != "" {
 			// A question about the whole of an attached file the conversation cannot hold: the code
 			// reads it in parts, as "Анализ" does (attachment_whole.go). No reading is forced: with the
 			// note the message is longer than a question about a file (attachmentAskMaxRunes).

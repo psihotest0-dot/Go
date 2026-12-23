@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/places"
 )
 
 // A message about an attached file that is not shown in the prompt reads it first, and a question
@@ -85,6 +86,13 @@ func isDocument(name string) bool {
 	return onlyDocuments([]string{name})
 }
 
+// asksForPart tells whether a message asks for a part of a text by its place: a chapter, the start, the end.
+func asksForPart(message string) bool {
+	message = withoutClosingNote(message)
+	_, _, chapter := places.ChapterAsked(message)
+	return chapter || asks.ForTheStart(message) || asks.ForTheEnd(message)
+}
+
 // asksByTheBooks tells whether a message names the books or the library as the source of the answer:
 // "кажи ми според книгите как да го преструктурирам", "според базата данни от книгите какъв съвет".
 // Neither opens with a question word, so asksForKnowledge missed both (Flet, 2026-11-26), and the
@@ -147,9 +155,9 @@ func (t *turnState) hiddenAttachmentNames() []string {
 // отпуск имам?" next to a long contract, attachment_turn.go); "жалко" does not.
 func readsAttachmentFirst(t *turnState, message string) bool {
 	names := t.hiddenAttachmentNames()
-	if len(names) == 0 {
+	if len(names) == 0 || t.wholeFileName() != "" {
 		return false
 	}
 	return asksAboutAttachment(message, names) || (t.cameAfterUpload() && asksRightAfterUpload(message)) ||
-		(t.isFileByModel() && routeCandidate(withoutClosingNote(message), nil))
+		(t.isFileByModel() && (routeCandidate(withoutClosingNote(message), nil) || asksForPart(message)))
 }
