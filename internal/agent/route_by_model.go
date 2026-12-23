@@ -14,6 +14,7 @@ import (
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/db"
+	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
@@ -214,7 +215,15 @@ func (o *Orchestrator) asksOfNamedBook(ctx context.Context, userID uuid.UUID, me
 		return false
 	}
 	start := time.Now()
-	named := o.retrieval.FilesNamedIn(ctx, userID, strings.TrimSpace(withoutClosingNote(message)), "")
+	library, err := o.retrieval.Library(ctx, userID)
+	if err != nil {
+		slog.WarnContext(ctx, "could not list the files to see whether the question names one", "error", err)
+		return false
+	}
+	named, _ := retrieval.BooksNamed(library, strings.TrimSpace(withoutClosingNote(message)), "")
+	if book, ok := bookOfPart(library, message); ok && len(named) == 0 {
+		named = []retrieval.NamedFile{book}
+	}
 	if len(named) == 0 {
 		return false
 	}

@@ -1,12 +1,29 @@
 package ingest
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+)
 
 // ChunkTypeRaw and ChunkTypeConcept are the values of document_chunks.chunk_type.
 const (
 	ChunkTypeRaw     = "raw_text"
 	ChunkTypeConcept = "concept_summary"
 )
+
+// SourcesOf are the raw passages a concept summary was written from (jobs/distillation.go), nil for a
+// passage that is none.
+func SourcesOf(metadata json.RawMessage) []uuid.UUID {
+	var m struct {
+		SourceChunkIDs []uuid.UUID `json:"source_chunk_ids"`
+	}
+	if json.Unmarshal(metadata, &m) != nil {
+		return nil
+	}
+	return m.SourceChunkIDs
+}
 
 // EmbeddingText is the text that is embedded for a stored chunk: a raw chunk
 // carries its file name and position in front, so that a hit on "Chunk 12 of

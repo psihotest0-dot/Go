@@ -38,7 +38,10 @@ func TestTheAnswersOfTheCodeGetAllThatIsOn(t *testing.T) {
 	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithToneNotes().WithRelationLevels().WithReminders(nil, nil, nil)
 	on := reflect.ValueOf(*o.codeAnswers())
 	for i := range on.NumField() {
-		assert.False(t, on.Field(i).IsZero(), on.Type().Field(i).Name)
+		// The summary of a book needs the files of the turn: prepareTurn gives it (TestASummaryOfABookIsProposedWithoutTheButton).
+		if name := on.Type().Field(i).Name; name != "BookSummary" {
+			assert.False(t, on.Field(i).IsZero(), name)
+		}
 	}
 
 	off := reflect.ValueOf(*(&Orchestrator{}).codeAnswers())

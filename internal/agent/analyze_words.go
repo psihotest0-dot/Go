@@ -75,6 +75,16 @@ func (o *Orchestrator) analyse(ctx context.Context, userID uuid.UUID, session, m
 	for _, f := range files {
 		shown[f.Name] = f.Inline != ""
 	}
+	if !byWords {
+		if note, name, ok := o.summaryOfAttached(ctx, userID, session, message, shown); ok {
+			turn.setMode(ModeAnalyze)
+			if note == "" {
+				return history
+			}
+			turn.setWholeFile(name)
+			return withNoteOnLastUser(history, note)
+		}
+	}
 	note, answer := o.analysisNote(ctx, userID, session, message, shown, byWords)
 	if answer != "" {
 		turn.setStatusAnswer(answer)

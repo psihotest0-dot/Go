@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -28,6 +30,10 @@ import (
 // The book is the one the message names; else the one pinned to the conversation; else, when the
 // message says "книгата", the one the earlier answer came from, or the one added to the library
 // last (in the last bookRecentDays days). The proposal names it, so a wrong guess costs a "не".
+//
+// "Обобщи книгата …" without the button gets the same proposal (P190, 2026-12-23): it was answered
+// from eight passages of the book, and "обобщи ми книгата" with "Коя книга?". And with a book attached to
+// the conversation "книгата" is that one, not the one added to the library last.
 
 // bookRecentDays: "книгата" with nothing else to go by is the book added to the library last, when
 // it was added in these last days.
@@ -45,6 +51,8 @@ const bookNotFoundText = "Не намерих тази книга в библи�
 // file (or about nothing the code knows), and the analysis of a file goes on.
 func (o *Orchestrator) bookAnalysis(ctx context.Context, userID uuid.UUID, session, message string, files []promptFile, turn *turnState) (string, bool) {
 	saysBook := bookWords.MatchString(message)
+	// With nothing attached the button is about a book of the library, so its title alone names it.
+	names := "книга " + message
 	if len(files) > 0 {
 		if !saysBook {
 			return "", false
@@ -56,23 +64,34 @@ func (o *Orchestrator) bookAnalysis(ctx context.Context, userID uuid.UUID, sessi
 			}
 		}
 	}
-	books := o.analysisBooks(ctx, userID, session, message, saysBook, turn)
+	books := o.analysisBooks(ctx, userID, session, names, saysBook && !longDocumentIn(files), turn)
 	switch {
 	case len(books) == 1:
 		return o.proposeBookSummary(ctx, userID, session, books[0]), true
 	case len(books) > 1:
-		metrics.Analyses.WithLabelValues("book_choice").Inc()
-		var b strings.Builder
-		b.WriteString("Има няколко книги с това име — коя да обобщя? Напиши „Анализ“ с цялото име:")
-		for _, book := range books {
-			b.WriteString("\n• " + book.Name)
-		}
-		return b.String(), true
+		return whichBook(books), true
 	case saysBook && len(files) == 0:
 		metrics.Analyses.WithLabelValues("book_not_found").Inc()
 		return bookNotFoundText, true
 	}
 	return "", false
+}
+
+// whichBook asks which of several books is meant.
+func whichBook(books []retrieval.NamedFile) string {
+	metrics.Analyses.WithLabelValues("book_choice").Inc()
+	var b strings.Builder
+	b.WriteString("Има няколко книги с това име — коя да обобщя? Напиши „обобщи книгата“ с цялото име:")
+	for _, book := range books {
+		b.WriteString("\n• " + book.Name)
+	}
+	return b.String()
+}
+
+// longDocumentIn tells whether a document is attached that the prompt does not show whole: a book, or as
+// good as one.
+func longDocumentIn(files []promptFile) bool {
+	return slices.ContainsFunc(files, func(f promptFile) bool { return f.Inline == "" && isDocument(f.Name) })
 }
 
 // analysisBooks are the books of the library a turn of "Анализ" may be about (see the comment at
@@ -89,21 +108,98 @@ func (o *Orchestrator) analysisBooks(ctx context.Context, userID uuid.UUID, sess
 	if !saysBook {
 		return nil
 	}
-	if book, ok := o.codeAnswers().EarlierBook(ctx, userID, turn.earlierAnswerOfTurn()); ok {
+	if book, ok := o.earlierOrNewestBook(ctx, userID, turn); ok {
 		return []retrieval.NamedFile{book}
 	}
+	return nil
+}
+
+// earlierOrNewestBook is "книгата" with nothing else to go by.
+func (o *Orchestrator) earlierOrNewestBook(ctx context.Context, userID uuid.UUID, turn *turnState) (retrieval.NamedFile, bool) {
 	if o.db == nil {
-		return nil
+		return retrieval.NamedFile{}, false
+	}
+	if book, ok := o.codeAnswers().EarlierBook(ctx, userID, turn.earlierAnswerOfTurn()); ok {
+		return book, true
 	}
 	steps, names, err := o.codeAnswers().NewestAddedDocument(ctx, userID, time.Now().AddDate(0, 0, -bookRecentDays))
 	if err != nil || len(steps) == 0 {
-		return nil
+		return retrieval.NamedFile{}, false
 	}
 	id, err := uuid.Parse(steps[0].Ref)
 	if err != nil {
-		return nil
+		return retrieval.NamedFile{}, false
 	}
-	return []retrieval.NamedFile{{ID: id, Name: names[0]}}
+	return retrieval.NamedFile{ID: id, Name: names[0]}, true
+}
+
+// severalBooks: "обобщи всички книги" is no one book.
+var severalBooks = regexp.MustCompile(`(?i)(?:^|\P{L})(?:книги(?:те)?|всички|books)(?:\P{L}|$)`)
+
+// notTheBookWords: "обобщи го" in a conversation about a book is mostly what she said.
+var notTheBookWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:го|него|ги|тях|това|горното|this|that|them)(?:\P{L}|$)`)
+
+// shortBookPassages: a book of so many passages is told at once from all its notes (books_place.go), with
+// no task in the background.
+const shortBookPassages = 60
+
+// bookSummaryByWords is the answer of the code to "обобщи книгата …" without the button: the proposal of the
+// button. "" when the message asks for something else, names what is no book of the library, or is about an
+// attached book, and for a short book: the search then gives the whole of it.
+func (o *Orchestrator) bookSummaryByWords(ctx context.Context, userID uuid.UUID, session, message string, files []promptFile, turn *turnState) string {
+	message = strings.TrimSpace(withoutClosingNote(message))
+	if o.retrieval == nil || o.db == nil || o.runPlans == nil || utf8.RuneCountInString(message) > attachmentAskMaxRunes || !bookSummaryAsk.MatchString(message) ||
+		severalBooks.MatchString(message) || len(linksOf(message)) > 0 {
+		return ""
+	}
+	// A file of her folder or an attached one, named like a book of the library.
+	others := fileNamesOf(o.folderFiles(ctx, userID))
+	for _, f := range files {
+		others = append(others, f.Name)
+	}
+	lower := strings.ToLower(message)
+	if slices.ContainsFunc(others, func(name string) bool { return namesFile(lower, strings.ToLower(name)) }) {
+		return ""
+	}
+	var known []string
+	named := o.retrieval.FilesNamedIn(ctx, userID, "книга "+message, "")
+	rest := message
+	for _, b := range named {
+		known = append(known, namesOfBook(b)...)
+	}
+	for _, name := range known {
+		rest = withoutBookName(rest, name)
+	}
+	// "Обобщи какво пише за страха", "обобщи глава 3", a title that is in no library: not all of a book.
+	if len(restOf(rest, known...)) > 0 || asksForPart(rest) {
+		return ""
+	}
+	searched := len(named) == 1 && len(o.retrieval.FilesNamedIn(ctx, userID, message, "")) == 1
+	var book retrieval.NamedFile
+	switch {
+	case len(named) > 1:
+		return whichBook(named)
+	case len(named) == 1:
+		book = named[0]
+	case notTheBookWords.MatchString(rest):
+		return ""
+	default:
+		ok := false
+		if book, ok = o.codeAnswers().SessionBook(ctx, userID, session); ok {
+			searched = true
+		} else if !bookWords.MatchString(rest) || longDocumentIn(files) {
+			return ""
+		} else if book, ok = o.earlierOrNewestBook(ctx, userID, turn); !ok {
+			return ""
+		}
+	}
+	if searched {
+		counts, err := o.db.Queries.CountFileChunksByType(ctx, db.CountFileChunksByTypeParams{FileID: book.ID, UserID: userID})
+		if err == nil && counts.Raw <= shortBookPassages {
+			return ""
+		}
+	}
+	return o.proposeBookSummary(ctx, userID, session, book)
 }
 
 // proposeBookSummary proposes the summary of a book, or says why it cannot be made now.
@@ -120,7 +216,7 @@ func (o *Orchestrator) proposeBookSummary(ctx context.Context, userID uuid.UUID,
 	if len(parts) == 0 {
 		metrics.Analyses.WithLabelValues("book_not_distilled").Inc()
 		return fmt.Sprintf("„%s“ още няма кратки бележки от дистилацията, а от тях пиша обобщението на цяла книга. "+
-			"Дистилацията върви на заден план: питай „докъде е дистилацията?“ и натисни „Анализ“ пак, когато свърши.", book.Name)
+			"Дистилацията върви на заден план: питай „докъде е дистилацията?“ и поискай обобщението пак, когато свърши.", book.Name)
 	}
 	if len(parts) > taskrun.BookMaxParts {
 		return fmt.Sprintf("„%s“ е твърде голяма за обобщение (%d части по ~%d знака бележки). Питай ме за отделни теми от нея.",
@@ -142,7 +238,8 @@ func (o *Orchestrator) proposeBookSummary(ctx context.Context, userID uuid.UUID,
 	o.codeAnswers().DropOtherProposals(ctx, userID, session, codeanswers.ProposalTask)
 	slog.InfoContext(ctx, "the summary of a book is proposed", "summaries", len(texts), "parts", len(parts))
 	return fmt.Sprintf("Ще направя обобщение на „%s“ от кратките бележки на дистилацията: %d бележки в %d части (≈ %s). %s"+
-		"Работя на заден план; накрая пиша обобщението тук, а цялото — с темите по части — е във файл в папката ти. Да започна ли?",
+		"Работя на заден план; накрая пиша обобщението тук, а цялото — с темите по части — е във файл в папката ти. "+
+		"Ако ти стига с няколко думи, питай „за какво се разказва в книгата?“. Да започна ли?",
 		book.Name, len(texts), len(parts), codeanswers.EstimateSeconds(taskrun.BookSeconds(len(parts))), note)
 }
 

@@ -740,6 +740,9 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 		slog.WarnContext(ctx, "could not list the files to see whether the question names one", "error", err)
 	}
 	scope, mentioned := retrieval.BooksNamed(library, currentQuery(ctx), query)
+	if book, ok := bookOfPart(library, currentQuery(ctx)); ok && len(scope) == 0 {
+		scope = []retrieval.NamedFile{book}
+	}
 	bookNamed := retrieval.NamesOf(library)
 	scoped := len(scope) > 0
 	// A conversation pinned to a book searches the book (books_pinned.go); a message that names
@@ -759,6 +762,17 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 			turnFrom(ctx).setMore(moreSearched)
 			return out, nil
 		}
+	}
+
+	// "Как свършва книгата?", "Какво става в глава 5?", "За какво се разказва?" about one book: that part
+	// of it, not the passages nearest to the words (books_place.go).
+	notFound := ""
+	if len(scope) == 1 {
+		out, note, ok := r.partOfBook(ctx, userID, scope[0], query, queryEN)
+		if ok {
+			return out, nil
+		}
+		notFound = note
 	}
 
 	// The first search of an explanation from the library is the dossier of the code (explain.go);
@@ -865,6 +879,9 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	}
 	if len(earlier) > 0 {
 		out["note"] = earlierPassagesNote
+	}
+	if notFound != "" {
+		out["note"] = notFound
 	}
 	tellPlaces(out, formattedResults)
 	switch {

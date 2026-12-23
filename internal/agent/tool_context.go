@@ -155,6 +155,8 @@ type turnState struct {
 	// wholeFile is the attached file the note of the turn carries in parts (attachment_whole.go).
 	attachmentReads map[string]*attachmentRead
 	wholeFile       string
+	// bookPartGiven: the first search of the turn looked whether a part of the book is asked for (books_place.go).
+	bookPartGiven bool
 	// codeLanguage is the language of the code attached to the conversation: a search about
 	// programming that names no language gets it (books_code_language.go).
 	codeLanguage string

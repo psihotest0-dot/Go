@@ -29,6 +29,15 @@ DELETE FROM book_map_lines WHERE file_id = $1 AND user_id = $2;
 -- name: DeleteFileBookMap :exec
 DELETE FROM book_maps WHERE file_id = $1 AND user_id = $2;
 
+-- GetBookThemes are the themes of the map of a book in the order of its parts: what the whole of it goes
+-- through (P190).
+-- name: GetBookThemes :many
+SELECT l.text
+FROM book_map_lines l
+JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
+WHERE l.file_id = $1 AND l.user_id = $2 AND l.kind = 'theme'
+ORDER BY l.part, l.created_at, l.id;
+
 -- NearestBookMapLines are the lines of the maps of the person's books nearest to a vector, of the
 -- books that are not deleted, with their distance and the book.
 -- name: NearestBookMapLines :many

@@ -148,6 +148,8 @@ func TestABookIsSummarisedFromItsDistillation(t *testing.T) {
 	require.Len(t, parts, 3, "a request a part")
 	assert.Contains(t, parts[0].Messages[1].Content, "Summary 1:", "the model reads the summaries of the distillation")
 	assert.NotContains(t, parts[0].Messages[1].Content, "raw text", "not the raw text")
+	assert.NotContains(t, parts[1].Messages[1].Content, bookLastPart)
+	assert.True(t, strings.HasSuffix(parts[2].Messages[1].Content, bookLastPart), "how the book ends is in the notes")
 	assert.Empty(t, fake.asked(bookGroupPrompt), "three parts need no groups")
 	final := fake.asked(bookFinalPrompt)
 	require.Len(t, final, 1)

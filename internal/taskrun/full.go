@@ -211,9 +211,13 @@ func (r *Runner) partNotes(ctx context.Context, p taskplan.RunPlan, docName, par
 		rec = recipes[KindBook]
 	}
 	known := numbersIn(part, docName, fmt.Sprint(n), fmt.Sprint(total))
+	last := ""
+	if p.Kind == KindBook && n == total {
+		last = bookLastPart
+	}
 	messages := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: rec.instructions},
-		{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf("Документ: %s\nЧаст %d от %d:\n\n%s", docName, n, total, part)},
+		{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf("Документ: %s\nЧаст %d от %d:\n\n%s%s", docName, n, total, part, last)},
 	}
 	answer, err := r.askWith(ctx, messages, fullAnswerTokens)
 	if err != nil {

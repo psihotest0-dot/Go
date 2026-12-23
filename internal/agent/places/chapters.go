@@ -191,8 +191,9 @@ func Chapter(lines []string, kind string, n int) (from, to int, ok bool) {
 	if last < 0 {
 		return 0, 0, false
 	}
-	// Nothing follows its last heading: the last chapter of the text.
-	if end(last) == 0 {
+	// Nothing follows it anywhere: the last chapter of the text. When the next one follows an earlier heading, the
+	// last is something else ("I", the word, alone on its line).
+	if !ok {
 		from = all[last].line
 		for i := last - 1; i >= 0 && all[i].n == n && from-all[i].line <= nearHeading; i-- {
 			from = all[i].line

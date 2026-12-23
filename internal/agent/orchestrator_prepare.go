@@ -154,7 +154,11 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// The messages the code answers instead of the model, in their order (codeanswers/codeanswers.go). In a
 	// mode the person asked for the road: none of them (turn_mode.go).
 	if req.Mode == "" {
-		name, text := o.codeAnswers().First(ctx, codeanswers.Input{
+		answers := o.codeAnswers()
+		answers.BookSummary = func(ctx context.Context, in codeanswers.Input) string {
+			return o.bookSummaryByWords(ctx, in.UserID, in.SessionID, in.Message, plan.files, turn)
+		}
+		name, text := answers.First(ctx, codeanswers.Input{
 			UserID:    userID,
 			SessionID: req.SessionID,
 			Message:   req.Content,

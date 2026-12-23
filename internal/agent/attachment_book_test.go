@@ -116,8 +116,12 @@ func TestAQuestionAboutAnAttachedNovelReadsAllOfIt(t *testing.T) {
 	assert.NotContains(t, note, "was not read")
 	read := len(model.parts)
 	assert.Greater(t, read, 1)
-	for _, p := range model.prompts {
-		assert.Equal(t, textNotesPrompt, p, "not the prompt for a program")
+	for i, p := range model.prompts {
+		want := textNotesPrompt
+		if i == len(model.prompts)-1 {
+			want += textLastPart
+		}
+		assert.Equal(t, want, p, "not the prompt for a program, and the last part says how it ends")
 	}
 
 	assert.Equal(t, note, ask("а каква е основната идея?", true))

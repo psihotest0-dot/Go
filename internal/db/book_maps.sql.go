@@ -83,6 +83,44 @@ func (q *Queries) GetBookMap(ctx context.Context, arg GetBookMapParams) (BookMap
 	return i, err
 }
 
+const getBookThemes = `-- name: GetBookThemes :many
+SELECT l.text
+FROM book_map_lines l
+JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
+WHERE l.file_id = $1 AND l.user_id = $2 AND l.kind = 'theme'
+ORDER BY l.part, l.created_at, l.id
+`
+
+type GetBookThemesParams struct {
+	FileID uuid.UUID `json:"file_id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+// GetBookThemes are the themes of the map of a book in the order of its parts: what the whole of it goes
+// through (P190).
+func (q *Queries) GetBookThemes(ctx context.Context, arg GetBookThemesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, getBookThemes, arg.FileID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		items = append(items, text)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertBookMapLine = `-- name: InsertBookMapLine :exec
 INSERT INTO book_map_lines (file_id, user_id, part, kind, text, embedding, embedding_model)
 VALUES ($1, $2, $3, $4, $5, $6, $7)

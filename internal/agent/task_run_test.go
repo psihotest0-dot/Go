@@ -47,6 +47,7 @@ type taskRunEnv struct {
 	model *llm.MockLLM
 	plans *taskplan.Store
 	waker *countingWaker
+	files *userfiles.Store
 }
 
 func newTaskRunEnv(t *testing.T) *taskRunEnv {
@@ -60,7 +61,7 @@ func newTaskRunEnv(t *testing.T) *taskRunEnv {
 	plans := taskplan.NewStore(e.db)
 	waker := &countingWaker{}
 	o := orchestratorWith(t, e, model).WithFileTools().WithTaskRun(plans, waker)
-	return &taskRunEnv{attachmentEnv: e, o: o, model: model, plans: plans, waker: waker}
+	return &taskRunEnv{attachmentEnv: e, o: o, model: model, plans: plans, waker: waker, files: store}
 }
 
 func (e *taskRunEnv) addDocument(t *testing.T, name, age string) db.IngestedFile {

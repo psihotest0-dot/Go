@@ -112,6 +112,7 @@ type topicModel struct {
 	prompts  []string // of the calls for the parts
 	thinking []any
 	failPart int
+	partNote string // of every part, instead of a short one
 }
 
 func (m *topicModel) Chat(_ context.Context, req openai.ChatCompletionRequest) (openai.ChatCompletionResponse, error) {
@@ -122,6 +123,9 @@ func (m *topicModel) Chat(_ context.Context, req openai.ChatCompletionRequest) (
 		return openai.ChatCompletionResponse{}, assert.AnError
 	}
 	notes := fmt.Sprintf("Part %d: handlers that return nil; problem at line %d.", len(m.parts), 100*len(m.parts))
+	if m.partNote != "" {
+		notes = m.partNote
+	}
 	return openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{Message: openai.ChatCompletionMessage{Content: notes}}}}, nil
 }
 
@@ -298,12 +302,33 @@ func TestAPartThatCouldNotBeReadIsNamed(t *testing.T) {
 	assert.Contains(t, note, "Part 3: handlers")
 }
 
+func TestTheNotesOnAPartKeepItsEnd(t *testing.T) {
+	assert.Equal(t, "- a b\n- c d", cutNotes("- a b\n- c d\n", 6))
+	assert.Equal(t, "- a b …\n- the end", cutNotes("- a b\n- c d\n- e f\n- the end", 6))
+	assert.Equal(t, "one two …", cutNotes("one two three four", 2))
+
+	e := newAttachmentEnv(t)
+	model := analysisModel(t, docTopic{})
+	o := analysisOrchestrator(t, e, model)
+	long := strings.Repeat("- дума дума дума дума дума дума дума дума дума\n", 30)
+	model.partNote = long + "- и така свършва"
+	lines := attachments.SplitLines(novelText(30, 30))
+	parts, unseen := splitPartsTo(lines, analyzeDocTokens, wholeTextMaxParts)
+	require.Zero(t, unseen)
+	require.Greater(t, len(parts), 2)
+	o.readParts(context.Background(), novelName, textNotesPrompt, lines, parts)
+	for i, p := range parts[1:] {
+		assert.True(t, strings.HasSuffix(p.notes, "- и така свършва"), i)
+		assert.Equal(t, i == len(parts)-2, p.notes == model.partNote, "the last part is told in full")
+	}
+}
+
 func TestSplitParts(t *testing.T) {
 	lines := make([]string, 300)
 	for i := range lines {
 		lines[i] = strings.Repeat("x", 92) // 100 bytes with the numbering: 34 tokens a line
 	}
-	parts, unseen := splitParts(lines, 1000)
+	parts, unseen := splitPartsTo(lines, 1000, analyzeMaxParts)
 	require.NotEmpty(t, parts)
 	assert.Equal(t, 1, parts[0].from)
 	assert.Equal(t, 29, parts[0].to, "the first part fits its budget")
@@ -315,7 +340,7 @@ func TestSplitParts(t *testing.T) {
 	for i := range long {
 		long[i] = strings.Repeat("y", 92)
 	}
-	parts, unseen = splitParts(long, 1000)
+	parts, unseen = splitPartsTo(long, 1000, analyzeMaxParts)
 	assert.Len(t, parts, analyzeMaxParts)
 	assert.Equal(t, parts[len(parts)-1].to+1, unseen)
 
@@ -324,15 +349,26 @@ func TestSplitParts(t *testing.T) {
 	for i := range mid {
 		mid[i] = strings.Repeat("w", 92)
 	}
-	parts, unseen = splitParts(mid, 1000)
+	parts, unseen = splitPartsTo(mid, 1000, analyzeMaxParts)
 	assert.Zero(t, unseen, "the whole file is read")
 	assert.LessOrEqual(t, len(parts), analyzeMaxParts)
 	assert.Equal(t, 1200, parts[len(parts)-1].to)
 	assert.Greater(t, parts[1].to-parts[1].from+1, 3000/34, "a part is bigger than analyzePartTokens")
 	assert.LessOrEqual(t, (parts[1].to-parts[1].from+1)*34, analyzeBigPartTokens)
 
+	// What is left after the last whole part goes with it.
+	stub := make([]string, 575)
+	for i := range stub {
+		stub[i] = strings.Repeat("y", 60)
+	}
+	parts, unseen = splitPartsTo(stub, 1000, wholeTextMaxParts)
+	assert.Zero(t, unseen)
+	last := parts[len(parts)-1]
+	assert.Equal(t, 575, last.to)
+	assert.Greater(t, last.to-last.from, parts[1].to-parts[1].from, "the last whole part and the few lines after it")
+
 	// A line longer than a part still makes a part of its own.
-	parts, _ = splitParts([]string{strings.Repeat("z", 20000), "end"}, 1000)
+	parts, _ = splitPartsTo([]string{strings.Repeat("z", 20000), "end"}, 1000, analyzeMaxParts)
 	assert.Equal(t, 1, parts[0].to)
 }
 

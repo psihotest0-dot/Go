@@ -46,6 +46,8 @@ type Answers struct {
 	Rank passageRanker
 	// Say tells the person what is done now, while an answer takes its time.
 	Say func(ctx context.Context, status string)
+	// BookSummary proposes the summary of a book ("обобщи книгата …"); it knows the attached files of the turn.
+	BookSummary func(ctx context.Context, in Input) string
 
 	// Files: the file tools are on.
 	Files bool
@@ -135,6 +137,14 @@ var codeAnswers = []codeAnswer{
 	// A task over many documents, its yes and its stop (task_run.go).
 	{"task_run", func(a *Answers, ctx context.Context, in Input) string {
 		return a.taskRunAnswer(ctx, in.UserID, in.SessionID, in.Message, historyStart(in.History, in.HistoryAt), in.History)
+	}},
+	// "Обобщи книгата …": the summary of a whole book is proposed as with the button "Анализ"
+	// (agent/books_summary.go, P190). After the task: "обобщи всяка книга" is one.
+	{"book_summary", func(a *Answers, ctx context.Context, in Input) string {
+		if a.BookSummary == nil {
+			return ""
+		}
+		return a.BookSummary(ctx, in)
 	}},
 	// "Какво са тези линкове и колко са големи?": the code opens them (link_probe.go).
 	{"link_probe", func(a *Answers, ctx context.Context, in Input) string {
