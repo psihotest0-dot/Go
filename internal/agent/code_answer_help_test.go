@@ -36,7 +36,7 @@ func TestTheHelpTextSaysOnlyWhatIsOn(t *testing.T) {
 	all := &Orchestrator{paid: &llm.MockLLM{}}
 	all.WithFileTools()
 	text := helpOf(all)
-	for _, on := range []string{"Не разбирам какво е", "под заглавие", "Запиши цялата статия във файл", "Успя ли?", "„Запази в библиотеката“", "облак / вкъщи"} {
+	for _, on := range []string{"Не разбирам какво е", "под заглавие", "Запиши цялата статия във файл", "Успя ли?", "„Запази го в библиотеката“", "облак / вкъщи"} {
 		assert.Contains(t, text, on, "on: "+on)
 	}
 

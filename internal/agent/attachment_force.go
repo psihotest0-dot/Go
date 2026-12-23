@@ -97,10 +97,10 @@ func asksForPart(message string) bool {
 // "кажи ми според книгите как да го преструктурирам", "според базата данни от книгите какъв съвет".
 // Neither opens with a question word, so asksForKnowledge missed both (Flet, 2026-11-26), and the
 // answer quoted a book on business principles from the passages the prompt had by chance - the library has 46
-// books on programming. "Добави в библиотеката" is no question to the books (libraryAddVerb).
+// books on programming. "Добави в библиотеката" is no question to the books (asks.HasAddWord).
 func asksByTheBooks(message string) bool {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	return utf8.RuneCountInString(message) <= asks.MaxQuestionRunes && byTheBooksWords.MatchString(message) && !libraryAddVerb.MatchString(message)
+	return utf8.RuneCountInString(message) <= asks.MaxQuestionRunes && byTheBooksWords.MatchString(message) && !asks.HasAddWord(message)
 }
 
 // asksForNews tells whether a message asks for the news, which only a search knows.

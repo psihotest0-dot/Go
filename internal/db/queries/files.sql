@@ -6,6 +6,10 @@ RETURNING *;
 -- name: GetIngestedFileByHash :one
 SELECT * FROM ingested_files WHERE user_id = $1 AND file_hash = $2 AND deleted_at IS NULL;
 
+-- HasIngestedFileNamed tells whether the library of a user has a document of that name.
+-- name: HasIngestedFileNamed :one
+SELECT EXISTS (SELECT 1 FROM ingested_files WHERE user_id = $1 AND file_name = $2 AND deleted_at IS NULL);
+
 -- GetIngestedFileBySourceKey is the document a link was taken from (agent.urlKey of the link), the
 -- newest one; a document whose processing failed does not count (the link may be tried again).
 -- name: GetIngestedFileBySourceKey :one

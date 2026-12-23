@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -52,6 +53,35 @@ func TestLibraryAdderStoresTheDocumentAsAPendingFile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, content, string(stored), "the document is in the upload folder as it came")
 	assert.Len(t, filesInDir(t, dir), 1)
+}
+
+// A file of the folder changed and added again: the new text has the day in its name, the old one stays.
+func TestAChangedTextIsAddedWithTheDayInItsName(t *testing.T) {
+	apiService, _, userID := setupAPI(t)
+	api.UseTempUploadDir(t)
+	adder := apiService.NewLibraryAdder(nil)
+	add := func(name, text string) api.AddedFile {
+		t.Helper()
+		added, err := adder.AddVersion(context.Background(), userID, name, strings.NewReader(text))
+		require.NoError(t, err)
+		return added
+	}
+	day := time.Now().Format("02.01.2006")
+
+	first := add("План.md", "текст 1")
+	assert.Equal(t, []string{"План.md", ""}, []string{first.Name, first.Earlier})
+	second := add("План.md", "текст 2")
+	assert.Equal(t, []string{"План (" + day + ").md", "План.md"}, []string{second.Name, second.Earlier})
+	third := add("План.md", "текст 3")
+	assert.True(t, strings.HasPrefix(third.Name, "План ("+day+" "), third.Name)
+
+	same := add("План.md", "текст 2")
+	assert.True(t, same.Duplicate)
+	assert.Equal(t, []string{second.Name, ""}, []string{same.Name, same.Earlier}, "the text is there already")
+	assert.Len(t, listTestFiles(t, apiService, userID), 3)
+
+	other := add("Друг.md", "текст 4")
+	assert.Equal(t, []string{"Друг.md", ""}, []string{other.Name, other.Earlier})
 }
 
 // The same content twice is one file: the second call adds nothing and leaves no copy.

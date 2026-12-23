@@ -76,7 +76,7 @@ func asksToSavePage(message string) bool {
 
 // savesWholePage: the words of saving a page whole, in a text without links.
 func savesWholePage(text string) bool {
-	if pageOwnText.MatchString(text) || libraryWord.MatchString(text) || besideTheBooks.MatchString(text) {
+	if pageOwnText.MatchString(text) || asks.OfTheLibrary(text) {
 		return false
 	}
 	verb, asFile, whole := pageSaveVerb.MatchString(text), pageAsFile.MatchString(text), pageWhole.MatchString(text)

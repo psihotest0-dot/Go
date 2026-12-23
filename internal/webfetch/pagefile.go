@@ -1,12 +1,14 @@
 package webfetch
 
 import (
+	"bufio"
 	"bytes"
 	"net/url"
 	"path"
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
@@ -21,6 +23,13 @@ import (
 // (archive.org /details/<id> -> /download/<id>/<id>.epub); a page of a publication
 // (citation_title) that links a single document gives that one. A page of many unrelated
 // documents (the front page of a library, a course) does not get a guess.
+//
+// P190 (2026-12-23), 45 pages of books: the page of a book in chapters gave its first chapter under the
+// title of the book, another one its front matter, a third the llms.txt of the site; and the pages of
+// four books were refused though all their files were one book. Now a part of a book (partOfWork) is no
+// file of the page, several files count as the page's when they are one work (oneWork), and a file with
+// the name of the page or of the site is its own. When nothing is taken, the names of the files are
+// told (Error.Files), so that the person can give the link of the one wanted.
 
 // Kinds of a file a page links; KindPDF and KindHTML are in fetch.go.
 const (
@@ -131,6 +140,9 @@ func linkKind(u *url.URL, typ string) Kind {
 // 2026-12-19, #33).
 func ownFile(page, file *url.URL) int {
 	full := strings.TrimSuffix(page.Path, "/")
+	if site := plainName(siteName(page)); (full == "" || full == "/index.html") && len(site) >= 4 && plainName(fileStem(file)) == site {
+		return ownName // mml-book.github.io -> /book/mml-book.pdf, eloquentjavascript.net -> /Eloquent_JavaScript.epub
+	}
 	return max(ownFileOf(strings.TrimSuffix(full, path.Ext(full)), file), ownFileOf(full, file))
 }
 
@@ -157,25 +169,164 @@ func ownFileOf(pagePath string, file *url.URL) int {
 			return ownName
 		}
 	}
+	if fileStem(file) == id { // /the-time-machine/ -> /free-ebooks/the-time-machine.epub
+		return ownName
+	}
 	return notOwn
 }
 
-// filesToTry are the files of a page worth taking, the best first, or nil: the page's own files;
-// else the single file of a page of a publication (citationTitle), or of a page too short to be
-// the article. Several unrelated files are not guessed between.
-func filesToTry(files []pageFile, citationTitle, shortPage bool) []pageFile {
-	var own []pageFile
-	for _, f := range files {
-		if f.own == ownName || (f.own == ownFolder && shortPage) {
-			own = append(own, f)
+// fileStem is the name of a linked file without its format: "35" of "35.epub3.images".
+func fileStem(u *url.URL) string {
+	name := path.Base(u.Path)
+	lower := strings.ToLower(name)
+	for _, k := range fileKinds {
+		if i := strings.Index(lower, "."+string(k)); i > 0 && i < len(name) {
+			return name[:i]
 		}
 	}
-	if len(own) == 0 {
-		if len(files) == 1 && (citationTitle || shortPage) {
-			return files
+	return strings.TrimSuffix(name, path.Ext(name))
+}
+
+// siteName is the name of a site: "mml-book" of mml-book.github.io, "eloquentjavascript" of
+// www.eloquentjavascript.net.
+func siteName(u *url.URL) string {
+	name, _, _ := strings.Cut(strings.TrimPrefix(strings.ToLower(u.Hostname()), "www."), ".")
+	return name
+}
+
+// plainName keeps the letters and the digits of a name, in small letters.
+func plainName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return -1
 		}
+		return unicode.ToLower(r)
+	}, s)
+}
+
+// partWords are the words in the name of a file that is a part of a book, or goes with it, or is a
+// file of the site itself.
+var partWords = map[string]bool{
+	"frontmatter": true, "backmatter": true, "matter": true, "toc": true, "contents": true, "preface": true, "foreword": true,
+	"cover": true, "index": true, "errata": true, "erratum": true, "sample": true, "excerpt": true, "preview": true,
+	"chapter": true, "appendix": true, "slides": true, "license": true, "licence": true, "readme": true, "requirements": true,
+	"robots": true, "humans": true, "llms": true, "ads": true, "flyer": true, "brochure": true, "syllabus": true,
+	"съдържание": true, "предговор": true, "корица": true, "откъс": true, "глава": true, "лиценз": true,
+}
+
+// chapterName: a file named by the number of a chapter: "ch03", "lec-12".
+var chapterName = regexp.MustCompile(`(?i)^(?:ch|chap|chapter|lec|lecture|part|unit|week|глава|част)[-_ .]*\d{1,3}[a-z]?$`)
+
+// bareNumber: a number or a letter alone, "7", "A". Among other files it is a chapter; alone it may be the document.
+var bareNumber = regexp.MustCompile(`^(?:\d{1,3}|\pL)$`)
+
+// partOfWork tells whether a file is by its name a part of a book, or something beside it.
+func partOfWork(f pageFile) bool {
+	u, err := url.Parse(f.url)
+	if err != nil {
+		return true
+	}
+	stem := fileStem(u)
+	if chapterName.MatchString(stem) {
+		return true
+	}
+	for _, word := range strings.FieldsFunc(strings.ToLower(stem), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if partWords[word] {
+			return true
+		}
+	}
+	return false
+}
+
+// oneWork gives the files when they are one work in its formats and sizes ("x.epub", "x.pdf",
+// "x_small.pdf"), the plain ones first; nil when they are more works than one.
+func oneWork(files []pageFile) []pageFile {
+	names := make([]string, len(files))
+	shortest := ""
+	for i, f := range files {
+		u, err := url.Parse(f.url)
+		if err != nil {
+			return nil
+		}
+		names[i] = plainName(fileStem(u))
+		if i == 0 || len(names[i]) < len(shortest) {
+			shortest = names[i]
+		}
+	}
+	plain, others := []pageFile{}, []pageFile{}
+	for i, f := range files {
+		switch {
+		case names[i] == shortest:
+			plain = append(plain, f)
+		case strings.HasPrefix(names[i], shortest):
+			others = append(others, f)
+		default:
+			return nil
+		}
+	}
+	return append(bestFirst(plain), bestFirst(others)...)
+}
+
+// bookTitle: the title of a page says that it is the page of a book.
+var bookTitle = regexp.MustCompile(`(?i)(?:^|\P{L})(?:e-?book|book|textbook|handbook|книга|учебник|електронна\s+книга)(?:\P{L}|$)`)
+
+// filesToTry are the files of a page worth taking, the best first, or nil: the page's own files; those
+// in a folder under a short page, or under the page of a book, when they are one work; else the one
+// work a page of a publication (citationTitle) links, or a page too short to be the article. Several
+// unrelated files are not guessed between, and a part of a book is not the book.
+func filesToTry(files []pageFile, title string, citationTitle, shortPage bool) []pageFile {
+	var own, folder, all []pageFile
+	for _, f := range files {
+		if f.own == ownName {
+			own = append(own, f)
+			continue
+		}
+		if partOfWork(f) {
+			continue
+		}
+		all = append(all, f)
+		if f.own == ownFolder {
+			folder = append(folder, f)
+		}
+	}
+	try := bestFirst(own)
+	if shortPage || bookTitle.MatchString(title) {
+		try = append(try, oneWork(folder)...)
+	}
+	if len(try) == 0 && (citationTitle || shortPage) {
+		try = oneWork(all)
+	}
+	if len(try) == 0 {
 		return nil
 	}
+	return try[:min(len(try), maxFileTries)]
+}
+
+// maxFileNames bounds the names of the files told of a page that gave none.
+const maxFileNames = 5
+
+// fileNames are the names of the files of a page, those that look like a whole work first.
+func fileNames(files []pageFile) []string {
+	var whole, parts []string
+	for _, f := range files {
+		u, err := url.Parse(f.url)
+		if err != nil {
+			continue
+		}
+		ext := "." + string(f.kind)
+		name := CutName(safeName(fileStem(u)), maxNameRunes-len(ext)) + ext
+		if partOfWork(f) || bareNumber.MatchString(fileStem(u)) {
+			parts = append(parts, name)
+		} else {
+			whole = append(whole, name)
+		}
+	}
+	names := append(whole, parts...)
+	return names[:min(len(names), maxFileNames)]
+}
+
+// bestFirst sorts files by their kind and size, the best for the library first.
+func bestFirst(own []pageFile) []pageFile {
 	rank := map[Kind]int{}
 	for i, k := range fileKinds {
 		rank[k] = i
@@ -191,10 +342,71 @@ func filesToTry(files []pageFile, citationTitle, shortPage bool) []pageFile {
 		}
 		return len(own[i].url) < len(own[j].url) // "x.epub" before "x.kepub.epub", "x_advanced.epub"
 	})
-	if len(own) > maxFileTries {
-		own = own[:maxFileTries]
-	}
 	return own
+}
+
+// linkedFile is the kind of file a link gives directly, when the library reads it: an EPUB by its bytes,
+// a DOCX by its bytes and its name or type, a text by its name (".txt", ".md"). A text without such a
+// name is not taken: it may be a log or data (nor is a short one, see textLength). "" for anything else.
+func linkedFile(u *url.URL, contentType string, head []byte) Kind {
+	name := strings.ToLower(path.Base(u.Path))
+	switch {
+	case isKind(KindEPUB, contentType, head):
+		return KindEPUB
+	case isKind(KindDOCX, contentType, head) && (strings.HasSuffix(name, ".docx") || strings.Contains(strings.ToLower(contentType), "wordprocessingml")):
+		return KindDOCX
+	case isPlainText(contentType, head) && (strings.Contains(name, ".txt") || strings.HasSuffix(name, ".md")):
+		return KindTXT
+	}
+	return ""
+}
+
+// textLength reads how long a text is, up to enough characters, and gives the reader of the whole of it.
+func textLength(body *bufio.Reader, enough int) (int, *bufio.Reader) {
+	whole := bufio.NewReaderSize(body, enough*utf8.UTFMax)
+	start, _ := whole.Peek(enough * utf8.UTFMax)
+	return utf8.RuneCount(start), whole
+}
+
+// archiveItem is the page of an item of archive.org for a link into it - a page of its reader
+// (/details/<id>/page/n5/mode/2up), its text (/stream/<id>/...), its folder (/download/<id>) -, "" for
+// any other link and for the page of the item itself.
+func archiveItem(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || !isArchiveHost(u) {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) < 2 || parts[1] == "" {
+		return ""
+	}
+	switch {
+	case parts[0] == "details" && len(parts) > 2, parts[0] == "stream", parts[0] == "embed", parts[0] == "download" && len(parts) == 2:
+		return "https://archive.org/details/" + url.PathEscape(parts[1])
+	}
+	return ""
+}
+
+func isArchiveHost(u *url.URL) bool {
+	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") == "archive.org"
+}
+
+// isCatalogPage: the page describes a book and is never its text, however long it is.
+func isCatalogPage(u *url.URL) bool {
+	return isArchiveHost(u) && strings.HasPrefix(u.Path, "/details/")
+}
+
+// gutenbergNumber is the number of a book of Project Gutenberg in the address of one of its files:
+// /ebooks/35.epub3.images, /cache/epub/35/pg35.txt, /files/35/35-0.txt.
+var gutenbergNumber = regexp.MustCompile(`^/(?:ebooks|cache/epub|files)/(\d+)[./]`)
+
+// gutenbergPage is the page of the book a file of Project Gutenberg belongs to, "" for any other link.
+func gutenbergPage(u *url.URL) string {
+	m := gutenbergNumber.FindStringSubmatch(u.Path)
+	if m == nil || strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") != "gutenberg.org" {
+		return ""
+	}
+	return "https://www.gutenberg.org/ebooks/" + m[1]
 }
 
 // noImages: the address names a version of the file without pictures.

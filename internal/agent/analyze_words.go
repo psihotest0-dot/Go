@@ -41,7 +41,7 @@ var (
 // names) by the books.
 func asksToAnalyseByTheBooks(message string, names []string) bool {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	if message == "" || utf8.RuneCountInString(message) > asks.MaxQuestionRunes || libraryAddVerb.MatchString(message) || asks.ToWrite(message) {
+	if message == "" || utf8.RuneCountInString(message) > asks.MaxQuestionRunes || asks.HasAddWord(message) || asks.ToWrite(message) {
 		return false
 	}
 	if !byTheBooksWords.MatchString(message) && !baseWords.MatchString(message) || !analysisAskWords.MatchString(message) {

@@ -107,7 +107,7 @@ func pagesToRead(message string) []string {
 	}
 	// "Запази ми този линк": the link itself. A text about the page ("направи резюме и го запиши") and a
 	// question whether to add it need the page.
-	if libraryAddVerb.MatchString(bare) && !pageOwnText.MatchString(bare) && !asksWhetherToAdd(bare) {
+	if asks.HasAddWord(bare) && !pageOwnText.MatchString(bare) && !asks.WhetherToAdd(bare) {
 		return nil
 	}
 	return readable(links)

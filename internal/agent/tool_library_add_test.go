@@ -399,7 +399,7 @@ func TestEveryRefusalHasWordsForThePerson(t *testing.T) {
 		string(webfetch.ReasonBlocked), string(webfetch.ReasonRateLimited), string(webfetch.ReasonNotFound),
 		string(webfetch.ReasonUnreachable), string(webfetch.ReasonTimeout), string(webfetch.ReasonTooLarge),
 		string(webfetch.ReasonUnsupported), string(webfetch.ReasonAbstractOnly), string(webfetch.ReasonNotPublic),
-		string(webfetch.ReasonBadURL),
+		string(webfetch.ReasonBadURL), string(webfetch.ReasonManyFiles),
 	} {
 		assert.NotEmpty(t, libraryRefusals[code], code)
 	}
@@ -416,12 +416,58 @@ func TestTheReportListsOnlyWhatWasNotAdded(t *testing.T) {
 	report := libraryReport(rows)
 
 	assert.Contains(t, report, "(2 от 4)")
-	assert.Contains(t, report, "• https://c.org/3 — страницата е само резюме")
+	assert.Contains(t, report, "• https://c.org/3 — там няма целия текст, само резюме или описание")
 	assert.Contains(t, report, "• https://d.org/4 — този линк не е написан от теб")
 	assert.NotContains(t, report, "a.org")
 	assert.NotContains(t, report, "b.org")
 	assert.Equal(t, "", libraryReport(rows[:2]), "nothing to tell when everything is in")
 	assert.Equal(t, "", libraryReport(nil))
+}
+
+// A page that links several files tells their names (P190).
+func TestTheReportNamesTheFilesOfThePage(t *testing.T) {
+	ctx, _ := libraryAddCtx(t, "Добави книгата https://a.org/book")
+	reg := addTool(&fakeFetcher{errs: map[string]error{"https://a.org/book": &webfetch.Error{Reason: webfetch.ReasonManyFiles, Files: []string{"ed3book.pdf", "1.pdf"}}}}, &fakeAdder{})
+
+	report := libraryReport(rowsOf(t, call(t, reg, ctx, "https://a.org/book")))
+
+	assert.Contains(t, report, "• https://a.org/book — не личи кой файл на страницата е документът — дай линка на самия файл; там има: ed3book.pdf, 1.pdf")
+
+	one := libraryReport([]addRow{{URL: "https://a.org/book", Status: addRefused, Code: "many_files", Files: []string{"front_matter.pdf"}}})
+	assert.Contains(t, one, "• https://a.org/book — единственият файл там, „front_matter.pdf“, е само част от документа или нещо до него — дай линка на самия файл")
+}
+
+// "Добавих книгата" for the page with the list of its chapters (P190): the person is told what went in.
+func TestAPageInPlaceOfABookIsToldSo(t *testing.T) {
+	const link = "https://a.org/book"
+	page := func(words int) *webfetch.Document {
+		return &webfetch.Document{Name: "The Book.html", Title: "The Book", Kind: webfetch.KindHTML, Words: words, Body: strings.NewReader("x")}
+	}
+	for name, c := range map[string]struct {
+		message string
+		doc     *webfetch.Document
+		want    string
+	}{
+		"a book was asked for":         {"Добави книгата в библиотеката " + link, page(3412), "• a.org/book — само текстът на страницата, около 3400 думи"},
+		"a short page":                 {"Сложи този учебник при книгите ми: " + link, page(87), "около 90 думи"},
+		"the whole book as a page":     {"Добави книгата в библиотеката " + link, page(bookPageWords), ""},
+		"a file of the book":           {"Добави книгата в библиотеката " + link, &webfetch.Document{Name: "The Book.pdf", Kind: webfetch.KindPDF, Body: strings.NewReader("x")}, ""},
+		"an article was asked for":     {"Добави статията при книгите ми " + link, page(900), ""},
+		"the word is only in the link": {"Добави я в библиотеката " + link, page(900), ""},
+	} {
+		ctx, _ := libraryAddCtx(t, c.message)
+		ctx = context.WithValue(ctx, currentQueryKey{}, c.message)
+		rows := rowsOf(t, call(t, addTool(&fakeFetcher{docs: map[string]*webfetch.Document{link: c.doc}}, &fakeAdder{}), ctx, link))
+		report := libraryReport(rows)
+		if c.want == "" {
+			assert.Empty(t, report, name)
+			assert.Empty(t, rows[0].Note, name)
+			continue
+		}
+		assert.Contains(t, report, "ℹ️ Това не е цялата книга", name)
+		assert.Contains(t, report, strings.Replace(c.want, "• a.org", "• https://a.org", 1), name)
+		assert.Contains(t, rows[0].Note, "NOT the book", name)
+	}
 }
 
 // The real runs of 2026-11-20: the model dropped "i:2" from one link, the tool refused it,

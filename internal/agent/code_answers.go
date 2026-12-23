@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"slices"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/codeanswers"
+	"go-monolith/internal/api"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/db"
 	"go-monolith/internal/reminders"
@@ -122,6 +124,18 @@ func (r *DefaultToolRegistry) ListUserFiles(userID uuid.UUID) ([]userfiles.Info,
 		return nil, nil
 	}
 	return r.files.List(userID)
+}
+
+// CanFillLibrary, FileToLibrary and TextToLibrary put a file of the folder, or a text, into the library
+// (codeanswers/library_save.go), by the road of the button of the app.
+func (r *DefaultToolRegistry) CanFillLibrary() bool { return r.files != nil && r.files.HasLibrary() }
+
+func (r *DefaultToolRegistry) FileToLibrary(ctx context.Context, userID uuid.UUID, name string) (api.AddedFile, error) {
+	return r.files.ToLibrary(ctx, userID, name)
+}
+
+func (r *DefaultToolRegistry) TextToLibrary(ctx context.Context, userID uuid.UUID, name, text string) (api.AddedFile, error) {
+	return r.files.TextToLibrary(ctx, userID, name, text)
 }
 
 // lastAnswerOf is the newest answer of the conversation before the message (dbMsgs come newest

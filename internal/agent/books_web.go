@@ -35,13 +35,13 @@ var (
 
 // asksBooksAndWeb tells whether a message asks for the books and the internet together: "според
 // документите и новините за X какъв съвет", "какво казват книгите и какво пише в интернет за Y".
-// A request to add something to the library is not one (libraryAddVerb).
+// A request to add something to the library is not one (asks.HasAddWord).
 func asksBooksAndWeb(message string) bool {
 	message = strings.TrimSpace(asks.URLPattern.ReplaceAllString(withoutClosingNote(message), " "))
 	if message == "" || utf8.RuneCountInString(message) > asks.MaxQuestionRunes {
 		return false
 	}
-	return booksSource.MatchString(message) && webSource.MatchString(message) && !libraryAddVerb.MatchString(message)
+	return booksSource.MatchString(message) && webSource.MatchString(message) && !asks.HasAddWord(message)
 }
 
 // booksAndWebTurn tells whether this turn is the recipe of the books and the internet: the message

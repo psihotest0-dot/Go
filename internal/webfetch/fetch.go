@@ -63,6 +63,7 @@ const (
 	ReasonTooLarge     Reason = "too_large"     //
 	ReasonUnsupported  Reason = "unsupported"   // neither a PDF nor an HTML page
 	ReasonAbstractOnly Reason = "abstract_only" // an HTML page with little text and no PDF behind it
+	ReasonManyFiles    Reason = "many_files"    // such a page that links files, none of them clearly the one
 	ReasonNotPublic    Reason = "not_public"    // the address is a local or private one
 	ReasonBadURL       Reason = "bad_url"       //
 )
@@ -71,6 +72,8 @@ const (
 type Error struct {
 	Reason Reason
 	Detail string
+	// Files are the names of the files of a page that gave none of them (ReasonManyFiles).
+	Files []string
 }
 
 func (e *Error) Error() string {
@@ -101,6 +104,8 @@ type Document struct {
 	Title string
 	Kind  Kind
 	Body  io.Reader
+	// Words is how many words the text of a page has (KindHTML), 0 for a file.
+	Words int
 	// Final is the address the document was taken from, for the log (host only is logged).
 	Final string
 	// Archived is the day of the copy of the Wayback Machine the document is (Archived); zero for
@@ -153,6 +158,8 @@ type Fetcher struct {
 	plainText    bool
 	// paperPage is the page that tells the title of a PDF with only a number in its link.
 	paperPage func(*url.URL) string
+	// titled: the title of that page is the title of the work, though the page does not say so.
+	titled func(*url.URL) bool
 	// articlePage is the page that holds the text of a link whose site keeps programs from the file itself.
 	articlePage func(string) string
 }
@@ -167,7 +174,8 @@ func New(opts Options) *Fetcher {
 		userAgent:    opts.UserAgent,
 		wayback:      strings.TrimRight(opts.WaybackURL, "/"),
 		plainText:    opts.PlainText,
-		paperPage:    arxivPage,
+		paperPage:    numberedPage,
+		titled:       func(u *url.URL) bool { return gutenbergPage(u) != "" },
 		articlePage:  PMCArticle,
 	}
 	if f.wayback == "" {
@@ -229,7 +237,8 @@ func (f *Fetcher) allowed(raw string) error {
 
 // Fetch downloads the document at rawURL:
 //
-//   - a PDF is taken as it is (one of PubMed Central from the page of its article, pmc.go);
+//   - a PDF is taken as it is (one of PubMed Central from the page of its article, pmc.go), and so is
+//     an EPUB, a DOCX or a text file (linkedFile, P190: "Добави книгата …/35.epub" was refused);
 //   - a page that names its PDF (<meta name="citation_pdf_url">, which the journals and
 //     working paper series put on the page of an article) gives that PDF;
 //   - a page that links its own file - an EPUB, PDF, DOCX or TXT whose address belongs to the
@@ -240,6 +249,8 @@ func (f *Fetcher) allowed(raw string) error {
 func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Document, error) {
 	if page := f.articlePage(rawURL); page != "" {
 		rawURL = page
+	} else if item := archiveItem(rawURL); item != "" {
+		rawURL = item
 	}
 	return f.fetch(ctx, rawURL, nil, func(page *url.URL, named string) (string, bool) {
 		target, err := page.Parse(named)
@@ -271,6 +282,29 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, origin *url.URL, fil
 			doc.Title = title
 		}
 		return doc, perr
+	}
+	if kind := linkedFile(resp.Request.URL, resp.Header.Get("Content-Type"), head); kind != "" {
+		title := f.paperTitle(ctx, resp.Request.URL)
+		ext := "." + string(kind)
+		if kind == KindTXT {
+			if strings.HasSuffix(strings.ToLower(resp.Request.URL.Path), ".md") {
+				ext = ".md"
+			}
+			var n int
+			if n, body = textLength(body, f.minPageRunes); n < f.minPageRunes && !f.plainText {
+				_ = resp.Body.Close()
+				return nil, &Error{Reason: ReasonAbstractOnly, Detail: fmt.Sprintf("the text holds only %d characters, not an article or a book", n)}
+			}
+		}
+		name := nameFromTitle(title, ext)
+		if name == "" {
+			name = safeName(fileStem(resp.Request.URL)) + ext
+		}
+		doc, ferr := f.fileDocument(resp, body, kind, name)
+		if ferr == nil {
+			doc.Title = title
+		}
+		return doc, ferr
 	}
 	if contentType := resp.Header.Get("Content-Type"); f.plainText && !isHTML(contentType, head) && isPlainText(contentType, head) {
 		return f.fileDocument(resp, body, KindTXT, "")
@@ -311,8 +345,14 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, origin *url.URL, fil
 		return nil, &Error{Reason: ReasonUnsupported, Detail: "the page could not be read as HTML"}
 	}
 	n := utf8.RuneCountInString(text)
+	short, about := n < f.minPageRunes, meta.title
+	if f.plainText {
+		about = "" // a page is read for what it says; the library wants the book it is about
+	} else if isCatalogPage(base) {
+		short = true
+	}
 	files := pageFiles(page, base)
-	for _, pf := range filesToTry(files, meta.citation, n < f.minPageRunes) {
+	for _, pf := range filesToTry(files, about, meta.citation, short) {
 		target, ok := fileAt(base, pf.url)
 		if !ok {
 			continue
@@ -332,13 +372,21 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, origin *url.URL, fil
 		fileFailure, failedKind = asError(ferr), pf.kind
 	}
 
-	if n < f.minPageRunes {
+	if short {
+		if fileFailure == nil && len(files) > 0 {
+			names := fileNames(files)
+			detail := fmt.Sprintf("the page is no text to add, and it is not clear which of its %d files is the document: %s; the link of the one wanted is needed", len(files), strings.Join(names, ", "))
+			if len(files) == 1 {
+				detail = "the page is no text to add, and its only file is a part of the document or something beside it: " + names[0]
+			}
+			return nil, &Error{Reason: ReasonManyFiles, Files: names, Detail: detail}
+		}
 		detail := fmt.Sprintf("the page holds only %d characters of text (an abstract or a landing page), not the article", n)
-		switch {
-		case fileFailure != nil:
+		if isCatalogPage(base) {
+			detail = "the page only describes the item; its text is not free there"
+		}
+		if fileFailure != nil {
 			detail += "; its " + strings.ToUpper(string(failedKind)) + " could not be taken (" + string(fileFailure.Reason) + ")"
-		case len(files) > 1:
-			detail += fmt.Sprintf("; it links %d files the library reads, none of them clearly its own: the link of the one wanted is needed", len(files))
 		}
 		return nil, &Error{Reason: ReasonAbstractOnly, Detail: detail}
 	}
@@ -346,7 +394,7 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, origin *url.URL, fil
 	if name == "" {
 		name = nameFromURL(final, ".html")
 	}
-	return &Document{Name: name, Title: strings.Join(strings.Fields(meta.title), " "), Kind: KindHTML, Body: bytes.NewReader(page), Final: final.String()}, nil
+	return &Document{Name: name, Title: strings.Join(strings.Fields(meta.title), " "), Kind: KindHTML, Words: len(strings.Fields(text)), Body: bytes.NewReader(page), Final: final.String()}, nil
 }
 
 // fetchFile downloads a file of the kind that a page named; a body that is not of the kind (a
@@ -700,6 +748,15 @@ func arxivPage(u *url.URL) string {
 	return u.Scheme + "://" + u.Host + "/abs/" + m[1]
 }
 
+// numberedPage is the page that tells the title of a file with only a number in its link: a paper of
+// arXiv, a book of Project Gutenberg.
+func numberedPage(u *url.URL) string {
+	if page := arxivPage(u); page != "" {
+		return page
+	}
+	return gutenbergPage(u)
+}
+
 // paperTitleTimeout bounds the look at the page of a paper: the PDF is the one that matters.
 const paperTitleTimeout = 6 * time.Second
 
@@ -721,7 +778,7 @@ func (f *Fetcher) paperTitle(ctx context.Context, u *url.URL) string {
 	if err != nil {
 		return ""
 	}
-	if meta := readMeta(body); meta.citation {
+	if meta := readMeta(body); meta.citation || f.titled(u) {
 		return strings.Join(strings.Fields(meta.title), " ")
 	}
 	return ""

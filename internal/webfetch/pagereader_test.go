@@ -56,7 +56,7 @@ func TestAPlainTextIsReadAsAPageAndNotPutIntoTheLibrary(t *testing.T) {
 
 	_, err = New(Options{AllowPrivate: true, Timeout: 5 * time.Second}).Fetch(t.Context(), srv.URL+"/README.md")
 	require.ErrorAs(t, err, &fe, "the library takes articles and books")
-	assert.Equal(t, ReasonUnsupported, fe.Reason)
+	assert.Equal(t, ReasonAbstractOnly, fe.Reason)
 	assert.True(t, NewPageReader(nil).docs.(*Fetcher).plainText)
 }
 
@@ -140,6 +140,25 @@ func TestTheLocalFetcherReadsAPDFAsAPDF(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(text, "the text of a page"), text)
 	assert.Equal(t, "A page", title)
+}
+
+// A page about a book is read for what it says (P190): only the library wants the book it links.
+func TestThePageOfABookIsReadAsAPage(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/PythonBook/", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, page("<title>Free Python Programming Book</title>", "<p>"+article(30)+"</p>"+links("/PythonBook/PythonNotes.epub")))
+	})
+	mux.HandleFunc("/PythonBook/PythonNotes.epub", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, epubBytes) })
+	srv := serve(t, mux.ServeHTTP)
+
+	for reading, want := range map[bool]Kind{true: KindHTML, false: KindEPUB} {
+		f := newTestFetcher(Options{})
+		f.plainText = reading
+		doc, err := fetch(t, f, srv.URL+"/PythonBook/")
+		require.NoError(t, err)
+		assert.Equal(t, want, doc.Kind)
+		doc.Close()
+	}
 }
 
 // The EPUB a book page gives (P61) goes to the extractor of EPUBs; the real fetcher has one.

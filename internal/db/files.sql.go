@@ -686,6 +686,23 @@ func (q *Queries) GetUserChunkCountsByFile(ctx context.Context, userID uuid.UUID
 	return items, nil
 }
 
+const hasIngestedFileNamed = `-- name: HasIngestedFileNamed :one
+SELECT EXISTS (SELECT 1 FROM ingested_files WHERE user_id = $1 AND file_name = $2 AND deleted_at IS NULL)
+`
+
+type HasIngestedFileNamedParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	FileName string    `json:"file_name"`
+}
+
+// HasIngestedFileNamed tells whether the library of a user has a document of that name.
+func (q *Queries) HasIngestedFileNamed(ctx context.Context, arg HasIngestedFileNamedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasIngestedFileNamed, arg.UserID, arg.FileName)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const searchConceptChunks = `-- name: SearchConceptChunks :many
 
 WITH nearest AS (

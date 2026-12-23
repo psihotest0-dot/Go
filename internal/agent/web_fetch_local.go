@@ -102,7 +102,7 @@ var localFetchReasons = map[string]string{
 	string(webfetch.ReasonUnreachable): "the site could not be reached",
 	string(webfetch.ReasonTimeout):     "the site did not answer in time",
 	string(webfetch.ReasonTooLarge):    "the document is too large to read here",
-	string(webfetch.ReasonUnsupported): "it is neither a web page nor a PDF",
+	string(webfetch.ReasonUnsupported): "it is not a web page, a PDF, an EPUB, a DOCX or a text",
 	string(webfetch.ReasonNotPublic):   "the address is not a public one",
 	string(webfetch.ReasonBadURL):      "the address is not a valid http or https link",
 	"empty":                            "the page has no text that could be read (it may be made by JavaScript, or a scan)",

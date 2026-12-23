@@ -118,22 +118,8 @@ func (r *DefaultToolRegistry) WithLibraryAdd(f documentFetcher, a libraryAdder) 
 	return r
 }
 
-var (
-	libraryWord = regexp.MustCompile(`(?i)(библиотек|\blibrary\b)`)
-	// besideTheBooks: the library said in other words, "сложи я при книгите ми".
-	besideTheBooks = regexp.MustCompile(`(?i)(?:^|\P{L})(?:(?:при|към|до|сред)\s+(?:\p{L}+\s+)?книгите|в\s+книгите\s+(?:ми|си|ни))(?:\P{L}|$)`)
-	// whetherToAdd: he asks whether the document should be in the library, or is there; it is no request
-	// ("Струва ли си да добавя това в библиотеката?" was added 3 times of 3, P176).
-	whetherToAdd = regexp.MustCompile(`(?i)(?:струва\s+ли|си\s+струва|заслужава|има\s+ли\s+смисъл|(?:добавя|кача|сложа|запазя|прибавя)\s+ли|(?:имам|имаме|имаш)\s+ли|(?:ли|дали)\s+(?:я\s+|го\s+)?(?:вече\s+)?(?:е|има(?:м|ме|ш)?)\s+(?:вече\s+)?в\s+библиотек|should\s+(?:i|we)|\bworth\b|(?:do|have)\s+(?:i|we)\s+(?:already\s+)?(?:have|got))`)
-	// earlierPageWord: what was shown before - "я", "го", "статията", "това".
-	earlierPageWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:я|го|ги|това|този|тази|тези|статията|страницата|линка|документа|it|this|that|them|the\s+(?:article|page|paper|link|document))(?:\P{L}|$)`)
-	// libraryAddVerb: a word for adding, uploading, saving. A Bulgarian stem counts only at the start
-	// of a word (P65): "качи" inside "прикачих", "разкачих", "закачи", "откачи" is attaching a file to
-	// the conversation or pinning a book, not adding to the library - and "провери го отново, сега
-	// разкачих книгата … как от всички книги в базата ще го анализираш" (29.11) was refused the road of
-	// "Анализ" by it, and went to the plan.
-	libraryAddVerb = regexp.MustCompile(`(?i)(?:(?:^|\P{L})(?:добав|свал|качи|качва|качете|сложи|постав|запиш|запаз|прибав)|\badd\b|\bput\b|\bsave\b|download|import|upload)`)
-)
+// earlierPageWord: what was shown before - "я", "го", "статията", "това".
+var earlierPageWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:я|го|ги|това|този|тази|тези|статията|страницата|линка|документа|it|this|that|them|the\s+(?:article|page|paper|link|document))(?:\P{L}|$)`)
 
 // asksToAddToLibrary tells whether a message asks for the document behind a link it holds to go
 // into the library. Left to itself the model called add_to_library for the first such message of
@@ -146,17 +132,7 @@ func asksToAddToLibrary(message string) bool {
 		return false
 	}
 	text := asks.PageLink.ReplaceAllString(message, " ")
-	return addsToTheLibrary(text) && !asksWhetherToAdd(text)
-}
-
-// addsToTheLibrary: the library and a word for adding, in a text without links.
-func addsToTheLibrary(text string) bool {
-	return (libraryWord.MatchString(text) || besideTheBooks.MatchString(text)) && libraryAddVerb.MatchString(text)
-}
-
-// asksWhetherToAdd tells whether a message asks if a document should be added, or is there already.
-func asksWhetherToAdd(message string) bool {
-	return libraryAddVerb.MatchString(message) && whetherToAdd.MatchString(message)
+	return asks.ToAddToLibrary(text) && !asks.WhetherToAdd(text)
 }
 
 // maxEarlierLinkRunes: "добави я в библиотеката" and "запиши я цялата във файл" are short.
@@ -168,7 +144,7 @@ const maxEarlierLinkRunes = 120
 func asksToAddEarlier(message string) bool {
 	message = strings.TrimSpace(withoutClosingNote(message))
 	return message != "" && utf8.RuneCountInString(message) <= maxEarlierLinkRunes && !asks.PageLink.MatchString(message) &&
-		earlierPageWord.MatchString(message) && addsToTheLibrary(message) && !asksWhetherToAdd(message)
+		earlierPageWord.MatchString(message) && asks.ToAddToLibrary(message) && !asks.WhetherToAdd(message)
 }
 
 // offersLibraryAdd tells whether a turn offers add_to_library: the person wrote a link in the
@@ -192,6 +168,22 @@ type addRow struct {
 	// ArchivedOn is its day, for the line of the person (libraryReport).
 	Archived   string    `json:"archived_copy,omitempty"`
 	ArchivedOn time.Time `json:"-"`
+	// Files are the names of the files of a page that gave none of them (webfetch.ReasonManyFiles).
+	Files []string `json:"-"`
+	// PageWords is how many words the page added in place of a book has (pageForABook), else 0.
+	PageWords int `json:"-"`
+}
+
+// bookPageWords: the text of a web page with fewer words is the page of a book, not the book.
+const bookPageWords = 15000
+
+// saysABook: the person calls the document a book. "При книгите ми" is the library.
+var saysABook = regexp.MustCompile(`(?i)(?:^|\P{L})(?:книга(?:та)?|книжка(?:та)?|учебник(?:а|ът)?|роман(?:а|ът)?|(?:e-?)?book|textbook|novel)(?:\P{L}|$)`)
+
+// pageForABook tells whether a person who wrote message and asked for a book got a web page: the list of
+// its chapters, its description ("Добавих книгата" for the contents of a book in 24 pages, P190).
+func pageForABook(message string, doc *webfetch.Document) bool {
+	return doc.Kind == webfetch.KindHTML && doc.Words < bookPageWords && saysABook.MatchString(withoutLinks(message))
 }
 
 func (r *DefaultToolRegistry) executeAddToLibrary(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
@@ -335,6 +327,10 @@ func (r *DefaultToolRegistry) addOne(ctx context.Context, userID uuid.UUID, link
 		return
 	}
 	row.File = added.Name
+	if pageForABook(currentQuery(ctx), doc) {
+		row.PageWords = max(doc.Words, 1)
+		row.Note = "NOT the book: only the text of this web page was added, and it holds no file of the book. Say so, and that a link of the book itself (PDF, EPUB) is needed."
+	}
 	r.rememberSource(ctx, userID, added.ID, link)
 	if added.Duplicate {
 		row.Status, row.Reason = addDuplicate, "the library has a file with the same content"
@@ -366,7 +362,7 @@ func (r *DefaultToolRegistry) refuse(ctx context.Context, link string, row *addR
 	switch {
 	case errors.As(err, &fetchErr):
 		result = string(fetchErr.Reason)
-		row.Reason = textutil.Fit(fetchErr.Error(), maxReasonRunes)
+		row.Reason, row.Files = textutil.Fit(fetchErr.Error(), maxReasonRunes), fetchErr.Files
 	case errors.Is(err, webfetch.ErrTooLarge), errors.Is(err, api.ErrAddTooLarge):
 		result = string(webfetch.ReasonTooLarge)
 		row.Reason = "too_large: the document is larger than the limit"
@@ -507,8 +503,9 @@ var libraryRefusals = map[string]string{
 	"unreachable":   "няма връзка със сайта",
 	"timeout":       "сайтът не отговори навреме",
 	"too_large":     "файлът е по-голям от позволеното",
-	"unsupported":   "не е PDF и не е уеб страница",
-	"abstract_only": "страницата е само резюме, а не цялата статия",
+	"unsupported":   "библиотеката не чете такъв файл (чете PDF, EPUB, DOCX, текст и уеб страници)",
+	"abstract_only": "там няма целия текст, само резюме или описание",
+	"many_files":    "не личи кой файл на страницата е документът — дай линка на самия файл",
 	"bad_url":       "не е http или https линк",
 	"empty":         "документът е празен",
 	"error":         "грешка на сървъра",
@@ -519,9 +516,12 @@ var libraryRefusals = map[string]string{
 // refused link (a link it had changed); and the links taken from their copy in the Wayback Machine,
 // with its day. "" when every link was added from its site.
 func libraryReport(rows []addRow) string {
-	var lines, copies []string
+	var lines, copies, pages []string
 	for _, row := range rows {
 		if row.Status != addRefused {
+			if row.PageWords > 0 {
+				pages = append(pages, fmt.Sprintf("• %s — само текстът на страницата, около %d думи", row.URL, roundWords(row.PageWords)))
+			}
 			if !row.ArchivedOn.IsZero() {
 				copies = append(copies, "• "+row.URL+" — копие от "+row.ArchivedOn.Format("02.01.2006")+" (самата страница: "+libraryRefusals[row.Code]+")")
 			}
@@ -530,6 +530,13 @@ func libraryReport(rows []addRow) string {
 		why := libraryRefusals[row.Code]
 		if why == "" {
 			why = "не е добавен"
+		}
+		switch len(row.Files) {
+		case 0:
+		case 1:
+			why = "единственият файл там, „" + row.Files[0] + "“, е само част от документа или нещо до него — дай линка на самия файл"
+		default:
+			why += "; там има: " + strings.Join(row.Files, ", ")
 		}
 		lines = append(lines, "• "+row.URL+" — "+why)
 	}
@@ -540,5 +547,16 @@ func libraryReport(rows []addRow) string {
 	if len(copies) > 0 {
 		parts = append(parts, "ℹ️ Взети от архива web.archive.org, защото самата страница не се отвори:\n"+strings.Join(copies, "\n"))
 	}
+	if len(pages) > 0 {
+		parts = append(parts, "ℹ️ Това не е цялата книга, а страницата за нея. Ако искаш книгата, дай линк на самия ѝ файл (PDF или EPUB):\n"+strings.Join(pages, "\n"))
+	}
 	return strings.Join(parts, "\n\n")
+}
+
+// roundWords rounds a number of words for the eye: 3412 -> 3400, 87 -> 90.
+func roundWords(n int) int {
+	if n < 1000 {
+		return max((n+5)/10*10, 10)
+	}
+	return (n + 50) / 100 * 100
 }

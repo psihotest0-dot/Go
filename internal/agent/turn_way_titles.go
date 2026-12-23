@@ -16,6 +16,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"work_status":        "докъде е работата",
 	"task_run":           "задача на сървъра",
 	"book_summary":       "обобщение на книга",
+	"library_save":       "файл от папката в библиотеката",
 	"link_probe":         "какво има зад линковете",
 	"download_how":       "как се сваля",
 	"conversation_books": "от кои книги са идеите",

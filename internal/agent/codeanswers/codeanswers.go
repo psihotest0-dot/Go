@@ -146,6 +146,11 @@ var codeAnswers = []codeAnswer{
 		}
 		return a.BookSummary(ctx, in)
 	}},
+	// "Запази го в библиотеката": a file of the folder, or an attached text, goes into the library
+	// (library_save.go, P190). After the task: "за всеки файл в папката …" is one.
+	{"library_save", func(a *Answers, ctx context.Context, in Input) string {
+		return a.librarySaveAnswer(ctx, in)
+	}},
 	// "Какво са тези линкове и колко са големи?": the code opens them (link_probe.go).
 	{"link_probe", func(a *Answers, ctx context.Context, in Input) string {
 		return a.linkProbeAnswer(ctx, in.UserID, in.Message, in.History)

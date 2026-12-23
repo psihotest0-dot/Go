@@ -114,6 +114,40 @@ func TestAnAppendCountsAsAWrite(t *testing.T) {
 	assert.Equal(t, "Добавих хляб във файла list.txt.", content)
 }
 
+// "Запази я в библиотеката" after a recipe: the model writes a file of the folder, and the code says that
+// the library does not have it (P190).
+func TestAFileOfTheFolderIsNotTheLibrary(t *testing.T) {
+	const message = "Запази рецептата в библиотеката"
+	e, _ := newFilesToolEnv(t)
+	ctx, _ := e.turn("s", false)
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
+		{toolCallChunk(0, "call_2", writeFileTool, `{"name":"рецепта.md","content":"2 яйца"}`)},
+		{textChunk("Готово, рецептата е запазена.")},
+	}}
+
+	content, _, err := newGroupOrchestrator(mock, e.reg).generateResponse(ctx,
+		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, nil, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Готово, рецептата е запазена.\n\n"+folderNotLibraryLine, content)
+
+	for name, c := range map[string]struct {
+		message string
+		turn    *turnState
+		want    string
+	}{
+		"written":            {message, &turnState{fileWrites: 1}, folderNotLibraryLine},
+		"waits for his yes":  {message, &turnState{writesProposed: 1}, folderNotLibraryLine},
+		"nothing written":    {message, &turnState{}, ""},
+		"a link went in":     {message, &turnState{fileWrites: 1, libraryRows: []addRow{{Status: addQueued}}}, ""},
+		"no word of library": {"Запази рецептата във файл", &turnState{fileWrites: 1}, ""},
+		"no turn":            {message, nil, ""},
+	} {
+		assert.Equal(t, c.want, folderNotLibrary(c.message, c.turn), name)
+	}
+}
+
 // A write that waits for the user is not a write: "Записах" would be false.
 func TestAProposalIsNotAWriteForTheGuard(t *testing.T) {
 	e, store := newFilesToolEnv(t)

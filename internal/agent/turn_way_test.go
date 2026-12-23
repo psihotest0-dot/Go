@@ -161,17 +161,18 @@ func TestEveryFeatureHasItsStep(t *testing.T) {
 
 // questionSteps ties each file that asks the local model something aside from the answer to its step.
 var questionSteps = map[string]wayStepID{
-	"analyze.go":              stepAnalysis,
-	"attachment_turn.go":      stepOfFile,
-	"books_lift.go":           stepBooksLift,
-	"books_miss.go":           stepBooksMiss,
-	"note_raise.go":           stepRaise,
-	"route_by_model.go":       stepRoute,
-	"think_ahead.go":          stepThinkAhead,
-	"tone_note.go":            stepToneWish,
-	"summary.go":              stepSummary, // written after the answer, read by the next
-	"codeanswers/research.go": "",          // a task of the server, outside a turn
-	"codeanswers/sources.go":  "",          // the same
+	"analyze.go":                  stepAnalysis,
+	"attachment_turn.go":          stepOfFile,
+	"books_lift.go":               stepBooksLift,
+	"books_miss.go":               stepBooksMiss,
+	"note_raise.go":               stepRaise,
+	"route_by_model.go":           stepRoute,
+	"think_ahead.go":              stepThinkAhead,
+	"tone_note.go":                stepToneWish,
+	"summary.go":                  stepSummary, // written after the answer, read by the next
+	"codeanswers/research.go":     "",          // a task of the server, outside a turn
+	"codeanswers/sources.go":      "",          // the same
+	"codeanswers/library_save.go": "",          // the answer of the code is the step
 }
 
 func TestEveryQuestionToTheLocalModelHasItsStep(t *testing.T) {

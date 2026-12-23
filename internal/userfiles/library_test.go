@@ -22,10 +22,11 @@ type fakeLibrary struct {
 	name      string
 	text      string
 	duplicate bool
+	earlier   string
 	err       error
 }
 
-func (f *fakeLibrary) Add(_ context.Context, userID uuid.UUID, name string, src io.Reader) (api.AddedFile, error) {
+func (f *fakeLibrary) AddVersion(_ context.Context, userID uuid.UUID, name string, src io.Reader) (api.AddedFile, error) {
 	if f.err != nil {
 		return api.AddedFile{}, f.err
 	}
@@ -34,7 +35,7 @@ func (f *fakeLibrary) Add(_ context.Context, userID uuid.UUID, name string, src 
 		return api.AddedFile{}, err
 	}
 	f.user, f.name, f.text = userID, name, string(b)
-	return api.AddedFile{ID: uuid.MustParse("11111111-2222-3333-4444-555555555555"), Name: name, Duplicate: f.duplicate, Size: int64(len(b))}, nil
+	return api.AddedFile{ID: uuid.MustParse("11111111-2222-3333-4444-555555555555"), Name: name, Duplicate: f.duplicate, Earlier: f.earlier, Size: int64(len(b))}, nil
 }
 
 func TestAFileOfTheFolderGoesIntoTheLibrary(t *testing.T) {
@@ -72,6 +73,46 @@ func TestAFileTheLibraryHasAlreadyIsSaidSo(t *testing.T) {
 	var body libraryResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	assert.True(t, body.Duplicate)
+}
+
+// A changed file is a second document of the library; the app is told of the older one.
+func TestAChangedFileSaysThatTheOlderOneIsThere(t *testing.T) {
+	s, _ := newStore(t, Limits{})
+	s.WithLibrary(&fakeLibrary{earlier: "a.md"})
+	_, err := s.Create(alice, "a.md", "текст")
+	require.NoError(t, err)
+
+	rec := serve(t, s, alice, http.MethodPost, "/workspace/files/a.md/library")
+
+	require.Equal(t, http.StatusCreated, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"earlier":"a.md"`)
+}
+
+func TestTheChatPutsAFileOrATextIntoTheLibrary(t *testing.T) {
+	s, _ := newStore(t, Limits{})
+	_, err := s.Create(alice, "a.md", "текст")
+	require.NoError(t, err)
+	assert.False(t, s.HasLibrary())
+	_, err = s.ToLibrary(t.Context(), alice, "a.md")
+	require.ErrorIs(t, err, ErrNoLibrary)
+	_, err = s.TextToLibrary(t.Context(), alice, "b.py", "print(1)")
+	require.ErrorIs(t, err, ErrNoLibrary)
+
+	lib := &fakeLibrary{}
+	s.WithLibrary(lib)
+	assert.True(t, s.HasLibrary())
+	_, err = s.ToLibrary(t.Context(), alice, "a.md")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a.md", "текст"}, []string{lib.name, lib.text})
+	_, err = s.TextToLibrary(t.Context(), alice, "b.py", "print(1)")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"b.py", "print(1)"}, []string{lib.name, lib.text})
+	_, err = s.ToLibrary(t.Context(), alice, "none.md")
+	require.ErrorIs(t, err, ErrNotFound)
+
+	s.WithLibrary(&fakeLibrary{err: api.ErrAddTooLarge})
+	_, err = s.ToLibrary(t.Context(), alice, "a.md")
+	require.ErrorIs(t, err, api.ErrAddTooLarge)
 }
 
 func TestTheLibraryRouteRefuses(t *testing.T) {

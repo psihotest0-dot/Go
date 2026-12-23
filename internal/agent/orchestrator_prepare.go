@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
@@ -232,7 +233,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	}
 	turn.setUserURLs(userURLs)
 	// "Струва ли си да добавя това в библиотеката?" is a question: she must not add it (P176).
-	if o.offersLibraryAdd(userURLs) && !asksWhetherToAdd(withoutLinks(req.Content)) {
+	if o.offersLibraryAdd(userURLs) && !asks.WhetherToAdd(withoutLinks(req.Content)) {
 		tools = append(tools, addToLibraryDefinition())
 		historyTokens = max(0, historyTokens-libraryAddTokens)
 	}

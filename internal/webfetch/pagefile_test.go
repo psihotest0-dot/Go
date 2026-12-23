@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -87,12 +88,179 @@ func TestTheFileOfAPageIsItsOwn(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			files := pageFiles([]byte(page("", c.body)), mustURL(t, c.page))
 			var got []string
-			for _, f := range filesToTry(files, c.citation, c.short) {
+			for _, f := range filesToTry(files, "", c.citation, c.short) {
 				got = append(got, f.url)
 			}
 			assert.Equal(t, c.want, got)
 		})
 	}
+}
+
+// P190, the pages of books of 2026-12-23: a part of a book is not the book, one book in several files is.
+func TestTheBookOfAPageIsNoPartOfIt(t *testing.T) {
+	const site = "https://books.example.org"
+	cases := []struct {
+		name, page, title string
+		links             []string
+		short             bool
+		want              []string // the last parts of the files tried
+	}{
+		{"a book in chapters: none of them is the book", site + "/slp/", "Speech and Language Processing", []string{"1.pdf", "2.pdf", "10.pdf", "A.pdf", "ed3book_aug26.pdf", "slides/intro_26aug.pdf"}, true, nil},
+		{"only the front matter", site + "/", "Deep Learning", []string{"front_matter.pdf"}, true, nil},
+		{"only a chapter to try", site + "/x/handbook", "A Handbook", []string{"/files/chapter-3.pdf"}, true, nil},
+		{"the file of the site for programs", site + "/books/6586", "Sport", []string{"/llms.txt"}, true, nil},
+		{"one book in two formats and two sizes", site + "/abc/", "ABC of Go", []string{"/dl/abc-of-go_small.pdf", "/dl/abc-of-go.pdf", "/dl/abc-of-go.epub"}, true, []string{"abc-of-go.epub", "abc-of-go.pdf", "abc-of-go_small.pdf"}},
+		{"the exercises in a better format are not the book", site + "/abc/", "ABC of Go", []string{"/dl/abc-exercises.epub", "/dl/abc.pdf"}, true, []string{"abc.pdf", "abc-exercises.epub"}},
+		{"two books", site + "/abc/", "Books", []string{"/dl/one-book.pdf", "/dl/other-book.pdf"}, true, nil},
+		{"the name of the site", "https://mml-book.github.example/", "MML", []string{"book/mml-book.pdf", "book/additional/integration-methods.pdf", "book/mml-book_printed.pdf"}, true, []string{"mml-book.pdf"}},
+		{"the name of the site is said only on its first page", "https://mml-book.github.example/blog", "MML", []string{"/book/mml-book.pdf", "/book/other.pdf"}, true, nil},
+		{"a short name of a site is met by chance", "https://ab.example/", "Notes", []string{"/x/ab.pdf", "/y/other.pdf"}, true, nil},
+		{"chapters by their short names", site + "/course/", "A Course", []string{"ch1.pdf", "ch10.pdf", "ch12a.pdf"}, true, nil},
+		{"the name of the page", "https://www.planet.example/the-time-machine/", "The Time Machine", []string{"/free-ebooks/the-time-machine.epub", "/free-ebooks/1984.epub", "/free-ebooks/the-time-machine.pdf"}, true, []string{"the-time-machine.epub", "the-time-machine.pdf"}},
+		{"the long page of a book with its file in the folder", site + "/PythonBook/", "Free Python Programming Book", []string{"/PythonBook/PythonNotes.pdf"}, false, []string{"PythonNotes.pdf"}},
+		{"a long page that speaks of facebook is no page of a book", site + "/post/", "What Facebook knows", []string{"/post/data.pdf"}, false, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			files := pageFiles([]byte(page("", links(c.links...))), mustURL(t, c.page))
+			var got []string
+			for _, f := range filesToTry(files, c.title, false, c.short) {
+				got = append(got, path.Base(f.url))
+			}
+			assert.Equal(t, c.want, got)
+		})
+	}
+}
+
+// The names of the files that were not taken are told, the ones that look like a whole work first.
+func TestAPageOfManyFilesTellsTheirNames(t *testing.T) {
+	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, page("<title>Speech</title>", "<p>Chapters.</p>"+links("1.pdf", "2.pdf", "3.pdf", "4.pdf", "5.pdf", "A%20book%3Cb%3E_aug26.pdf")))
+	})
+
+	_, err := fetch(t, newTestFetcher(Options{}), srv.URL+"/slp/")
+
+	var refused *Error
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, ReasonManyFiles, refused.Reason)
+	assert.Equal(t, []string{"A book_b_aug26.pdf", "1.pdf", "2.pdf", "3.pdf", "4.pdf"}, refused.Files)
+	assert.Contains(t, refused.Detail, "6 files")
+	assert.Contains(t, refused.Detail, "A book_b_aug26.pdf")
+}
+
+// A link of the file itself: an EPUB was "neither a PDF nor a web page".
+func TestTheFileItselfIsTaken(t *testing.T) {
+	docx := "PK\x03\x04[Content_Types].xml and the rest"
+	cases := []struct {
+		name, path, contentType, body string
+		kind                          Kind
+		file                          string
+	}{
+		{"an EPUB", "/files/The%20Time%20Machine.epub", "application/epub+zip", epubBytes, KindEPUB, "The Time Machine.epub"},
+		{"an EPUB with a wrong type", "/files/a.epub?x=1", "application/octet-stream", epubBytes, KindEPUB, "a.epub"},
+		{"an EPUB with more after its name", "/ebooks/35.epub3.images", "application/epub+zip", epubBytes, KindEPUB, "35.epub"},
+		{"a DOCX", "/files/plan.docx", "application/octet-stream", docx, KindDOCX, "plan.docx"},
+		{"a text", "/files/35.txt.utf-8", "text/plain; charset=utf-8", strings.Repeat("Пътешественикът ", 2000), KindTXT, "35.txt"},
+		{"a short text is no book", "/files/robots.txt", "text/plain", "User-agent: *", "", ""},
+		{"a Markdown text keeps its headings", "/raw/README.md", "text/plain", "# Title\n" + article(30), KindTXT, "README.md"},
+		{"a zip is no document", "/files/data.zip", "application/zip", docx, "", ""},
+		{"a text with no name of a text: a log, data", "/api/export", "text/plain", strings.Repeat("1;2;3\n", 2000), "", ""},
+		{"a page called .txt is a page", "/files/a.txt", "text/html", page("<title>T</title>", "<p>short</p>"), "", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", c.contentType)
+				_, _ = io.WriteString(w, c.body)
+			})
+			doc, err := fetch(t, newTestFetcher(Options{}), srv.URL+c.path)
+			if c.kind == "" {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			defer doc.Close()
+			body, _ := io.ReadAll(doc.Body)
+			assert.Equal(t, []string{string(c.kind), c.file, c.body}, []string{string(doc.Kind), doc.Name, string(body)})
+		})
+	}
+}
+
+// answerWith is a network in which every address is one page.
+type answerWith string
+
+func (a answerWith) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/html; charset=utf-8"}},
+		Body: io.NopCloser(strings.NewReader(string(a))), Request: r}, nil
+}
+
+// The title of a file of Project Gutenberg is on the page of its book; the link has only a number.
+func TestTheNumberOfABookGetsItsTitle(t *testing.T) {
+	for link, want := range map[string]string{
+		"https://www.gutenberg.org/ebooks/35.epub3.images":       "https://www.gutenberg.org/ebooks/35",
+		"https://gutenberg.org/cache/epub/35/pg35.txt":           "https://www.gutenberg.org/ebooks/35",
+		"https://www.gutenberg.org/files/35/35-0.txt":            "https://www.gutenberg.org/ebooks/35",
+		"https://www.gutenberg.org/ebooks/author/30":             "",
+		"https://books.example.org/ebooks/35.epub":               "",
+		"https://arxiv.org/pdf/1706.03762":                       "https://arxiv.org/abs/1706.03762",
+		"https://www.gutenberg.org/ebooks/search/?query=machine": "",
+	} {
+		assert.Equal(t, want, numberedPage(mustURL(t, link)), link)
+	}
+
+	f := newTestFetcher(Options{})
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ebooks/35" {
+			_, _ = io.WriteString(w, page("<title>The Time Machine by H. G. Wells | Project Gutenberg</title>", ""))
+			return
+		}
+		_, _ = io.WriteString(w, epubBytes)
+	})
+	f.paperPage = func(u *url.URL) string {
+		if u.Path != "/ebooks/35.epub3.images" {
+			return ""
+		}
+		return srv.URL + "/ebooks/35"
+	}
+	f.titled = func(*url.URL) bool { return true }
+	doc, err := fetch(t, f, srv.URL+"/ebooks/35.epub3.images")
+	require.NoError(t, err)
+	defer doc.Close()
+	assert.Equal(t, "The Time Machine by H. G. Wells  Project Gutenberg.epub", doc.Name)
+	assert.Equal(t, "The Time Machine by H. G. Wells | Project Gutenberg", doc.Title)
+}
+
+// A link into an item of archive.org is the page of the item: the reader gave its metadata as the book.
+func TestALinkIntoAnItemOfTheArchive(t *testing.T) {
+	const item = "https://archive.org/details/timemachine00well"
+	for link, want := range map[string]string{
+		item + "/page/n5/mode/2up": item,
+		"https://archive.org/stream/timemachine00well/timemachine00well_djvu.txt": item,
+		"https://www.archive.org/embed/timemachine00well":                         item,
+		"https://archive.org/download/timemachine00well/":                         item,
+		"https://archive.org/download/timemachine00well/timemachine00well.pdf":    "",
+		item:                             "",
+		"https://archive.org/details/":   "",
+		"https://archive.org/search?q=a": "",
+		"https://web.archive.org/details/x/page/n5":     "",
+		"https://books.example.org/details/x/page/n5/a": "",
+	} {
+		assert.Equal(t, want, archiveItem(link), link)
+	}
+	// However long the page of an item is, it is not the book, unless a file of it is.
+	for _, c := range []struct {
+		body string
+		want Reason
+	}{{"<p>" + article(60) + "</p>", ReasonAbstractOnly}, {"<p>" + article(60) + "</p>" + links("/download/x/one.pdf", "/download/x/two.pdf"), ReasonManyFiles}} {
+		f := newTestFetcher(Options{})
+		f.client.Transport = answerWith(page("<title>The Time Machine</title>", c.body))
+		_, err := fetch(t, f, item)
+		assert.Equal(t, c.want, reasonOf(t, err))
+	}
+
+	assert.True(t, isCatalogPage(mustURL(t, item)))
+	assert.False(t, isCatalogPage(mustURL(t, "https://archive.org/about/")))
+	assert.False(t, isCatalogPage(mustURL(t, "https://books.example.org/details/x")))
 }
 
 func TestIsKindLooksAtTheBytes(t *testing.T) {
@@ -244,8 +412,8 @@ func TestAShortPageOfManyDocumentsSaysHowMany(t *testing.T) {
 	_, err := fetch(t, newTestFetcher(Options{}), srv.URL+"/course/notes")
 
 	require.Error(t, err)
-	assert.Equal(t, ReasonAbstractOnly, reasonOf(t, err))
-	assert.Contains(t, err.Error(), "it links 3 files the library reads")
+	assert.Equal(t, ReasonManyFiles, reasonOf(t, err))
+	assert.Contains(t, err.Error(), "which of its 3 files is the document: lec1.pdf, lec2.pdf, lec3.epub")
 }
 
 // The copy of a book page in the Wayback Machine gives the copy of its EPUB, never the site.
