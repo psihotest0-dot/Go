@@ -186,6 +186,139 @@ func TestASectionGoesOnInANewFileWhenThePersonDeletedTheFile(t *testing.T) {
 	assert.Equal(t, "изграждане на OCR система - справочник - продължение.md", ResearchFile(p))
 }
 
+// A page that does not open, or says what is written already, gives its place to a spare one.
+func TestASparePageTakesThePlaceOfOneThatGivesNothing(t *testing.T) {
+	law := "- Личната карта се подменя със заявление, подадено лично от заявителя.\n- Срокът за издаване е до 30 дни."
+	e := newEnv(t, law, law, "- Таксата за подмяна е 9 евро.\n- Плаща се с карта на място.", "- Обобщение без раздел.")
+	e.runner.WithPages(&fakePages{
+		pages: map[string][2]string{
+			"https://law.example/a":  {"Правилник за личните документи", "Заявление, подадено лично. Срокът е до 30 дни."},
+			"https://copy.example/b": {"Правилник за личните документи, копие", "Заявление, подадено лично. Срокът е до 30 дни."},
+			"https://fee.example/c":  {"Такси за личните документи", "Таксата за подмяна е 9 евро."},
+		},
+		errs: map[string]error{"https://gone.example/x": errors.New("няма го на този адрес (404)")},
+	})
+	steps := []taskplan.Step{
+		{ID: 1, Text: "Правилник", Link: "https://law.example/a", About: "лична карта", Status: taskplan.StepPending, Also: []string{"https://gone.example/x", "https://fee.example/c"}},
+		{ID: 2, Text: "Правилник, копие", Link: "https://copy.example/b", About: "лична карта", Status: taskplan.StepPending},
+	}
+	proposed, err := e.plans.Propose(e.ctx, e.user, "s", KindResearch, "справочник „лична карта“ от страници в интернет", steps)
+	require.NoError(t, err)
+	_, err = e.plans.Start(e.ctx, e.user, proposed.ID)
+	require.NoError(t, err)
+
+	e.walk(t)
+
+	p := e.plan(t, "s")
+	assert.Equal(t, taskplan.StepDone, p.Steps[1].Status, p.Steps[1].Note)
+	assert.Equal(t, "https://fee.example/c", p.Steps[1].Link)
+	assert.Equal(t, "Такси за личните документи", p.Steps[1].Text)
+	assert.Empty(t, p.Steps[0].Also, "each spare page is tried once")
+	text := e.read(t, "лична карта - справочник.md")
+	assert.Equal(t, 1, strings.Count(text, "подадено лично"), "the same law is written once")
+	assert.Contains(t, text, "## 2. Такси за личните документи")
+	report := e.assistantMessages(t, "s")
+	require.Len(t, report, 1)
+	assert.Contains(t, report[0], "записани 2 от 2 страници")
+	assert.Contains(t, report[0], "Замених с други:\n• Правилник, копие — казва същото като другите страници; gone.example — няма го на този адрес (404)")
+	assert.NotContains(t, report[0], "Не станаха")
+}
+
+func TestAStepWithNoSparePageLeftSaysEveryPageItTried(t *testing.T) {
+	p := &taskplan.Plan{Steps: []taskplan.Step{{Text: "A", Link: "https://a.example/x"}, {Text: "B", Link: "https://b.example/x", Also: []string{"https://www.c.example/y"}}}}
+	withoutPage(p, &p.Steps[0], taskplan.StepFailed, "отказ")
+	assert.Equal(t, taskplan.Step{Status: taskplan.StepPending, Text: "c.example", Link: "https://www.c.example/y", Note: "A — отказ"}, p.Steps[0])
+	withoutPage(p, &p.Steps[0], taskplan.StepSkipped, nothingOnSubject)
+	assert.Equal(t, taskplan.StepSkipped, p.Steps[0].Status)
+	assert.Equal(t, "на страницата няма нищо по темата; преди нея: A — отказ", p.Steps[0].Note)
+}
+
+func TestOnlyALineThatSaysNothingNewIsRepeated(t *testing.T) {
+	written := []string{"- Лична карта се издава или подменя въз основа на заявление по образец съгласно приложение 2, подадено лично от заявителя.",
+		"- Подагра е заболяване, причинено от отлагане на кристали моноурат натрий в ставите и околоставителните тъкани."}
+	notes := "- Лична карта се издава или подменя въз основа на заявление по образец съгласно приложение № 2, подадено лично от заявителя.\n" +
+		"- Лична карта се издава или подменя въз основа на заявление по образец съгласно приложение 3, подадено лично от заявителя.\n" +
+		"- Подаграта е болезнена форма на артрит, причинена от натрупване на кристали от урична киселина в ставите."
+	assert.Equal(t, strings.Join(strings.Split(notes, "\n")[1:], "\n"), withoutRepeated(notes, written),
+		"another number is another fact, and so are the same thing's other words")
+}
+
+// The titles the pages of 2026-12-23 gave.
+func TestTheTitleOfASectionNamesItsPage(t *testing.T) {
+	gout := &taskplan.Step{Text: "Gout Self-Care", Link: "https://www.clinic.example/gout", About: "подагра", Query: "gout symptoms"}
+	assert.Equal(t, "Gout Self-Care", sectionTitle("Facebook", gout))
+	assert.Equal(t, "Gout", sectionTitle("Gout", gout), "one word, and it is the subject")
+	assert.Equal(t, "What It Is and Treatment", sectionTitle(" What It Is\nand Treatment ", gout))
+	law := &taskplan.Step{Text: "Чл", Link: "https://www.mvr.example/zbld.pdf", About: "лична карта"}
+	assert.Equal(t, "ЗБЛД (mvr.example)", sectionTitle("ЗБЛД", law))
+	assert.Equal(t, "mvr.example", sectionTitle("", law))
+}
+
+func TestTheFileOfAResearchStartsWithTheMostImportantOfAllItsPages(t *testing.T) {
+	sum := "Ето обобщението:\n- И двете страници са за четене на текст от снимка (1, 2).\n- Tesseract чете 100 езика (1).\n- EasyOCR чете 100 езика (2).\n" +
+		"- Tesseract чете 100 езика (1), а EasyOCR 80 (2).\n- Нещо от раздел, който го няма (3).\n- Ред без раздел."
+	e := newEnv(t, tesseractNotes, "- EasyOCR поддържа 80 езика.\n- Работи с PyTorch.", sum)
+	e.runner.WithPages(&fakePages{pages: map[string][2]string{
+		"https://a.example/tesseract": {"Tesseract OCR tutorial", tesseractPage},
+		"https://b.example/easyocr":   {"EasyOCR tutorial", "EasyOCR supports 80 languages. It runs on PyTorch."},
+	}})
+	e.startResearch(t, "s", "https://a.example/tesseract", "https://b.example/easyocr")
+
+	e.walk(t)
+
+	text := e.read(t, "изграждане на OCR система - справочник.md")
+	want := "- И двете страници са за четене на текст от снимка (1, 2).\n- Tesseract чете 100 езика (1).\n- Tesseract чете 100 езика (1), а EasyOCR 80 (2)."
+	assert.Contains(t, text, "## Накратко\n\nВ скоби е от кой раздел.\n\n"+want+"\n\n## 1. Tesseract OCR tutorial", "a number of another section, no section, a section that is not there: left out")
+	assert.Less(t, strings.Index(text, "# Справочник"), strings.Index(text, "## Накратко"))
+	assert.Contains(t, text, "## 2. EasyOCR tutorial")
+	report := e.assistantMessages(t, "s")
+	require.Len(t, report, 1)
+	assert.Contains(t, report[0], "Накратко (в скоби е от кой раздел):\n"+want)
+	asked := e.llm.requests[2].Messages
+	assert.Contains(t, asked[0].Content, "писани от 2 страници")
+	assert.True(t, strings.HasPrefix(asked[1].Content, "## 1. "), "the model reads the notes only")
+}
+
+func TestAResearchWithOnePageHasNoSummary(t *testing.T) {
+	e := newEnv(t, tesseractNotes)
+	e.runner.WithPages(&fakePages{pages: map[string][2]string{"https://a.example/tesseract": {"Tesseract OCR tutorial", tesseractPage}}})
+	e.startResearch(t, "s", "https://a.example/tesseract")
+	e.walk(t)
+	assert.Len(t, e.llm.requests, 1, "one page is its own summary")
+	assert.NotContains(t, e.read(t, "изграждане на OCR система - справочник.md"), "Накратко")
+}
+
+func TestAResearchWithABadSummaryHasNone(t *testing.T) {
+	e := newEnv(t, tesseractNotes, "- EasyOCR поддържа 80 езика.\n- Работи с PyTorch.", "- Tesseract чете 100 езика (1).")
+	e.runner.WithPages(&fakePages{pages: map[string][2]string{
+		"https://a.example/tesseract": {"Tesseract OCR tutorial", tesseractPage},
+		"https://b.example/easyocr":   {"EasyOCR tutorial", "EasyOCR supports 80 languages. It runs on PyTorch."},
+	}})
+	e.startResearch(t, "s", "https://a.example/tesseract", "https://b.example/easyocr")
+	e.walk(t)
+	assert.NotContains(t, e.read(t, "изграждане на OCR система - справочник.md"), "Накратко", "one line sums up nothing")
+	assert.Empty(t, checkedSum("- Всичко е добре.\n- И това.", map[int]string{1: "x"}))
+	assert.Len(t, checkedSum(strings.Repeat("- Важно нещо (1).\n", 19), map[int]string{1: "x"}), 7, "the first seven")
+}
+
+// "с приdim светлини" was in the guide about insomnia of 2026-12-23.
+func TestAWordOfTwoAlphabetsIsWrittenAgain(t *testing.T) {
+	notes := "- Рутината започва 1 час преди лягане с приdim светлини.\n- Tesseract-а и OCR-ът се пускат с pip.\n- Таксата е 90 лв. (експреsna)."
+	e := newEnv(t, notes, "- Рутината започва 1 час преди лягане с приглушени светлини.", "- Таксата е 80 лв. (експресна).")
+	e.runner.WithPages(&fakePages{pages: map[string][2]string{"https://a.example/sleep": {"Insomnia and how to sleep", "Start 1 hour before bed. The fee is 90 or 80."}}})
+	e.startResearch(t, "s", "https://a.example/sleep")
+
+	e.walk(t)
+
+	text := e.read(t, "изграждане на OCR система - справочник.md")
+	assert.Contains(t, text, "с приглушени светлини.\n- Tesseract-а и OCR-ът се пускат с pip.\n- Таксата е 90 лв. (експреsna).",
+		"an answer with another number is not taken")
+	require.Len(t, e.llm.requests, 3, "only the lines with such a word are asked about")
+	assert.Contains(t, e.llm.requests[1].Messages[0].Content, "две азбуки: приdim.")
+	assert.False(t, sameLineMended("- Леко приdim.", "- Леко приглушена светлина в стаята, в която спите."), "a new line")
+	assert.False(t, sameLineMended("- Леко приdim.", "- Леко приdim."))
+}
+
 func TestTheFileOfAResearchIsKnownAsMadeByATask(t *testing.T) {
 	assert.True(t, MadeFile("изграждане на OCR система - справочник.md"))
 }

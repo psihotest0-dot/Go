@@ -65,6 +65,7 @@ func NewPageReader(checkURL func(raw string) error) *PageReader {
 			MinPageRunes: 1,
 			UserAgent:    pageUserAgent,
 			CheckURL:     checkURL,
+			PlainText:    true,
 		}),
 		html: ingest.NewHTMLExtractor(),
 		pdf:  ingest.NewPDFExtractor().WithoutOCR(),

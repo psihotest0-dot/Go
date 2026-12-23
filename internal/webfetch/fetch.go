@@ -48,7 +48,7 @@ const (
 	maxHeadBytes    = 512 << 10
 	// The names begin with "GoMonolithLibrary" (P176, 2026-12-22): Wikipedia answers 403 to every name that
 	// begins with "go-", whatever it says after it, and it says who reads as plainly as before.
-	userAgent       = "GoMonolithLibrary/1.0 (a person's own assistant; one request per link the person wrote)"
+	userAgent = "GoMonolithLibrary/1.0 (a person's own assistant; one request per link the person wrote)"
 )
 
 // Reason says why a link was not added, in words for a log and a table.
@@ -136,6 +136,9 @@ type Options struct {
 	AllowPrivate bool
 	// WaybackURL is the address of the Wayback Machine (Archived); empty: DefaultWaybackURL.
 	WaybackURL string
+	// PlainText takes an address that gives plain text or Markdown (the README of a project) as a
+	// document of the kind TXT. The library does not: it would hold any log or data file as an article.
+	PlainText bool
 }
 
 // Fetcher downloads documents. It is safe for concurrent use.
@@ -147,6 +150,7 @@ type Fetcher struct {
 	checkURL     func(string) error
 	userAgent    string
 	wayback      string
+	plainText    bool
 	// paperPage is the page that tells the title of a PDF with only a number in its link.
 	paperPage func(*url.URL) string
 }
@@ -160,6 +164,7 @@ func New(opts Options) *Fetcher {
 		checkURL:     opts.CheckURL,
 		userAgent:    opts.UserAgent,
 		wayback:      strings.TrimRight(opts.WaybackURL, "/"),
+		plainText:    opts.PlainText,
 		paperPage:    arxivPage,
 	}
 	if f.wayback == "" {
@@ -260,6 +265,9 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, origin *url.URL, fil
 			doc.Title = title
 		}
 		return doc, perr
+	}
+	if contentType := resp.Header.Get("Content-Type"); f.plainText && !isHTML(contentType, head) && isPlainText(contentType, head) {
+		return f.fileDocument(resp, body, KindTXT, "")
 	}
 	if !isHTML(resp.Header.Get("Content-Type"), head) {
 		_ = resp.Body.Close()
@@ -512,6 +520,12 @@ func isHTML(contentType string, head []byte) bool {
 	}
 	sniffed := strings.ToLower(strings.TrimSpace(string(head[:min(len(head), 512)])))
 	return strings.HasPrefix(sniffed, "<!doctype html") || strings.HasPrefix(sniffed, "<html")
+}
+
+// isPlainText: the server says plain text or Markdown, and the first bytes are text.
+func isPlainText(contentType string, head []byte) bool {
+	c := strings.ToLower(contentType)
+	return (strings.HasPrefix(c, "text/plain") || strings.HasPrefix(c, "text/markdown")) && utf8.Valid(trimPartialRune(head))
 }
 
 func shortType(contentType string) string {

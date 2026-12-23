@@ -77,6 +77,8 @@ type Searcher interface {
 type Files interface {
 	Create(userID uuid.UUID, name, content string) (userfiles.Info, error)
 	Append(userID uuid.UUID, name, text string) (userfiles.Info, error)
+	// Replace puts the summary at the top of the file of a research (research_sum.go).
+	Replace(userID uuid.UUID, name, content string) (userfiles.Info, error)
 	// Text is the whole text of a file of the folder (a task over the folder, folder.go).
 	Text(userID uuid.UUID, name string) (string, userfiles.Info, error)
 }
@@ -247,6 +249,12 @@ func (r *Runner) advance(ctx context.Context, p taskplan.RunPlan) bool {
 	if p.Next() != nil {
 		return false // only steps that wait for their documents are left
 	}
+	if p.Kind == KindResearch {
+		r.sumUpResearch(ctx, p)
+		if ctx.Err() != nil {
+			return false // the backend stops; the summary is written after the restart
+		}
+	}
 	p.Status = taskplan.PlanDone
 	if !r.save(ctx, p) {
 		return false
@@ -412,13 +420,17 @@ func (r *Runner) ask(ctx context.Context, messages []openai.ChatCompletionMessag
 
 // askWith is ask with a bound of the answer of its own.
 func (r *Runner) askWith(ctx context.Context, messages []openai.ChatCompletionMessage, maxTokens int) (string, error) {
+	return r.askAt(ctx, messages, maxTokens, 0.3)
+}
+
+func (r *Runner) askAt(ctx context.Context, messages []openai.ChatCompletionMessage, maxTokens int, temperature float32) (string, error) {
 	resp, err := r.llm.Chat(llm.WithBackground(ctx), openai.ChatCompletionRequest{
 		Messages: messages,
 		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
 		MaxTokens: maxTokens,
 		// A rewrite of the passages: thinking would spend the answer on reasoning.
 		ChatTemplateKwargs: map[string]any{"enable_thinking": false},
-		Temperature:        0.3,
+		Temperature:        temperature,
 	})
 	if err != nil {
 		if ctx.Err() != nil {

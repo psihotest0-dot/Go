@@ -21,6 +21,45 @@ const pageText = "Overnight returns reverse intraday returns, and the article sa
 
 var copyDay = time.Date(2026, 7, 16, 8, 9, 10, 0, time.UTC)
 
+// The guide of 2026-12-23 lost a page of five: the README of a project, plain text for the server.
+func TestAPlainTextIsReadAsAPageAndNotPutIntoTheLibrary(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/README.md", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		_, _ = io.WriteString(w, "# Index types\n\n"+strings.Repeat(pageText, 4))
+	})
+	mux.HandleFunc("/data.bin", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte{0xff, 0xfe, 0x00, 0x81, 0x01, 0x02})
+	})
+	mux.HandleFunc("/data.csv", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/csv")
+		_, _ = io.WriteString(w, strings.Repeat("1,2,3\n", 100))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	f := NewPageReader(nil)
+	f.docs = New(Options{MinPageRunes: 1, AllowPrivate: true, Timeout: 5 * time.Second, PlainText: true})
+
+	title, text, _, err := f.FetchText(t.Context(), srv.URL+"/README.md")
+	require.NoError(t, err)
+	assert.Equal(t, "README", title)
+	assert.Contains(t, text, "Overnight returns reverse")
+
+	_, _, _, err = f.FetchText(t.Context(), srv.URL+"/data.bin")
+	var fe *Error
+	require.ErrorAs(t, err, &fe, "it says text and is not")
+	assert.Equal(t, ReasonUnsupported, fe.Reason)
+	_, _, _, err = f.FetchText(t.Context(), srv.URL+"/data.csv")
+	require.ErrorAs(t, err, &fe, "rows of data are no page")
+	assert.Equal(t, ReasonUnsupported, fe.Reason)
+
+	_, err = New(Options{AllowPrivate: true, Timeout: 5 * time.Second}).Fetch(t.Context(), srv.URL+"/README.md")
+	require.ErrorAs(t, err, &fe, "the library takes articles and books")
+	assert.Equal(t, ReasonUnsupported, fe.Reason)
+	assert.True(t, NewPageReader(nil).docs.(*Fetcher).plainText)
+}
+
 // The real local fetcher on a server of the test: the text of a page, its title, the reasons.
 func TestTheLocalFetcherTakesTheTextOfAPage(t *testing.T) {
 	mux := http.NewServeMux()

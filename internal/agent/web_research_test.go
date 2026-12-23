@@ -56,7 +56,7 @@ func researchEnv(t *testing.T, results string) (*taskRunEnv, *fakePages, *int, *
 	e.reg.webBaseURL, e.reg.httpClient = web.URL, web.Client()
 	pages := &fakePages{title: "page", text: strings.Repeat("Tesseract reads text. ", 20)}
 	e.reg.WithLocalWebFetch(pages)
-	reader := &researchReader{MockLLM: e.model, answer: `{"topic": "изграждане на OCR система", "query": "how to build an OCR system tutorial"}`}
+	reader := &researchReader{MockLLM: e.model, answer: `{"wanted": "guide", "topic": "изграждане на OCR система", "query": "how to build an OCR system tutorial"}`}
 	e.o.llmClient = reader
 	return e, pages, &searches, reader
 }
@@ -100,6 +100,7 @@ func TestAResearchIsProposedWithThePagesTheSearchFound(t *testing.T) {
 	assert.Equal(t, "изграждане на OCR система", p.Steps[0].About)
 	assert.Equal(t, "how to build an OCR system tutorial", p.Steps[0].Query)
 	assert.Empty(t, p.Steps[0].Ref)
+	assert.Empty(t, p.Steps[0].Also, "two pages were found, none waits")
 
 	start := streamedText(t, e.say(t, "s", "да"))
 	assert.Contains(t, start, "Започнах")
@@ -109,6 +110,20 @@ func TestAResearchIsProposedWithThePagesTheSearchFound(t *testing.T) {
 	require.NotNil(t, running)
 	assert.Equal(t, taskrun.KindResearch, running.Kind)
 	assert.Equal(t, 1, e.waker.n)
+}
+
+func TestTheOtherPagesFoundWaitInTheProposal(t *testing.T) {
+	var results []string
+	for _, n := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		results = append(results, `{"title":"OCR tutorial `+n+`","url":"https://`+n+`.example/ocr"}`)
+	}
+	e, _, _, _ := researchEnv(t, `{"results":[`+strings.Join(results, ",")+`]}`)
+	out := streamedText(t, e.say(t, "s", "намери в интернет статии за OCR и направи справочник във файл"))
+	assert.Contains(t, out, "Ако някоя не се отвори или не каже нищо ново, ще пробвам и:\n• OCR tutorial f — f.example\n• OCR tutorial g — g.example")
+	p, err := e.plans.Proposed(context.Background(), e.userID, "s")
+	require.NoError(t, err)
+	require.Len(t, p.Steps, 5)
+	assert.Equal(t, []string{"https://f.example/ocr", "https://g.example/ocr"}, p.Steps[0].Also)
 }
 
 func TestWholeToAResearchIsNoTaskOverLinksOfTheLibrary(t *testing.T) {
@@ -137,6 +152,19 @@ func TestAResearchIsLeftToTheModelWhenTheRequestCannotBeRead(t *testing.T) {
 	reader.fail = true
 	asked := len(e.model.Requests)
 	e.say(t, "s", "намери в интернет статии за OCR и направи справочник във файл")
+	assert.Zero(t, *searches, "nothing is searched")
+	assert.Greater(t, len(e.model.Requests), asked, "the model answers the turn")
+	p, err := e.plans.Proposed(context.Background(), e.userID, "s")
+	require.NoError(t, err)
+	assert.Nil(t, p)
+}
+
+func TestTheWordsOfAResearchAloneProposeNothing(t *testing.T) {
+	e, _, searches, reader := researchEnv(t, ocrResults)
+	reader.answer = `{"wanted": "other", "topic": "ръководство", "query": "guide"}`
+	asked := len(e.model.Requests)
+	e.say(t, "s", "колега прочете в интернет ръководство и направи беля")
+	require.Len(t, reader.read, 1, "the model is asked what is wanted")
 	assert.Zero(t, *searches, "nothing is searched")
 	assert.Greater(t, len(e.model.Requests), asked, "the model answers the turn")
 	p, err := e.plans.Proposed(context.Background(), e.userID, "s")

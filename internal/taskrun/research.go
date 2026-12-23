@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -60,7 +62,9 @@ func init() {
 Правила:
 - Напиши от 4 до 10 реда на български, всеки започва с "- ": какво казва страницата по темата — подходи, стъпки, инструменти, библиотеки, примери, резултати, препоръки.
 - Всичко е взето от текста на страницата. Не добавяй нищо от своите знания и нищо, което го няма в текста.
-- Имена на програми, библиотеки и команди пиши както са в текста.
+- Ако страницата е на друг език, преведи всичко с обикновени български думи, които всеки разбира: продуктите, болестите, лекарствата, мерните единици, думите от езика на страницата. Не оставяй нито една руска дума („дрожжи“ е мая, „отруби“ са трици, „баллов“ са точки).
+- На чужд език остават само имената на програми, библиотеки, команди и фирми — пиши ги както са в текста.
+- Кажи и условието, при което важи нещо (за кого е, кога, къде), ако страницата го казва.
 - Всяко число (проценти, години, версии, размери) препиши точно както е в текста. Ако не си сигурен в някое число, не го пиши.
 - Без увод, без заглавие и без заключение: само редовете.
 - Ако страницата няма нищо по темата (реклама, вход, списък с линкове, грешка), отговори само с думата НЯМА.`,
@@ -95,13 +99,13 @@ func (r *Runner) advanceResearch(ctx context.Context, p taskplan.RunPlan, step *
 	}
 	switch {
 	case err != nil:
-		step.Status, step.Note = taskplan.StepFailed, err.Error()
 		metrics.TaskRunSteps.WithLabelValues(p.Kind, resultFailed).Inc()
 		slog.Warn("a page of a research gave nothing", "plan_id", p.ID, "step", step.ID, "reason", err.Error())
-	case empty:
-		step.Status, step.Note = taskplan.StepSkipped, "на страницата няма нищо по темата"
+		withoutPage(p.Plan, step, taskplan.StepFailed, err.Error())
+	case empty != "":
 		metrics.TaskRunSteps.WithLabelValues(p.Kind, "page_empty").Inc()
-		slog.Info("a page of a research has nothing on its subject", "plan_id", p.ID, "step", step.ID)
+		slog.Info("a page of a research has nothing new on its subject", "plan_id", p.ID, "step", step.ID)
+		withoutPage(p.Plan, step, taskplan.StepSkipped, empty)
 	default:
 		step.Status, step.Evidence = taskplan.StepDone, evidence
 		metrics.TaskRunSteps.WithLabelValues(p.Kind, resultDone).Inc()
@@ -110,23 +114,63 @@ func (r *Runner) advanceResearch(ctx context.Context, p taskplan.RunPlan, step *
 	return r.save(ctx, p)
 }
 
-// researchPage writes the section of the page of step; empty is true for a page with nothing on the
-// subject.
-func (r *Runner) researchPage(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step) (evidence string, empty bool, err error) {
+// withoutPage is a step whose page gave nothing, and why: the next spare page takes its place in the next
+// pass, or, when none is left, the step ends with status. The note keeps every page that was tried.
+func withoutPage(p *taskplan.Plan, step *taskplan.Step, status, why string) {
+	link := takeSpare(p)
+	if link == "" {
+		if step.Note != "" {
+			why += "; преди нея: " + step.Note
+		}
+		step.Status, step.Note = status, why
+		return
+	}
+	tried := step.Text + " — " + why
+	if step.Note != "" {
+		tried = step.Note + "; " + tried
+	}
+	step.Status, step.Note, step.Link, step.Text = taskplan.StepPending, tried, link, hostOf(link)
+}
+
+// takeSpare is the next page that waits in case another gives nothing (the Also of the steps), "".
+func takeSpare(p *taskplan.Plan) string {
+	for i := range p.Steps {
+		if s := &p.Steps[i]; len(s.Also) > 0 {
+			link := s.Also[0]
+			s.Also = s.Also[1:]
+			return link
+		}
+	}
+	return ""
+}
+
+func hostOf(link string) string {
+	u, err := url.Parse(link)
+	if err != nil {
+		return link
+	}
+	return strings.TrimPrefix(u.Hostname(), "www.")
+}
+
+// Why a page that was read has no section.
+const (
+	nothingOnSubject = "на страницата няма нищо по темата"
+	nothingNew       = "казва същото като другите страници"
+)
+
+// researchPage writes the section of the page of step; empty is why a page that was read has none.
+func (r *Runner) researchPage(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step) (evidence, empty string, err error) {
 	if r.pages == nil {
-		return "", false, errors.New("четенето на страници е изключено")
+		return "", "", errors.New("четенето на страници е изключено")
 	}
 	title, text, err := r.pages.ReadPage(ctx, step.Link)
 	if err != nil {
-		return "", false, err
+		return "", "", err
 	}
-	title = strings.Join(strings.Fields(title), " ")
-	if title == "" {
-		title = step.Text
-	}
+	title = sectionTitle(title, step)
 	parts := pageParts(text)
 	if len(parts) == 0 {
-		return "", false, errors.New("страницата няма текст")
+		return "", "", errors.New("страницата няма текст")
 	}
 	passages := pickPassages(parts, nearTerms(parts, researchTerms(step.About+" "+step.Query)))
 	known := numbersIn(text, title)
@@ -134,9 +178,12 @@ func (r *Runner) researchPage(ctx context.Context, p taskplan.RunPlan, step *tas
 	switch why {
 	case "":
 	case noneWord:
-		return "", true, nil
+		return "", nothingOnSubject, nil
 	default:
-		return "", false, errors.New(why)
+		return "", "", errors.New(why)
+	}
+	if notes = withoutRepeated(notes, r.writtenNotes(p)); strings.Count(notes, "\n")+1 < minResearchNotes {
+		return "", nothingNew, nil
 	}
 	n := 1
 	for _, s := range p.Steps {
@@ -147,10 +194,92 @@ func (r *Runner) researchPage(ctx context.Context, p taskplan.RunPlan, step *tas
 	section := fmt.Sprintf("\n## %d. %s\n\nИзточник: %s\n\n%s\n", n, title, step.Link, notes)
 	name, err := r.addSection(p, step, section)
 	if err != nil {
-		return "", false, err
+		return "", "", err
 	}
+	step.Text = title
 	lines := strings.Count(notes, "\n") + 1
-	return fmt.Sprintf("раздел %d във „%s“ (%d %s)", n, name, lines, plural(lines, "бележка", "бележки")), false, nil
+	return fmt.Sprintf("раздел %d във „%s“ (%d %s)", n, name, lines, plural(lines, "бележка", "бележки")), "", nil
+}
+
+// sectionTitle is the title of the section of a page: what the page calls itself, else what the search
+// called it. The page about gout was "Facebook" (the first button of the site), a PDF is "api" or the name
+// of its file: a title of one or two words that has no word of the subject names nothing.
+func sectionTitle(page string, step *taskplan.Step) string {
+	page = strings.Join(strings.Fields(page), " ")
+	terms := researchTerms(step.About + " " + step.Query)
+	names := func(title string, words int) bool {
+		low := strings.ToLower(title)
+		return len(strings.Fields(title)) >= words || slices.ContainsFunc(terms, func(t string) bool { return strings.Contains(low, t) })
+	}
+	switch {
+	case page != "" && names(page, 3):
+		return page
+	case names(step.Text, 2):
+		return step.Text
+	case page == "":
+		return hostOf(step.Link)
+	}
+	return page + " (" + hostOf(step.Link) + ")"
+}
+
+// writtenNotes are the lines of notes the file of the research has already.
+func (r *Runner) writtenNotes(p taskplan.RunPlan) []string {
+	name := ResearchFile(p.Plan)
+	if name == "" {
+		return nil
+	}
+	text, _, err := r.files.Text(p.UserID, name)
+	if err != nil {
+		return nil // deleted meanwhile: the section goes to a new file (addSection)
+	}
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		if factLine.MatchString(line) {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// repeatedShare is how much of the words of a line another line must have for the two to say the same. In
+// the guides of 2026-12-23 the lines of one law read on three sites had all of them (1.00), and two pages
+// that tell of the same thing in their own words at most 0.73.
+const repeatedShare = 0.85
+
+// withoutRepeated are the lines of notes that no written line says already, with the same numbers.
+func withoutRepeated(notes string, written []string) string {
+	var kept []string
+	for _, line := range strings.Split(notes, "\n") {
+		if strings.TrimSpace(line) != "" && !slices.ContainsFunc(written, func(w string) bool { return repeats(line, w) }) {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+func repeats(line, written string) bool {
+	words, have := lineWords(line), lineWords(written)
+	if len(words) == 0 || len(unsupportedNumbers(line, numbersIn(written))) > 0 {
+		return false
+	}
+	same := 0
+	for w := range words {
+		if have[w] {
+			same++
+		}
+	}
+	return float64(same) >= repeatedShare*float64(len(words))
+}
+
+// lineWords are the words of a line of at least 4 letters, by their first 5 (their ending changes).
+func lineWords(line string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(line), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if r := []rune(w); len(r) >= 4 {
+			out[string(r[:min(len(r), 5)])] = true
+		}
+	}
+	return out
 }
 
 // researchNotes are the checked notes of one page on the subject; why is noneWord for a page with
@@ -192,7 +321,54 @@ func (r *Runner) researchNotes(ctx context.Context, p taskplan.RunPlan, about, t
 	if c.facts < minResearchNotes {
 		return "", "от страницата не излязоха проверени бележки"
 	}
-	return c.text, ""
+	return r.inOneAlphabet(ctx, c.text), ""
+}
+
+// twoAlphabets are the words of text with letters of both alphabets. Translating a page the local model
+// leaves a word half as it was: "с приdim светлини" from "dim lights", "експреsna", "апноea" (5 lines of 690
+// in the guides of 2026-12-23).
+func twoAlphabets(text string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		is := func(script *unicode.RangeTable) bool {
+			return strings.ContainsFunc(w, func(r rune) bool { return unicode.Is(script, r) })
+		}
+		if is(unicode.Cyrillic) && is(unicode.Latin) && !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+const oneAlphabetRequest = `В този ред има сгрешени думи, написани с букви от две азбуки: %s.
+Напиши същия ред, като замениш само тях с правилните български думи. Друго не променяй. Отговори само с реда.
+
+%s`
+
+// inOneAlphabet has the lines with such words written again, each by itself; an answer that is not the same
+// line with the words mended is not taken.
+func (r *Runner) inOneAlphabet(ctx context.Context, notes string) string {
+	lines := strings.Split(notes, "\n")
+	for i, line := range lines {
+		words := twoAlphabets(line)
+		if len(words) == 0 {
+			continue
+		}
+		again, err := r.askAt(ctx, []openai.ChatCompletionMessage{
+			{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf(oneAlphabetRequest, strings.Join(words, ", "), line)},
+		}, researchAnswerTokens, sumTemperature)
+		if err == nil && sameLineMended(line, again) {
+			lines[i] = again
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func sameLineMended(line, again string) bool {
+	was, is := utf8.RuneCountInString(line), utf8.RuneCountInString(again)
+	return !strings.Contains(again, "\n") && factLine.MatchString(again) && len(twoAlphabets(again)) == 0 &&
+		len(unsupportedNumbers(again, numbersIn(line))) == 0 && len(unsupportedNumbers(line, numbersIn(again))) == 0 &&
+		is*4 >= was*3 && is*3 <= was*4
 }
 
 // ResearchFile is the file of a research: the one the newest written step names, "" before the first.
@@ -321,10 +497,18 @@ func plural(n int, one, many string) string {
 func researchReport(p *taskplan.Plan) string {
 	var done int
 	var failed []taskplan.Step
+	var replaced []string
+	sum := ""
 	for _, s := range p.Steps {
 		switch s.Status {
 		case taskplan.StepDone:
 			done++
+			if s.Note != "" {
+				replaced = append(replaced, s.Note)
+			}
+			if s.Brief != "" {
+				sum = s.Brief
+			}
 		case taskplan.StepFailed, taskplan.StepSkipped:
 			failed = append(failed, s)
 		}
@@ -339,6 +523,15 @@ func researchReport(p *taskplan.Plan) string {
 		fmt.Fprintf(&b, "\n\nФайлът: %s (%d %s, по един за всяка страница, с линка ѝ).", files[0], done, plural(done, "раздел", "раздела"))
 	default:
 		fmt.Fprintf(&b, "\n\nФайловете: %s (%d раздела общо, с линка на всяка страница).", strings.Join(files, ", "), done)
+	}
+	if sum != "" {
+		b.WriteString("\n\nНакратко (в скоби е от кой раздел):\n" + sum)
+	}
+	if len(replaced) > 0 {
+		b.WriteString("\n\nЗамених с други:")
+		for _, r := range replaced {
+			b.WriteString("\n• " + r)
+		}
 	}
 	if len(failed) > 0 {
 		b.WriteString("\n\nНе станаха:")
