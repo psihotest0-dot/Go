@@ -371,7 +371,7 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 	// not lose its answer at the end. A reminder, a monthly report or the report of a task the
 	// server wrote after the answer is no part of it: it stays (the code review of 2026-11-27 -
 	// it was deleted with the answer).
-	var lastUserContent, lastUserMode, codeAnswer string
+	var lastUserContent, lastUserMode, codeAnswer, lastAnswer string
 	var replaced []uuid.UUID
 	for _, m := range dbMsgs {
 		if m.Role == "user" {
@@ -380,6 +380,9 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 		}
 		if m.Role == "assistant" && !codeanswers.IsServerNotice(m.ToolLog.String) {
 			replaced = append(replaced, m.ID)
+			if lastAnswer == "" {
+				lastAnswer = m.Content
+			}
 			if codeAnswer == "" && m.ToolLog.String == codeanswers.CodeAnswerLog {
 				codeAnswer = m.Content
 			}
@@ -418,6 +421,7 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 		UsePaid:    regenReq.UsePaid,
 		Mode:       lastUserMode,
 		PlanEvents: regenReq.PlanEvents,
+		Replaced:   lastAnswer,
 	}
 
 	// The new answer takes the place of the old ones only when it is complete; a failed one

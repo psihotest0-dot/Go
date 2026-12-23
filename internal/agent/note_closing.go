@@ -88,6 +88,7 @@ func withoutClosingNote(content string) string {
 	content = withoutMemoryFollowNote(content)
 	content = withoutAboutHimNote(content)
 	content = withoutBooksLiftNote(content)
+	content = withoutAgainNote(content)
 	for _, note := range []string{closingNoteQuestion, closingNoteStatement, closingNoteLightQuestion, closingNoteLight} {
 		if i := strings.LastIndex(content, note); i >= 0 {
 			return content[:i] + content[i+len(note):]

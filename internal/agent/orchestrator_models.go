@@ -67,6 +67,8 @@ type ChatRequest struct {
 	// file even without a word for one, and a file the prompt does not show is read first
 	// (attachment_force.go). Not part of the API.
 	AfterUpload bool `json:"-"`
+	// Replaced is the answer that a regeneration replaces (note_again.go). Not part of the API.
+	Replaced string `json:"-"`
 }
 
 type chatContext struct {

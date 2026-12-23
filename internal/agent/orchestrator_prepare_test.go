@@ -146,9 +146,10 @@ func TestPrepareTurnReportsAFailureWithoutAModelCall(t *testing.T) {
 	require.Error(t, err)
 }
 
-// The same through the HTTP handler: the model is asked to write a new reply and must not be
-// shown the one it replaces, and the new reply takes the place of the old one.
-func TestRegenerateDoesNotShowTheModelTheAnswerItReplaces(t *testing.T) {
+// The same through the HTTP handler: the reply that is replaced is no message of the conversation
+// the model goes on from (it is only named in the note of note_again.go), and the new reply takes
+// the place of the old one.
+func TestRegenerateReplacesTheAnswerAndIsNotAContinuationOfIt(t *testing.T) {
 	e := newAttachmentEnv(t)
 	model := answeringModel()
 	o := orchestratorWith(t, e, model)
@@ -164,7 +165,7 @@ func TestRegenerateDoesNotShowTheModelTheAnswerItReplaces(t *testing.T) {
 
 	require.NotEmpty(t, model.Requests)
 	for _, m := range model.Requests[0].Messages {
-		assert.NotContains(t, m.Content, "СТАР-ОТГОВОР-ЗА-ЗАМЯНА", "the model must write the reply, not copy the old one")
+		assert.NotContains(t, withoutAgainNote(m.Content), "СТАР-ОТГОВОР-ЗА-ЗАМЯНА", "the model must write the reply, not copy the old one")
 	}
 	stored, err := e.db.Queries.GetMessagesBySession(context.Background(), db.GetMessagesBySessionParams{UserID: e.userID, SessionID: "s4", Limit: 10})
 	require.NoError(t, err)

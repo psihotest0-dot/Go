@@ -82,6 +82,8 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	chatCtx, askAbout := o.withFutureNote(ctx, userID, chatCtx, regenerate)
 	chatCtx, taskPlan, planToolTokens := o.withPlanNote(ctx, userID, req.SessionID, chatCtx)
 	chatCtx = o.withClosingNote(ctx, userID, req.SessionID, chatCtx, len(plan.files) > 0 || taskPlan != nil)
+	// "Опитай отново": what the reply it replaces said (note_again.go).
+	chatCtx = withAgainNote(chatCtx, req.Replaced)
 	// A personal message may get the plan of its answer (П55): its note takes the place of the
 	// closing note, and it ends the reply the way that note said.
 	var answerPlan *answerplan.Plan

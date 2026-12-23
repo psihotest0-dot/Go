@@ -50,6 +50,7 @@ const (
 	stepFutureAsk      wayStepID = "future_ask"
 	stepTaskPlan       wayStepID = "task_plan"
 	stepClosing        wayStepID = "closing"
+	stepAgain          wayStepID = "again"
 	stepAnswerPlan     wayStepID = "answer_plan"
 	stepCodeAnswer     wayStepID = "code_answer"
 	stepMode           wayStepID = "mode"
@@ -146,6 +147,7 @@ var waySteps = []wayStep{
 	{id: stepFutureAsk, part: partRead, title: "Пита как е минало събитие", on: func(o *Orchestrator) bool { return o.future != nil }},
 	{id: stepTaskPlan, part: partRead, title: "План на задача в разговора", on: func(o *Orchestrator) bool { return o.plans != nil }},
 	{id: stepClosing, part: partRead, title: "Как да завърши отговорът", on: func(o *Orchestrator) bool { return !o.curiousReplies }},
+	{id: stepAgain, part: partRead, title: "Друг отговор при „Опитай отново“"},
 	{id: stepAnswerPlan, part: partRead, title: "План на отговора (лично съобщение)", on: func(o *Orchestrator) bool { return o.answerPlanner != nil }},
 	{id: stepCodeAnswer, part: partCode, title: "Кодът отговаря вместо модела"},
 	{id: stepMode, part: partRoad, title: "Бутон, избран от човека"},
@@ -214,6 +216,7 @@ var wayNotes = []wayNote{
 	{"end this reply with ONE short question about a specific detail", stepClosing, "question"},
 	{"this is light talk. Answer warmly and naturally, as long as the moment asks: a real ", stepClosing, "light"},
 	{"this is light talk. Answer warmly and naturally, as long as the moment asks; you may", stepClosing, "light_question"},
+	{"he read your reply below and pressed \"try again\"", stepAgain, ""},
 	{"the person is telling you something personal. ", stepAnswerPlan, ""},
 	{" - analyse the attached file ", stepAnalysis, ""},
 	{"more than this conversation holds at once, so it was read in parts", stepWholeFile, ""},
