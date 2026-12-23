@@ -8,6 +8,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestTheDaysWrittenInAText(t *testing.T) {
+	now := at(2026, 12, 23, 20, 0)
+	for text, want := range map[string][]string{
+		"КАМЕННИ ПТИЦИ\n16 ЯНУАРИ 2027, ПЕТЪК\n20:00 ЧАСА":           {"2027-01-16"},
+		"на 28.12 от 16 до 18 часа, отваряме на 6 януари":            {"2026-12-28", "2027-01-06"},
+		"концертът е на 16 януари 2027, а билетите са за 16.01.2027": {"2027-01-16"},
+		"купено на 01.12.2026, важи до 23.12.2026":                   {"2026-12-23"},
+		"Ihr Termin ist am 14.01.2027 um 10:30 Uhr":                  {"2027-01-14"},
+		"Билети: 12 € предварително, 15 € на входа":                  nil,
+	} {
+		var got []string
+		for _, d := range WrittenDays(text, now, Location()) {
+			got = append(got, d.String())
+		}
+		assert.Equal(t, want, got, text)
+	}
+}
+
+func TestAMessageThatSaysHowOften(t *testing.T) {
+	for _, yes := range []string{"напомняй ми всеки ден в 9", "ВСЯКА СЕДМИЦА", "само веднъж"} {
+		assert.True(t, SaysHowOften(yes), yes)
+	}
+	for _, no := range []string{"напомни ми за концерта предния ден в 18", "утре в 9"} {
+		assert.False(t, SaysHowOften(no), no)
+	}
+}
+
 func TestWhatTheCodeReadsInTheWords(t *testing.T) {
 	// Tuesday, 24.11.2026, 20:41.
 	now := at(2026, 11, 24, 20, 41)

@@ -156,6 +156,7 @@ type Bot struct {
 	uploadsMu   sync.Mutex
 	uploads     map[int64][]pendingUpload
 	afterUpload map[int64]time.Time
+	lastPicture time.Time // pictureTime
 	now         func() time.Time
 
 	// typingEvery is typingInterval; a field so that tests can shorten it.
@@ -594,6 +595,10 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 	}
 	// The message right after a document was attached is about it ("обобщи го").
 	afterUpload := b.takeAfterUpload(chatID)
+	// And one typed while a photo waits for "Сметка" or "Документ" may be about it (P190).
+	if command == "" && b.answerForUploads(ctx, chatID, userID, msg.Text) {
+		return
+	}
 
 	switch command {
 	case "pending", "approve", "reject":

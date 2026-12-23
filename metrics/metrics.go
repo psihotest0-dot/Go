@@ -251,7 +251,8 @@ var (
 	// question bill or document was put), "bill", "document" (the choice, or the only road that is
 	// on), "attached" (its text was attached to the conversation), "failed" (it was not: unread,
 	// too large, of a kind that cannot be read), "stale" (a button of an upload the bot no longer
-	// holds), "too_large" (over the 20 MB Telegram gives a bot).
+	// holds), "too_large" (over the 20 MB Telegram gives a bot), "typed" (a message typed before the
+	// press chose for him), "no_text" (a photo with nothing to read on it).
 	TelegramUploads = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "telegram_uploads_total",
 		Help: "Documents and pictures sent to the Telegram bot, by what became of them.",

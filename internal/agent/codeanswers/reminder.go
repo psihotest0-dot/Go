@@ -228,9 +228,17 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 		}
 		toRead = offerTaken + message
 	}
+	// "Напомни ми за концерта предния ден в 18": its day stands in what was said before (reminder_day.go).
+	var saidDays []reminders.Day
+	if earlier == nil && !forced && !offered && toRead == message {
+		var said string
+		if said, saidDays = a.saidDayOf(ctx, userID, session, message, history, now, desk.Loc); said != "" {
+			toRead = withSaidDay(message, said)
+		}
+	}
 	wake := earlier == nil && wakeAsk.MatchString(message)
 	if earlier == nil && !reminderVerbs.MatchString(message) && asksToBeTold(message, now, desk.Loc) {
-		toRead = saidTaken + message
+		toRead = saidTaken + toRead
 	}
 
 	fields, err := desk.Extractor.Extract(ctx, toRead, earlier, now, desk.Loc)
@@ -246,6 +254,13 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 	if base == nil && fields.IsReminder && reminders.NamesNothing(fields.Text) {
 		// "Напомни ми пак след час", under the reminder that just came.
 		fields.Text = sentJustNow(history)
+	}
+	if len(saidDays) > 0 && fields.IsReminder {
+		var ok bool
+		if fields, ok = dayFrom(message, fields, saidDays, now, desk.Loc); !ok {
+			metrics.Reminders.WithLabelValues("problem_no_day").Inc()
+			return noDayText
+		}
 	}
 	keepEarly := 0
 	if base != nil {
@@ -283,6 +298,10 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 	if problem != "" {
 		metrics.Reminders.WithLabelValues("problem_" + problem).Inc()
 		return reminders.ProblemText(problem, draft, desk.Loc)
+	}
+	if earlier == nil && len(saidDays) == 0 && wantsUnknownDay(message, draft, now, desk.Loc) {
+		metrics.Reminders.WithLabelValues("problem_no_day").Inc()
+		return noDayText
 	}
 	for _, c := range draft.Corrected {
 		metrics.Reminders.WithLabelValues("corrected_" + c).Inc()

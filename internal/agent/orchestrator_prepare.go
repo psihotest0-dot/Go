@@ -118,13 +118,13 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	}
 	// The message right after an upload is about it (attachment_just.go): in Telegram the bot says so, in
 	// Flet the times do.
-	var justShown []string
+	var justShown []promptFile
 	afterUpload := req.AfterUpload
 	if mayBeAboutJustAttached(req.Content) {
 		for _, f := range justAttached(plan.files, chatCtx.History, chatCtx.HistoryAt) {
 			afterUpload = true
 			if f.Inline != "" {
-				justShown = append(justShown, f.Name)
+				justShown = append(justShown, f)
 			}
 		}
 	}
@@ -337,7 +337,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			}
 		}
 		if agenda == "" && past == "" && turn.followedMemory() == nil {
-			past = o.pastTalkNote(ctx, userID, req.SessionID, req.Content, chatCtx)
+			past = o.pastTalkNote(ctx, userID, req.SessionID, req.Content, chatCtx, turn.isFileByModel())
 			turn.setOnlyAsks(req.Content)
 		}
 		if agenda != "" {
@@ -374,7 +374,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		} else if turn.isFileByModel() && len(hidden) == 0 && past == "" {
 			// "А в кои дни работят?" some messages after a price list: the text is in the prompt, and she
 			// asked which shop he means. A file that is not in the prompt is read first (readsAttachmentFirst).
-			chatCtx.History = withNoteOnLastUser(chatCtx.History, aboutFileNote(attached))
+			chatCtx.History = withNoteOnLastUser(chatCtx.History, aboutFileNote(plan.files))
 		}
 		if agenda != "" {
 			// The list is the answer.

@@ -164,8 +164,10 @@ type pastAsk struct {
 
 // pastTalkNote is the note for a message that asks about something said earlier - when it was said, what
 // was said on a day, a fact about himself (about_him.go), or an earlier conversation by its subject - or
-// "" for any other message.
-func (o *Orchestrator) pastTalkNote(ctx context.Context, userID uuid.UUID, sessionID, message string, c chatContext) string {
+// "" for any other message. Of a message about an attached file (ofFile) no fact about him is looked up:
+// "Какво мога да ям до 8 евро, ако съм алергичен към ядки?" under the photo of a menu got "Не си ми казвал, че
+// си алергичен" (P190).
+func (o *Orchestrator) pastTalkNote(ctx context.Context, userID uuid.UUID, sessionID, message string, c chatContext, ofFile bool) string {
 	ask := pastAsk{userID: userID, session: sessionID, message: strings.TrimSpace(withoutClosingNote(message)), now: promptClock(), loc: reminders.Location()}
 	if last := len(c.History) - 1; last >= 0 {
 		ask.earlier = c.History[:last]
@@ -181,7 +183,7 @@ func (o *Orchestrator) pastTalkNote(ctx context.Context, userID uuid.UUID, sessi
 		return o.pastDayNote(ctx, ask, span)
 	}
 	// "Помниш ли как се казва брат ми?" asks for a fact, "Помниш ли какво ти казах за него?" for a talk.
-	if asksOfHimself(ask.message) && !asksWhatHeDid(ask.message) {
+	if !ofFile && asksOfHimself(ask.message) && !asksWhatHeDid(ask.message) {
 		return o.aboutHimNote(ctx, ask)
 	}
 	if !past {

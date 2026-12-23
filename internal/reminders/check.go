@@ -273,6 +273,24 @@ type writtenDate struct {
 	at, day, month, year int
 }
 
+// WrittenDays are the days from today on that a text writes out ("16 януари 2027", "28.12"), each once, in
+// the order of the text.
+func WrittenDays(text string, now time.Time, loc *time.Location) []Day {
+	today := DayOf(now, loc)
+	var out []Day
+	for _, w := range writtenDates(strings.ToLower(text)) {
+		if d, _, ok := dateOf(w, today); ok && !d.Before(today) && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// SaysHowOften tells whether a message speaks of how often: "всеки ден", "само веднъж".
+func SaysHowOften(message string) bool {
+	return howOftenWords.MatchString(message)
+}
+
 // leavingBefore: what comes before a date that is being left ("промени … от 11.01.2027 на …").
 var leavingBefore = regexp.MustCompile(`(?:^|[^\p{L}])от\s*$`)
 

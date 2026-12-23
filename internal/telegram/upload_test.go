@@ -3,7 +3,9 @@ package telegram
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/ingest"
 )
@@ -64,7 +67,7 @@ type fakeChatLog struct {
 	records []string
 }
 
-func (l *fakeChatLog) Record(_ context.Context, _ uuid.UUID, session, question, answer string) error {
+func (l *fakeChatLog) Record(_ context.Context, _ uuid.UUID, session, question, answer, _ string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.records = append(l.records, session+" | "+question+" | "+answer)
@@ -208,6 +211,121 @@ func TestACaptionIsTheMessageAboutTheDocument(t *testing.T) {
 	assert.False(t, u.processor.reqs[1].AfterUpload, "the caption was the message about the file")
 }
 
+func photoMessage(id int, caption string) *tgbotapi.Message {
+	msg := privateMessage(42, "")
+	msg.MessageID, msg.Caption = id, caption
+	msg.Photo = []tgbotapi.PhotoSize{{FileID: "photo" + strconv.Itoa(id), FileSize: 900}}
+	return msg
+}
+
+// "Кога е концертът?" typed under the photo of a poster, before the press: it went to the internet (P190).
+func TestAQuestionBeforeThePressHasThePhotoReadFirst(t *testing.T) {
+	u := newUploadFixture(true)
+	u.bot.handleMessage(context.Background(), photoMessage(20, ""))
+	u.bot.handleMessage(context.Background(), photoMessage(21, ""))
+
+	u.bot.handleMessage(context.Background(), privateMessage(42, "Кога е концертът?"))
+
+	assert.Equal(t, []string{"photo20", "photo21"}, u.downloads, "both of the album, in their order")
+	assert.Equal(t, []string{"tg-42 снимка_2026-12-17_15-30-05.jpg", "tg-42 снимка_2026-12-17_15-30-06.jpg"}, u.docs.documents, "two names in one second")
+	require.Len(t, u.processor.reqs, 1)
+	assert.Equal(t, "Кога е концертът?", u.processor.reqs[0].Content)
+	assert.True(t, u.processor.reqs[0].AfterUpload)
+	require.Len(t, u.log.records, 2)
+	assert.Contains(t, u.log.records[0], agent.UploadRecord+"снимка_2026-12-17_15-30-05.jpg")
+
+	// The next question finds them read; "Документ" says so, "Сметка" still works.
+	u.bot.handleMessage(context.Background(), privateMessage(42, "А къде?"))
+	assert.Len(t, u.downloads, 2)
+	require.Len(t, u.processor.reqs, 2)
+	u.bot.dispatchCallback(context.Background(), press(42, 100, "upload:doc:20", nil))
+	u.bot.waitForTurns()
+	assert.Contains(t, u.sender.texts()[len(u.sender.texts())-1], "Вече го прочетох")
+	assert.Len(t, u.docs.documents, 2)
+	u.bot.dispatchCallback(context.Background(), press(42, 101, "upload:bill:21", nil))
+	u.bot.waitForTurns()
+	assert.Equal(t, []string{"снимка.jpg"}, u.bills.names)
+}
+
+// The names of the buttons may be typed.
+func TestTheButtonOfAnUploadMayBeTyped(t *testing.T) {
+	for text, want := range map[string]string{"сметка": "bill", "Сметка е.": "bill", "това е фактура": "bill", "документ": "doc", "Това е документ!": "doc"} {
+		u := newUploadFixture(true)
+		u.bot.handleMessage(context.Background(), photoMessage(20, "преведи го"))
+		u.bot.handleMessage(context.Background(), photoMessage(21, ""))
+		u.bot.handleMessage(context.Background(), privateMessage(42, text))
+		if want == "bill" {
+			assert.Len(t, u.bills.names, 1, text)
+			assert.Equal(t, []string{"photo21"}, u.downloads, "the last one: "+text)
+			_, waits := u.bot.takeUpload(42, 20)
+			assert.True(t, waits, text)
+			continue
+		}
+		assert.Len(t, u.docs.documents, 2, text)
+		require.Len(t, u.processor.reqs, 1, text)
+		assert.Equal(t, "преведи го", u.processor.reqs[0].Content, "its caption is answered")
+		_, waits := u.bot.takeUpload(42, 20)
+		assert.False(t, waits, text)
+	}
+}
+
+// What is not about the photo leaves it waiting, and an old one is not read for a question.
+func TestAnotherMessageLeavesThePhotoWaiting(t *testing.T) {
+	for _, text := range []string{"здравей", "Напомни ми утре в 9 да платя тока", "/help", "https://example.org/a"} {
+		u := newUploadFixture(true)
+		u.bot.handleMessage(context.Background(), photoMessage(20, ""))
+		u.bot.handleMessage(context.Background(), privateMessage(42, text))
+		assert.Empty(t, u.downloads, text)
+		assert.Equal(t, int32(1), u.processor.calls.Load(), text)
+	}
+	u := newUploadFixture(true)
+	u.bot.handleMessage(context.Background(), photoMessage(20, ""))
+	u.clock = u.clock.Add(afterUploadWindow)
+	u.bot.handleMessage(context.Background(), privateMessage(42, "Какво пише там?"))
+	assert.Empty(t, u.downloads)
+}
+
+// A photo of a tree: nothing is attached, he is told what she can see, and the talk goes on from it.
+func TestAPhotoWithoutTextIsToldPlainly(t *testing.T) {
+	u := newUploadFixture(false)
+	u.docs.docErr = fmt.Errorf("x: %w", ingest.ErrNoText)
+	u.bot.handleMessage(context.Background(), photoMessage(20, "Какво виждаш?"))
+	u.bot.handleMessage(context.Background(), photoMessage(21, ""))
+	u.bot.handleMessage(context.Background(), documentMessage(22, "дърво.PNG", "image/png", ""))
+	u.bot.handleMessage(context.Background(), documentMessage(23, "празен.pdf", "application/pdf", ""))
+
+	texts := u.sender.texts()
+	require.Len(t, texts, 4)
+	assert.Equal(t, []string{noTextOnPicture, noTextOnPicture, noTextOnPicture}, texts[:3])
+	assert.Contains(t, texts[3], "Не прикачих „празен.pdf“")
+	assert.Equal(t, []string{"tg-42 | 📎 Пратих снимка: Какво виждаш? | " + noTextOnPicture, "tg-42 | 📎 Пратих снимка | " + noTextOnPicture,
+		"tg-42 | 📎 Пратих снимка | " + noTextOnPicture}, u.log.records)
+	assert.Zero(t, u.processor.calls.Load(), "the model has nothing to add")
+}
+
+// The same for a question typed before the press; one that is not about the picture is answered as any.
+func TestAQuestionUnderAPhotoWithoutText(t *testing.T) {
+	for question, answered := range map[string]bool{"Какво виждаш на снимката?": false, "What do you see?": false, "Кога е Великден?": true} {
+		u := newUploadFixture(true)
+		u.docs.docErr = fmt.Errorf("x: %w", ingest.ErrNoText)
+		u.bot.handleMessage(context.Background(), photoMessage(20, ""))
+		u.bot.handleMessage(context.Background(), privateMessage(42, question))
+		u.bot.waitForTurns()
+
+		assert.Contains(t, u.sender.texts(), noTextOnPicture, question)
+		record := "tg-42 | 📎 Пратих снимка: " + question + " | " + noTextOnPicture
+		if answered {
+			require.Len(t, u.processor.reqs, 1, question)
+			assert.Equal(t, question, u.processor.reqs[0].Content)
+			assert.False(t, u.processor.reqs[0].AfterUpload, "nothing was attached")
+			record = "tg-42 | 📎 Пратих снимка | " + noTextOnPicture
+		} else {
+			assert.Empty(t, u.processor.reqs, question)
+		}
+		assert.Equal(t, []string{record}, u.log.records)
+	}
+}
+
 // A picture is named by the time it came, read the same way, and told as read by OCR.
 func TestAPictureIsAttachedUnderItsTime(t *testing.T) {
 	u := newUploadFixture(false)
@@ -320,4 +438,13 @@ func TestVoiceAndFilesWithNothingToReadThem(t *testing.T) {
 	assert.Contains(t, texts[0], "Гласови съобщения")
 	assert.Contains(t, texts[1], "не мога да чета файлове")
 	assert.Zero(t, f.processor.calls.Load())
+}
+
+func TestAPictureIsAPhotoOrAFileOfOne(t *testing.T) {
+	for _, yes := range []uploadFile{{name: "снимка_1.jpg", photo: true}, {name: "планина.jpg"}, {name: "куче.JPEG"}, {name: "a.png"}, {name: "a.HEIC"}} {
+		assert.True(t, isPicture(yes), yes.name)
+	}
+	for _, no := range []uploadFile{{name: "договор.pdf"}, {name: "jpg"}, {name: "бележки.txt"}} {
+		assert.False(t, isPicture(no), no.name)
+	}
 }

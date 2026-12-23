@@ -78,8 +78,8 @@ const (
 )
 
 // aboutFileNote says which document a message that names none is about.
-func aboutFileNote(names []string) string {
-	return aboutFileStart + "«" + strings.Join(names, "», «") + "», and the whole text of it is in the section with the attached documents above. " +
+func aboutFileNote(files []promptFile) string {
+	return aboutFileStart + textInNote(files) +
 		"Answer from that text, with the days, the hours, the sums and the names that stand there. " +
 		"When the text does not say what he asks, tell him that it does not say so. " + aboutFileEnd
 }

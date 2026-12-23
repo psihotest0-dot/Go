@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +34,8 @@ import (
 // document goes the road of the paperclip in Flet: its text is read (PDF, DOCX, EPUB, a picture by
 // OCR, a text file) and attached to the conversation, where the model shows it or reads it with
 // read_attachment. With only one of the two on, there is no question. The caption of a document is
-// the message about it; without one the next message is ("обобщи го": ChatRequest.AfterUpload).
+// the message about it; without one the next message is ("обобщи го": ChatRequest.AfterUpload). A question
+// typed while the upload still waits for its button is the choice "Документ" (answerForUploads, P190).
 
 const (
 	// maxTelegramFileBytes is the largest file Telegram lets a bot download.
@@ -61,18 +63,19 @@ type documentDesk interface {
 // conversationLog writes into the conversation what the bot did on its own: the person's upload and
 // the bot's word about it, so that the history (and Flet) shows them.
 type conversationLog interface {
-	Record(ctx context.Context, userID uuid.UUID, session, question, answer string) error
+	Record(ctx context.Context, userID uuid.UUID, session, question, answer, did string) error
 }
 
 // dbChatLog is the conversationLog of the database.
 type dbChatLog struct{ q *db.Queries }
 
-func (l dbChatLog) Record(ctx context.Context, userID uuid.UUID, session, question, answer string) error {
+// Record writes both messages; did is the record of what was done, as the tools of a turn leave one.
+func (l dbChatLog) Record(ctx context.Context, userID uuid.UUID, session, question, answer, did string) error {
 	for _, m := range [][2]string{{"user", question}, {"assistant", answer}} {
 		params := db.CreateMessageParams{UserID: userID, SessionID: session, Role: m[0], Content: m[1],
 			SourceChunkIds: pqtype.NullRawMessage{RawMessage: []byte("[]"), Valid: true}}
 		if m[0] == "assistant" {
-			params.ToolLog = sql.NullString{String: "telegram: attached the text of a document", Valid: true}
+			params.ToolLog = sql.NullString{String: did, Valid: did != ""}
 		}
 		if _, err := l.q.CreateMessage(ctx, params); err != nil {
 			return fmt.Errorf("write the upload into the conversation: %w", err)
@@ -81,10 +84,18 @@ func (l dbChatLog) Record(ctx context.Context, userID uuid.UUID, session, questi
 	return nil
 }
 
+// attachedLog and noTextLog are the records of a document whose text was attached and of a photo without one.
+const (
+	attachedLog = "telegram: attached the text of a document"
+	noTextLog   = "telegram: a photo without text, nothing attached"
+)
+
 // pendingUpload is an upload that waits for "Сметка" or "Документ".
 type pendingUpload struct {
 	msg *tgbotapi.Message
 	at  time.Time
+	// read: its text was attached for a question typed before the press; it still waits for "Сметка".
+	read bool
 }
 
 // callbackUpload is the data of the buttons: "upload:bill:<message id>", "upload:doc:<message id>".
@@ -142,7 +153,7 @@ func uploadLabel(msg *tgbotapi.Message) string {
 
 // takeUpload takes the upload of that message out of the ones that wait; false when it is not there
 // (pressed already, too old, or the backend was restarted since).
-func (b *Bot) takeUpload(chatID int64, messageID int) (*tgbotapi.Message, bool) {
+func (b *Bot) takeUpload(chatID int64, messageID int) (pendingUpload, bool) {
 	b.uploadsMu.Lock()
 	defer b.uploadsMu.Unlock()
 	list := b.uploads[chatID]
@@ -155,11 +166,87 @@ func (b *Bot) takeUpload(chatID int64, messageID int) (*tgbotapi.Message, bool) 
 			delete(b.uploads, chatID)
 		}
 		if b.now().Sub(p.at) >= pendingUploadTTL {
-			return nil, false
+			return pendingUpload{}, false
 		}
-		return p.msg, true
+		return p, true
 	}
-	return nil, false
+	return pendingUpload{}, false
+}
+
+// maxUploadsRead bounds the uploads read for one question typed before the press.
+const maxUploadsRead = 4
+
+var (
+	// saysBill and saysDocument are the names of the buttons, typed.
+	saysBill     = regexp.MustCompile(`(?i)^\s*(?:това\s+)?(?:е\s+)?(?:сметка|фактура)(?:\s+е|та)?[\s.!]*$`)
+	saysDocument = regexp.MustCompile(`(?i)^\s*(?:това\s+)?(?:е\s+)?документ(?:\s+е|а|ът)?[\s.!]*$`)
+)
+
+// ofPicture: the question names the photo itself, or asks what is seen on it.
+var ofPicture = regexp.MustCompile(`(?i)(?:^|\P{L})(?:снимк|картин|вижда|photo|picture|image|see(?:\P{L}|$))`)
+
+// uploadsAsked are the uploads of the last afterUploadWindow that wait for their button and were not read,
+// the newest limit of them in the order they came; they are marked read.
+func (b *Bot) uploadsAsked(chatID int64, limit int) []*tgbotapi.Message {
+	b.uploadsMu.Lock()
+	defer b.uploadsMu.Unlock()
+	var out []*tgbotapi.Message
+	list := b.uploads[chatID]
+	for i := len(list) - 1; i >= 0 && len(out) < limit; i-- {
+		if !list[i].read && b.now().Sub(list[i].at) < afterUploadWindow {
+			list[i].read = true
+			out = append(out, list[i].msg)
+		}
+	}
+	slices.Reverse(out)
+	return out
+}
+
+// answerForUploads serves a message typed while an upload waits for its button: "сметка" and "документ" are
+// the press, and a question that may be about it has the upload read first. false: nothing waits, or the
+// message is about something else.
+func (b *Bot) answerForUploads(ctx context.Context, chatID int64, userID uuid.UUID, text string) bool {
+	bill, document := saysBill.MatchString(text), saysDocument.MatchString(text)
+	if b.docs == nil || b.bills == nil || !bill && !document && !agent.MayBeAboutUpload(text) {
+		return false
+	}
+	limit := maxUploadsRead
+	if bill {
+		limit = 1
+	}
+	waiting := b.uploadsAsked(chatID, limit)
+	if len(waiting) == 0 {
+		return false
+	}
+	metrics.TelegramUploads.WithLabelValues("typed").Inc()
+	if bill || document {
+		for _, msg := range waiting {
+			b.takeUpload(chatID, msg.MessageID)
+			if bill {
+				b.handleBill(ctx, chatID, userID, msg)
+			} else {
+				b.handleDocument(ctx, chatID, userID, msg)
+			}
+		}
+		return true
+	}
+	attached, about := false, ""
+	if ofPicture.MatchString(text) {
+		about = text
+	}
+	for _, msg := range waiting {
+		if f, _, ok := b.attachUpload(ctx, chatID, userID, msg, about); ok {
+			attached = true
+			b.sendReply(chatID, "📄 Прикачих „"+f.name+"“ към разговора.")
+		}
+	}
+	if attached {
+		b.answerTurn(ctx, chatID, userID, text, "", true)
+		return true
+	}
+	// Nothing to read on it: "Какво виждаш на снимката?" is answered with that, another question is answered
+	// as any.
+	return about != ""
 }
 
 // pressUpload serves a press of "Сметка" or "Документ" (data matched callbackUpload): the upload goes
@@ -168,7 +255,8 @@ func (b *Bot) pressUpload(ctx context.Context, cq *tgbotapi.CallbackQuery, m []s
 	chatID := cq.Message.Chat.ID
 	b.request(tgbotapi.NewCallback(cq.ID, ""), chatID)
 	messageID, _ := strconv.Atoi(m[2])
-	msg, ok := b.takeUpload(chatID, messageID)
+	upload, ok := b.takeUpload(chatID, messageID)
+	msg := upload.msg
 	if !ok {
 		metrics.TelegramUploads.WithLabelValues("stale").Inc()
 		b.request(tgbotapi.NewEditMessageReplyMarkup(chatID, cq.Message.MessageID,
@@ -183,6 +271,10 @@ func (b *Bot) pressUpload(ctx context.Context, cq *tgbotapi.CallbackQuery, m []s
 	b.request(tgbotapi.NewEditMessageReplyMarkup(chatID, cq.Message.MessageID, tgbotapi.NewInlineKeyboardMarkup(
 		tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(label, callbackDone)))), chatID)
 	slog.Info("an upload was chosen in Telegram", slog.Int64("chat_id", chatID), slog.String("as", kind))
+	if upload.read && kind == uploadDoc {
+		b.sendReply(chatID, "Вече го прочетох за въпроса ти — питай ме за него.")
+		return
+	}
 
 	t := b.reserveTurn(msg)
 	b.wg.Add(1)
@@ -260,39 +352,11 @@ func documentName(name, mime string) string {
 // handleDocument attaches the text of the document or picture to the conversation and says so; with a
 // caption, the caption is then answered as the message about it.
 func (b *Bot) handleDocument(ctx context.Context, chatID int64, userID uuid.UUID, msg *tgbotapi.Message) {
-	f := fileOf(msg, b.now())
-	if f.size > maxTelegramFileBytes {
-		metrics.TelegramUploads.WithLabelValues("too_large").Inc()
-		b.sendReply(chatID, fmt.Sprintf("„%s“ е над %d MB — Telegram не дава на ботовете по-големи файлове. "+
-			"Качи го през приложението (кламерчето) или в библиотеката.", f.name, maxTelegramFileBytes>>20))
-		return
-	}
-	stopTyping := b.keepTyping(ctx, chatID)
-	data, err := b.download(ctx, f.id)
-	if err != nil {
-		stopTyping()
-		slog.Error("the file of a document could not be downloaded from Telegram", slog.Any("error", err))
-		b.sendReply(chatID, "Не успях да сваля файла от Telegram. Опитай пак.")
-		return
-	}
-	session := api.TelegramSessionID(chatID)
-	added, err := b.attachDocument(ctx, userID, session, f.name, data)
-	stopTyping()
-	if err != nil {
-		metrics.TelegramUploads.WithLabelValues("failed").Inc()
-		slog.Warn("a document from Telegram was not attached", slog.Any("error", err), slog.Int64("chat_id", chatID))
-		b.sendReply(chatID, "Не прикачих „"+f.name+"“: "+documentProblem(err)+".")
-		return
-	}
-	metrics.TelegramUploads.WithLabelValues("attached").Inc()
-	notice := attachedNotice(f, added)
-	if b.chatLog != nil {
-		if err := b.chatLog.Record(ctx, userID, session, "📎 Качих документ: "+f.name, notice); err != nil {
-			slog.Error("an attached document was not written into the conversation", slog.Any("error", err))
-		}
-	}
-
 	caption := strings.TrimSpace(msg.Caption)
+	f, notice, ok := b.attachUpload(ctx, chatID, userID, msg, caption)
+	if !ok {
+		return
+	}
 	if caption != "" && agent.ValidateUserMessage(caption) == nil {
 		b.sendReply(chatID, "📄 Прикачих „"+f.name+"“ към разговора.")
 		b.answerTurn(ctx, chatID, userID, caption, "", true)
@@ -300,6 +364,86 @@ func (b *Bot) handleDocument(ctx context.Context, chatID int64, userID uuid.UUID
 	}
 	b.markAfterUpload(chatID)
 	b.sendReply(chatID, notice)
+}
+
+// attachUpload downloads an upload, attaches its text and writes that into the conversation; notice is what
+// the chat is told of it. ok is false when nothing was attached, and the chat was told why. asked is what he
+// wrote about it.
+func (b *Bot) attachUpload(ctx context.Context, chatID int64, userID uuid.UUID, msg *tgbotapi.Message, asked string) (f uploadFile, notice string, ok bool) {
+	f = fileOf(msg, b.pictureTime())
+	if f.size > maxTelegramFileBytes {
+		metrics.TelegramUploads.WithLabelValues("too_large").Inc()
+		b.sendReply(chatID, fmt.Sprintf("„%s“ е над %d MB — Telegram не дава на ботовете по-големи файлове. "+
+			"Качи го през приложението (кламерчето) или в библиотеката.", f.name, maxTelegramFileBytes>>20))
+		return f, "", false
+	}
+	stopTyping := b.keepTyping(ctx, chatID)
+	data, err := b.download(ctx, f.id)
+	if err != nil {
+		stopTyping()
+		slog.Error("the file of a document could not be downloaded from Telegram", slog.Any("error", err))
+		b.sendReply(chatID, "Не успях да сваля файла от Telegram. Опитай пак.")
+		return f, "", false
+	}
+	session := api.TelegramSessionID(chatID)
+	added, err := b.attachDocument(ctx, userID, session, f.name, data)
+	stopTyping()
+	if isPicture(f) && errors.Is(err, ingest.ErrNoText) {
+		// A mountain, a dog: said plainly, and kept, so that "Красиво е, нали?" after it has something to
+		// go on with.
+		metrics.TelegramUploads.WithLabelValues("no_text").Inc()
+		b.record(ctx, userID, session, strings.TrimSuffix("📎 Пратих снимка: "+asked, ": "), noTextOnPicture, noTextLog)
+		b.sendReply(chatID, noTextOnPicture)
+		return f, "", false
+	}
+	if err != nil {
+		metrics.TelegramUploads.WithLabelValues("failed").Inc()
+		slog.Warn("a document from Telegram was not attached", slog.Any("error", err), slog.Int64("chat_id", chatID))
+		b.sendReply(chatID, "Не прикачих „"+f.name+"“: "+documentProblem(err)+".")
+		return f, "", false
+	}
+	metrics.TelegramUploads.WithLabelValues("attached").Inc()
+	notice = attachedNotice(f, added)
+	b.record(ctx, userID, session, agent.UploadRecord+f.name, notice, attachedLog)
+	return f, notice, true
+}
+
+// noTextOnPicture is the answer to a photo with nothing to read on it.
+const noTextOnPicture = "На снимката не намерих текст, а самата картина не я виждам — чета само това, което е написано. Кажи ми какво има на нея и ще си говорим за него."
+
+// isPicture tells whether an upload is a photo, or a picture sent as a file.
+func isPicture(f uploadFile) bool {
+	if f.photo {
+		return true
+	}
+	switch strings.ToLower(filepath.Ext(f.name)) {
+	case ".jpg", ".jpeg", ".png", ".webp", ".heic", ".gif", ".bmp", ".tif", ".tiff":
+		return true
+	}
+	return false
+}
+
+// record writes into the conversation what the bot did on its own.
+func (b *Bot) record(ctx context.Context, userID uuid.UUID, session, question, answer, did string) {
+	if b.chatLog == nil {
+		return
+	}
+	if err := b.chatLog.Record(ctx, userID, session, question, answer, did); err != nil {
+		slog.Error("an upload was not written into the conversation", slog.Any("error", err))
+	}
+}
+
+// pictureTime is the time a picture is named by, a second after the one before at the least: two pictures
+// read in one second had one name, and the second took the place of the first.
+func (b *Bot) pictureTime() time.Time {
+	b.uploadsMu.Lock()
+	defer b.uploadsMu.Unlock()
+	at := b.now().Truncate(time.Second)
+	if !at.After(b.lastPicture) {
+		at = b.lastPicture.Add(time.Second)
+	}
+	b.lastPicture = at
+	return at
 }
 
 // attachDocument reads the text of a document and attaches it: a PDF, DOCX, EPUB, a picture... as the

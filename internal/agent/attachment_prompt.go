@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -42,6 +43,9 @@ type promptFile struct {
 	Inline string
 	// Start is how its text begins (attachment_turn.go).
 	Start string
+	// Text is the whole of a short one, as it was attached: a note next to his message shows it once more
+	// (textInNote).
+	Text string
 	// Named is what of the message stands in a text the prompt does not show: names, a chapter
 	// (attachment_turn.go).
 	Named []string
@@ -123,8 +127,12 @@ func (o *Orchestrator) planAttachments(ctx context.Context, userID uuid.UUID, se
 
 	sort.SliceStable(files, func(i, j int) bool { return files[i].CreatedAt.Before(files[j].CreatedAt) })
 	for _, f := range files {
+		short := ""
+		if utf8.RuneCountInString(f.Content) <= noteTextMaxRunes {
+			short = f.Content
+		}
 		plan.files = append(plan.files, promptFile{Name: f.Name, Lines: f.Lines, Tokens: f.Tokens, Version: f.Version, Inline: shown[f.ID],
-			Start: textutil.Fit(f.Content, ofFileStartRunes), AttachedAt: f.UpdatedAt})
+			Start: textutil.Fit(f.Content, ofFileStartRunes), Text: short, AttachedAt: f.UpdatedAt})
 	}
 	return plan
 }

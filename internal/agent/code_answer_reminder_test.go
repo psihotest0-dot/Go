@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -507,4 +508,88 @@ func TestTheHelpListsTheRemindersWhenTheyAreOn(t *testing.T) {
 	text := helpOf(e.o)
 	assert.Contains(t, text, "⏰ Напомняния")
 	assert.Contains(t, text, "/remind")
+}
+
+// talk stores messages before the request, oldest first, the last of them hers.
+func (e *reminderEnv) talk(t *testing.T, messages ...[2]string) {
+	t.Helper()
+	storeTurnMessages(t, e.attachmentEnv, e.session, messages...)
+}
+
+func (e *reminderEnv) lastRead(t *testing.T) string {
+	t.Helper()
+	require.NotEmpty(t, e.reader.LastRequest.Messages)
+	return e.reader.LastRequest.Messages[len(e.reader.LastRequest.Messages)-1].Content
+}
+
+// "Напомни ми за концерта предния ден в 18" after an answer that told the day was proposed for tomorrow (P190).
+func TestTheDayOfAReminderIsReadFromWhatWasSaid(t *testing.T) {
+	const ask = "Напомни ми за концерта предния ден в 18"
+	tomorrow := reminders.Fields{IsReminder: true, Text: "концертът", Date: "2026-11-25", Time: "18:00", TimeGiven: true, Repeat: "none"}
+	on := func(day string) reminders.Fields { f := tomorrow; f.Date = day; return f }
+	one := [2]string{"assistant", "Концертът е на 16 януари 2027 г. в 20:00 часа."}
+	two := [2]string{"assistant", "Концертите са два: на 16.01.2027 и на 23.01.2027."}
+	greet := [][2]string{{"user", "Кога е концертът?"}}
+	other := func(n int) (out [][2]string) {
+		for range n / 2 {
+			out = append(out, [2]string{"user", "Гледах филм"}, [2]string{"assistant", "Супер!"})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name, ask string
+		talk      [][2]string
+		file      string
+		reads     reminders.Fields
+		says      []string
+		sees      bool // the reader sees what was said before
+	}{
+		{name: "the only day takes the place of the model's", talk: append(greet, one), reads: tomorrow, says: []string{"събота, 16.01.2027, в 18:00", "15.01.2027"}, sees: true},
+		{name: "the model took it", talk: append(greet, one), reads: on("2027-01-16"), says: []string{"16.01.2027", "15.01.2027"}, sees: true},
+		{name: "one of two days", talk: append(greet, two), reads: on("2027-01-23"), says: []string{"23.01.2027", "22.01.2027"}, sees: true},
+		{name: "none of two days", talk: append(greet, two), reads: tomorrow, says: []string{"За кой ден е това?", "Още нищо не е записано"}, sees: true},
+		{name: "the last time it was told", talk: append(greet, two, [2]string{"user", "А в Русе?"}, [2]string{"assistant", "Концертът в Русе е на 30.01.2027."}), reads: tomorrow, says: []string{"30.01.2027"}, sees: true},
+		{name: "nobody told the day", talk: greet, reads: tomorrow, says: []string{"За кой ден е това?"}},
+		{name: "told too long ago", talk: append(append(greet, one), other(8)...), reads: tomorrow, says: []string{"За кой ден е това?"}},
+		{name: "just near enough", talk: append(append(greet, one), other(6)...), reads: tomorrow, says: []string{"16.01.2027"}, sees: true},
+		{name: "a day that passed", talk: append(greet, [2]string{"assistant", "Концертът беше на 16.10.2026."}), reads: tomorrow, says: []string{"За кой ден е това?"}},
+		{name: "in the attached photo", file: "КАМЕННИ ПТИЦИ\n16 ЯНУАРИ 2027\n20:00 ЧАСА", reads: tomorrow, says: []string{"16.01.2027", "15.01.2027"}, sees: true},
+		{name: "a book has days of its own", file: "16 ЯНУАРИ 2027\n" + strings.Repeat("дума ", 900), reads: tomorrow, says: []string{"За кой ден е това?"}},
+		{name: "in the answer that offers a reminder", talk: append(greet, [2]string{"assistant", "Концертът е на 16 януари 2027 г. Искаш ли да ти напомня за него?"}), reads: tomorrow, says: []string{"16.01.2027", "15.01.2027"}, sees: true},
+		{name: "the day of another reminder", talk: [][2]string{{"user", "Напомни ми на 26.11 за концерта на Иво"}, {"assistant", "Записах ✅ Ще ти напомня „концерта на Иво“ — четвъртък, 26.11.2026, в 09:00. Ще дойде в Telegram."}}, reads: tomorrow, says: []string{"За кой ден е това?"}},
+		{name: "the list of the reminders", talk: [][2]string{{"user", "Какво си записала?"}, {"assistant", "Напомнянията ти:\n1. „концертът на Иво“ — четвъртък, 26.11.2026, в 09:00"}}, reads: tomorrow, says: []string{"За кой ден е това?"}},
+		{name: "no word of a day before, the model took the day", ask: "Напомни ми за концерта в 18", talk: append(greet, one), reads: on("2027-01-16"), says: []string{"събота, 16.01.2027, в 18:00"}, sees: true},
+		{name: "no word of a day before, the model took another", ask: "Напомни ми в 18 да взема билети за концерта", talk: append(greet, one), reads: tomorrow, says: []string{"25.11.2026, в 18:00"}, sees: true},
+		{name: "its own day", ask: "Напомни ми за концерта на 12.12 предния ден в 18", talk: append(greet, one), reads: on("2026-12-12"), says: []string{"12.12.2026", "11.12.2026"}},
+		{name: "an hour from now", ask: "Напомни ми за концерта след 2 часа", talk: append(greet, one), reads: on("2026-11-24"), says: []string{"22:41"}},
+		{name: "a feast has its day", ask: "Напомни ми предния ден на Коледа в 18 да опаковам подаръците", reads: reminders.Fields{IsReminder: true, Text: "да опаковам подаръците", Date: "2026-12-25", Time: "18:00", TimeGiven: true, Repeat: "none"}, says: []string{"25.12.2026", "24.12.2026"}},
+		{name: "its own day, tomorrow", ask: "Напомни ми за концерта на 25.11 предния ден в 18", reads: tomorrow, says: []string{"25.11.2026, в 18:00"}},
+		{name: "how often is its own", ask: "Напомняй ми за концерта всеки ден в 18", talk: append(greet, one), reads: reminders.Fields{IsReminder: true, Text: "концертът", Date: "2026-11-25", Time: "18:00", TimeGiven: true, Repeat: "daily"}, says: []string{"всеки ден"}},
+		{name: "another thing", ask: "Напомни ми в 18 да полея цветята", talk: append(greet, one), file: "16 ЯНУАРИ 2027", reads: reminders.Fields{IsReminder: true, Text: "да полея цветята", Date: "2026-11-25", Time: "18:00", TimeGiven: true, Repeat: "none"}, says: []string{"25.11.2026, в 18:00"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newReminderEnv(t)
+			e.talk(t, c.talk...)
+			if c.file != "" {
+				e.attach(t, e.userID, e.session, "афиш.jpg.txt", c.file)
+			}
+			e.reads(t, c.reads)
+			message := c.ask
+			if message == "" {
+				message = ask
+			}
+			out := e.say(t, message)
+			for _, s := range c.says {
+				assert.Contains(t, out, s)
+			}
+			if c.sees {
+				assert.Contains(t, e.lastRead(t), message+"\n\n(What was said before the request")
+			} else {
+				assert.Equal(t, message, e.lastRead(t))
+			}
+			active, err := e.store.Active(context.Background(), e.userID)
+			require.NoError(t, err)
+			assert.Empty(t, active, "nothing is kept before the yes")
+		})
+	}
 }
