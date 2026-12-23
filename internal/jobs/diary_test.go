@@ -228,6 +228,8 @@ type diaryEnv struct {
 	database *db.Database
 	llm      *diaryLLM
 	worker   *DiaryWorker
+	start    time.Time // the messages are a second apart from here
+	written  int
 }
 
 // newDiaryEnv: a praise, a good entry, a check that passes; the clock an hour ahead (every
@@ -241,7 +243,7 @@ func newDiaryEnv(t *testing.T) *diaryEnv {
 	m := &diaryLLM{judge: says("ПОХВАЛА"), writer: says(goodEntry), check: says("НЕ"), rude: says(`{"hurt": false}`)}
 	w := NewDiaryWorker(database, m)
 	w.now = func() time.Time { return time.Now().Add(time.Hour) }
-	return &diaryEnv{t: t, ctx: ctx, database: database, llm: m, worker: w}
+	return &diaryEnv{t: t, ctx: ctx, database: database, llm: m, worker: w, start: time.Now().Add(-time.Minute)}
 }
 
 func (e *diaryEnv) user() uuid.UUID {
@@ -258,6 +260,11 @@ func (e *diaryEnv) message(user uuid.UUID, session, role, content, toolLog strin
 		UserID: user, SessionID: session, Role: role, Content: content,
 		ToolLog: sql.NullString{String: toolLog, Valid: toolLog != ""},
 	})
+	require.NoError(e.t, err)
+	// The job finds the reply before a message by their times, and messages written one right after another
+	// have times only the clock of the database keeps apart: once the reply was not found (2026-12-23).
+	e.written++
+	_, err = e.database.Pool.Exec(e.ctx, "UPDATE messages SET created_at = $2 WHERE id = $1", m.ID, e.start.Add(time.Duration(e.written)*time.Second))
 	require.NoError(e.t, err)
 	return m.ID
 }

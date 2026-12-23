@@ -449,7 +449,7 @@ func run() error {
 	logger.Info("the bills are on", "reminders", reminderStore != nil, "ocr_languages", billLangs)
 
 	// The morning digest (P119.2, internal/digest): off unless DIGEST_ENABLED. The code decides whether
-	// the day has anything; the local model may only write the opening sentence.
+	// the day has anything and writes all of it.
 	if cfg.DigestEnabled {
 		if minute, err := digest.ParseAt(cfg.DigestAt); err != nil {
 			logger.Error("the morning digest stays off", "err", err)
@@ -461,7 +461,7 @@ func run() error {
 					return list, err
 				}
 			}
-			digestService := digest.New(database, minute, unpaid, llmClient)
+			digestService := digest.New(database, minute, unpaid)
 			if futureStore != nil {
 				digestService.WithFuture(futureStore)
 			}

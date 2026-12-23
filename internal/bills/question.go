@@ -53,6 +53,9 @@ type Question struct {
 	AllTime bool
 }
 
+// aMonth is a month with or without its year, as it is written in comparesMonths.
+const aMonth = `(?:януари|февруари|март|април|май|юни|юли|август|септември|октомври|ноември|декември)(?:\s+20\d{2})?`
+
 // questionMaxRunes: a question about the bills is a sentence.
 const questionMaxRunes = 160
 
@@ -99,7 +102,10 @@ var (
 	yearWord  = regexp.MustCompile(`(?:^|[^\d])(20\d{2})(?:[^\d]|$)`)
 	// rangeWord between two months: from the first to the second ("от януари до март").
 	rangeWord = regexp.MustCompile(`(?i)(?:^|[^\p{L}])до(?:[^\p{L}]|$)`)
-	monthWord = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(януари|февруари|март|април|май|юни|юли|август|септември|октомври|ноември|декември)(?:[^\p{L}]|$)`)
+	// comparesMonths is the whole of "Сравни ноември с октомври": the monthly report and the help offered
+	// these words, and with no word of a bill in them they went to the model (P190).
+	comparesMonths = regexp.MustCompile(`(?i)^\s*(?:лили[,\s]+)?сравни\s+(?:ми\s+)?` + aMonth + `\s+(?:с|със|и)\s+` + aMonth + `[\s.!?]*$`)
+	monthWord      = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(януари|февруари|март|април|май|юни|юли|август|септември|октомври|ноември|декември)(?:[^\p{L}]|$)`)
 )
 
 var monthsBG = map[string]time.Month{"януари": 1, "февруари": 2, "март": 3, "април": 4, "май": 5, "юни": 6, "юли": 7,
@@ -210,7 +216,7 @@ func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 		return q, true
 	}
 	m = causeWords.ReplaceAllString(m, " ")
-	if !billContext.MatchString(m) {
+	if !billContext.MatchString(m) && !comparesMonths.MatchString(m) {
 		if repeatNoun.MatchString(m) && repeatAsk.MatchString(m) {
 			return Question{Ask: AskRepeat}, true
 		}

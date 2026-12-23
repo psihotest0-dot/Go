@@ -72,47 +72,60 @@ func (s *Service) ReportPass(ctx context.Context, notify Notifier) error {
 	if err != nil {
 		return err
 	}
+	// A person whose bills cannot be read keeps nobody after them from their report, as with the
+	// morning message (digest.Pass): the errors are told together at the end (P190).
+	var errs []error
 	for _, userID := range users {
-		bills, err := s.between(ctx, userID, last, "")
-		if err != nil {
-			return err
+		if err := s.reportTo(ctx, userID, last, before, today, notify); err != nil {
+			errs = append(errs, fmt.Errorf("user %s: %w", userID, err))
 		}
-		unpaid, _, err := s.Unpaid(ctx, userID)
-		if err != nil {
-			return err
-		}
-		if len(bills) == 0 && len(unpaid) == 0 {
-			continue
-		}
-		earlier, err := s.between(ctx, userID, before, "")
-		if err != nil {
-			return err
-		}
-		session, telegram, err := s.reportSession(ctx, userID)
-		if err != nil {
-			return err
-		}
-		n, err := s.q.ClaimBillReport(ctx, db.ClaimBillReportParams{UserID: userID, Month: first.UTC(), SessionID: session})
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			continue // sent already this month
-		}
-		text := ReportText(last, sumOf(bills), before, sumOf(earlier), unpaid, today)
-		if _, err := s.q.CreateMessage(ctx, db.CreateMessageParams{
-			UserID: userID, SessionID: session, Role: "assistant", Content: text,
-			SourceChunkIds: pqtype.NullRawMessage{RawMessage: []byte("[]"), Valid: true},
-			ToolLog:        sql.NullString{String: ReportLog + last.Label, Valid: true},
-		}); err != nil {
-			_ = s.q.UnclaimBillReport(ctx, db.UnclaimBillReportParams{UserID: userID, Month: first.UTC()})
-			return fmt.Errorf("write the monthly report: %w", err)
-		}
-		metrics.Bills.WithLabelValues("report").Inc()
-		slog.Info("the monthly report of the bills was sent", "month", last.Label, "telegram", telegram)
-		if telegram && notify != nil {
-			notify(ctx, userID, session, text)
-		}
+	}
+	return errors.Join(errs...)
+}
+
+// reportTo sends the report of the month last to one person, unless they had it already or there is
+// nothing to say.
+func (s *Service) reportTo(ctx context.Context, userID uuid.UUID, last, before Period, today reminders.Day, notify Notifier) error {
+	month := reminders.Day{Year: today.Year, Month: today.Month, Day: 1}.UTC()
+	bills, err := s.between(ctx, userID, last, "")
+	if err != nil {
+		return err
+	}
+	unpaid, _, err := s.Unpaid(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if len(bills) == 0 && len(unpaid) == 0 {
+		return nil
+	}
+	earlier, err := s.between(ctx, userID, before, "")
+	if err != nil {
+		return err
+	}
+	session, telegram, err := s.reportSession(ctx, userID)
+	if err != nil {
+		return err
+	}
+	n, err := s.q.ClaimBillReport(ctx, db.ClaimBillReportParams{UserID: userID, Month: month, SessionID: session})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil // sent already this month
+	}
+	text := ReportText(last, sumOf(bills), before, sumOf(earlier), unpaid, today)
+	if _, err := s.q.CreateMessage(ctx, db.CreateMessageParams{
+		UserID: userID, SessionID: session, Role: "assistant", Content: text,
+		SourceChunkIds: pqtype.NullRawMessage{RawMessage: []byte("[]"), Valid: true},
+		ToolLog:        sql.NullString{String: ReportLog + last.Label, Valid: true},
+	}); err != nil {
+		_ = s.q.UnclaimBillReport(ctx, db.UnclaimBillReportParams{UserID: userID, Month: month})
+		return fmt.Errorf("write the monthly report: %w", err)
+	}
+	metrics.Bills.WithLabelValues("report").Inc()
+	slog.Info("the monthly report of the bills was sent", "month", last.Label, "telegram", telegram)
+	if telegram && notify != nil {
+		notify(ctx, userID, session, text)
 	}
 	return nil
 }
@@ -151,7 +164,12 @@ func ReportText(month Period, s Sum, before Period, b Sum, unpaid []Bill, today 
 	} else if note := biggestKindNote(s); note != "" {
 		t.WriteString(note + "\n")
 	}
-	if len(unpaid) > 0 {
+	if note := notComeNote(month, s, before, b); note != "" {
+		t.WriteString(note + "\n")
+	}
+	if len(unpaid) == 0 {
+		t.WriteString("Неплатени няма ✅\n")
+	} else {
 		cents, foreign := euroTotal(unpaid)
 		fmt.Fprintf(&t, "Неплатени сега: %s, %s%s:\n", countWord(len(unpaid)), Money(cents, "EUR"), foreignNote(foreign))
 		for i, u := range unpaid {
@@ -166,6 +184,32 @@ func ReportText(month Period, s Sum, before Period, b Sum, unpaid []Bill, today 
 			t.WriteString(line + "\n")
 		}
 	}
-	t.WriteString("Питай ме: „колко платих за ток тази година?“, „сравни ноември с октомври“, „кои не съм платил?“.")
+	fmt.Fprintf(&t, "Питай ме: „колко платих за ток тази година?“, „сравни %s с %s“, „кои не съм платил?“.",
+		monthNamesBG[month.From.Month], monthNamesBG[before.From.Month])
 	return t.String()
+}
+
+// notComeNote names the kinds that come every month and were there the month before, but not in this
+// one: a bill that did not come, or that he did not send her, "" for none (P190). A month without any
+// bill says so already.
+func notComeNote(month Period, s Sum, before Period, b Sum) string {
+	if len(s.Bills) == 0 {
+		return ""
+	}
+	have := map[string]bool{}
+	for _, bill := range s.Bills {
+		have[bill.Kind] = true
+	}
+	var missing []string
+	for _, bill := range b.Bills {
+		if bill.Repeat == "monthly" && bill.Kind != "other" && !have[bill.Kind] {
+			have[bill.Kind] = true
+			missing = append(missing, KindNames[bill.Kind])
+		}
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("❔ За %s имаше и сметка за %s, за %s няма. Ако е дошла, прати ми я.",
+		monthNamesBG[before.From.Month], strings.Join(missing, ", "), monthNamesBG[month.From.Month])
 }

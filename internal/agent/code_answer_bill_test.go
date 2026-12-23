@@ -19,6 +19,7 @@ import (
 	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/db"
+	"go-monolith/internal/dbtest"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/reminders"
 )
@@ -434,6 +435,45 @@ func TestTheMonthlyReportGoesOnceAMonth(t *testing.T) {
 	}
 	assert.Equal(t, 1, reports, "one report, in the conversation of the bills")
 	assert.Equal(t, 0, sent, "no Telegram chat is linked to the test user")
+}
+
+// The bills of one person that cannot be reported keep nobody else from their report (P190): the loop
+// ended at the first error. The order of the people is not fixed, so each of the two fails once.
+func TestAReportThatFailsKeepsNobodyElseFromTheirs(t *testing.T) {
+	e := newBillEnv(t)
+	ctx := context.Background()
+	second, err := e.db.Queries.CreateUser(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { dbtest.DeleteUser(t, e.db.Pool, second.ID) })
+	other := second.ID
+	for _, user := range []uuid.UUID{e.userID, other} {
+		_, err := e.db.SqlDB.Exec(`INSERT INTO bills (user_id, session_id, issuer, kind, amount_cents, due_date, payment, repeat, file_name, file_hash, status)
+			SELECT $1, 'bills', 'Beispiel Strom', 'electricity', 100, d, 'direct_debit', 'monthly', 'x.pdf', 'p190-' || d, 'kept'
+			FROM unnest(ARRAY[DATE '2026-10-15', DATE '2026-11-15']) AS d`, user)
+		require.NoError(t, err)
+	}
+	reports := func(user uuid.UUID, month string) int {
+		var n int
+		require.NoError(t, e.db.SqlDB.QueryRow(`SELECT count(*) FROM messages WHERE user_id = $1 AND content LIKE '📊 Сметките за ' || $2 || '%'`, user, month).Scan(&n))
+		return n
+	}
+	for month, failing := range map[time.Month]uuid.UUID{time.November: e.userID, time.December: other} {
+		_, err := e.db.SqlDB.Exec(fmt.Sprintf(`ALTER TABLE messages ADD CONSTRAINT p190_fails CHECK (user_id <> '%s') NOT VALID`, failing))
+		require.NoError(t, err)
+		bills.SetClock(e.svc, func() time.Time { return time.Date(2026, month, 1, 9, 5, 0, 0, reminders.Location()) })
+		err = e.svc.ReportPass(ctx, nil)
+		_, dropped := e.db.SqlDB.Exec(`ALTER TABLE messages DROP CONSTRAINT p190_fails`)
+		require.NoError(t, dropped)
+		assert.ErrorContains(t, err, failing.String())
+
+		label, works := "октомври 2026", other
+		if month == time.December {
+			label, works = "ноември 2026", e.userID
+		}
+		assert.Equal(t, 1, reports(works, label), "%s: the other person has their report", label)
+		require.NoError(t, e.svc.ReportPass(ctx, nil))
+		assert.Equal(t, 1, reports(failing, label), "%s: sent at the next pass", label)
+	}
 }
 
 // 2026-11-24 21:12 and 2026-11-25 16:57: a photo that is no bill got "не прилича на сметка" and

@@ -309,7 +309,7 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 	if wake {
 		text += wakeNote
 	}
-	return text
+	return text + besidesNote(message)
 }
 
 // proposeEarly proposes again the reminder p with nothing but its early sending changed by change, with no

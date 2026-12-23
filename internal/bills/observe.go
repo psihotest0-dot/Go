@@ -22,7 +22,8 @@ func biggestKindNote(s Sum) string {
 }
 
 // biggestChangeNote is the kind whose amount changed the most between two periods (it is in both):
-// "💡 Най-много се промени ток: +18,30 € (+23 %).", "" when nothing changed.
+// "💡 Най-голяма разлика: ток, +18,30 € (+23 %).", "" when nothing changed. Not "поскъпна": three
+// visits to the dentist after one, or two bills of a kind in a month, are no higher price (P190).
 func biggestChangeNote(a, b Sum) string {
 	var kinds []string
 	for k, v := range a.ByKind {
@@ -47,11 +48,7 @@ func biggestChangeNote(a, b Sum) string {
 		return kinds[i] < kinds[j]
 	})
 	k := kinds[0]
-	verb := "поскъпна"
-	if a.ByKind[k] < b.ByKind[k] {
-		verb = "поевтиня"
-	}
-	return fmt.Sprintf("💡 Най-много %s %s: %s.", verb, KindNames[k], change(a.ByKind[k], b.ByKind[k]))
+	return fmt.Sprintf("💡 Най-голяма разлика: %s, %s.", KindNames[k], change(a.ByKind[k], b.ByKind[k]))
 }
 
 func writeNote(b *strings.Builder, note string) {

@@ -15,6 +15,7 @@ import (
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/prompts"
+	"go-monolith/internal/reminders"
 	"go-monolith/metrics"
 )
 
@@ -40,8 +41,9 @@ const (
 	// summarySaveTimeout bounds the database write that follows it.
 	summarySaveTimeout = 10 * time.Second
 	// maxSummaryTokens caps the retained summary so it cannot grow the system prompt
-	// past the context window: over it the older points are folded (compactSummary).
-	maxSummaryTokens = 1000
+	// past the context window: over it the older points are folded (compactSummary). 150 of them are the
+	// days at the points (summary_days.go).
+	maxSummaryTokens = 1150
 	// maxSummaryAnswerTokens is the answer limit of the summarising request.
 	maxSummaryAnswerTokens = 600
 	// maxSummaryInputMessages, maxSummaryInputTokens and
@@ -144,7 +146,7 @@ func (o *Orchestrator) summaryAndGap(ctx context.Context, userID uuid.UUID, sess
 	// The templates are taken here, on the turn's goroutine: the pass outlives the
 	// turn, and the global may be replaced by then (the tests put theirs back at the
 	// end of each test; the race detector caught a pass reading it after that).
-	go o.generateSummary(prompts.GlobalManager, key, userID, sessionID, summary, pending) //nolint:gosec // G118: the summary outlives the request on purpose; summaryWG waits for it at shutdown
+	go o.generateSummary(prompts.GlobalManager, key, userID, sessionID, summary, covered, pending) //nolint:gosec // G118: the summary outlives the request on purpose; summaryWG waits for it at shutdown
 
 	return summary, pending
 }
@@ -226,7 +228,7 @@ func (o *Orchestrator) WaitForSummaries(timeout time.Duration) bool {
 // also dropped numbers and names). Over maxSummaryTokens the older points are folded
 // (compactSummary). It runs in a detached goroutine, so it must never panic and must
 // always clear the in-flight marker.
-func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key string, userID uuid.UUID, sessionID, previous string, pending []db.Message) {
+func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key string, userID uuid.UUID, sessionID, previous string, covered time.Time, pending []db.Message) {
 	defer o.summaryWG.Done()
 	defer o.summaryRuns.end(key)
 	defer func() {
@@ -243,6 +245,24 @@ func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key s
 		return
 	}
 
+	loc := reminders.Location()
+	if !covered.IsZero() {
+		previous = strings.Join(markedUntil(summaryPoints(previous), reminders.DayOf(covered, loc)), "\n")
+	}
+	// A pass is of the messages of one day: the code writes that day at its points (summary_days.go).
+	for len(pending) > 0 {
+		day, said := ofOneDay(pending, loc)
+		summary, included := o.summaryPass(templates, userID, sessionID, previous, said, day)
+		if included < len(day) {
+			return
+		}
+		previous, pending = summary, pending[included:]
+	}
+}
+
+// summaryPass is one pass of generateSummary over the pending messages of the day said. It gives the
+// summary it stored and how many of the messages are in it, 0 when none.
+func (o *Orchestrator) summaryPass(templates *prompts.TemplateManager, userID uuid.UUID, sessionID, previous string, said reminders.Day, pending []db.Message) (string, int) {
 	lines := make([]openai.ChatCompletionMessage, len(pending))
 	for i, m := range pending {
 		lines[i] = openai.ChatCompletionMessage{Role: m.Role, Content: m.Content}
@@ -250,7 +270,7 @@ func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key s
 	summaryInstructions, err := templates.Render("rolling_summary.tmpl", nil)
 	if err != nil {
 		slog.Error("failed to render rolling summary prompt", "err", err)
-		return
+		return "", 0
 	}
 
 	// A cut answer would be stored as if it covered the messages, and what it lost would be
@@ -265,7 +285,7 @@ func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key s
 		var text string
 		text, included = summaryInputText(lines[:n])
 		if included == 0 {
-			return
+			return "", 0
 		}
 		summaryInput, err := templates.Render("rolling_summary_input.tmpl", map[string]interface{}{
 			"PreviousSummary": previous,
@@ -273,14 +293,14 @@ func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key s
 		})
 		if err != nil {
 			slog.Error("failed to render rolling summary input", "err", err)
-			return
+			return "", 0
 		}
 		var finish openai.FinishReason
 		answer, finish, err = o.summaryCall(summaryInstructions, summaryInput)
 		if err != nil {
 			metrics.RollingSummary.WithLabelValues(summaryError).Inc()
 			slog.Error("failed to generate rolling summary", "err", err, "session_id", sessionID)
-			return
+			return "", 0
 		}
 		if finish != openai.FinishReasonLength {
 			break
@@ -301,10 +321,10 @@ func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key s
 		// Marking the messages as covered by an empty summary would lose them.
 		metrics.RollingSummary.WithLabelValues(summaryEmpty).Inc()
 		slog.Error("rolling summary came back empty; the messages stay pending", "session_id", sessionID)
-		return
+		return "", 0
 	}
 
-	points := summaryPoints(answer)
+	points := withSaidDay(summaryPoints(answer), said)
 	event := summaryStored
 	if len(points) == 0 {
 		// The model said there is nothing new to keep: the messages count as read.
@@ -327,10 +347,11 @@ func (o *Orchestrator) generateSummary(templates *prompts.TemplateManager, key s
 		CoveredUntilAt:        last.CreatedAt.Time,
 	}); err != nil {
 		slog.Error("failed to store the rolling summary", "err", err, "session_id", sessionID)
-		return
+		return "", 0
 	}
 
 	slog.Info("rolling summary updated", "session_id", sessionID, "messages_covered", included, "result", event, "new_points", len(points))
+	return summary, included
 }
 
 // Events of metrics.RollingSummary.
@@ -413,6 +434,9 @@ func (o *Orchestrator) compactSummary(templates *prompts.TemplateManager, sessio
 		var finish openai.FinishReason
 		short, finish, err = o.summaryCall(instructions, strings.Join(head, "\n"))
 		folded := summaryPoints(sanitizeAssistantText(short))
+		if last, ok := lastSaid(head); ok {
+			folded = markedUntil(folded, last)
+		}
 		switch {
 		case err != nil:
 			slog.Error("failed to fold the rolling summary", "err", err, "session_id", sessionID)

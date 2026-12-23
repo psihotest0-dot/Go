@@ -36,6 +36,8 @@ type fakeBotAPI struct {
 	// every sendMessage.
 	allowedUpdates string
 	markups        []string
+	// commands is the list of the last setMyCommands, as JSON.
+	commands string
 }
 
 // addPress queues the press of a button with data under message 7 of the chat.
@@ -118,6 +120,11 @@ func (f *fakeBotAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply(map[string]any{"message_id": 100, "date": 0, "chat": map[string]any{"id": 42, "type": "private"}, "text": r.Form.Get("text")})
+	case "setMyCommands":
+		f.mu.Lock()
+		f.commands = r.Form.Get("commands")
+		f.mu.Unlock()
+		reply(true)
 	case "answerCallbackQuery":
 		f.mu.Lock()
 		f.events = append(f.events, "answered "+r.Form.Get("callback_query_id"))
@@ -194,6 +201,9 @@ func TestTheUpdateLoopAnswersQuickMessagesInOrderAndShowsTyping(t *testing.T) {
 		"both replies arrive; got %v", api.log())
 
 	assert.Equal(t, []string{"reply to едно", "reply to две"}, api.messages(), "in the order the messages arrived")
+	api.mu.Lock()
+	assert.Contains(t, api.commands, `"command":"reminders"`, "the menu of the bot is sent when it starts")
+	api.mu.Unlock()
 	events := api.log()
 	require.GreaterOrEqual(t, len(events), 3)
 	assert.Equal(t, "typing", events[0], "the first thing in the chat is the typing indicator: %v", events)

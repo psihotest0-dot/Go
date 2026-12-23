@@ -13,6 +13,7 @@ import (
 	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
+	"go-monolith/internal/reminders"
 )
 
 // preparedTurn is everything the model call of one chat turn needs. prepareTurn builds it
@@ -457,6 +458,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// What has left the window and the summary does not have yet goes after it, in the room
 	// the window does not use (summary.go, withGap).
 	summary, gap := o.summaryAndGap(ctx, userID, req.SessionID, chatCtx.windowStart(len(history)))
+	summary = overDays(summary, reminders.DayOf(promptClock(), reminders.Location()))
 	way.count(stepHistory, len(history))
 	if summary != "" {
 		way.count(stepSummary, 1)

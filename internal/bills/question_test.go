@@ -157,7 +157,7 @@ func TestTheSumsAndTheComparison(t *testing.T) {
 	assert.Contains(t, cmp, "ноември 2026 — 127,18 € (2 сметки); октомври 2026 — 52,40 € (1 сметка)")
 	assert.Contains(t, cmp, "Разлика: +74,78 € (+142 %)")
 	assert.Contains(t, cmp, "• телефон и интернет: 47,18 € — 52,40 € (−5,22 € (−9 %))")
-	assert.Contains(t, cmp, "💡 Най-много поевтиня телефон и интернет: −5,22 € (−9 %).")
+	assert.Contains(t, cmp, "💡 Най-голяма разлика: телефон и интернет, −5,22 € (−9 %).")
 	assert.Contains(t, text, "💡 Най-голямото перо е ток — 80,00 € (62 % от всичко).")
 	report := ReportText(monthPeriod(2026, 10), sumOf(oct), monthPeriod(2026, 9), Sum{}, []Bill{nov[1]}, reminders.Day{Year: 2026, Month: 11, Day: 1})
 	assert.Contains(t, report, "📊 Сметките за октомври 2026: общо 52,40 € (1 сметка)")

@@ -113,6 +113,20 @@ func TestACorrectionReplacesTheProposal(t *testing.T) {
 	assert.Equal(t, 10, active[0].Next.In(reminders.Location()).Hour())
 }
 
+// The other request of the message is not lost without a word (P190), in a correction too.
+func TestTheOtherRequestBesidesAReminderIsNamed(t *testing.T) {
+	e := newReminderEnv(t)
+	e.reads(t, reminders.Fields{IsReminder: true, Text: "да си легна рано", Date: "2026-11-25", Time: "22:00", TimeGiven: true, Repeat: "none"})
+	out := e.say(t, "Виж в книгите колко сън трябва на възрастен човек и ми напомни утре в 22:00 да си легна рано")
+	assert.Contains(t, out, "Така ли?")
+	assert.Contains(t, out, "Другото — „Виж в книгите колко сън трябва на възрастен човек“")
+
+	out = e.say(t, "не, напомни ми утре в 22:00, и ми кажи какво казва Сенека за гнева")
+	assert.Contains(t, out, "Така ли?")
+	assert.Contains(t, out, "Другото — „кажи какво казва Сенека за гнева“")
+	assert.Contains(t, e.say(t, "да"), "Записах ✅", "the yes is still for the reminder")
+}
+
 // "Малко по-рано" after a proposal: the code asks how much, and the proposal waits for its yes
 // (P119.0; on 2026-11-25 it went to the model, which promised and kept nothing).
 func TestVaguelyEarlierKeepsTheReminderProposal(t *testing.T) {

@@ -74,11 +74,10 @@ var (
 	}, []string{"path", "kind"})
 
 	// Digests counts the morning digest (P119.2): "sent", "empty" (a person's day had nothing, no
-	// message), "plain_opening" (no model answer), "opening_refused" (the model's opening had a
-	// number the facts do not have, or was too long).
+	// message).
 	Digests = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "morning_digest_total",
-		Help: "The morning digest: sent, empty days, and how its opening was written.",
+		Help: "The morning digest: sent, and empty days.",
 	}, []string{"outcome"})
 
 	Proposals = promauto.NewCounterVec(prometheus.CounterOpts{

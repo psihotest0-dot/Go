@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"go-monolith/internal/dbtest"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/prompts"
+	"go-monolith/internal/reminders"
 	"go-monolith/internal/retrieval"
 )
 
@@ -146,7 +148,7 @@ func newSummaryEnv(t *testing.T) *summaryEnv {
 		db:     database,
 		model:  model,
 		userID: user.ID,
-		base:   time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
+		base:   reminders.DayOf(time.Now(), reminders.Location()).AddDays(-1).Time(12*60, reminders.Location()).UTC(), // all on one day
 		ctx:    ctx,
 	}
 }
@@ -170,12 +172,16 @@ func (e *summaryEnv) addMessages(t *testing.T, userID uuid.UUID, session string,
 	}
 }
 
+// saidMarks are the days the code writes at the points (summary_days.go); the tests of the days have
+// their own file, here they are taken out.
+var saidMarks = regexp.MustCompile(`(?m)^(- )?\(казано (?:на|до) [^)]*\) `)
+
 // summarise asks for the summary the way a chat turn does and waits for any
 // pass that turn started.
 func (e *summaryEnv) summarise(session string, promptStart time.Time) string {
 	summary, _ := e.o.summaryAndGap(e.ctx, e.userID, session, promptStart)
 	e.o.summaryWG.Wait()
-	return summary
+	return saidMarks.ReplaceAllString(summary, "$1")
 }
 
 func (e *summaryEnv) stored(t *testing.T, userID uuid.UUID, session string) (db.SessionSummary, bool) {
@@ -185,6 +191,7 @@ func (e *summaryEnv) stored(t *testing.T, userID uuid.UUID, session string) (db.
 		return db.SessionSummary{}, false
 	}
 	require.NoError(t, err)
+	row.Summary = saidMarks.ReplaceAllString(row.Summary, "$1")
 	return row, true
 }
 
@@ -260,7 +267,7 @@ func TestRollingSummarySurvivesARestart(t *testing.T) {
 	summary, _ := restarted.summaryAndGap(e.ctx, e.userID, "sess", e.at(30))
 	restarted.summaryWG.Wait()
 
-	assert.Equal(t, "резюме-текст", summary, "the summary is there from the first turn after the restart")
+	assert.Equal(t, "резюме-текст", saidMarks.ReplaceAllString(summary, ""), "the summary is there from the first turn after the restart")
 	assert.Equal(t, 1, e.model.calls(), "and nothing is summarised again")
 }
 
@@ -370,7 +377,7 @@ func TestTheGapIsGivenUntilTheSummaryHasIt(t *testing.T) {
 	close(gate)
 	e.o.summaryWG.Wait()
 	summary, gap = e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
-	assert.Equal(t, "резюме-текст", summary)
+	assert.Equal(t, "резюме-текст", saidMarks.ReplaceAllString(summary, ""))
 	assert.Empty(t, gap, "the summary has them now")
 }
 
@@ -738,8 +745,10 @@ func TestAFoldThatDoesNotHelpDropsTheOldestPoints(t *testing.T) {
 			// Only as many as needed went: one more old point would not fit.
 			gone := len(fullSummary()) - (len(points) - 1)
 			assert.Equal(t, fullSummary()[gone:], points[:len(points)-1])
-			withOneMore := strings.Join(append(fullSummary()[gone-1:], "нова-точка"), "\n")
-			assert.Greater(t, estimateTokens(withOneMore), maxSummaryTokens)
+			full, err := e.db.Queries.GetSessionSummary(e.ctx, db.GetSessionSummaryParams{UserID: e.userID, SessionID: "sess"})
+			require.NoError(t, err)
+			oneMore := markedUntil(fullSummary()[gone-1:gone], reminders.DayOf(e.at(29), reminders.Location()))[0]
+			assert.Greater(t, estimateTokens(oneMore+"\n"+full.Summary), maxSummaryTokens)
 		})
 	}
 }
@@ -808,4 +817,5 @@ func TestChatTurnSummarisesTheOldMessagesAndUsesThemNextTurn(t *testing.T) {
 	assert.NotContains(t, requests[0].Messages[0].Content, "резюме-текст", "the first turn had no summary yet")
 	assert.Contains(t, requests[1].Messages[0].Content, "резюме-текст", "the second turn has it in the system prompt")
 	assert.True(t, strings.Contains(requests[1].Messages[0].Content, "Обобщение на предишни съобщения"))
+	assert.Contains(t, requests[1].Messages[0].Content, ", вчера) резюме-текст", "with how long ago it was said (summary_days.go)")
 }

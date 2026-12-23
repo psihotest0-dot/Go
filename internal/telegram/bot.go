@@ -322,6 +322,7 @@ func (b *Bot) generateDeterministicUUID(chatID int64) uuid.UUID {
 
 func (b *Bot) Start(ctx context.Context) {
 	slog.Info("Starting Telegram bot", slog.String("username", b.api.Self.UserName))
+	b.sendMenu()
 
 	u := tgbotapi.NewUpdate(0)
 	u.Timeout = 60
@@ -519,6 +520,9 @@ func unreadableKind(msg *tgbotapi.Message) string {
 func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *turn) {
 	chatID := msg.Chat.ID
 	command, args := parseCommand(msg.Text)
+	if latin, ok := inBulgarian[command]; ok {
+		command = latin
+	}
 
 	// /id is open to everyone: it is how the owner finds the id to allow.
 	if command == "id" {
@@ -601,6 +605,9 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 	// (agent/turn_mode.go), as the buttons of the app send it.
 	content, mode := msg.Text, ""
 	switch command {
+	case "start", "help":
+		// The list of what she can do: the code answers it (agent/codeanswers/help.go).
+		content = "какво можеш?"
 	case "reminders":
 		// The list of the reminders: the code answers it (agent/codeanswers/reminder.go).
 		content = "какви напомняния имам?"
@@ -613,9 +620,8 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 		}
 	case "unpin":
 		content = "откачи книгата"
-	case "diary", "дневник":
-		// Lili's diary (P112): the code answers the words (agent/codeanswers/diary.go). Telegram offers
-		// only Latin commands; "/дневник" typed by hand comes as one too.
+	case "diary":
+		// Lili's diary (P112): the code answers the words (agent/codeanswers/diary.go).
 		content = codeanswers.DiaryQuestion
 	case "bot":
 		// What the trading bot does (Р4): the code answers the words (agent/codeanswers/bot.go).
@@ -635,6 +641,10 @@ func (b *Bot) handleMessageIn(ctx context.Context, msg *tgbotapi.Message, t *tur
 			return
 		}
 		content, mode = args, m
+	}
+	if content == msg.Text && commandShape.MatchString(command) {
+		b.sendReply(chatID, unknownCommand(command))
+		return
 	}
 	b.answerTurn(ctx, chatID, userID, content, mode, afterUpload)
 }

@@ -1,11 +1,10 @@
 // Package digest sends the morning digest (P119.2, the safe form of the owner's "level 4" idea of
 // 2026-12-06): once a day, at DIGEST_AT, the CODE looks at the person's day - the bills that are
 // overdue or due in the next days, the reminders of the day, the tasks the server walks - and sends
-// a short message only when there is something. An empty day sends nothing and asks no model.
+// a short message only when there is something. An empty day sends nothing. No model is asked.
 //
 // The facts are the code's: the list under the opening is written from the tables, never by the
-// model. The local model may write the opening sentence or two from the same facts; a number in it
-// that is not in the facts drops it for a plain one. The reminders are not touched: each still
+// model, and since P190 the opening too (opening.go). The reminders are not touched: each still
 // comes in its hour (internal/reminders), the digest only names the ones of the day.
 package digest
 
@@ -16,20 +15,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
-	openai "github.com/sashabaranov/go-openai"
 	"github.com/sqlc-dev/pqtype"
 
 	"go-monolith/internal/api"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/db"
 	"go-monolith/internal/future"
-	"go-monolith/internal/llm"
 	"go-monolith/internal/reminders"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/textutil"
@@ -46,10 +41,6 @@ const (
 	dueAhead = 3
 	// listed bounds every list of the digest.
 	listed = 5
-	// openingMaxRunes bounds the opening the model writes.
-	openingMaxRunes = 300
-	// openingTimeout bounds the call of the model; the plain opening is used after it.
-	openingTimeout = 60 * time.Second
 	// unclaimTimeout bounds giving the claim of a digest back after its write failed.
 	unclaimTimeout = 5 * time.Second
 )
@@ -57,9 +48,6 @@ const (
 // SentLog starts the record (messages.tool_log) of a digest in its conversation: a message the
 // server writes on its own, which a "да" after it does not answer (agent.yesAfterServerNotice).
 const SentLog = "digest: the morning digest of "
-
-// plainOpening is the opening when the model writes none (or one that does not pass).
-const plainOpening = "Добро утро! Ето какво има днес:"
 
 // Notifier sends a text to the Telegram chat of a conversation "tg-<chat id>".
 type Notifier func(ctx context.Context, userID uuid.UUID, sessionID, text string)
@@ -73,16 +61,15 @@ type Service struct {
 	unpaid UnpaidBills
 	// future gives the events of the day the person told of (P154); nil: none in the digest.
 	future *future.Store
-	llm    llm.LLMClient
 	minute int
 	loc    *time.Location
 	now    func() time.Time
 }
 
-// New returns the sender of the digests at minute of the day (DIGEST_AT). unpaid and client may
-// be nil: no bills in the digest, a plain opening.
-func New(d *db.Database, minute int, unpaid UnpaidBills, client llm.LLMClient) *Service {
-	return &Service{d: d, unpaid: unpaid, llm: client, minute: minute, loc: reminders.Location(), now: time.Now}
+// New returns the sender of the digests at minute of the day (DIGEST_AT). unpaid may be nil: no
+// bills in the digest.
+func New(d *db.Database, minute int, unpaid UnpaidBills) *Service {
+	return &Service{d: d, unpaid: unpaid, minute: minute, loc: reminders.Location(), now: time.Now}
 }
 
 // WithFuture puts the events of the day the person told of in the chat in the digest (P154).
@@ -168,7 +155,7 @@ func (s *Service) sendTo(ctx context.Context, userID uuid.UUID, session string, 
 	if n == 0 {
 		return false, nil // sent already today
 	}
-	text := Text(facts, s.opening(ctx, facts))
+	text := Text(facts, opening(facts, today))
 	if _, err := s.d.Queries.CreateMessage(ctx, db.CreateMessageParams{
 		UserID: userID, SessionID: session, Role: "assistant", Content: text,
 		SourceChunkIds: pqtype.NullRawMessage{RawMessage: []byte("[]"), Valid: true},
@@ -379,66 +366,4 @@ func Text(f Facts, opening string) string {
 		b.WriteString("\nКогато платиш, кажи „платих …“.")
 	}
 	return strings.TrimRight(b.String(), "\n")
-}
-
-// openingPrompt asks the local model for the opening of the digest.
-const openingPrompt = `You write the first one or two sentences of a short morning message to a person, in Bulgarian, warm and plain, addressing them as "ти". A list of the facts follows your sentences, written by the program: do NOT list or repeat the facts, do NOT write any number, amount, date or hour, do NOT invent anything. Only greet and say in general what the day holds (for example that a bill waits or that there are reminders). At most 40 words. Answer with the sentences only.
-
-The facts of the day (JSON):
-%s`
-
-// digits finds the numbers of a text.
-var digits = regexp.MustCompile(`\d+`)
-
-// opening is the opening the model writes, checked; the plain one when there is no model or the
-// text does not pass.
-func (s *Service) opening(ctx context.Context, f Facts) string {
-	if s.llm == nil {
-		return plainOpening
-	}
-	raw, _ := json.Marshal(f)
-	req := openai.ChatCompletionRequest{
-		Messages: []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf(openingPrompt, raw)}},
-		//lint:ignore SA1019 llama-server and DeepSeek read max_tokens; max_completion_tokens is OpenAI's own name.
-		MaxTokens:   120,
-		Temperature: 0.7,
-		TopP:        0.9,
-		// Without it Lemonade lets Gemma think first, and a short answer comes back empty.
-		ChatTemplateKwargs: map[string]any{"enable_thinking": false},
-	}
-	callCtx, cancel := context.WithTimeout(llm.WithBackground(ctx), openingTimeout)
-	defer cancel()
-	resp, err := s.llm.Chat(callCtx, req)
-	if err != nil || len(resp.Choices) == 0 {
-		if err != nil && !errors.Is(err, context.Canceled) {
-			slog.Warn("the opening of the digest was not written; the plain one is used", "error", err)
-		}
-		metrics.Digests.WithLabelValues("plain_opening").Inc()
-		return plainOpening
-	}
-	text, ok := CheckOpening(resp.Choices[0].Message.Content, string(raw))
-	if !ok {
-		metrics.Digests.WithLabelValues("opening_refused").Inc()
-		return plainOpening
-	}
-	return text
-}
-
-// CheckOpening keeps the opening the model wrote when it is short, on one or two lines, and every
-// number in it is a number of the facts; otherwise it is refused.
-func CheckOpening(text, facts string) (string, bool) {
-	text = strings.Join(strings.Fields(strings.Trim(strings.TrimSpace(text), `"„“`)), " ")
-	if text == "" || utf8.RuneCountInString(text) > openingMaxRunes || strings.ContainsAny(text, "•*#") {
-		return "", false
-	}
-	known := map[string]bool{}
-	for _, n := range digits.FindAllString(facts, -1) {
-		known[strings.TrimLeft(n, "0")] = true
-	}
-	for _, n := range digits.FindAllString(text, -1) {
-		if !known[strings.TrimLeft(n, "0")] {
-			return "", false
-		}
-	}
-	return text, true
 }
