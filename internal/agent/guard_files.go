@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -209,6 +210,10 @@ func (o *Orchestrator) generateChecked(
 	content, executed, err := o.generateRounds(ctx, messages, tools, onDelta)
 	if err != nil {
 		return content, executed, err
+	}
+	// Nothing is there to be written (append_force.go): asked again with write_file required she would make it up.
+	if strings.Contains(finalMessages[len(finalMessages)-1].Content, nothingToKeep) {
+		return content, executed, nil
 	}
 	turn := turnFrom(ctx)
 	userMessage := lastUserContent(finalMessages)

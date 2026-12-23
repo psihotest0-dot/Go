@@ -282,7 +282,11 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			if turn.givenTool() == "" && !ofFile && hasTool(tools, filesStubTool) {
 				turn.setAppendTo(fileToAppendTo(req.Content, fileNamesOf(o.folderFiles(ctx, userID)), attached, fileJustWritten(chatCtx.History)))
 				// "… и го запази като broi.py": it is kept as text, and she says so (file_kind_note.go).
-				if asked, kept := otherKind(req.Content); asked != "" {
+				if keepsNothing(req.Content, chatCtx.History, attached) {
+					// "Запази го като PDF" as the first words of a conversation (append_force.go).
+					chatCtx.History = withNoteOnLastUser(chatCtx.History, nothingToKeep)
+					turn.setRouted("")
+				} else if asked, kept := otherKind(req.Content); asked != "" {
 					chatCtx.History = withNoteOnLastUser(chatCtx.History, otherKindNote(asked, kept))
 				} else if note := officeNote(req.Content, chatCtx.History); note != "" {
 					chatCtx.History = withNoteOnLastUser(chatCtx.History, note)

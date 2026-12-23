@@ -34,6 +34,10 @@ func TestPromisesWork(t *testing.T) {
 		"Щом са готови файловете, ще ти пиша.",
 		"Кажи ми, ако нещо липсва. Ще започна веднага.",
 		"Дай ми минутка и ще го запиша веднага.",
+		"Колкото искаш, веднага ще го конвертирам и запазя като PDF за теб.", // P190, the live check of 2026-12-23
+		"Дай ми само минутка да го подготвя.",
+		"Give me just a moment to prepare it.",
+		"Прочетох го. Веднага ще ти го подготвя!",
 		"Ще ги подготвя. Когато са готови, ще ти кажа.",
 	}
 	for _, a := range promises {
@@ -54,6 +58,12 @@ func TestPromisesWork(t *testing.T) {
 		// On his word (P176): the list of the folder got "не работя на заден план".
 		"Имам два файла. Ако искаш да добавим нещо в тях, просто кажи и ще го направя веднага.",
 		"Още няма какво да запазя. Прати ми текста и ще го запиша веднага.", // P190
+		"Кажи ми какво да включим и аз веднага ще го подредя във файл за теб.",
+		"Веднага ще го запиша във файл, щом ми кажеш името.",
+		"Ако искаш, веднага ще го направя.",
+		"Дай ми името на файла.",
+		"Дай ми повече подробности за момента, в който се е счупило.",
+		"Опитай го и веднага ще го усетиш.", // about him
 		// The dots of a quotation do not end the sentence (P176, group 3).
 		"Не е записано нищо за петък. Ако искаш, кажи ми „напомни ми...“ с часа и ще го запиша веднага.",
 		// She waits for his files (the owner's Flet, 2026-11-30, 20:22 and 21:07).
@@ -176,6 +186,24 @@ func TestAMemorySaidToBeInTheNotesIsNoFile(t *testing.T) {
 
 	assert.Len(t, mock.Requests, 1, "not asked again with the file tools")
 	assert.Equal(t, said+"\n\n"+claims.MemoryCorrection, content)
+}
+
+// With nothing to keep she is not asked again with the file tools: they would be given something made up.
+func TestAPromiseWithNothingToKeepIsOnlyCorrected(t *testing.T) {
+	const promise = "Колкото искаш, веднага ще го конвертирам и запазя като PDF за теб. Дай ми само минутка да го подготвя."
+	e, _ := newFilesToolEnv(t)
+	for note, requests := range map[string]int{"": 2, "\n\n" + nothingToKeep: 1} {
+		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk(promise)}, {textChunk("Кой текст имаш предвид?")}}}
+		o := newGroupOrchestrator(mock, e.reg)
+		ctx, _ := e.turn("s", false)
+		content, _, err := o.generateResponse(ctx,
+			[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Запази го като PDF" + note}}, o.turnTools(), nil)
+		require.NoError(t, err)
+		assert.Len(t, mock.Requests, requests, note)
+		if note != "" {
+			assert.Equal(t, promise+"\n\n"+claims.StallCorrection, content)
+		}
+	}
 }
 
 // Where the turn is not asked again ("успя ли?"), a promised file gets the line under the answer.

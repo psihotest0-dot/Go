@@ -59,6 +59,9 @@ var (
 		`(?:щом|когато|след\s+като)\s+(?:завърша|приключа|свърша|довърша)|` +
 		`i['’]m\s+(?:currently\s+)?(?:working\s+on|processing|in\s+the\s+process)|` +
 		`(?:when|once|as\s+soon\s+as)\s+i(?:['’]m|\s+am|\s+have)?\s+(?:done|finished)|` +
+		// "Веднага ще го конвертирам… Дай ми само минутка да го подготвя" (P190, 2026-12-23).
+		`дай\s+ми\s+(?:(?:само|една|един|няколко|две)\s+){0,2}(?:минут|момент|секунд)|` +
+		`give\s+me\s+(?:just\s+)?(?:a|one|a\s+few)\s+(?:minute|moment|second)|` +
 		`i['’]ll\s+let\s+you\s+know\s+(?:when|once|as)` +
 		`)`)
 	// workReady: "щом са готови" - work said to end later; whose it is the sentence tells (waitsForHim).
@@ -75,6 +78,10 @@ var (
 		`започвам\s+(?:веднага|сега|незабавно)|` +
 		`i['’]ll\s+(?:start|begin|do\s+it|get\s+started)\s+(?:right\s+away|now|immediately)` +
 		`)`)
+	// atOnceWill: the same with the words the other way round: "веднага ще го конвертирам и запазя като PDF".
+	// The rest of its sentence may hold a condition anywhere: "веднага ще го запиша във файл, щом ми кажеш името".
+	atOnceWill = regexp.MustCompile(`(?i)веднага\s+ще\s+(?:(?:го|я|ги|ти|се|си)\s+){0,2}` +
+		`(?:направя|запиша|запазя|започна|подготвя|изготвя|конвертирам|преобразувам|създам|подредя|оформя|пренапиша|напиша|сложа|добавя|заема)(?:[^\p{L}]|$)`)
 	// afterCondition: what follows "веднага" when it is the start of a condition.
 	afterCondition = regexp.MustCompile(`(?i)^\s+(?:щом|след|като|когато|ако|as\s+soon|once|when|after)`)
 	// onHisWord: the sentence before it waits for his word: "просто кажи и ще го направя веднага" got "не
@@ -118,6 +125,12 @@ func PromisesWork(answer string) bool {
 	}
 	for _, at := range workStartsNow.FindAllStringIndex(answer, -1) {
 		if !afterCondition.MatchString(answer[at[1]:]) && !onHisWord.MatchString(answer[:at[0]]) {
+			return true
+		}
+	}
+	for _, at := range atOnceWill.FindAllStringIndex(answer, -1) {
+		rest := sentenceEnd.Split(answer[at[1]-1:], 2)[0]
+		if !lookupCondition.MatchString(rest) && !onHisWord.MatchString(answer[:at[0]]) {
 			return true
 		}
 	}

@@ -111,6 +111,37 @@ func addsToNothing(message string, history []openai.ChatCompletionMessage) bool 
 	return true
 }
 
+// nothingToKeep is what the model is told when he asks for "it" in a file and nothing was written before: she
+// asked what, promised it ("веднага ще го конвертирам… дай ми само минутка"), or kept something made up
+// (P190, 2026-12-23).
+const nothingToKeep = "[Note for the assistant, not written by the user: nothing was written in this conversation before this message, so there is nothing to put into a file yet. " +
+	"Do not write a file and do not promise one. Say in a few words that you do not see which text is meant, and ask the user to send it or to tell you what to write.]"
+
+// itIntoFile is a message that is nothing but that: "Запази го като PDF", "Можеш ли да ми го запишеш във файл?".
+// One that ends with something else has the text in it: "запиши го във файл хляб и мляко".
+var itIntoFile = regexp.MustCompile(`(?i)^\s*(?:(?:лили|моля(?:\s+те)?|добре|ок|ok|please)[,\s]+){0,2}(?:може(?:ш)?\s+ли\s+да\s+|искам\s+да\s+|can\s+you\s+)?` +
+	`(?:ми\s+)?(?:(?:го|я|ги)\s+\p{L}+|\p{L}+\s+(?:ми\s+|me\s+)?(?:го|я|ги|това|it|this|that))\s+(?:\p{L}+\s+){0,3}` +
+	`["„“]?(?:[\p{L}\p{N}_-]+\.\p{L}{2,5}|(?:файл|папк)\p{L}*|file|folder|word|уърд|ворд|docx?|excel|ексел|xlsx?|pdf|пдф|power\s?point|пауър\s?пойнт|pptx?)["“”]?(?:[\s,]+(?:моля(?:\s+те)?|please))?[\s.!?]*$`)
+
+// keepsNothing tells whether that note is needed. history ends with the message of the turn; attached are the
+// files of the conversation, of which "it" may speak.
+func keepsNothing(message string, history []openai.ChatCompletionMessage, attached []string) bool {
+	message = strings.TrimSpace(withoutClosingNote(message))
+	return len(attached) == 0 && itIntoFile.MatchString(message) && asks.ToWrite(message) && !asks.ToRemoveFile(message) &&
+		!hasTextBefore(history)
+}
+
+// ownTextRunes is from how long on a message of his is a text he may want kept.
+const ownTextRunes = 100
+
+// hasTextBefore tells whether something was written before the last message of history that "it" can mean: an
+// answer of hers, or a text he sent.
+func hasTextBefore(history []openai.ChatCompletionMessage) bool {
+	return len(history) > 1 && slices.ContainsFunc(history[:len(history)-1], func(m openai.ChatCompletionMessage) bool {
+		return m.Role == openai.ChatMessageRoleAssistant || utf8.RuneCountInString(withoutClosingNote(m.Content)) >= ownTextRunes
+	})
+}
+
 // setAppendTo records the file the message adds to without its name.
 func (t *turnState) setAppendTo(name string) {
 	if t == nil || name == "" {

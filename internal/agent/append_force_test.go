@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -77,6 +78,7 @@ func TestAddingToAListThatIsNotThere(t *testing.T) {
 	assert.False(t, addsToNothing("Сложи яйцата в тенджерата", talk()))
 	assert.False(t, addsToNothing("Сложих яйца в списъка", talk()))
 	assert.Equal(t, message, withoutClosingNote(message+"\n\n"+nothingToAddTo))
+	assert.Equal(t, message, withoutClosingNote(message+"\n\n"+nothingToKeep))
 
 	e := newAttachmentEnv(t)
 	store, err := userfiles.Open(t.TempDir(), userfiles.Limits{})
@@ -205,4 +207,58 @@ func TestAddingToAFileThatIsNotThereAsks(t *testing.T) {
 		assert.Contains(t, res["message"], "Create it with "+writeFileTool, name)
 	}
 	assert.Empty(t, e.pending(t))
+}
+
+// "Запази го като PDF" as the first words of a conversation: "веднага ще го конвертирам… Дай ми само минутка"
+// (the live check of 2026-12-23), or something made up kept as the text.
+func TestItIsNothingInAnEmptyConversation(t *testing.T) {
+	said := func(message string, before ...openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
+		return append(before, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: message})
+	}
+	for _, m := range []string{
+		"Запази го като PDF", "Запиши го във файл", "Направи го на Word", "Искам го в PDF", "Дай ми го в пдф.", "запази това във файл, моля!",
+		"Моля те, запиши го във файл", "Можеш ли да ми го запишеш във файл?", "Искам да го запазиш като отчет.docx", "Запиши го в план.md",
+		"Запази го в папката", "Запази го като PDF файл", "Save it as a PDF", "Can you save this to a file?",
+	} {
+		assert.True(t, keepsNothing(m, said(m), nil), m)
+		assert.True(t, keepsNothing(m+"\n\n"+nothingToKeep, said(m), nil), "read without its own note")
+		assert.False(t, keepsNothing(m, said(m), []string{"договор.pdf"}), "the attached file is „it“")
+		answered := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: "Ето три съвета."}
+		assert.False(t, keepsNothing(m, said(m, answered), nil), "the answer before is „it“")
+		mine := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: "Здравей"}
+		assert.True(t, keepsNothing(m, said(m, mine), nil), "she has written nothing yet")
+		mine.Content = strings.Repeat("Дълъг текст, който той прати. ", 5)
+		assert.False(t, keepsNothing(m, said(m, mine), nil), "his own text is „it“")
+	}
+	for _, m := range []string{
+		"Направи ми Word документ с план за седмицата", // the message says all of it
+		"Запиши го във файл хляб и мляко",
+		"Запиши това във файл: хляб, мляко",
+		"Имам среща в петък. Запиши го във файл",
+		"Изтрий го от папката",
+		"Какво е това във файла?",
+		"Прочети го във файла",
+		"Запомни го",
+		"",
+	} {
+		assert.False(t, keepsNothing(m, said(m), nil), m)
+	}
+}
+
+func TestSheIsToldThatThereIsNothingToKeep(t *testing.T) {
+	const message = "Запази го като PDF"
+	e := newAttachmentEnv(t)
+	store, err := userfiles.Open(t.TempDir(), userfiles.Limits{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	e.reg.WithFiles(store)
+	o := orchestratorWith(t, e, answeringModel())
+	o.groups = []toolGroup{filesGroup()}
+	storeTurnMessages(t, e, "s", [2]string{"user", message})
+	prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "s", Content: message}, false)
+	require.NoError(t, err)
+	last := prep.messages[len(prep.messages)-1].Content
+	assert.Contains(t, last, nothingToKeep)
+	assert.NotContains(t, last, otherKindNoteStart, "one of the two")
+	assert.Empty(t, firstToolOf(prep.turn, prep.tools, message), "no tool is asked for")
 }

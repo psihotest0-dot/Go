@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -62,6 +63,8 @@ func TestNothingIsKeptAsAPDFWhenNothingWasWritten(t *testing.T) {
 	assert.Contains(t, lastMessage(), otherKindNoteStart+"as PDF")
 
 	assert.Contains(t, officeNote("Направи ми Word документ с план", nil), "as Word", "the message says all of it")
+	long := "Запази го като PDF, моля те, защото утре сутринта рано ще трябва да нося всичко отпечатано на работа, а няма да имам време"
+	assert.Empty(t, officeNote(long, []openai.ChatCompletionMessage{chatLine(openai.ChatMessageRoleUser, "Здравей"), chatLine(openai.ChatMessageRoleUser, long)}), "the message is not what was before it")
 }
 
 // "Направи ми Excel таблица", "Искам го в PDF": no name, so no note, and the table was in the chat alone,

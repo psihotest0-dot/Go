@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -100,8 +99,7 @@ var ofIt = regexp.MustCompile(`(?i)(?:^|\P{L})(?:го|я|ги|това|it|this|t
 // officeNote is officeKindNote for the last message of a conversation, "" when it speaks of "it" and nothing was
 // written before: a file of something made up was kept then (P190, 2026-12-23), and without the note she asks.
 func officeNote(message string, history []openai.ChatCompletionMessage) string {
-	answered := func(m openai.ChatCompletionMessage) bool { return m.Role == openai.ChatMessageRoleAssistant }
-	if ofIt.MatchString(message) && !slices.ContainsFunc(history, answered) {
+	if ofIt.MatchString(message) && !hasTextBefore(history) {
 		return ""
 	}
 	return officeKindNote(message)

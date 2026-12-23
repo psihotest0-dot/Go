@@ -93,6 +93,8 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"map":            "идеи от картата на книгите",
 	"file":           "файл",
 	"thing":          "друго",
+	"list":           "списък или бележка",
+	"keep":           "няма какво да се запази",
 	"place":          "на мястото, за което каза",
 	"elsewhere":      "и на друго място",
 	"nothing_found":  "нищо подходящо",
