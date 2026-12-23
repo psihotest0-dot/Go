@@ -72,6 +72,10 @@ func withoutClosingNote(content string) string {
 	content = strings.Replace(content, "\n\n"+nothingToAddTo, "", 1)
 	// Nor the one about a file of a kind that is not written here (file_kind_note.go).
 	content = withoutOtherKindNote(content)
+	// Nor the one about a document attached right before the message (attachment_just.go).
+	content = withoutJustAttachedNote(content)
+	content = withoutWaitingBillNote(content)
+	content = withoutOffReminderNote(content)
 	content = withoutTimeGapNote(content)
 	content = withoutFutureNote(content)
 	content = withoutAgendaNote(content)

@@ -213,7 +213,10 @@ var answerChecks = []answerCheck{
 				}
 				return claims.BillCorrection
 			}
-			if claims.BillOrReminder(f.content, len(f.executed) > 0) {
+			if claims.OnlyNotedFor(f.content) && o.keepsEventOf(f.userMessage) {
+				return ""
+			}
+			if claims.BillOrReminder(f.content, len(f.executed) > 0) && !(removedByTheCode.MatchString(f.before) && claims.RemovesIt(f.content)) {
 				// "Сложи и яйца в списъка" is no bill, and a list the answer shows has what it says.
 				if o.hasFileGroup() && claims.AboutList(f.userMessage, f.content) {
 					if claims.ShowsList(f.content) {

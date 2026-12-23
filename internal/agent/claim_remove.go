@@ -26,13 +26,17 @@ var removeItWords = regexp.MustCompile(`(?i)^\s*(?:моля,?\s+)?(?:махни|
 // savedMemory is the record of a turn that saved a memory (tool_log.go).
 var savedMemory = regexp.MustCompile(`create_memory: saved`)
 
+// removedByTheCode: the answer before was the code's own „Махнах напомнянето „…“ ✅“, so "вече го премахнах"
+// to a second "да" is true (P176, group 3, 2026-12-23).
+var removedByTheCode = regexp.MustCompile(`(?m)^(?:📅 )?(?:Махнах|Изтрих|Забравих) [^\n]{0,200}(?:✅|няма да питам)`)
+
 // falseRemoval is the correction under an answer that says it removes something kept and called no tool,
 // "" for any other: "Разбрах, изтривам го веднага" to "Няма нужда вече от напомнянето за хляба", to "да"
 // after her own question what to remove, to "не, остави" after a file was made (P179, 2026-12-22: 14
 // answers, 11 with no correction). What it is about is told by the message and the answer, else by the
 // answer before them.
 func falseRemoval(f answerFacts, fileTools bool) string {
-	if len(f.executed) > 0 || !claims.RemovesIt(f.content) {
+	if len(f.executed) > 0 || !claims.RemovesIt(f.content) || removedByTheCode.MatchString(f.before) {
 		return ""
 	}
 	for _, about := range []string{f.userMessage + "\n" + f.content, f.before} {

@@ -60,6 +60,8 @@ type Service struct {
 	wake      func()
 	loc       *time.Location
 	now       func() time.Time
+	// waiting are the texts of the bills that wait for a yes (waiting_text.go).
+	waiting waitingTexts
 }
 
 // NewService returns the bills kept in d: pdf and image read the files, extractor the fields,
@@ -209,6 +211,7 @@ func (s *Service) read(ctx context.Context, userID uuid.UUID, session, name stri
 	}
 	metrics.Bills.WithLabelValues("proposed").Inc()
 	countDroppedTask(task)
+	s.waiting.put(session, name, text)
 	// The "да" that follows is for the bill: a reminder that waited in the conversation is dropped.
 	if s.reminders != nil {
 		if err := s.reminders.DropProposed(ctx, userID, session); err != nil {
@@ -304,6 +307,7 @@ func (s *Service) inTx(ctx context.Context, work func(tx *sql.Tx) (bool, error))
 
 // Drop forgets the bill that waits in the conversation.
 func (s *Service) Drop(ctx context.Context, userID uuid.UUID, session string) error {
+	s.waiting.forget(session)
 	_, err := s.q.DropProposedBill(ctx, db.DropProposedBillParams{UserID: userID, SessionID: session})
 	return err
 }
@@ -353,6 +357,7 @@ func (s *Service) Keep(ctx context.Context, userID uuid.UUID, session string, p 
 		slog.WarnContext(ctx, "a bill could not be kept", "err", err)
 		return "Не успях да запиша сметката (грешка в базата). Опитай пак след малко."
 	}
+	s.waiting.forget(session)
 	metrics.Bills.WithLabelValues("kept").Inc()
 	text := "Записах сметката ✅ " + oneLine(p, s.loc) + "."
 	if reminded {

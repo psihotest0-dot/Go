@@ -148,8 +148,9 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 	var base *reminders.Reminder
 	if proposal != nil {
 		reading := reminders.Read(message, now, desk.Loc)
-		readSomething := reading.Day != nil || reading.Minute != nil || reading.FromNow > 0 || reading.EarlyDays > 0
+		readSomething := reading.Day != nil || reading.Minute != nil || reading.FromNow > 0 || reading.EarlyDays > 0 || reading.Before > 0
 		earlyDays, earlyOnly := reminders.OnlyEarly(message)
+		before, beforeOnly := reminders.OnlyBefore(message)
 		switch {
 		case asks.IsYes(message) && !readSomething:
 			return desk.keep(ctx, userID, session, *proposal, now)
@@ -157,7 +158,16 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 			return howMuchEarlier
 		case earlyOnly:
 			// "Един ден по-рано": only the early sending changes, by the code (reminders/early.go).
-			return desk.proposeEarly(ctx, userID, session, *proposal, earlyDays, now)
+			return desk.proposeEarly(ctx, userID, session, *proposal, now, func(d reminders.Draft) reminders.Draft {
+				d.Rule.EarlyDays = earlyDays
+				return d
+			})
+		case beforeOnly:
+			// "Два часа по-рано" (reminders/before.go).
+			return desk.proposeEarly(ctx, userID, session, *proposal, now, func(d reminders.Draft) reminders.Draft {
+				d, _ = reminders.WithBefore(d, before)
+				return d
+			})
 		case asks.IsNo(message) && !readSomething && utf8.RuneCountInString(message) <= 15,
 			removeIt.MatchString(message):
 			logDropped(ctx, "reminder", desk.Store.DropProposed(ctx, userID, session))
@@ -233,10 +243,14 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 	if wake && wakeAsk.MatchString(fields.Text) {
 		fields.Text = wakeText
 	}
+	if base == nil && fields.IsReminder && reminders.NamesNothing(fields.Text) {
+		// "Напомни ми пак след час", under the reminder that just came.
+		fields.Text = sentJustNow(history)
+	}
 	keepEarly := 0
 	if base != nil {
 		keepEarly = base.Rule.EarlyDays
-		fields = reminders.KeepRepeat(fields, message, base.Rule)
+		fields = reminders.KeepBefore(reminders.KeepRepeat(fields, message, base.Rule), base.Text, base.Rule)
 	}
 	draft, problem := reminders.Build(fields, message, now, desk.Loc, keepEarly)
 	if base != nil && base.Replaces != 0 {
@@ -298,10 +312,11 @@ func (a *Answers) ReminderAnswer(ctx context.Context, userID uuid.UUID, session,
 	return text
 }
 
-// proposeEarly proposes again the reminder p with its early sending days ahead and nothing else
-// changed, with no model (reminders.WithEarly).
-func (d *ReminderDesk) proposeEarly(ctx context.Context, userID uuid.UUID, session string, p reminders.Reminder, days int, now time.Time) string {
-	draft, problem := reminders.WithEarly(reminders.Draft{Text: p.Text, Rule: p.Rule}, days, now, d.Loc)
+// proposeEarly proposes again the reminder p with nothing but its early sending changed by change, with no
+// model (reminders.WithEarly).
+func (d *ReminderDesk) proposeEarly(ctx context.Context, userID uuid.UUID, session string, p reminders.Reminder, now time.Time, change func(reminders.Draft) reminders.Draft) string {
+	changed := change(reminders.Draft{Text: p.Text, Rule: p.Rule})
+	draft, problem := reminders.WithEarly(changed, changed.Rule.EarlyDays, now, d.Loc)
 	if p.Replaces != 0 {
 		draft.Replaces = p.Replaces
 		draft.Was = d.whenOf(ctx, userID, p.Replaces, now)

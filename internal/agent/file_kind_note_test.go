@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAFileOfAKindThatIsNotWrittenHere(t *testing.T) {
@@ -40,4 +41,49 @@ func TestTheNoteAboutAnotherKindIsNotThePersonsWords(t *testing.T) {
 	assert.Contains(t, note, "files of the kind .py")
 	assert.True(t, strings.HasSuffix(note, otherKindNoteEnd), "the note is found by its end")
 	assert.Equal(t, "запази го като broi.py", withoutClosingNote("запази го като broi.py\n\n"+note))
+}
+
+func TestTheNameAFileIsKeptUnder(t *testing.T) {
+	for name, want := range map[string]string{
+		"word_counter.py": "word_counter.txt", "Index.HTML": "Index.txt", "отчет.docx": "отчет.md", "цени.xlsx": "цени.csv",
+		"бележки.md": "бележки.md", "v1.2.txt": "v1.2.txt", // kept as they are
+		"снимка.png": "снимка.png", "бележки": "бележки", ".py": ".py", "a..py": "a..py", // the check of the names answers these
+	} {
+		assert.Equal(t, want, keptName(name), name)
+	}
+}
+
+// The live check of 2026-12-23: with no name in the message the model chose word_counter.py, the folder
+// refused it, and the answer said "Записах го в word_counter.txt" with nothing saved.
+func TestAScriptTheModelNamesIsKeptAsText(t *testing.T) {
+	e, store := newFilesToolEnv(t)
+	ctx, _ := e.turn("s", false)
+	res, err := e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "word_counter.py", "content": "print(1)"})
+	require.NoError(t, err)
+	assert.Equal(t, statusSaved, res["status"])
+	assert.Equal(t, "word_counter.txt", res["name"])
+	assert.Contains(t, res["message"], `kept as "word_counter.txt", not "word_counter.py"`)
+	assert.Contains(t, res["message"], "ending to .py")
+	assert.Equal(t, "print(1)", e.fileText(t, store, "word_counter.txt"))
+
+	// The second time there is one: its replacement waits for him, under the same name.
+	res, err = e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "word_counter.py", "content": "print(2)"})
+	require.NoError(t, err)
+	assert.Contains(t, res["message"], "NOT saved yet")
+	assert.Contains(t, res["message"], `kept as "word_counter.txt"`)
+	assert.Equal(t, "print(1)", e.fileText(t, store, "word_counter.txt"))
+
+	res, err = e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "notes.md", "content": "a"})
+	require.NoError(t, err)
+	assert.NotContains(t, res["message"], "kept as", "nothing to say of a name that stays")
+
+	// Read and added to by the name he knows it under.
+	res, err = e.callFile(t, ctx, readFileTool, map[string]interface{}{"name": "word_counter.py"})
+	require.NoError(t, err)
+	assert.Contains(t, res["content"], "print(1)")
+	ctx, _ = e.turn("s", false)
+	res, err = e.callFile(t, ctx, appendFileTool, map[string]interface{}{"name": "word_counter.py", "content": "print(3)"})
+	require.NoError(t, err)
+	assert.Equal(t, "word_counter.txt", res["name"])
+	assert.Contains(t, e.fileText(t, store, "word_counter.txt"), "print(3)")
 }

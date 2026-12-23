@@ -199,6 +199,9 @@ func TestTheCorrectionOfWhatIsSaidToBeDone(t *testing.T) {
 	assert.Equal(t, claims.RemoveCorrection, check("", "Няма нужда от спомена за граха", going))
 	assert.Empty(t, check("Как мина денят?", "зачеркни последното", going), "of nothing kept")
 	assert.Empty(t, check(asked, "да", going, readFileTool), "a tool was called")
+	assert.Empty(t, check("Махнах напомнянето „да платиш тока“ ✅", "да", "Вече го премахнах от напомнянията."), "the code removed it just before")
+	assert.Empty(t, check("Махнах го — няма да питам за „интервю“ (петък, 25.12).", "да", "Махнах го от плановете ти."))
+	assert.Equal(t, claims.RemoveCorrection, check("Напомнянето „да платиш тока“ чака.", "да", "Премахнах напомнянето."))
 
 	saved := "Запомних го." + codeanswers.HistoryToolNote("create_memory: saved")
 	const fixed = "Разбрах, коригирам веднага – чисто кафе, без мед."

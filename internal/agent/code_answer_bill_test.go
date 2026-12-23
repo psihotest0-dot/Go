@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/agent/claims"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
@@ -88,6 +89,35 @@ func TestABillIsReadSaidBackAndKeptWithItsReminder(t *testing.T) {
 	out, _ = e.svc.Read(context.Background(), e.userID, e.session, "kopie.pdf", []byte("%PDF-1.4 two"))
 	assert.Contains(t, out, "Прилича на вече записана сметка")
 	assert.Contains(t, e.say(t, "не"), "не записвам")
+}
+
+// "А колко е ДДС-то?" while the bill waits (P176, group 3, 2026-12-23): it dropped the bill, and the model,
+// which never saw the text, answered that the bill does not say.
+func TestAQuestionAboutTheBillThatWaits(t *testing.T) {
+	e := newBillEnv(t)
+	ctx := context.Background()
+	e.reads(t, madeUpFields)
+	_, err := e.svc.Read(ctx, e.userID, e.session, "rechnung.pdf", []byte("%PDF-1.4 one"))
+	require.NoError(t, err)
+
+	reply := e.say(t, "А кога е издадена фактурата?")
+	assert.Contains(t, reply, codeanswers.StillWaiting)
+	require.NotEmpty(t, e.chat.Requests)
+	asked := e.chat.Requests[len(e.chat.Requests)-1].Messages
+	last := asked[len(asked)-1].Content
+	assert.Contains(t, last, "Rechnungsdatum 20.11.2026", "the text of the bill is next to the question")
+	assert.Equal(t, "А кога е издадена фактурата?", withoutClosingNote(last))
+	assert.Contains(t, e.say(t, "да"), "Записах сметката ✅")
+
+	// Another question drops it, as before.
+	e.reads(t, madeUpFields)
+	_, err = e.svc.Read(ctx, e.userID, e.session, "kopie.pdf", []byte("%PDF-1.4 two"))
+	require.NoError(t, err)
+	assert.NotContains(t, e.say(t, "Какво ще правим довечера?"), codeanswers.StillWaiting)
+	p, err := e.svc.Proposed(ctx, e.userID, e.session)
+	require.NoError(t, err)
+	assert.Nil(t, p)
+	assert.NotContains(t, e.say(t, "А колко е ДДС-то?"), codeanswers.StillWaiting, "nothing waits")
 }
 
 func TestAMadeUpAmountIsNotKept(t *testing.T) {

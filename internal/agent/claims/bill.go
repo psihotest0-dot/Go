@@ -50,26 +50,53 @@ var (
 	hourSaid = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(?:\d{1,2}:\d{2}|(?:в|за|към|след)\s+(?:точно\s+)?(?:\d{1,2}|(?:един|една|два|две|три|четири|пет|десет|половин)\s+(?:минут|час)\p{L}*))(?:[^\p{L}\p{N}]|$)`)
 	// allNoted: "Всичко е записано правилно" (the replay of 2026-12-21).
 	allNoted = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:всичко|вече)\s+е\s+записано(?:[^\p{L}]|$)`)
+	// thingReminds: a thing that reminds of another, and not she: "ароматът на фурната ще те напомня, че е
+	// време за обяд" got the correction under it (P176, group 3, 2026-12-23). The groups: the word before the
+	// noun, and the noun.
+	thingReminds = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(\p{L}+)\s+)?(\p{L}+(?:ът|ят|та|то)|това|която|който|което|които)(?:\s+(?:на|от|в|във|с|със|за)\s+\p{L}+(?:\s+\p{L}+)?)?\s+ще\s+(?:(?:ти|те|ви|го)\s+)?напомн`)
 	// billClaimOffer: the sentence offers or asks ("ако искаш, ще ти напомня").
 	billClaimOffer = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ако|искаш\s+ли|желаеш\s+ли|if)(?:[^\p{L}]|$)`)
 )
+
+// notThings are the nouns thingReminds takes for a thing: the hour at which she will remind him, and what
+// she could mean herself by.
+var notThings = map[string]bool{"денят": true, "часът": true, "моментът": true, "срокът": true, "сутринта": true, "вечерта": true, "нощта": true,
+	"седмицата": true, "времето": true, "датата": true, "кодът": true, "системата": true, "календарът": true, "телефонът": true, "сървърът": true,
+	"приложението": true, "напомнянето": true, "ботът": true}
+
+// beforeAnObject are the prepositions: "преди срещата ще ти напомня" is she.
+var beforeAnObject = map[string]bool{"на": true, "от": true, "в": true, "във": true, "с": true, "със": true, "за": true, "преди": true, "след": true,
+	"до": true, "към": true, "при": true, "около": true, "по": true, "през": true}
+
+// aThingReminds tells whether what reminds him in the sentence is a thing.
+func aThingReminds(sentence string) bool {
+	m := thingReminds.FindStringSubmatch(sentence)
+	return m != nil && !beforeAnObject[strings.ToLower(m[1])] && !notThings[strings.ToLower(m[2])]
+}
 
 // BillOrReminder tells whether an answer of the model says a bill or a reminder was kept or
 // changed, or that a reminder will come; toolCalled widens nothing, it narrows: the words of a done
 // change count only in a turn without a tool. A plain filter: a false alarm is a line under the answer.
 func BillOrReminder(answer string, toolCalled bool) bool {
+	return !toolCalled && NotedFor(answer) || billOrReminder(answer, toolCalled)
+}
+
+// OnlyNotedFor tells whether "Записах го – 14 януари в 15:30" is all that an answer says to be kept.
+func OnlyNotedFor(answer string) bool { return NotedFor(answer) && !billOrReminder(answer, false) }
+
+func billOrReminder(answer string, toolCalled bool) bool {
 	for _, sentence := range sentenceEnd.Split(strings.TrimSpace(answer), -1) {
 		if billClaimOffer.MatchString(sentence) {
 			continue
 		}
-		if billClaimWords.MatchString(sentence) {
+		if billClaimWords.MatchString(sentence) && !aThingReminds(sentence) {
 			return true
 		}
 		if !toolCalled && billClaimDone.MatchString(sentence) && billClaimObject.MatchString(sentence) {
 			return true
 		}
 	}
-	return !toolCalled && (NotedFor(answer) || AtAnHour(answer) || allNoted.MatchString(answer))
+	return !toolCalled && (AtAnHour(answer) || allNoted.MatchString(answer))
 }
 
 // AtAnHour tells whether a sentence of the answer says, with an hour in it, that something was moved, or

@@ -101,6 +101,8 @@ type turnState struct {
 	// onlyAsks: the message only asks when he said something or what is known of him; create_memory has
 	// nothing to save (memory_follow.go).
 	onlyAsks bool
+	// billWaits: the message asks about a bill that waits for a yes (note_waiting_bill.go).
+	billWaits bool
 	// askedWhose: the model was asked once whose the fact is (memory_follow.go).
 	askedWhose bool
 	// ownSentences are the sentences of her earlier replies that the answer must not copy

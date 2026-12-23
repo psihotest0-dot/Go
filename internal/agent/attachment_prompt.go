@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -38,6 +39,8 @@ type promptFile struct {
 	// Inline is the numbered text of the file; empty when the file does not fit and
 	// the model has to read it through read_attachment.
 	Inline string
+	// AttachedAt is when it was attached last (attachment_just.go).
+	AttachedAt time.Time
 }
 
 // attachmentPlan says what the prompt of a turn contains about attached files and what
@@ -114,7 +117,7 @@ func (o *Orchestrator) planAttachments(ctx context.Context, userID uuid.UUID, se
 
 	sort.SliceStable(files, func(i, j int) bool { return files[i].CreatedAt.Before(files[j].CreatedAt) })
 	for _, f := range files {
-		plan.files = append(plan.files, promptFile{Name: f.Name, Lines: f.Lines, Tokens: f.Tokens, Version: f.Version, Inline: shown[f.ID]})
+		plan.files = append(plan.files, promptFile{Name: f.Name, Lines: f.Lines, Tokens: f.Tokens, Version: f.Version, Inline: shown[f.ID], AttachedAt: f.UpdatedAt})
 	}
 	return plan
 }

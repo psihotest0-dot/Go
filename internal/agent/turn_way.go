@@ -81,6 +81,9 @@ const (
 	stepRemoveNote     wayStepID = "remove_note"
 	stepLinkLeft       wayStepID = "link_left"
 	stepOtherKind      wayStepID = "other_kind"
+	stepJustAttached   wayStepID = "just_attached"
+	stepWaitingBill    wayStepID = "waiting_bill"
+	stepOffReminder    wayStepID = "off_reminder"
 	stepForcedTool     wayStepID = "forced_tool"
 	stepTools          wayStepID = "tools"
 	stepBooksMiss      wayStepID = "books_miss"
@@ -170,6 +173,9 @@ var waySteps = []wayStep{
 	{id: stepRemoveNote, part: partModel, title: "Напомняне, че не може да трие"},
 	{id: stepLinkLeft, part: partModel, title: "Линк, който остава неотворен"},
 	{id: stepOtherKind, part: partModel, title: "Файл от вид, който не записва – като текст"},
+	{id: stepJustAttached, part: partModel, title: "Въпрос за току-що закачен документ"},
+	{id: stepWaitingBill, part: partModel, title: "Въпрос за сметка, която чака „да“"},
+	{id: stepOffReminder, part: partModel, title: "Отменено нещо, което има напомняне"},
 	{id: stepNothingToAdd, part: partModel, title: "Няма такъв списък или бележка"},
 	{id: stepForcedTool, part: partModel, title: "Кодът задължава инструмент"},
 	{id: stepTools, part: partModel, title: "Инструменти"},
@@ -226,6 +232,9 @@ var wayNotes = []wayNote{
 	{"you have no tool that deletes or removes anything", stepRemoveNote, "thing"},
 	{"the link in this message was NOT opened", stepLinkLeft, ""},
 	{"you cannot make the file ", stepOtherKind, ""},
+	{"right before this message he attached ", stepJustAttached, ""},
+	{"he uploaded a bill, it waits for his yes", stepWaitingBill, ""},
+	{"what he says was called off or moved has a reminder", stepOffReminder, ""},
 	{"there is no such list or note", stepNothingToAdd, ""},
 	{"said that a file was written", stepRetryFiles, "claim"},
 	{"promised to do the work later", stepRetryFiles, "stall"},

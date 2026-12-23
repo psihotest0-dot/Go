@@ -51,6 +51,11 @@ var (
 	agendaWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:срещ[аи]|срещата|срещите|ангажимент\p{L}*|уговорк\p{L}*|предсто\p{L}*|планиран[оаи]|насрочен\p{L}*|часът|час\s+(?:при|за)|запазен\s+час)(?:[^\p{L}]|$)`)
 	// agendaAnything: "имам ли нещо за утре", "какво имам в петък" - with a day.
 	agendaAnything = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:имам|нямам)\s+ли\s+(?:\p{L}+\s+){0,3}?(?:нещо|работа|задачи)|какво\s+имам)(?:[^\p{L}]|$)`)
+	// agendaOnADay: "имам ли интервю в петък" (P176, group 3, 2026-12-23: with no interview noted she looked in
+	// the books and told of the lawyers in them). With a day, whatever he asks for; a thing that is kept
+	// elsewhere is not on the agenda.
+	agendaOnADay    = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:имам|нямам)\s+ли(?:[^\p{L}]|$)`)
+	agendaElsewhere = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:файл|книг|документ|бележк|спомен|сметк|пари|съобщени|имейл|мейл)`)
 	// agendaWhen: the question asks for the time of something, which an entry may name.
 	agendaWhen = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:кога|(?:в|за|от)\s+колко|коя\s+дата|кой\s+ден|колко\s+часа?|имам\s+ли|нямах?\s+ли)(?:[^\p{L}]|$)`)
 )
@@ -97,6 +102,9 @@ func asksAboutAgenda(message string, entries []agendaEntry, now time.Time, loc *
 	if agendaAnything.MatchString(message) && reminders.Read(message, now, loc).DateSaid {
 		return true
 	}
+	if agendaOnADay.MatchString(message) && !agendaElsewhere.MatchString(message) && reminders.Read(message, now, loc).DateSaid {
+		return true
+	}
 	return agendaWhen.MatchString(message) && slices.ContainsFunc(entries, func(e agendaEntry) bool { return codeanswers.NamesEntry(message, e.text) })
 }
 
@@ -132,8 +140,10 @@ func (o *Orchestrator) agenda(ctx context.Context, userID uuid.UUID, now time.Ti
 	}
 	var out []agendaEntry
 	for _, r := range active {
-		day := r.Rule.Occurrence(r.Next, r.Early, loc)
-		out = append(out, agendaEntry{text: r.Text, at: day.Time(r.Rule.Minute, loc), repeats: reminders.RepeatText(r.Rule), rule: &r.Rule})
+		// The day and the hour of the thing, not of a reminder "два часа по-рано" (reminders/before.go).
+		event := reminders.EventRule(r.Text, r.Rule)
+		day := reminders.EventDay(r.Text, r.Rule, r.Rule.Occurrence(r.Next, r.Early, loc))
+		out = append(out, agendaEntry{text: reminders.WithoutEventClock(r.Text), at: day.Time(event.Minute, loc), repeats: reminders.RepeatText(event), rule: &event})
 	}
 	if o.future != nil {
 		events, err := o.future.Ahead(ctx, userID, now)

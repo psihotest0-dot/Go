@@ -49,6 +49,10 @@ type Correction struct {
 	// Until is a day said with "до" ("плащането е до 01.06.2028"): the last day of a standing bill,
 	// the due day of a bill from a document.
 	Until *time.Time
+	// DueDay is a due day said with no year, DueMonth 0 when only the day of the month is said ("срокът е
+	// 10 януари", "срокът е 10-ти"): the year is that of the due day it corrects (dueOf).
+	DueDay   int
+	DueMonth time.Month
 }
 
 var (
@@ -64,6 +68,11 @@ var (
 	correctionSameDay = regexp.MustCompile(`(?i)(?:в\s+(?:самия\s+)?ден(?:я)?\s+(?:на\s+)?(?:срока|плащането)|в\s+самия\s+ден|on\s+the\s+day)`)
 	// correctionDate: "15.09.2027", "1.7.27".
 	correctionDate = regexp.MustCompile(`(?:^|[^\d.])(\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))(?:[^\d]|$)`)
+	// correctionDayMonth: "10 януари", "на 10.01.", with no year. correctionDayOnly: "10-ти", "10-и".
+	correctionDayMonth = regexp.MustCompile(`(?i)(?:^|[^\d.,])(\d{1,2})(?:\s*-?\s*(?:ти|ви|ри|ми)|-и)?(?:\s+(януари|февруари|март|април|май|юни|юли|август|септември|октомври|ноември|декември)|\.(\d{1,2})\.?)(?:[^\p{L}\d.,]|[.,](?:\s|$)|$)`)
+	correctionDayOnly  = regexp.MustCompile(`(?i)(?:^|[^\d.,])(\d{1,2})(?:\s*-?\s*(?:ти|ви|ри|ми)|-и)(?:[^\p{L}]|$)`)
+	// correctionDueWords: the day of an answer is the due day of the bill, or the answer is nothing but the day.
+	correctionDueWords = regexp.MustCompile(`(?i)(?:срок|падеж|дат[аи]|плащ|платим|due|^\s*(?:не[,\s]+)?(?:а\s+)?(?:е\s+|на\s+|до\s+)*\d{1,2}(?:\s*-?\s*(?:ти|ви|ри|ми)|-и)?(?:\s+\p{L}+|\.\d{1,2}\.?)?(?:[,\s]+не\s+(?:на\s+)?\d{1,2}[^,]*)?\s*[.!]*\s*$)`)
 	// correctionBillWords: a longer answer is about the bill. Not "изтегля" or "автоматичн": they are
 	// what the false ones had.
 	correctionBillWords = regexp.MustCompile(`(?i)(?:сметк|плащ|плат|абонамент|такс|вноск|наем|застраховк|лизинг|срок|сума|напомн|запомн|дебит|bill|subscription|payment|due|remind|i\s+pay)`)
@@ -111,6 +120,8 @@ func ReadCorrection(message string) (c Correction, ok bool) {
 		if t, okD := parseDate(d[1]); okD {
 			c.Due, changed = &t, true
 		}
+	} else if day, month, okD := dayWithNoYear(m); okD {
+		c.DueDay, c.DueMonth, changed = day, month, true
 	}
 	if cents, currency, _, okA := readAmount(m); okA {
 		c.Cents, c.Currency, changed = cents, currency, true
@@ -123,6 +134,82 @@ func ReadCorrection(message string) (c Correction, ok bool) {
 	}
 	c.Yes = correctionYes.MatchString(m)
 	return c, changed
+}
+
+// dayWithNoYear reads "Срокът е 10 януари, не 5": the first day that no "не" or "от" stands before.
+func dayWithNoYear(message string) (day int, month time.Month, ok bool) {
+	if !correctionDueWords.MatchString(message) {
+		return 0, 0, false
+	}
+	for _, re := range []*regexp.Regexp{correctionDayMonth, correctionDayOnly} {
+		for _, at := range re.FindAllStringSubmatchIndex(message, -1) {
+			if leftBehind.MatchString(message[:at[2]]) || moneyAfter.MatchString(message[lastGroup(at):]) {
+				continue
+			}
+			day, _ = strconv.Atoi(message[at[2]:at[3]])
+			switch {
+			case len(at) > 4 && at[4] >= 0:
+				month = monthsBG[strings.ToLower(message[at[4]:at[5]])]
+			case len(at) > 6 && at[6] >= 0:
+				n, _ := strconv.Atoi(message[at[6]:at[7]])
+				month = time.Month(n)
+			}
+			if day >= 1 && day <= 31 && month <= time.December {
+				return day, month, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+// leftBehind: the day after it is the wrong one ("не 5", "а не на 5-ти", "от 5 януари").
+var leftBehind = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:не|от)\s+(?:на\s+|е\s+|до\s+)?$`)
+
+// moneyAfter: "10.11 евро" is a sum.
+var moneyAfter = regexp.MustCompile(`(?i)^\s*(?:€|eur|евро|лв|лева|\$)`)
+
+// lastGroup is the end of the last group of a match.
+func lastGroup(at []int) int {
+	end := at[3]
+	for i := 5; i < len(at); i += 2 {
+		end = max(end, at[i])
+	}
+	return end
+}
+
+// dueOf is the due day a correction gives: with its year, or in the year and the month of the due day it
+// corrects - or of today, when the bill had none - the nearest to it.
+func (c Correction) dueOf(old *time.Time, now time.Time) *time.Time {
+	if c.Due != nil || c.DueDay == 0 {
+		return c.Due
+	}
+	near := now
+	if old != nil {
+		near = *old
+	}
+	var best *time.Time
+	for _, shift := range []int{0, 1, -1} {
+		y, m := near.Year(), near.Month()
+		if c.DueMonth != 0 {
+			y, m = y+shift, c.DueMonth
+		} else if shift != 0 {
+			first := time.Date(y, m+time.Month(shift), 1, 0, 0, 0, 0, time.UTC)
+			y, m = first.Year(), first.Month()
+		}
+		t := time.Date(y, m, c.DueDay, 0, 0, 0, 0, time.UTC)
+		if t.Day() != c.DueDay || old == nil && t.Before(now.AddDate(0, 0, -1)) {
+			continue
+		}
+		if best == nil || absDays(t, near) < absDays(*best, near) {
+			best = &t
+		}
+	}
+	return best
+}
+
+func absDays(a, b time.Time) int {
+	d := int(a.Sub(b).Hours() / 24)
+	return max(d, -d)
 }
 
 // what is the list of the changes, for the answer: "срок петък, 15.09.2027, сума 87,00 €".
@@ -149,6 +236,7 @@ func (c Correction) what() string {
 // CorrectBill changes the bill that waits in the conversation by the person's answer and says it
 // back; with a yes in the answer, it is kept at once.
 func (s *Service) CorrectBill(ctx context.Context, userID uuid.UUID, session string, p Bill, c Correction) string {
+	c.Due = c.dueOf(p.DueDate, s.now())
 	if c.Due != nil {
 		p.DueDate = c.Due
 	}
@@ -194,6 +282,11 @@ func (s *Service) CorrectStanding(ctx context.Context, userID uuid.UUID, session
 		if p.Month != 0 {
 			p.Month = int(c.Due.Month())
 		}
+	} else if c.DueDay > 0 {
+		p.Day = c.DueDay
+		if p.Month != 0 && c.DueMonth != 0 {
+			p.Month = int(c.DueMonth)
+		}
 	}
 	if c.Cents > 0 {
 		p.Cents = c.Cents
@@ -221,6 +314,8 @@ func (s *Service) CorrectStanding(ctx context.Context, userID uuid.UUID, session
 	what := c.what()
 	if c.Due != nil {
 		what = strings.TrimPrefix(strings.Replace(what, "срок "+dayText(*c.Due), "денят "+strconv.Itoa(p.Day), 1), ", ")
+	} else if c.DueDay > 0 {
+		what = strings.TrimSuffix("денят "+strconv.Itoa(p.Day)+", "+what, ", ")
 	}
 	if c.Yes {
 		return "Поправих по твоите думи: " + what + ".\n" + s.KeepStanding(ctx, userID, session, st)

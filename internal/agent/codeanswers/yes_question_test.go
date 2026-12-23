@@ -11,7 +11,7 @@ func TestAwaitsYes(t *testing.T) {
 	for answer, want := range map[string]bool{
 		// The questions of the code, as they end its answers.
 		"В книгите ти няма нищо за това.\n\n" + "Да потърся ли в интернет?": true,
-		stillWaiting: true,
+		StillWaiting: true,
 		"Сметка за ток: 42,10 €, срок 15.12.2026.\nДа я запиша ли? Ще ти напомня на 14.12 в 9:00: „Плати тока“.": true,
 		"Сметка за ток: 42,10 €.\nДа я запиша ли? (Без напомняне: срокът мина.)":                                 true,
 		"• Първото плащане: 5 януари 2027\n\nДа я запиша ли в базата? Кажи „да“ или „не“.":                       true,

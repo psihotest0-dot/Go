@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -158,6 +159,11 @@ func (s *Service) AddDocument(ctx context.Context, userID uuid.UUID, sessionID, 
 		metrics.ChatAttachments.WithLabelValues("document_failed").Inc()
 		return Added{}, err
 	}
+	if !hasWord(text) {
+		// A photo of a mountain was attached as "ИХ", read out of its edges (P176, 2026-12-23).
+		metrics.ChatAttachments.WithLabelValues("document_failed").Inc()
+		return Added{}, ingest.ErrNoText
+	}
 	if len(text) > MaxFileBytes {
 		metrics.ChatAttachments.WithLabelValues("rejected").Inc()
 		return Added{}, fmt.Errorf("%w: %d KB of text, the limit is %d KB", ErrDocumentTextTooLarge, len(text)>>10, MaxFileBytes>>10)
@@ -167,4 +173,19 @@ func (s *Service) AddDocument(ctx context.Context, userID uuid.UUID, sessionID, 
 		slog.InfoContext(ctx, "a document was attached as its text", "bytes", added.Bytes, "lines", added.Lines)
 	}
 	return added, err
+}
+
+// minDocumentLetters: a text with fewer letters and digits is what the OCR made of a picture with none.
+const minDocumentLetters = 4
+
+func hasWord(text string) bool {
+	n := 0
+	for _, r := range text {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if n++; n == minDocumentLetters {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -110,8 +110,9 @@ func (s *Store) ToAsk(ctx context.Context, userID uuid.UUID, at time.Time) (Even
 		if !IsEventText(r.Text) {
 			continue
 		}
-		m := int(r.AtMinute)
-		e := Event{What: r.Text, Day: reminders.DayFromUTC(r.FirstDate), Minute: &m, Heavy: heavyWords.MatchString(r.Text),
+		// The day and the hour of the visit, not of the reminder "два часа по-рано" (reminders/before.go).
+		visit := reminders.EventRule(r.Text, reminders.Rule{First: reminders.DayFromUTC(r.FirstDate), Minute: int(r.AtMinute)})
+		e := Event{What: reminders.WithoutEventClock(r.Text), Day: visit.First, Minute: &visit.Minute, Heavy: heavyWords.MatchString(r.Text),
 			Reminder: r.ID, Session: r.SessionID}
 		over := e.OverAt(s.loc)
 		if over.After(at) || at.Sub(over) > AskWithin {

@@ -133,6 +133,24 @@ func keptJustNow(history []openai.ChatCompletionMessage) string {
 	return ""
 }
 
+// sentLookBack is how many of her last messages are looked at for the reminder that came: "ок" and her
+// word to it may stand between it and "напомни ми пак след час".
+const sentLookBack = 2
+
+// sentJustNow is the text of the reminder that came last, "" when none of her last messages brought one.
+func sentJustNow(history []openai.ChatCompletionMessage) string {
+	for i, seen := len(history)-1, 0; i >= 0 && seen < sentLookBack; i-- {
+		if history[i].Role != openai.ChatMessageRoleAssistant {
+			continue
+		}
+		seen++
+		if text, ok := reminders.SentOf(history[i].Content); ok {
+			return text
+		}
+	}
+	return ""
+}
+
 // movesKept is the kept reminder a message gives another time without the word "напомняне": "премести
 // хляба за 11" when every other word of it is in the text of one reminder, "премести го за 11" right
 // after it was kept.

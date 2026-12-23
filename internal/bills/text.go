@@ -169,11 +169,14 @@ func PlanReminder(b Bill, now time.Time, loc *time.Location) ReminderPlan {
 	return ReminderPlan{Text: text, At: at}
 }
 
+// ProposalStart begins what ProposalText says.
+const ProposalStart = "Прочетох сметката "
+
 // ProposalText is what the code says about a bill it read, with the question whether to keep it.
 // same are kept bills that look like this one.
 func ProposalText(name string, b Bill, same []Bill, now time.Time, loc *time.Location) string {
 	var s strings.Builder
-	fmt.Fprintf(&s, "Прочетох сметката „%s“:\n", name)
+	fmt.Fprintf(&s, ProposalStart+"„%s“:\n", name)
 	fmt.Fprintf(&s, "• %s", title(b))
 	if b.Summary != "" {
 		fmt.Fprintf(&s, " — %s", b.Summary)

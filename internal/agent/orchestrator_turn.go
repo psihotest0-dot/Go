@@ -103,7 +103,7 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 			answerID := o.storeAnswer(storeCtx, userID, req.SessionID, content, toolCalls, sources, toolLog, answerPlan)
 			// An event of the future the message told (P154): read after the answer, so the answer
 			// never waits for it; the line goes under it.
-			noted = o.noteFutureEvent(userID, req.SessionID, prep.userMessageID, req.Content, time.Now())
+			noted = o.noteFutureEvent(userID, req.SessionID, prep.userMessageID, req.Content, reply, time.Now())
 			prep.turn.setNoted(noted)
 			if noted != "" {
 				way.used(stepFutureKeep, "")

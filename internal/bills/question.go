@@ -69,7 +69,13 @@ var (
 	totalWords  = regexp.MustCompile(`(?i)(?:колко|сбор|общо|сума|сумата|how\s+much|total)`)
 	listWords   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:кои|какви|покажи|изреди|списък|list|which)(?:[^\p{L}]|$)`)
 	unpaidWords = regexp.MustCompile(`(?i)(?:неплатен|не\s+съм\s+(?:ги\s+|я\s+)?платил|не\s+са\s+платени|(?:^|[^\p{L}])(?:за)?дълж|чакат\s+плащане|unpaid|not\s+paid)`)
-	compareWord = regexp.MustCompile(`(?i)(?:сравн|спрямо|в\s+сравнение|повече\s+ли|по-малко\s+ли|compare|versus|\bvs\b)`)
+	// leftToPay is the whole of such a question: "Какво имам да плащам?" had no word of a bill the code knew,
+	// and the model answered from the talk alone (P176, group 3, 2026-12-23). "Какво трябва да платя, за да
+	// вляза?" is about something else.
+	leftToPay = regexp.MustCompile(`(?i)^\s*(?:(?:а|и|лили|добре)[,\s]+)*(?:какво|колко|кои\s+сметки|кое)?\s*(?:(?:още|друго|сега|ми)\s+)*(?:имам|остава|остават|трябва)\s+(?:ли\s+)?(?:(?:ли|още|нещо|друго|сега|ми|сметки)\s+)*` +
+		`(?:да|за)\s+(?:плащам|платя|плащане)(?:\s+(?:още|сега|тази\s+седмица|този\s+месец|до\s+края\s+на\s+месеца))?\s*\??\s*$`)
+	leftToPayAsked = regexp.MustCompile(`(?i)\?|(?:^|[^\p{L}])(?:какво|колко|кои|кое|ли)(?:[^\p{L}]|$)`)
+	compareWord    = regexp.MustCompile(`(?i)(?:сравн|спрямо|в\s+сравнение|повече\s+ли|по-малко\s+ли|compare|versus|\bvs\b)`)
 	// whereKept: where they are kept - "къде записа сметките", "имат ли копие в базата данни",
 	// "пазиш ли ги", "в базата ли са". whereAsk: and it is a question.
 	whereKept = regexp.MustCompile(`(?i)(?:баз[аи]|база\s+данни|копие|пазиш|пазят|пази\s+ли|съхран|записа(?:ла)?(?:[^\p{L}]|$)|database|stored|kept)`)
@@ -109,8 +115,8 @@ var kindWords = []struct {
 	kind string
 }{
 	{regexp.MustCompile(`(?i)(?:кредит\p{L}*|лизинг\p{L}*|заем\p{L}*|darlehen|kredit|leasing|finanzierung)`), "loan"},
-	{regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ток|тока|електричеств\p{L}*|strom)(?:[^\p{L}]|$)`), "electricity"},
-	{regexp.MustCompile(`(?i)(?:телефон\p{L}*|интернет\p{L}*|мобилн\p{L}*|gsm)`), "phone_internet"},
+	{regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ток|тока|електричеств\p{L}*|електроенерг\p{L}*|strom)(?:[^\p{L}]|$)`), "electricity"},
+	{regexp.MustCompile(`(?i)(?:телефон\p{L}*|интернет\p{L}*|мобилн\p{L}*|gsm|telefon|mobilfunk)`), "phone_internet"},
 	{regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:газ|газта|газа)(?:[^\p{L}]|$)`), "gas"},
 	{regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:вода|водата)(?:[^\p{L}]|$)`), "water"},
 	{regexp.MustCompile(`(?i)(?:отопление\p{L}*|парно\p{L}*)`), "heating"},
@@ -195,6 +201,13 @@ func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 	m := strings.TrimSpace(message)
 	if m == "" || utf8.RuneCountInString(m) > questionMaxRunes {
 		return Question{}, false
+	}
+	if leftToPay.MatchString(m) && leftToPayAsked.MatchString(m) {
+		q := Question{Ask: AskUnpaid}
+		if thisMonth.MatchString(m) {
+			q.Period = monthPeriod(today.Year, today.Month)
+		}
+		return q, true
 	}
 	m = causeWords.ReplaceAllString(m, " ")
 	if !billContext.MatchString(m) {

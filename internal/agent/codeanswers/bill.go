@@ -54,9 +54,13 @@ func (a *Answers) billAnswer(ctx context.Context, userID uuid.UUID, session, mes
 			metrics.Bills.WithLabelValues("declined").Inc()
 			return "Добре, не записвам сметката."
 		case isNoise(message):
-			return stillWaiting
+			return StillWaiting
 		case vaguelyEarlier.MatchString(message):
 			return howMuchEarlier
+		case bills.AsksOfWaiting(message):
+			// "А колко е ДДС-то?": the model answers from its text, and the bill goes on waiting
+			// (note_waiting_bill.go).
+			return ""
 		default:
 			// Something else: the bill is not left to be kept by a later "да".
 			a.dropBill(ctx, userID, session)
@@ -81,7 +85,7 @@ func (a *Answers) billAnswer(ctx context.Context, userID uuid.UUID, session, mes
 			metrics.Bills.WithLabelValues("standing_declined").Inc()
 			return "Добре, не записвам постоянната сметка."
 		case isNoise(message):
-			return stillWaiting
+			return StillWaiting
 		case vaguelyEarlier.MatchString(message):
 			return howMuchEarlier
 		default:
@@ -116,8 +120,9 @@ func (a *Answers) billAnswer(ctx context.Context, userID uuid.UUID, session, mes
 	return ""
 }
 
-// stillWaiting is the answer to a word that is neither yes nor no while a bill waits for one.
-const stillWaiting = "Сметката по-горе още чака — кажи „да“, за да я запиша, или „не“."
+// StillWaiting is the answer to a word that is neither yes nor no while a bill waits for one, and the line
+// under the answer to a question about that bill.
+const StillWaiting = "Сметката по-горе още чака — кажи „да“, за да я запиша, или „не“."
 
 // howMuchEarlier answers "малко по-рано" after a proposal of a bill or a reminder (vaguelyEarlier):
 // the proposal waits.

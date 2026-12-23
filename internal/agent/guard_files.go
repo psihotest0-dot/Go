@@ -153,7 +153,7 @@ func (o *Orchestrator) generateGuarded(
 	way.count(stepReports, reports)
 	// What waits for his yes, last: the next "да" is for it (codeanswers/proposal_yes.go, P176).
 	confirm := codeanswers.ConfirmLine(turnFrom(ctx).madeProposals())
-	for _, line := range []string{note, report, copies, unread, confirm} {
+	for _, line := range []string{note, report, copies, unread, confirm, turnFrom(ctx).billWaitsLine()} {
 		if line == "" {
 			continue
 		}

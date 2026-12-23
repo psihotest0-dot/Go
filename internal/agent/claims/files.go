@@ -80,6 +80,9 @@ var (
 	// onHisWord: the sentence before it waits for his word: "просто кажи и ще го направя веднага" got "не
 	// работя на заден план" under a list of the folder (P176).
 	onHisWord = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ако|щом|кажи|кажеш|пожелаеш|потвърди|потвърдиш|if|once|tell\s+me|just\s+say|say\s+so)(?:[^\p{L}.!?\n][^.!?\n]*)?$`)
+	// quotedWords are what he is to say, and no words of hers: "кажи ми „напомни ми...“ с часа и ще го запиша
+	// веднага" got the same line, for the dots of the quotation ended its sentence (P176, group 3, 2026-12-23).
+	quotedWords = regexp.MustCompile(`„[^“”\n]*[“”]|«[^»\n]*»`)
 	// refusal: the assistant says it cannot, or has nothing to do it with.
 	refusal = regexp.MustCompile(`(?i)(?:не\s+мога|нямам|не\s+разполагам|не\s+е\s+възможно|не\s+съм\s+в\s+състояние|i\s+can['’]?t|cannot|i\s+don['’]?t\s+have|unable\s+to)`)
 	// asksTheUser: the answer asks for what it needs ("кажи ми името на файла") without a
@@ -98,6 +101,7 @@ func PromisesWork(answer string) bool {
 	if answer == "" || utf8.RuneCountInString(answer) > maxStallAnswerRunes {
 		return false
 	}
+	answer = quotedWords.ReplaceAllString(answer, "„“")
 	if workInProgress.MatchString(answer) {
 		return true
 	}

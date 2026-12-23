@@ -138,6 +138,8 @@ type Reading struct {
 	YearSaid bool
 	// EarlyDays: "една седмица предварително" is 7, 0 when not said.
 	EarlyDays int
+	// Before: "два часа по-рано" is two hours, 0 when not said (before.go).
+	Before time.Duration
 	// Yearly: the words name a date of every year ("всяка година", "рожден ден").
 	Yearly bool
 }
@@ -148,6 +150,7 @@ func Read(message string, now time.Time, loc *time.Location) Reading {
 	today := DayOf(now, loc)
 	lower := strings.ToLower(message)
 	r.EarlyDays = readEarly(lower)
+	r.Before = readBefore(lower)
 	r.Yearly = yearlyWords.MatchString(lower)
 
 	if m := inWords.FindStringSubmatch(lower); m != nil {

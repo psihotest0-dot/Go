@@ -213,6 +213,7 @@ func Verify(f Fields, text string) (b Bill, problem string) {
 	if named := b.Issuer + " " + b.Summary; (b.Kind == "insurance" || b.Kind == "other") && loanWords.MatchString(named) && !cardWords.MatchString(named) {
 		b.Kind = "loan"
 	}
+	b.Kind = kindInWords(b)
 	if !contains(Payments, b.Payment) {
 		b.Payment = Unknown
 	}
@@ -241,6 +242,38 @@ func Verify(f Fields, text string) (b Bill, problem string) {
 		b.Payment = Paid
 	}
 	return b, ""
+}
+
+// sureKinds are the kinds whose words leave no doubt when a bill names them.
+var sureKinds = map[string]bool{"phone_internet": true, "electricity": true, "gas": true, "water": true, "heating": true, "insurance": true, "dentist": true}
+
+// doubtfulKinds are the kinds the model mixes up with one another.
+var doubtfulKinds = map[string]bool{"phone_internet": true, "electricity": true, "gas": true, "water": true, "heating": true, "insurance": true,
+	"subscription": true, "other": true}
+
+// kindInWords is the kind of b by the words of its issuer and its summary, when they name one of sureKinds
+// and no word of the kind the model gave: "Beispiel Telefon GmbH", "Интернет и телефон, декември 2026", was
+// kept as electricity (P176, group 3, 2026-12-23).
+func kindInWords(b Bill) string {
+	if !doubtfulKinds[b.Kind] {
+		return b.Kind // a purchase of a cable for a phone, a doctor's bill
+	}
+	named, inWords := b.Issuer+" "+b.Summary, ""
+	for _, k := range kindWords {
+		if !k.re.MatchString(named) {
+			continue
+		}
+		if k.kind == b.Kind {
+			return b.Kind
+		}
+		if inWords == "" && sureKinds[k.kind] {
+			inWords = k.kind
+		}
+	}
+	if inWords != "" {
+		return inWords
+	}
+	return b.Kind
 }
 
 func clean(s string, n int) string {

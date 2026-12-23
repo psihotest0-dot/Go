@@ -241,6 +241,7 @@ func (r *DefaultToolRegistry) executeReadFile(ctx context.Context, userID uuid.U
 	if !ok {
 		return nil, missingArgError(readFileTool, "name", `{"name": "notes.md"}`)
 	}
+	name = keptName(name)
 	turn := turnFrom(ctx)
 	if turn.has(sourceWebSearch) || turn.has(sourceWebFetch) {
 		fileOp("read", "refused")
@@ -319,6 +320,9 @@ func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.
 	if !ok {
 		return nil, missingArgError(writeFileTool, "content", example)
 	}
+	// "word_counter.py" is kept as word_counter.txt (file_kind_note.go).
+	asked := name
+	name = keptName(asked)
 	content = textForFile(name, content)
 	turn := turnFrom(ctx)
 
@@ -344,7 +348,8 @@ func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.
 		if exists {
 			mode = proposals.WriteReplace
 		}
-		return r.proposeWrite(ctx, userID, writeFileTool, mode, name, content)
+		result, err := r.proposeWrite(ctx, userID, writeFileTool, mode, name, content)
+		return sayTheName(result, asked, name), err
 	}
 
 	info, err := r.files.Create(userID, name, content)
@@ -352,7 +357,8 @@ func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.
 	case err == nil:
 	case errors.Is(err, userfiles.ErrExists):
 		// Made between the look and the write: the user decides.
-		return r.proposeWrite(ctx, userID, writeFileTool, proposals.WriteReplace, name, content)
+		result, err := r.proposeWrite(ctx, userID, writeFileTool, proposals.WriteReplace, name, content)
+		return sayTheName(result, asked, name), err
 	default:
 		fileOp("write", "refused")
 		return nil, r.fileToolError(writeFileTool, err)
@@ -360,12 +366,12 @@ func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.
 	fileOp("write", "saved")
 	turn.noteFileWrite()
 	slog.InfoContext(ctx, "a file was saved", "user_id", userID, "name", info.Name, "size_bytes", info.Size)
-	return map[string]interface{}{
+	return sayTheName(map[string]interface{}{
 		"status":     statusSaved,
 		"name":       info.Name,
 		"size_bytes": info.Size,
 		"message":    "The file is saved. Tell the user its name.",
-	}, nil
+	}, asked, info.Name), nil
 }
 
 // losesText tells whether a new text of a file would lose what is in it now. A line that is only
@@ -402,6 +408,7 @@ func (r *DefaultToolRegistry) executeAppendFile(ctx context.Context, userID uuid
 	if !ok {
 		return nil, missingArgError(appendFileTool, "content", example)
 	}
+	name = keptName(name)
 	content = textForFile(name, content)
 
 	// "Сложи и яйца в списъка": the file he means, when the model named one that is not there.

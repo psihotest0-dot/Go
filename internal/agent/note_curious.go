@@ -58,11 +58,17 @@ func wantsQuestion(history []openai.ChatCompletionMessage) bool {
 	return seen == curiousQuietReplies
 }
 
+// goingToBed: he says good night. "Ще си лягам, че едвам гледам" was answered "С колко часове планираш да си
+// заспиш?" (P176, group 3, 2026-12-23): a question keeps up somebody who is leaving. "Вчера си легнах
+// късно" and "спах до вечерта" are stories, not a good night.
+var goingToBed = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:ще\s+(?:си\s+)?|да\s+си\s+)?лягам(?:\s+си)?|(?:отивам|тръгвам|време\s+е)\s+(?:да\s+(?:си\s+)?(?:спя|легна|лягам)|за\s+(?:сън|лягане))|` +
+	`лека\s+нощ|спокойна\s+нощ|good\s+night|going\s+to\s+(?:bed|sleep))(?:[^\p{L}]|$)`)
+
 // curiousNote is the note that asks for a question at the end of the reply to message, "" for none.
 // history is the conversation as it is stored (before withoutStockPhrases). The caller knows that no
 // other road took the message (chatTurn).
 func (o *Orchestrator) curiousNote(message string, history []openai.ChatCompletionMessage) string {
-	if !o.curiousReplies || strings.Contains(message, "```") || heavyWords.MatchString(message) || !wantsQuestion(history) {
+	if !o.curiousReplies || strings.Contains(message, "```") || heavyWords.MatchString(message) || goingToBed.MatchString(message) || !wantsQuestion(history) {
 		return ""
 	}
 	note := closingNoteQuestion

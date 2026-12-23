@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -29,6 +30,10 @@ type Fields struct {
 	MinutesFromNow int    `json:"minutes_from_now"`
 	Repeat         string `json:"repeat"`
 	DayBefore      bool   `json:"day_before"`
+
+	// event and before are of the reminder a change or a correction is of (KeepBefore).
+	event  *int
+	before time.Duration
 }
 
 // Turn is a message of the conversation before the request (for a correction: "не, в 10").
@@ -183,6 +188,15 @@ func ProblemText(problem string, d Draft, loc *time.Location) string {
 	return "Не разбрах кога да ти напомня. Напиши ми деня и часа, например „утре в 9“, „в петък в 18:30“, „след 20 минути“ или „всеки понеделник в 8“."
 }
 
+// namesNothing: a text that says no thing to be reminded of. "Напомни ми пак след час" was kept as „пак“
+// (P176, group 3, 2026-12-23).
+var namesNothing = regexp.MustCompile(`(?i)^(?:(?:да|ми|го|я|ги|го\s+направя|за|това|онова|него|същото|пак|отново|още\s+веднъж|напомни|напомняне|напомнянето|нещо|again|it|this|that|reminder)[\s,.!]*)+$`)
+
+// NamesNothing tells whether the text the model read names nothing to be reminded of.
+func NamesNothing(text string) bool {
+	return strings.TrimSpace(text) == "" || namesNothing.MatchString(strings.TrimSpace(text))
+}
+
 // Build makes the draft of the reminder from the model's fields and what the code reads in the
 // message itself; problem is "" when the draft is good. keepEarly is the early sending of the
 // reminder a correction or a change is of (0 for a new one): it stays unless the message says
@@ -194,7 +208,7 @@ func Build(f Fields, message string, now time.Time, loc *time.Location, keepEarl
 	text := strings.Join(strings.Fields(f.Text), " ")
 	text = strings.TrimRight(text, ".!")
 	text = textutil.Cut(text, MaxTextRunes, "…")
-	if text == "" {
+	if NamesNothing(text) {
 		return Draft{}, NoText
 	}
 	d.Text = text
@@ -226,6 +240,12 @@ func Build(f Fields, message string, now time.Time, loc *time.Location, keepEarl
 		d.Corrected = append(d.Corrected, "early")
 	}
 	d.Rule = Rule{Repeat: repeat, EarlyDays: earlyDays}
+	// "Напомни ми два часа по-рано" (before.go): before the hour the message says, or before that of the
+	// reminder it is about.
+	before := f.before
+	if reading.Before > 0 && (reading.Minute != nil || f.event != nil) {
+		before = reading.Before
+	}
 
 	switch {
 	case reading.FromNow > 0 || (f.MinutesFromNow > 0 && reading.Day == nil && reading.Minute == nil):
@@ -239,7 +259,8 @@ func Build(f Fields, message string, now time.Time, loc *time.Location, keepEarl
 		if at.Before(now.Add(from)) {
 			at = at.Add(time.Minute)
 		}
-		d.Rule.EarlyDays = 0 // "след 20 минути" has no "earlier"
+		d.Rule.EarlyDays, before = 0, 0 // "след 20 минути" has no "earlier"
+		d.Text = WithoutEventClock(d.Text)
 		d.Rule.First = DayOf(at, loc)
 		d.Rule.Minute = at.Hour()*60 + at.Minute()
 	default:
@@ -257,6 +278,9 @@ func Build(f Fields, message string, now time.Time, loc *time.Location, keepEarl
 		// The model may put an hour of the person into the other half of the day ("в 8" said at 19:00
 		// is 20:00), unless the person named the half ("в 8 сутринта"): then the code's hour wins
 		// (the code review of 2026-11-27).
+		if afternoon := 12 * 60; before > 0 && !reading.HalfSaid && reading.Minute != nil && minute == *reading.Minute+afternoon-int(before/time.Minute) {
+			minute = *reading.Minute + afternoon // the model took the two hours off itself
+		}
 		shifted := !reading.HalfSaid && reading.Minute != nil && minute == *reading.Minute+12*60
 		if reading.Minute != nil && (!mok || (minute != *reading.Minute && !shifted)) {
 			if mok {
@@ -267,7 +291,17 @@ func Build(f Fields, message string, now time.Time, loc *time.Location, keepEarl
 		if !mok || (!f.TimeGiven && reading.Minute == nil) {
 			minute = 9 * 60
 		}
+		if before > 0 && reading.Minute == nil {
+			minute = *f.event
+		}
 		d.Rule.First, d.Rule.Minute = day, minute
+	}
+	event := d.Rule.First.Time(d.Rule.Minute, loc)
+	if before > 0 {
+		d.Text = WithoutEventClock(d.Text)
+		if earlier, ok := WithBefore(d, before); ok {
+			d = earlier
+		}
 	}
 
 	if v := d.Rule.Valid(); v != "" {
@@ -287,7 +321,7 @@ func Build(f Fields, message string, now time.Time, loc *time.Location, keepEarl
 		}
 	}
 	if d.Rule.Repeat == Once && !d.Rule.First.Time(d.Rule.Minute, loc).After(now) {
-		if reading.DateSaid || reading.FromNow > 0 {
+		if reading.DateSaid || reading.FromNow > 0 || before > 0 && event.After(now) {
 			return d, Past
 		}
 		// "В 9" said at nine in the evening, with no day: tomorrow's nine.

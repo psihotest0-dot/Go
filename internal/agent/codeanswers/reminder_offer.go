@@ -13,6 +13,7 @@ import (
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
+	"go-monolith/internal/bills"
 	"go-monolith/internal/reminders"
 	"go-monolith/internal/textutil"
 )
@@ -64,7 +65,8 @@ func offeredToNote(history []openai.ChatCompletionMessage, message string, now t
 	if n := len(before); n > 0 && before[n-1].Role == openai.ChatMessageRoleUser {
 		before = before[:n-1]
 	}
-	if len(before) == 0 || before[len(before)-1].Role != openai.ChatMessageRoleAssistant || !offersToNote(before[len(before)-1].Content) {
+	if len(before) == 0 || before[len(before)-1].Role != openai.ChatMessageRoleAssistant || !offersToNote(before[len(before)-1].Content) ||
+		strings.HasPrefix(before[len(before)-1].Content, bills.ProposalStart) {
 		return nil, false
 	}
 	said := func(text string) bool {

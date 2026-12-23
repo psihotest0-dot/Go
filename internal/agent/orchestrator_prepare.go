@@ -76,7 +76,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// and no question to end with: it is a task, not a talk.
 	//
 	// A message that comes hours after the one before it says so first (P161, note_time_gap.go).
-	chatCtx = withTimeGapNote(chatCtx, promptClock())
+	chatCtx = o.withStillAhead(ctx, userID, withTimeGapNote(chatCtx, promptClock()), promptClock())
 	// An event he told of with its day has passed: Lili asks once how it went (P154, note_future.go).
 	chatCtx, askAbout := o.withFutureNote(ctx, userID, chatCtx, regenerate)
 	chatCtx, taskPlan, planToolTokens := o.withPlanNote(ctx, userID, req.SessionID, chatCtx)
@@ -112,7 +112,19 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			hidden = append(hidden, f.Name)
 		}
 	}
-	turn.setHiddenAttachments(hidden, req.AfterUpload)
+	// The message right after an upload is about it (attachment_just.go): in Telegram the bot says so, in
+	// Flet the times do.
+	var justShown []string
+	afterUpload := req.AfterUpload
+	if mayBeAboutJustAttached(req.Content) {
+		for _, f := range justAttached(plan.files, chatCtx.History, chatCtx.HistoryAt) {
+			afterUpload = true
+			if f.Inline != "" {
+				justShown = append(justShown, f.Name)
+			}
+		}
+	}
+	turn.setHiddenAttachments(hidden, afterUpload)
 	turn.setCodeLanguage(attachedCodeLanguage(attached))
 	turn.setAnswerPlan(answerPlan)
 	turn.setPlanEvents(req.PlanEvents)
@@ -300,7 +312,13 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		past := ""
 		way.no(stepArchive, time.Time{})
 		way.no(stepAboutHim, time.Time{})
-		if agenda == "" && turn.followedMemory() == nil {
+		if agenda == "" && !chosen {
+			// "А колко е ДДС-то?": the bill that waits is what he asks about, and nothing else is looked at.
+			if past = o.waitingBillFor(ctx, userID, req.SessionID, req.Content); past != "" {
+				turn.setBillWaits()
+			}
+		}
+		if agenda == "" && past == "" && turn.followedMemory() == nil {
 			past = o.pastTalkNote(ctx, userID, req.SessionID, req.Content, chatCtx)
 			turn.setOnlyAsks(req.Content)
 		}
@@ -330,6 +348,11 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			// note the message is longer than a question about a file (attachmentAskMaxRunes).
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			turn.setWholeFile(name)
+		} else if len(justShown) > 0 && past == "" && statusPlan == nil && !turn.isAboutAttached() {
+			// "Какво искат от мен?" right after a letter was attached (attachment_just.go). A message that
+			// names the file needs no note.
+			chatCtx.History = withNoteOnLastUser(chatCtx.History, justAttachedNote(justShown))
+			turn.setAboutAttached(true)
 		}
 		if agenda != "" {
 			// The list is the answer.
@@ -341,6 +364,10 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			if note := o.booksLiftFor(ctx, userID, req.Content, earlierUserTexts(chatCtx.History), turn); note != "" {
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			}
+		}
+		// "Отмениха ми часа" with a reminder of it: she does not say that she removes it (note_future_off.go).
+		if past == "" && agenda == "" && statusPlan == nil && o.offHasReminder(ctx, userID, withoutClosingNote(req.Content)) {
+			chatCtx.History = withNoteOnLastUser(chatCtx.History, offReminderNote)
 		}
 		// A plan he tells: the local model says whether it is one, and Lili pictures him doing it
 		// (think_ahead.go, P157). Never a complaint, a joke or going to sleep.

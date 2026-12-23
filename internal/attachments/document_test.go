@@ -92,6 +92,16 @@ func TestADocumentTheReaderRefusesIsAnsweredWithItsReason(t *testing.T) {
 	assert.Empty(t, files)
 }
 
+// A photo of a mountain was attached as "ИХ" (P176, group 3, 2026-12-23).
+func TestAPictureWithNoWordsHasNoText(t *testing.T) {
+	e := newEnv(t)
+	for text, code := range map[string]int{"ИХ": http.StatusUnprocessableEntity, " ~ | —\n| i .": http.StatusUnprocessableEntity,
+		"ИЗХОД": http.StatusCreated, "12,50": http.StatusCreated} {
+		e.svc.WithDocuments(fakeReader{text: text})
+		assert.Equal(t, code, e.sendDocument(t, "s1", fmt.Sprintf("снимка%d.png", len(text)), []byte("png")).Code, text)
+	}
+}
+
 func TestADocumentWithTooMuchTextBelongsInTheLibrary(t *testing.T) {
 	e := newEnv(t)
 	e.svc.WithDocuments(fakeReader{text: strings.Repeat("Ред от дълга книга.\n", MaxFileBytes/20+100)})

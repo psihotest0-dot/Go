@@ -15,12 +15,22 @@ import (
 // the refusal of a call, and 2 times of 3 it made none: it showed the code, "копирай го в нов файл и му
 // дай това име" (P176, 2026-12-22). So it is told before it begins: under which name to keep it, and to
 // say that the name is another.
+//
+// With no name in the message ("напиши ми скрипт … и го запази") the model chose word_counter.py itself,
+// was refused, and said "Записах го в word_counter.txt" with no second call (the live check of 2026-12-23).
+// So a name of such a kind in a call is made the one it can be kept under, and the result says so.
 
 // otherKindFile is a file the message asks for by a name whose kind is not written here: what it is kept
 // as stands right before the name ("запази го като …", "във файл …", "запиши го в …").
 var otherKindFile = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:като|с\s+име(?:то)?|на\s+име|наречен\p{L}*|файл(?:а|ът)?|as|named|called|` +
 	`(?:запиши|запишеш|запази|запазиш|съхрани|save|write|put)[^.!?\n]{0,40}\s(?:в|във|in|to|into))\s+["„“'` + "`" + `]?` +
-	`([\p{L}\p{N}_][\p{L}\p{N}_-]*\.(?:py|js|ts|html?|css|bat|cmd|ps1|sh|vbs|go|java|c|cpp|cs|php|rb|rs|sql|xml|docx?|xlsx?|pptx?|pdf|rtf|odt|ini))(?:[^\p{L}\p{N}]|$)`)
+	`([\p{L}\p{N}_][\p{L}\p{N}_-]*\.(?:` + otherKinds + `))(?:[^\p{L}\p{N}]|$)`)
+
+// otherKinds are the kinds of file somebody asks for and the folder does not take.
+const otherKinds = `py|js|ts|html?|css|bat|cmd|ps1|sh|vbs|go|java|c|cpp|cs|php|rb|rs|sql|xml|docx?|xlsx?|pptx?|pdf|rtf|odt|ini`
+
+// otherKindName is a name of such a kind.
+var otherKindName = regexp.MustCompile(`(?i)[^.]\.(?:` + otherKinds + `)$`)
 
 // documentKinds are kept as .md, a sheet as .csv, and code word for word as .txt.
 var documentKinds = map[string]bool{".doc": true, ".docx": true, ".pdf": true, ".rtf": true, ".odt": true, ".ppt": true, ".pptx": true}
@@ -36,17 +46,38 @@ func otherKind(message string) (asked, kept string) {
 	if m == nil {
 		return "", ""
 	}
-	ext := strings.ToLower(filepath.Ext(m[1]))
-	base := strings.TrimSuffix(m[1], filepath.Ext(m[1]))
-	switch {
-	case userfiles.AllowedExtensions[ext]:
+	if kept = keptName(m[1]); kept == m[1] {
 		return "", ""
-	case documentKinds[ext]:
-		return m[1], base + ".md"
-	case ext == ".xls" || ext == ".xlsx":
-		return m[1], base + ".csv"
 	}
-	return m[1], base + ".txt"
+	return m[1], kept
+}
+
+// keptName is the name a file can be kept under: name itself, unless it is of a kind the folder does not take.
+func keptName(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	if userfiles.AllowedExtensions[ext] || !otherKindName.MatchString(name) {
+		return name
+	}
+	base := name[:len(name)-len(ext)]
+	switch {
+	case documentKinds[ext]:
+		return base + ".md"
+	case ext == ".xls" || ext == ".xlsx":
+		return base + ".csv"
+	}
+	return base + ".txt"
+}
+
+// sayTheName adds to the result of a write that the file has another name than the model gave it.
+func sayTheName(result interface{}, asked, kept string) interface{} {
+	fields, ok := result.(map[string]interface{})
+	if !ok || asked == kept {
+		return result
+	}
+	message, _ := fields["message"].(string)
+	fields["message"] = strings.TrimSpace(message + fmt.Sprintf(" It is kept as %q, not %q: your folder takes plain text only. "+
+		"Tell the user that name, and that it is enough to change its ending to %s to use it.", kept, asked, filepath.Ext(asked)))
+	return fields
 }
 
 const (

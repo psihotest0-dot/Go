@@ -167,10 +167,11 @@ func TestABigFileIsListedAndReadWithTheTool(t *testing.T) {
 }
 
 // P164: Telegram marks the message right after a document was attached there (ChatRequest.AfterUpload).
-// "обобщи го" then reads the big file first; the same words without the mark are left to the model.
+// "обобщи го" then reads the big file first; so it does in Flet, where nothing was said since the upload
+// (attachment_just.go). With a talk between them the same words are left to the model.
 func TestTheMessageAfterAnUploadInTelegramReadsTheBigFileFirst(t *testing.T) {
 	e := newAttachmentEnv(t) // once: it moves the working directory
-	for i, after := range []bool{true, false} {
+	for i, c := range []struct{ mark, talked bool }{{mark: true}, {}, {talked: true}} {
 		session := fmt.Sprintf("tg-7%d", i)
 		e.attach(t, e.userID, session, "отчет.txt", bigFile())
 		model := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
@@ -178,12 +179,15 @@ func TestTheMessageAfterAnUploadInTelegramReadsTheBigFileFirst(t *testing.T) {
 			{textChunk("Отчетът изрежда обработчици.")},
 		}}
 		o := orchestratorWith(t, e, model)
+		if c.talked {
+			storeReplies(t, e, session, 1, "а ти какво правиш")
+		}
 
-		_, err := o.ProcessChatTurn(context.Background(), e.userID, ChatRequest{SessionID: session, Content: "обобщи го", AfterUpload: after})
+		_, err := o.ProcessChatTurn(context.Background(), e.userID, ChatRequest{SessionID: session, Content: "обобщи го", AfterUpload: c.mark})
 
 		require.NoError(t, err)
 		require.NotEmpty(t, model.Requests)
-		if after {
+		if !c.talked {
 			assert.Equal(t, "required", model.Requests[0].ToolChoice)
 			assert.Equal(t, []string{readAttachmentTool}, toolNames(model.Requests[0].Tools))
 		} else {

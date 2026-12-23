@@ -2,6 +2,7 @@ package reminders
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -185,6 +186,18 @@ func SentText(text string, r Rule, at time.Time, early bool, now time.Time, loc 
 		head += fmt.Sprintf(" (закъсняло — трябваше да дойде %s; компютърът е бил изключен или бекендът спрян)", onDay(at, loc))
 	}
 	return head + ": " + text
+}
+
+// sentHead is what SentText puts before the text of a reminder.
+var sentHead = regexp.MustCompile(`^⏰ (?:Напомняне|Утре|Днес|След [^(:]+)(?: \([^)]*\))*: ([^\n]+)`)
+
+// SentOf is the text of the reminder a message of hers brought, ok false for any other message.
+func SentOf(message string) (text string, ok bool) {
+	m := sentHead.FindStringSubmatch(strings.TrimSpace(message))
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }
 
 // onDay is "в сряда, 25.11.2026, в 09:00".

@@ -69,7 +69,8 @@ func TestPrepareTurnBuildsTheModelRequest(t *testing.T) {
 	require.Len(t, prep.messages, 4, "the system prompt and the three stored messages")
 	assert.Equal(t, openai.ChatMessageRoleSystem, prep.messages[0].Role)
 	assert.Contains(t, prep.messages[0].Content, "notes.go", "the attached file is part of the prompt")
-	assert.Equal(t, []string{"system", "user: първи въпрос", "assistant: първи отговор", "user: втори въпрос"},
+	assert.Equal(t, []string{"system", "user: първи въпрос", "assistant: първи отговор",
+		"user: втори въпрос\n\n" + justAttachedNote([]string{"notes.go"})}, // the file came right before the message
 		append([]string{"system"}, contents(prep.messages[1:])...))
 	assert.NotEmpty(t, prep.tools, "the tool definitions are part of the request")
 	assert.Same(t, prep.turn, turnFrom(prep.ctx), "the state of the turn travels in the context the model call runs with")

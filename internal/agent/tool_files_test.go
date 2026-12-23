@@ -319,7 +319,7 @@ func TestFileToolsExplainAWrongCallToTheModel(t *testing.T) {
 		{"append, no name", appendFileTool, map[string]interface{}{"content": "x"}, `"name"`},
 		{"append, no text", appendFileTool, map[string]interface{}{"name": "a.txt"}, `"content"`},
 		{"read, no name", readFileTool, map[string]interface{}{}, `"name"`},
-		{"a script", writeFileTool, map[string]interface{}{"name": "run.ps1", "content": "x"}, ".txt"},
+		{"a program", writeFileTool, map[string]interface{}{"name": "run.exe", "content": "x"}, ".txt"},
 		{"a folder", writeFileTool, map[string]interface{}{"name": "sub/a.txt", "content": "x"}, "folders"},
 		{"a way out", writeFileTool, map[string]interface{}{"name": "../a.txt", "content": "x"}, "not allowed"},
 		{"a device", writeFileTool, map[string]interface{}{"name": "CON.txt", "content": "x"}, "reserved"},

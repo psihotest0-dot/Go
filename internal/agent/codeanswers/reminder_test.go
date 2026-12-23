@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/bills"
 	"go-monolith/internal/reminders"
 )
 
@@ -110,6 +111,8 @@ func TestAYesToHerOfferToNote(t *testing.T) {
 	}
 	_, ok = offeredToNote([]openai.ChatCompletionMessage{said("user", "утре в 9")}, "утре в 9", reminderNow, reminders.Location())
 	assert.False(t, ok, "the first message of a conversation")
+	_, ok = offeredToNote([]openai.ChatCompletionMessage{said("assistant", bills.ProposalStart+"„rechnung.pdf“:\n• Сума: 47,18 €\nДа я запиша ли? Ще ти напомня в петък. Кажи „да“ или „не“."), said("user", "утре в 9")}, "утре в 9", reminderNow, reminders.Location())
+	assert.False(t, ok, "a bill waits: it has its own road")
 	_, ok = offeredToNote(nil, "утре в 9", reminderNow, reminders.Location())
 	assert.False(t, ok)
 }
@@ -204,4 +207,17 @@ func TestTheReminderTheLastAnswerKept(t *testing.T) {
 	assert.Empty(t, keptJustNow(answerThen("Ще ти напомня: „да купя хляб“\n🗓 утре", "махни го")), "only proposed")
 	assert.Empty(t, keptJustNow(append(answerThen(kept, "добре"), said("assistant", "Радвам се."), said("user", "махни го"))), "an answer between")
 	assert.Empty(t, keptJustNow(nil))
+}
+
+// "Напомни ми пак след час" is about the reminder that just came, not about one of the morning.
+func TestTheReminderThatJustCame(t *testing.T) {
+	say := func(role, content string) openai.ChatCompletionMessage {
+		return openai.ChatCompletionMessage{Role: role, Content: content}
+	}
+	came := "⏰ Напомняне: да извадя прането" + HistoryToolNote(reminders.SentLog+" 7") // as the history holds it
+	history := []openai.ChatCompletionMessage{say("assistant", came), say("user", "ок"), say("assistant", "Браво!")}
+	assert.Equal(t, "да извадя прането", sentJustNow(history))
+	history = append(history, say("user", "какво ще ядем"), say("assistant", "Супа?"))
+	assert.Empty(t, sentJustNow(history), "the talk went on")
+	assert.Empty(t, sentJustNow(nil))
 }
