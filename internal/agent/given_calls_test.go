@@ -226,12 +226,14 @@ func TestALinkWithAPasswordIsNotOpened(t *testing.T) {
 func TestAsksForFolderList(t *testing.T) {
 	for _, m := range []string{
 		"Какво има в папката ти?", "какви файлове имаш", "Кои файлове си записала?", "Покажи ми твоите файлове", "what is in your folder?",
+		"Which files have you saved for me?", "Покажи ми какво сме запазили досега с теб", "Какво си ми записала във файлове досега?",
 	} {
 		assert.True(t, asksForFolderList(m), m)
 	}
 	for _, m := range []string{
 		"запиши го в папката ти", "Какви файлове имаш в библиотеката?", "какви книги имаш", "изтрий файловете си",
 		"Какво има в папката на компютъра ми?", "сложих го в папката си",
+		"What do you remember about me?", "какво си записала за мен?", "запази във файл какво сме говорили досега",
 	} {
 		assert.False(t, asksForFolderList(m), m)
 	}

@@ -61,7 +61,9 @@ var (
 	fileLookWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:виж|видиш|покажи|покажеш|погледни|разгледай|провери|намери|потърси|сравни|припомни|кажи|замени|промени|поправи|оправи|редактирай|look|show|check|find|compare|tell|edit|change|fix|replace)(?:\P{L}|$)`)
 
 	// ownFolder: the folder of the files she keeps, and what is in it.
-	ownFolder = regexp.MustCompile(`(?i)(?:^|\P{L})(?:папката\s+(?:ти|си|ми)|(?:твоята|моята|нашата)\s+папка|файловете\s+(?:ти|си|в\s+папката)|твоите\s+файлове|файлове\p{L}*\s+(?:имаш|пазиш|имаме|си\s+(?:запис|създа|направ|запаз)\p{L}*)|(?:your|the)\s+(?:files\s+)?folder|your\s+files|files\s+(?:do|did|have)\s+you)(?:\P{L}|$)`)
+	ownFolder = regexp.MustCompile(`(?i)(?:^|\P{L})(?:папката\s+(?:ти|си|ми)|(?:твоята|моята|нашата)\s+папка|файловете\s+(?:ти|си|в\s+папката)|твоите\s+файлове|файлове\p{L}*\s+(?:имаш|пазиш|имаме|си\s+(?:запис|създа|направ|запаз)\p{L}*)|(?:your|the)\s+(?:files\s+)?folder|your\s+files|files\s+(?:do|did|have)\s+you|files\s+you\s+(?:have|keep|saved)|` +
+		// "Покажи ми какво сме запазили досега с теб", "Какво си ми записала във файлове досега?" (P179)
+		`какво\s+(?:сме|си)\s+(?:си\s+|ми\s+|ни\s+)?(?:запазил|записал)\p{L}*(?:\s+(?:досега|до\s+момента|във\s+файл\p{L}*|с\s+теб|при\s+теб|заедно))+)(?:\P{L}|$)`)
 	// listAsk: what is there.
 	listAsk = regexp.MustCompile(`(?i)(?:\?|(?:^|\P{L})(?:какв[оаи]|кои|колко|изброй|покажи|виж|провери|дай|what|which|how\s+many|list|show)(?:\P{L}|$))`)
 	// fileAgainWords: the file of the messages before is spoken of again: "а в края му?", "какво още пише
@@ -302,11 +304,14 @@ func partOfName(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("_-./\\", r)
 }
 
+// savedAlready: "запазили", "записала", "have you saved": done, and no request to save.
+var savedAlready = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:запазил|записал)\p{L}*|saved)(?:[^\p{L}]|$)`)
+
 // asksForFolderList tells whether a message asks what is in the folder of the files.
 func asksForFolderList(message string) bool {
 	return message != "" && utf8.RuneCountInString(message) <= maxListAskRunes &&
 		ownFolder.MatchString(message) && listAsk.MatchString(message) && !otherPlaces.MatchString(message) &&
-		!asks.ToWrite(message) && !asks.ToRemoveFile(message) && !asks.ForStatus(message) && !asks.ForManySteps(message)
+		!asks.ToWrite(savedAlready.ReplaceAllString(message, " ")) && !asks.ToRemoveFile(message) && !asks.ForStatus(message) && !asks.ForManySteps(message)
 }
 
 // setGiven records the calls the code makes for the turn. The roads chosen for the message before are

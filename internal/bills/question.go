@@ -65,7 +65,7 @@ var (
 	// something, not money owed. "…започвам да се дразня. Незнам на какво се дължи" (about smoking)
 	// got "Нямаш неплатени сметки" from the code (P158, Telegram, 2026-12-13, 20:45). It is taken
 	// out before the words of the bills are looked for.
-	causeWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:се\s+дълж(?:и|ат|еше|аха|ал|ала|ало|али)|дълж(?:и|ат|еше|аха|ал|ала|ало|али)\s+се)(?:[^\p{L}]|$)`)
+	causeWords  = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:се\s+дълж(?:и|ат|еше|аха|ал|ала|ало|али)|дълж(?:и|ат|еше|аха|ал|ала|ало|али)\s+се)(?:[^\p{L}]|$)`)
 	totalWords  = regexp.MustCompile(`(?i)(?:колко|сбор|общо|сума|сумата|how\s+much|total)`)
 	listWords   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:кои|какви|покажи|изреди|списък|list|which)(?:[^\p{L}]|$)`)
 	unpaidWords = regexp.MustCompile(`(?i)(?:неплатен|не\s+съм\s+(?:ги\s+|я\s+)?платил|не\s+са\s+платени|(?:^|[^\p{L}])(?:за)?дълж|чакат\s+плащане|unpaid|not\s+paid)`)
@@ -76,6 +76,10 @@ var (
 	// repeatWords: the payments by how often they come; repeatAsk: asked to be summed or split.
 	repeatWords = regexp.MustCompile(`(?i)(?:годишн|месечн|на\s+месец|на\s+година|yearly|monthly|per\s+(?:month|year))`)
 	repeatAsk   = regexp.MustCompile(`(?i)(?:колко|сума|сбор|изчисл|пресметн|сметни|раздел|общо|how\s+much|total|split)`)
+	// everyTime: "Колко пари ми отиват всеки месец за сметки?" got the sum of this year (P179, 2026-12-22).
+	// Said of what was paid already ("колко платих всеки месец") it is about the past: paidAlready.
+	everyTime   = regexp.MustCompile(`(?i)(?:всеки\s+месец|всяка\s+година|every\s+(?:month|year))`)
+	paidAlready = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:платих|платил\p{L}*|изхарчих|изхарчил\p{L}*|spent|paid)(?:[^\p{L}]|$)`)
 	// repeatNoun: "месечните", "годишните" said of the payments, with no word of a bill: "сметни какви
 	// са месечните" right after the list of the bills went to the model, which summed it wrong
 	// (2026-12-01, 18:39).
@@ -210,7 +214,7 @@ func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 	case whereKept.MatchString(m) && whereAsk.MatchString(m):
 		q.Ask = AskWhere
 		return q, true
-	case repeatWords.MatchString(m) && repeatAsk.MatchString(m):
+	case (repeatWords.MatchString(m) || everyTime.MatchString(m) && !paidAlready.MatchString(m)) && repeatAsk.MatchString(m):
 		q.Ask = AskRepeat
 		return q, true
 	case unpaidWords.MatchString(m):

@@ -228,7 +228,7 @@ func (r *Runner) advance(ctx context.Context, p taskplan.RunPlan) bool {
 		}
 		stepCtx, cancel := context.WithTimeout(ctx, stepTimeout)
 		started := r.now()
-		evidence, err := r.work(stepCtx, p, rec, file)
+		evidence, err := r.work(stepCtx, p, rec, file, step.Title)
 		cancel()
 		if ctx.Err() != nil {
 			return false // the backend stops; the step is done again after the restart
@@ -369,8 +369,9 @@ func (r *Runner) addLink(ctx context.Context, p taskplan.RunPlan, step *taskplan
 	return r.save(ctx, p)
 }
 
-// work makes the file of one document and returns the line that is its evidence.
-func (r *Runner) work(ctx context.Context, p taskplan.RunPlan, rec recipe, file db.IngestedFile) (string, error) {
+// work makes the file of one document and returns the line that is its evidence. title is the title of a
+// book, "" for a document that is known by the name of its file.
+func (r *Runner) work(ctx context.Context, p taskplan.RunPlan, rec recipe, file db.IngestedFile, title string) (string, error) {
 	chunks, err := r.db.Queries.GetDocumentChunksByFile(ctx, db.GetDocumentChunksByFileParams{FileID: file.ID, UserID: p.UserID})
 	if err != nil {
 		return "", fmt.Errorf("откъсите на документа не се прочетоха")
@@ -388,13 +389,17 @@ func (r *Runner) work(ctx context.Context, p taskplan.RunPlan, rec recipe, file 
 			near = append(near, f.ID.String())
 		}
 	}
-	passages := pickPassages(chunks, near)
+	passages := pickPassages(withoutListings(chunks), near)
 	texts := make([]string, 0, len(passages)+1)
 	for _, c := range passages {
 		texts = append(texts, c.Text)
 	}
 	texts = append(texts, file.FileName)
-	return r.writeFrom(ctx, p, rec, file.FileName, libraryFrom, passages, numbersIn(texts...), minFacts)
+	name := file.FileName
+	if title = strings.Join(strings.Fields(strings.ReplaceAll(title, ".", " ")), " "); title != "" {
+		name = title // no dot in it: what follows the last one is cut as an extension
+	}
+	return r.writeFrom(ctx, p, rec, name, libraryFrom, passages, numbersIn(texts...), minFacts)
 }
 
 // libraryFrom is how a document of the library is named as the source of what was written from it.

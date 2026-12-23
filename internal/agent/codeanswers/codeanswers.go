@@ -42,6 +42,8 @@ type Answers struct {
 	// RunPlans keeps the plans of the tasks the server walks, and Runner walks them (task_run.go).
 	RunPlans *taskplan.Store
 	Runner   TaskRunWaker
+	// Rank is the second model of the search in the library, nil without it (whence_sure.go).
+	Rank passageRanker
 	// Say tells the person what is done now, while an answer takes its time.
 	Say func(ctx context.Context, status string)
 
@@ -125,7 +127,10 @@ var codeAnswers = []codeAnswer{
 	// "Успя ли?" about work on the files or a plan: answered from the folder and the plan
 	// (status.go).
 	{"work_status", func(a *Answers, ctx context.Context, in Input) string {
-		return a.statusAnswerFor(ctx, in.UserID, in.Message, in.History, in.HistoryAt, in.Plan)
+		if text := a.statusAnswerFor(ctx, in.UserID, in.Message, in.History, in.HistoryAt, in.Plan); text != "" {
+			return text
+		}
+		return a.nothingBegan(ctx, in)
 	}},
 	// A task over many documents, its yes and its stop (task_run.go).
 	{"task_run", func(a *Answers, ctx context.Context, in Input) string {
@@ -147,7 +152,11 @@ var codeAnswers = []codeAnswer{
 	}},
 	// "Откъде знаеш?": where the last answer came from, from its record (whence.go, P122).
 	{"whence", func(a *Answers, ctx context.Context, in Input) string {
-		return a.whenceAnswer(ctx, in.UserID, in.Message, in.Last)
+		return a.whenceAnswer(ctx, in.UserID, in.Message, in.Last, in.Earlier, questionBeforeLast(in.History))
+	}},
+	// "Сигурна ли си, че го пише там?": quotes of the passages (whence_sure.go).
+	{"sure", func(a *Answers, ctx context.Context, in Input) string {
+		return a.sureAnswer(ctx, in.UserID, in.Message, in.Last, in.Earlier, questionBeforeLast(in.History))
 	}},
 	// "Имаш ли книга на Сенека?", "кои от книгите са на български?": the books that are asked for
 	// (library_books.go, P179). Before the overview: "кои книги имам на български" is not about all.

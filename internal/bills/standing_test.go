@@ -138,6 +138,20 @@ func TestTheIssuerAndTheKindOfAStandingBill(t *testing.T) {
 	assert.Equal(t, "other", standingKind("made_up", msg))
 }
 
+// "Плащам фитнес 20 евро" names nobody it is paid to: what is paid for is its name, unless it only says
+// the kind again (P179).
+func TestTheNameOfAStandingBillWithNobodyNamed(t *testing.T) {
+	gym := "Запиши че всеки месец на 5-то число плащам фитнес 20 евро"
+	assert.Equal(t, "фитнес", standingName(StandingFields{Thing: "фитнес"}, "subscription", gym))
+	assert.Equal(t, "Alfa Gym", standingName(StandingFields{Issuer: "Alfa Gym", Thing: "фитнес"}, "subscription", gym+" на Alfa Gym"), "who it is paid to comes first")
+	assert.Empty(t, standingName(StandingFields{Thing: "йога"}, "subscription", gym), "a word the message does not hold")
+	assert.Empty(t, standingName(StandingFields{Thing: "наем"}, "rent", "всеки месец на 1-во число плащам наем 500 евро"))
+	assert.Empty(t, standingName(StandingFields{}, "other", gym))
+	assert.True(t, saysKind("наем", "rent"))
+	assert.False(t, saysKind("наем за гараж", "rent"))
+	assert.False(t, saysKind("паркинг", "other"))
+}
+
 // What is paid names the kind, not what it is for (the code review of 2026-11-25: a car lease and a
 // car credit were "car").
 func TestTheKindIsWhatIsPaidNotWhatItIsFor(t *testing.T) {

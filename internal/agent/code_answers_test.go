@@ -31,7 +31,8 @@ func TestTheAnswersOfTheCodeGetAllThatIsOn(t *testing.T) {
 	o := &Orchestrator{
 		db: &db.Database{}, retrieval: &retrieval.RetrievalService{}, llmClient: &llm.MockLLM{}, tools: &DefaultToolRegistry{proposals: &proposals.Service{}},
 		attachments: &attachments.Service{}, bot: &fakeBotReporter{}, bills: &bills.Service{}, future: &future.Store{},
-		runPlans: &taskplan.Store{}, runner: noWaker{}, paid: &llm.MockLLM{}, version: &db.CodeVersion{},
+		booksRerank: fixedScores{},
+		runPlans:    &taskplan.Store{}, runner: noWaker{}, paid: &llm.MockLLM{}, version: &db.CodeVersion{},
 		distillation: func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return nil, nil },
 	}
 	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithToneNotes().WithRelationLevels().WithReminders(nil, nil, nil)

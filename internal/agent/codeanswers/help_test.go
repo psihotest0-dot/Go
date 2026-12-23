@@ -28,6 +28,11 @@ func TestAsksForHelp(t *testing.T) {
 		"/help",
 		"What can you do?",
 		"what tools do you have",
+		"За какво мога да те използвам?",
+		"С какво можеш да си ми полезна?",
+		"с какво си ми полезна",
+		"What can I use you for?",
+		"How can you help me?",
 	}
 	no := []string{
 		"какво можеш да ми кажеш за стоицизма?",
@@ -38,6 +43,9 @@ func TestAsksForHelp(t *testing.T) {
 		"Прочети https://example.org и ми кажи какви са възможностите на модела",
 		"уморен съм",
 		"какво правиш?",
+		"За какво мога да използвам оцета у дома?",
+		"с какво е полезна копривата",
+		"how can you help me with this code",
 		"",
 	}
 	for _, m := range yes {

@@ -202,6 +202,20 @@ func TestTheRunnerWritesAFileOfCheckedFactsForEachDocument(t *testing.T) {
 	assert.Contains(t, msgs[0], "overnight-returns - ключови факти.md")
 }
 
+// A book of the library goes by its title, not by the name of its file (P179).
+func TestTheFileOfABookIsNamedByItsTitle(t *testing.T) {
+	e := newEnv(t, factsAnswer)
+	book := e.document(t, "x-8877-b.pdf", "completed", "The return is 1.41% with a t-statistic of 1.52, turnover 1.63% and costs of 1.74%.")
+	proposed, err := e.plans.Propose(e.ctx, e.user, "s", KindKeyFacts, "ключовите факти на 1 книга", []taskplan.Step{
+		{ID: 1, Text: book.FileName, Title: "Писма. Том I", Ref: book.ID.String(), Status: taskplan.StepPending}})
+	require.NoError(t, err)
+	_, err = e.plans.Start(e.ctx, e.user, proposed.ID)
+	require.NoError(t, err)
+	e.walk(t)
+	assert.Equal(t, "Писма Том I - ключови факти.md", FileFor(KindKeyFacts, "Писма Том I"))
+	assert.Contains(t, e.read(t, "Писма Том I - ключови факти.md"), "- Нощната доходност е 1.41% годишно.")
+}
+
 func TestANumberFromElsewhereIsAskedAgainAndItsLineLeftOut(t *testing.T) {
 	invented := factsAnswer + "\n- Изследването обхваща 37.9% от пазара."
 	e := newEnv(t, invented, invented)

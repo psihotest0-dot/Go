@@ -40,6 +40,25 @@ func TestPinNameOf(t *testing.T) {
 	}
 }
 
+// "Закачи книга" names none: it is asked which, and the last one used is offered (P179).
+func TestPinSomeBook(t *testing.T) {
+	for _, m := range []string{"Закачи книга", "закачи", "закачи ми една книга към разговора", "моля, закачи книга.", "pin a book"} {
+		assert.True(t, pinSomeBook.MatchString(m), m)
+	}
+	for _, m := range []string{"закачи книгата", "закачи тази книга", "закачи я", "закачи книга на Сенека", "закачи Python Cookbook"} {
+		assert.False(t, pinSomeBook.MatchString(m), m)
+	}
+	offer := pinWhichIntro + " " + pinOfferIntro + "„Нравствени писма - Сенека.docx“ — кажи „тази“, ако е тя."
+	for _, m := range []string{"тази", "Тази.", "да", "тази книга", "добре"} {
+		assert.Equal(t, "Нравствени писма - Сенека.docx", pinOffered(m, answerThen(offer, m)), m)
+	}
+	for _, m := range []string{"не, остави", "Умни пари", "не"} {
+		assert.Empty(t, pinOffered(m, answerThen(offer, m)), m)
+	}
+	assert.Empty(t, pinOffered("да", answerThen(pinWhichIntro+" Напиши името ѝ.", "да")), "no book was offered")
+	assert.Empty(t, pinOffered("да", answerThen("Последно ти отговарях от „X“ — кажи нещо", "да")), "another question")
+}
+
 func longName() string {
 	s := ""
 	for len([]rune(s)) <= maxPinMessageRunes {

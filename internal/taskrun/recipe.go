@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/textutil"
 )
 
@@ -77,6 +78,17 @@ var recipes = map[string]recipe{
 - Всичко е взето от откъсите. Не добавяй нищо от своите знания.
 - Всяко число препиши точно както е в откъса. Ако не си сигурен в някое число, не го пиши.`,
 	},
+}
+
+// withoutListings leaves out the contents, the index and the imprint of a book (P181): they are at its
+// start and at its end, where pickPassages looks, and nothing is told in them. A document that is
+// nothing else stays as it is.
+func withoutListings(chunks []db.DocumentChunk) []db.DocumentChunk {
+	kept := slices.DeleteFunc(slices.Clone(chunks), func(c db.DocumentChunk) bool { return ingest.PlaceOf(c.Metadata).Listing() })
+	if len(kept) == 0 {
+		return chunks
+	}
+	return kept
 }
 
 // pickPassages chooses the passages of a document for its request: all of it when it fits, else

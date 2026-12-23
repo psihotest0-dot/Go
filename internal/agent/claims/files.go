@@ -131,7 +131,15 @@ var fileNowVerb = regexp.MustCompile(`(?i)^\s*(?:(?:готово|добре|ок
 var filePurpose = regexp.MustCompile(`(?i)[\s,]+(?:за\s+да|така\s+че|so\s+that|so\s+you)\s.*$`)
 
 // asksOfTheFile: a question about the file itself - "Искаш ли друго име?", "Да го запиша ли?".
-var asksOfTheFile = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:искаш|желаеш|предпочиташ|харесва|да|става|файл\p{L}*|папк\p{L}*|им(?:е|ето)|нарек\p{L}*|кръст\p{L}*|запиш\p{L}*|запаз\p{L}*|добав\p{L}*|включ\p{L}*|name|file|want|should|shall)(?:[^\p{L}]|$)`)
+var asksOfTheFile = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:продълж\p{L}*|файл\p{L}*|папк\p{L}*|им(?:е|ето)|нарек\p{L}*|кръст\p{L}*|запиш\p{L}*|запаз\p{L}*|добав\p{L}*|включ\p{L}*|name|file|save|add)(?:[^\p{L}]|$)`)
+
+// asksForLeave: "Искаш ли?", "Става ли така?": a question of a few words after a promise is about it. In a
+// longer one "да" says nothing: "Ще създам файл с този списък… Към кое място планираш да отидеш?" passed as
+// a question about the file, and there was none (2026-12-22).
+var asksForLeave = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:искаш|желаеш|предпочиташ|харесва|съгласен|става|да|want|should|shall|ok|okay)(?:[^\p{L}]|$)`)
+
+// leaveWords is the longest question asksForLeave is looked for in.
+const leaveWords = 4
 
 // asksBack tells whether the answer ends with a question that hands the turn back. Under a list written
 // out a question about something else does not: "[списъкът] Ще запиша този списък в отделен файл… Къде
@@ -141,7 +149,8 @@ func asksBack(answer string) bool {
 		return false
 	}
 	sentences := sentenceEnd.Split(strings.TrimRight(answer, "?! "), -1)
-	return !ShowsList(answer) || asksOfTheFile.MatchString(sentences[len(sentences)-1])
+	last := sentences[len(sentences)-1]
+	return !ShowsList(answer) || asksOfTheFile.MatchString(last) || len(strings.Fields(last)) <= leaveWords && asksForLeave.MatchString(last)
 }
 
 // PromisesFile tells whether an answer promises a file for later: "Ще създам този файл в папката ти

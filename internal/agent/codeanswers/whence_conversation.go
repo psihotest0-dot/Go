@@ -37,6 +37,8 @@ const conversationBooksMax = 10
 var (
 	// conversationBooksAsk: "кои/кой/коя/какви … книги" - "кой" is his spelling.
 	conversationBooksAsk = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:кои|кой|коя|какви)\s+(?:от\s+)?(?:моите\s+|мойте\s+|твоите\s+)?книг\p{L}*`)
+	// conversationReading: "Кажи ми четивата, на които се опираш днес" (P179).
+	conversationReading = regexp.MustCompile(`(?i)(?:книг\p{L}*|четив\p{L}*)[,\s]+(?:на|от)\s+ко(?:ито|ято)\s+(?:се\s+)?(?:опираш|облягаш|основаваш|стъпваш|взимаш|вземаш|черпиш)`)
 	// conversationBooksUsed: the books were used - a past form or the ideas. "Кои книги ползваш?"
 	// (now, in general) is not it.
 	conversationBooksUsed = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:` +
@@ -61,7 +63,7 @@ func asksConversationBooks(message string) bool {
 	if conversationBooksAsk.MatchString(m) && (conversationBooksUsed.MatchString(m) || conversationWord.MatchString(m)) {
 		return true
 	}
-	return whenceAsk.MatchString(m) && conversationScope.MatchString(m)
+	return whenceAsk.MatchString(m) && conversationScope.MatchString(m) || conversationReading.MatchString(m)
 }
 
 // conversationBook is a book the answers of the conversation rested on and in how many of them.

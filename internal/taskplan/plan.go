@@ -118,7 +118,8 @@ type Step struct {
 	// reference (agent/codeanswers/sources.go) may be another work that cites it, and such a step fails.
 	Expect string `json:"expect,omitempty"`
 	// Title is the name the document of a step over a link gets in the library: the title of the
-	// work of a reference; "" keeps the name of the file on the site.
+	// work of a reference; "" keeps the name of the file on the site. Of a step over a book of the
+	// library (Ref and no Link) it is the title of the book, which names the file made for it.
 	Title string `json:"title,omitempty"`
 	// Also are other addresses of the same work (the copies the catalogue knows), tried in their order
 	// when Link gives nothing.

@@ -33,6 +33,7 @@ func (o *Orchestrator) codeAnswers() *codeanswers.Answers {
 		Proposals:        proposalDeskOf(o.tools),
 		RunPlans:         o.runPlans,
 		Runner:           o.runner,
+		Rank:             o.passageRank(),
 		Say:              sayStatus,
 		Files:            o.hasFileGroup(),
 		DiaryOn:          o.diaryOn,
@@ -45,6 +46,15 @@ func (o *Orchestrator) codeAnswers() *codeanswers.Answers {
 		PaidModel:        o.paid != nil,
 		Passports:        o.version != nil,
 	}
+}
+
+// passageRank is the second model of the search in the library, else the one of the books next to the
+// message; nil when both are off.
+func (o *Orchestrator) passageRank() passageReranker {
+	if r, ok := o.tools.(*DefaultToolRegistry); ok && r.libraryRerank != nil {
+		return r.libraryRerank
+	}
+	return o.booksRerank
 }
 
 // proposalDeskOf is where the writes the tools proposed are decided, nil when the tools have none.

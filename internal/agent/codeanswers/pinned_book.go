@@ -62,6 +62,8 @@ const (
 	pinChoiceIntro = "Има няколко книги с "
 	// pinWhichIntro begins the question which book to pin.
 	pinWhichIntro = "Коя книга да закача към разговора?"
+	// pinOfferIntro stands before the name of the last book used, when no book was named.
+	pinOfferIntro = "Последно ти отговарях от "
 	// pinNotFoundIntro begins the answer that no book has the name.
 	pinNotFoundIntro = "Не намерих в библиотеката книга с "
 )
@@ -77,6 +79,11 @@ var (
 	pinToConversation = regexp.MustCompile(`(?i)(?:^|[\s,]+)(?:към|в|на|за|to)\s+(?:този\s+|тоя\s+|нашия\s+|this\s+|the\s+|our\s+)?(?:разговора?|чата?|conversation|chat)(?:[\s,:]+|$)`)
 	// pinThis: the name is "this" - the book of the earlier answer.
 	pinThis = regexp.MustCompile(`(?i)^(?:тази|същата|нея|я|тази\s+книга|същата\s+книга|this|it|that|this\s+one|this\s+book|that\s+book)$`)
+	// pinSomeBook: "закачи книга", "pin a book", the bare "закачи": no book is meant yet.
+	pinSomeBook = regexp.MustCompile(`(?i)^\s*(?:(?:моля|хайде|добре|а|и|ами)[,\s]+)?(?:закачи|pin)(?:\s+ми)?(?:\s+(?:някоя\s+|една\s+)?книга|\s+a\s+book)?` +
+		`(?:\s+(?:към|в|to)\s+(?:този\s+|this\s+)?(?:разговора?|чата?|conversation|chat))?[\s.!]*$`)
+	// pinOfferedName is the book the question which one offers.
+	pinOfferedName = regexp.MustCompile(regexp.QuoteMeta(pinOfferIntro) + `„(.+?)“ — кажи`)
 	// unpinRequest: "откачи книгата", "откачи я от разговора", "махни закачената книга", "unpin".
 	unpinRequest = regexp.MustCompile(`(?i)^\s*(?:(?:моля|хайде|добре|а|и|ами)[,\s]+)?(?:` +
 		`(?:откачи|unpin)(?:\s+(?:книгата|я|нея|го|the\s+book|it))?(?:\s+(?:от|from)\s+(?:този\s+|this\s+)?(?:разговора|чата|conversation|chat))?|` +
@@ -151,6 +158,12 @@ func (a *Answers) bookPinAnswer(ctx context.Context, userID uuid.UUID, session, 
 	if n, ok := pinChoiceOf(message, history); ok {
 		return a.pinBook(ctx, userID, session, retrieval.NamedFile{Name: n}, true)
 	}
+	// "Тази" or "да" after "Коя книга да закача? Последно говорихме по „…“": the book offered there.
+	if offered := pinOffered(message, history); offered != "" {
+		if files, err := a.Retrieval.FilesNamedLike(ctx, userID, offered); err == nil && len(files) == 1 {
+			return a.pinBook(ctx, userID, session, files[0], false)
+		}
+	}
 	name, bare, ok := pinNameOf(message)
 	if !ok {
 		// "Artificial Intelligence" after "Коя книга да закача?". With no book of that name the other
@@ -164,6 +177,12 @@ func (a *Answers) bookPinAnswer(ctx context.Context, userID uuid.UUID, session, 
 		book, found := a.EarlierBook(ctx, userID, earlier)
 		if !found {
 			return pinWhichIntro + " Напиши името ѝ (стига и част от него) или я избери от менюто ⊕ → „Закачи книга“ във Flet."
+		}
+		// "Закачи книга", and not "книгата" or "тази": some book, so it is asked which. The last one used
+		// was pinned without a word (P179, 2 of 3).
+		if name == "" && pinSomeBook.MatchString(message) {
+			return fmt.Sprintf("%s %s„%s“ — кажи „тази“, ако е тя. Иначе напиши името ѝ (стига и част от него) или я избери от менюто ⊕ → „Закачи книга“ във Flet.",
+				pinWhichIntro, pinOfferIntro, book.Name)
 		}
 		return a.pinBook(ctx, userID, session, book, false)
 	}
@@ -276,6 +295,19 @@ func pinChoiceOf(message string, history []openai.ChatCompletionMessage) (string
 		}
 	}
 	return "", false
+}
+
+// pinOffered is the book the question before offered, when the message takes it ("тази", "да"), or "".
+func pinOffered(message string, history []openai.ChatCompletionMessage) string {
+	answer, ok := answerBeforeLast(history)
+	if !ok || !strings.HasPrefix(answer, pinWhichIntro) {
+		return ""
+	}
+	m := pinOfferedName.FindStringSubmatch(answer)
+	if m == nil || !(asks.IsYes(message) || pinThis.MatchString(strings.Trim(strings.TrimSpace(message), ".!, "))) {
+		return ""
+	}
+	return m[1]
 }
 
 // answerBeforeLast is the assistant's message right before the last message of the person, the

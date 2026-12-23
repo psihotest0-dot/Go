@@ -176,6 +176,9 @@ func (r *Runner) writeFrom(ctx context.Context, p taskplan.RunPlan, rec recipe, 
 	return evidence, nil
 }
 
+// FileFor is the name of the first file a task of the kind makes for a document.
+func FileFor(kind, docName string) string { return FileName(docName, recipes[kind].fileSuffix, 0) }
+
 // MadeFile tells whether a file of the folder is one a task of the server wrote ("<x> - резюме.md"):
 // a task over the folder does not summarise its own summaries.
 func MadeFile(name string) bool {

@@ -19,6 +19,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"download_how":       "как се сваля",
 	"conversation_books": "от кои книги са идеите",
 	"whence":             "откъде знае",
+	"sure":               "сигурна ли е, че го пише там",
 	"library_books":      "има ли такава книга",
 	"library_overview":   "какви книги има",
 	"memory_overview":    "какво помни",

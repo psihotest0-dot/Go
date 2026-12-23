@@ -32,7 +32,17 @@ func TestTheMonthlyOnesAskedWithoutAWordOfABill(t *testing.T) {
 		assert.True(t, ok, m)
 		assert.Equal(t, AskRepeat, q.Ask, m)
 	}
-	for _, m := range []string{"сметни колко е 17 по 23", "какви са месечните ми цели", "месечните срещи бяха хубави"} {
+	for _, m := range []string{"Колко пари ми отиват всеки месец за сметки?", "Колко ми струват сметките месечно?", "How much do I pay every month for bills?"} {
+		q, ok := ReadQuestion(m, today)
+		assert.True(t, ok, m)
+		assert.Equal(t, AskRepeat, q.Ask, m)
+	}
+	for _, m := range []string{"Колко платих за сметки всеки месец тази година?", "Колко платих миналия месец?"} {
+		q, ok := ReadQuestion(m, today)
+		assert.True(t, ok, m)
+		assert.NotEqual(t, AskRepeat, q.Ask, m)
+	}
+	for _, m := range []string{"сметни колко е 17 по 23", "какви са месечните ми цели", "месечните срещи бяха хубави", "Всеки месец ходя на фризьор"} {
 		_, ok := ReadQuestion(m, today)
 		assert.False(t, ok, m)
 	}

@@ -25,6 +25,10 @@ func TestAQuestionAboutTheTradingBotIsTheCodes(t *testing.T) {
 		"How's the trading bot?",
 		"is the bot running?",
 		"напиши ми какво прави ботът",
+		// Its trades (P179): the model made them up.
+		"Ботът направи ли някоя сделка днес?",
+		"Колко спечели ботът тази седмица?",
+		"Did the bot make any trades today?",
 	} {
 		assert.True(t, asksAboutBot(m), m)
 	}
@@ -44,6 +48,9 @@ func TestOtherWordsAboutBotsStayWithTheModel(t *testing.T) {
 		"какво прави работата ти",
 		"кои са най-добрите ботове за търговия?",
 		"какво е бот?",
+		"Днес сключих добра сделка за колата",
+		"ботът ми направи хубава сделка вчера", // tells, asks nothing
+		"колко спечели Иван от сделката?",
 		"",
 	} {
 		assert.False(t, asksAboutBot(m), m)
@@ -59,4 +66,5 @@ func TestTheBotAnswerComesFromTheReporter(t *testing.T) {
 	assert.Equal(t, "ботът се обажда", a.botAnswerFor(ctx, "какво прави ботът?"))
 	assert.Empty(t, a.botAnswerFor(ctx, "какво е бот?"))
 	assert.Equal(t, 1, reporter.calls)
+	assert.Equal(t, botTradesText+"ботът се обажда", a.botAnswerFor(ctx, "Колко спечели ботът тази седмица?"), "what is not known is said first")
 }

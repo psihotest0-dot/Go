@@ -58,8 +58,12 @@ var (
 		`изкарай|покажи|провери|потърси|намери|анализирай|изброй|опитай)(?:[^\p{L}\p{N}]|$)`)
 	// routeWords: a word of knowledge or of a source anywhere in the message.
 	routeWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(?:инфо|информация\p{L}*|данни\p{L}*|факт\p{L}*|подробност\p{L}*|` +
-		`книг\p{L}*|документ\p{L}*|баз[аи]\p{L}*|интернет\p{L}*|новини\p{L}*|ново)(?:[^\p{L}\p{N}]|$)`)
+		`книг\p{L}*|четив\p{L}*|документ\p{L}*|баз[аи]\p{L}*|интернет\p{L}*|новини\p{L}*|ново)(?:[^\p{L}\p{N}]|$)`)
 )
+
+// latinQuestion: a question in Bulgarian written with Latin letters ("kakvo e vitamin D i zashto e vajen"
+// was answered with no search, 3 of 3, P179).
+var latinQuestion = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:kakvo|kakvi|kakav|kakva|zashto|za6to|zasto|koi|koq|koia|koya|koga|kude|kyde|kade|kolko|razkaji|razkazhi|obqsni|obyasni|obiasni|potarsi|potursi|nameri|imash\s+li)(?:[^\p{L}]|$)`)
 
 // routeSearchRecords are the records of a look somewhere next to an answer (tool_log.go).
 var routeSearchRecords = []string{searchDocumentsTool, "web_search", listDocumentsTool}
@@ -72,7 +76,7 @@ func routeCandidate(message string, last *db.Message) bool {
 	if message == "" {
 		return false
 	}
-	if strings.Contains(message, "?") || routeOpening.MatchString(message) || routeWords.MatchString(message) {
+	if strings.Contains(message, "?") || routeOpening.MatchString(message) || routeWords.MatchString(message) || latinQuestion.MatchString(message) {
 		return true
 	}
 	if last == nil || len(strings.Fields(message)) > routeFollowUpWords {

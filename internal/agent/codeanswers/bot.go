@@ -35,6 +35,16 @@ var (
 		`what(?:'s|\s+is)\s+the\s+(?:trading\s+)?bot\s+doing|how(?:'s|\s+is)\s+the\s+(?:trading\s+)?bot|` +
 		`is\s+the\s+(?:trading\s+)?bot\s+(?:running|alive|working|up)` +
 		`)(?:[^\p{L}]|$)`)
+	// botTrades: what it traded or won: "Ботът направи ли някоя сделка днес?" was answered with trades the
+	// model made up, 3 of 3 (P179, 2026-12-22). The backend has none, and the answer says so first.
+	botTrades = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:` +
+		botNoun + `(?:\s+[\p{L}]+){0,3}\s+(?:сделк\p{L}*|печалб\p{L}*|загуб\p{L}*)|` +
+		`(?:сделк\p{L}*|печалб\p{L}*|загуб\p{L}*)(?:\s+[\p{L}]+){0,3}\s+` + botNoun + `|` +
+		botNoun + `\s+(?:спечели|изкара|загуби|търгува|купи|продаде)|` +
+		`(?:спечели|изкара|загуби|търгува|купи|продаде)\s+(?:ли\s+)?(?:\p{L}+\s+)?` + botNoun + `|` +
+		`the\s+(?:trading\s+)?bot\s+(?:\p{L}+\s+){0,3}(?:trades?|win|won|earn(?:ed)?|los[et]|profit)|` +
+		`trades?\s+(?:did|has|have)\s+the\s+(?:trading\s+)?bot` +
+		`)(?:[^\p{L}]|$)`)
 	// botOther: another bot - Lili herself is a Telegram bot ("как работи ботът в телеграм?").
 	// Making a bot ("как да направя бот …") never names it with the article, so botAsk misses it.
 	botOther = regexp.MustCompile(`(?i)(?:телеграм|telegram|чат\s*-?\s*бот|discord)`)
@@ -46,8 +56,17 @@ func asksAboutBot(message string) bool {
 	if m == "" || utf8.RuneCountInString(m) > botAskMaxRunes {
 		return false
 	}
-	return botAsk.MatchString(m) && !botOther.MatchString(m)
+	return (botAsk.MatchString(m) || asksBotTrades(m)) && !botOther.MatchString(m)
 }
+
+// botStory: "ботът ми направи хубава сделка вчера" tells of a trade and asks nothing.
+var botStory = regexp.MustCompile(`(?i)\?|(?:^|[^\p{L}])(?:ли|колко|какви|какво|кога|кои|how|what|which|did|has)(?:[^\p{L}]|$)`)
+
+// asksBotTrades tells whether the message asks what the bot traded or won.
+func asksBotTrades(m string) bool { return botTrades.MatchString(m) && botStory.MatchString(m) }
+
+// botTradesText stands before the state of the bot when its trades are asked for.
+const botTradesText = "Сделките и печалбата на бота не ги виждам — те са в самия бот и не гадая за тях. Ето какво знам за него:\n\n"
 
 // BotReporter is what answers the question: oracle.Bot.
 type BotReporter interface {
@@ -58,6 +77,9 @@ type BotReporter interface {
 func (a *Answers) botAnswerFor(ctx context.Context, message string) string {
 	if a.Bot == nil || !asksAboutBot(message) {
 		return ""
+	}
+	if asksBotTrades(message) {
+		return botTradesText + a.Bot.Answer(ctx)
 	}
 	return a.Bot.Answer(ctx)
 }

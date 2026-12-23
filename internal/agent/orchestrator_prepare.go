@@ -252,6 +252,10 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			// "Сложи и яйца в списъка за пазаруване": the file is not named (append_force.go).
 			if turn.givenTool() == "" && len(attached) == 0 && hasTool(tools, filesStubTool) {
 				turn.setAppendTo(fileToAppendTo(req.Content, fileNamesOf(o.folderFiles(ctx, userID)), attached, fileJustWritten(chatCtx.History)))
+				// "… и го запази като broi.py": it is kept as text, and she says so (file_kind_note.go).
+				if asked, kept := otherKind(req.Content); asked != "" {
+					chatCtx.History = withNoteOnLastUser(chatCtx.History, otherKindNote(asked, kept))
+				}
 				if turn.appendTo() == "" && addsToNothing(req.Content, chatCtx.History) {
 					chatCtx.History = withNoteOnLastUser(chatCtx.History, nothingToAddTo)
 					turn.setRouted("")

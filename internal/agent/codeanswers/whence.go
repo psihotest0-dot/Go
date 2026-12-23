@@ -11,9 +11,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/db"
 	"go-monolith/internal/ingest"
+	"go-monolith/internal/retrieval"
 )
 
 // "Откъде знаеш?" after an answer (P122). The model answered it from its own words: on 2026-11-15
@@ -91,7 +93,11 @@ func asksWhence(message string) bool {
 // which said it was "обучена от Google" and could read the documents the person "shared" (live
 // check of 2026-12-11) - the three places and how to ask for them are the code's to tell. A bare
 // "откъде знаеш?" with nothing before it is about nothing the server keeps: the model answers.
-func (a *Answers) whenceAnswer(ctx context.Context, userID uuid.UUID, message string, last *db.Message) string {
+//
+// before is the answer from the library that stands before the last one, and question what the last one
+// answered: "От коя книга е и от коя глава?" is answered from the passages read already, and "откъде
+// знаеш?" after it was told that nothing was searched and she knew it from her training (2026-12-22).
+func (a *Answers) whenceAnswer(ctx context.Context, userID uuid.UUID, message string, last *db.Message, before EarlierAnswer, question string) string {
 	if !asksWhence(message) {
 		return ""
 	}
@@ -106,8 +112,62 @@ func (a *Answers) whenceAnswer(ctx context.Context, userID uuid.UUID, message st
 	if general {
 		b.WriteString(whenceGeneralText)
 	}
+	if len(ChunkIDsOf(*last)) == 0 && a.goesOnFromBooks(ctx, userID, last, before, question, a.bookNames(ctx, userID)) {
+		if books := a.whencePassages(ctx, userID, before.ChunkIDs); len(books) > 0 {
+			b.WriteString("За предишния отговор не съм търсила отново — говорех по това, което прочетох в книгите ти за отговора преди него.\n" +
+				"• Откъсите бяха от: " + strings.Join(books, "; ") + ".\n\n" + whenceClosingText)
+			return b.String()
+		}
+	}
 	b.WriteString(a.whenceOf(ctx, userID, last))
 	return b.String()
+}
+
+// whencePassages are the books of the passages, with their places.
+func (a *Answers) whencePassages(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) []string {
+	books, _, _ := a.whenceSourcesOf(ctx, userID, ids)
+	return books
+}
+
+// ofTheBook: a question about the book just read - "От коя книга е и от коя глава?", "А какво още пише там?".
+var ofTheBook = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:книг\p{L}*|глав[аи]\p{L}*|страниц\p{L}*|автор\p{L}*|откъс\p{L}*|пише|book|chapter|page|author)(?:[^\p{L}]|$)`)
+
+// goesOnFromBooks tells whether an answer that looked nowhere goes on with the passages of the answer
+// from the library before it: the question was about the book, or the answer names one of the books.
+func (a *Answers) goesOnFromBooks(ctx context.Context, userID uuid.UUID, last *db.Message, before EarlierAnswer, question string, names retrieval.BookNames) bool {
+	if a.DB == nil || before.Newest || len(before.ChunkIDs) == 0 || !last.ToolLog.Valid || strings.TrimSpace(last.ToolLog.String) != "" {
+		return false
+	}
+	if ofTheBook.MatchString(question) || claimsLibrary.MatchString(last.Content) {
+		return true
+	}
+	chunks, err := a.DB.Queries.GetDocumentChunksWithFile(ctx, db.GetDocumentChunksWithFileParams{ChunkIds: before.ChunkIDs, UserID: userID})
+	if err != nil {
+		slog.WarnContext(ctx, "the passages of the answer before could not be read", "err", err)
+		return false
+	}
+	said := strings.ToLower(last.Content)
+	return slices.ContainsFunc(chunks, func(c db.GetDocumentChunksWithFileRow) bool {
+		title, _, _ := strings.Cut(strings.ToLower(names.ForPerson(c.FileName)), " — ")
+		return title != "" && strings.Contains(said, title)
+	})
+}
+
+// questionBeforeLast is the message of the person that the last answer answered, "" for none. The
+// history ends with the message of the turn.
+func questionBeforeLast(history []openai.ChatCompletionMessage) string {
+	answered := false
+	for i := len(history) - 2; i >= 0; i-- {
+		switch history[i].Role {
+		case openai.ChatMessageRoleAssistant:
+			answered = true
+		case openai.ChatMessageRoleUser:
+			if answered {
+				return history[i].Content
+			}
+		}
+	}
+	return ""
 }
 
 // whenceOf tells where an answer came from, from its record and its sources.
@@ -179,7 +239,10 @@ func (a *Answers) whenceOf(ctx context.Context, userID uuid.UUID, last *db.Messa
 // is no passage of a book that is still there and no memory is not counted. A book of passages is
 // told with the chapters and the pages they are on, when it has them (P181).
 func (a *Answers) whenceSources(ctx context.Context, userID uuid.UUID, last *db.Message) (passageBooks, summaryBooks []string, memories int) {
-	ids := ChunkIDsOf(*last)
+	return a.whenceSourcesOf(ctx, userID, ChunkIDsOf(*last))
+}
+
+func (a *Answers) whenceSourcesOf(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) (passageBooks, summaryBooks []string, memories int) {
 	if len(ids) == 0 || a.DB == nil {
 		return nil, nil, 0
 	}

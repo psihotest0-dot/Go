@@ -171,6 +171,11 @@ func (a *Answers) taskRunAnswer(ctx context.Context, userID uuid.UUID, session, 
 		return text
 	}
 
+	// A task over every book of a category, a language or an author (task_library.go).
+	if text := a.libraryTaskAnswer(ctx, userID, session, message); text != "" {
+		return text
+	}
+
 	kind := taskRunKind(message)
 	one := false
 	if kind == "" && wholeOneDocument(message) {

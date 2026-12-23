@@ -1,6 +1,7 @@
 package taskrun
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/userfiles"
 )
@@ -50,6 +52,25 @@ func TestALargeDocumentGivesItsStartTheNearPassagesAndItsEndInItsOrder(t *testin
 	for i := 1; i < len(idx); i++ {
 		assert.Less(t, idx[i-1], idx[i], "in the order of the document")
 	}
+}
+
+// The contents, the index and the imprint tell nothing of the book (P181), and stand where its start and
+// its end are taken from.
+func TestTheContentsOfABookAreNotItsStart(t *testing.T) {
+	listing := func(i int, kind string) db.DocumentChunk {
+		c := chunk(i, "x")
+		c.Metadata = json.RawMessage(ingest.Place{Kind: kind}.Metadata())
+		return c
+	}
+	text := chunk(3, "Гневът е кратко безумие.")
+	all := []db.DocumentChunk{listing(0, ingest.KindImprint), listing(1, ingest.KindContents), listing(2, ingest.KindFront), text, listing(4, ingest.KindIndex)}
+	left := withoutListings(all)
+	require.Len(t, left, 2)
+	assert.Equal(t, int32(2), left[0].ChunkIndex, "the foreword stays")
+	assert.Equal(t, int32(3), left[1].ChunkIndex)
+	assert.Len(t, all, 5, "the passages given are not touched")
+	assert.Equal(t, int32(4), all[4].ChunkIndex)
+	assert.Len(t, withoutListings(all[:2]), 2, "a document that is nothing else stays")
 }
 
 func TestNumbersAreKnownInTheirOtherWritings(t *testing.T) {

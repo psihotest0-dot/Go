@@ -80,6 +80,7 @@ const (
 	stepImageNote      wayStepID = "image_note"
 	stepRemoveNote     wayStepID = "remove_note"
 	stepLinkLeft       wayStepID = "link_left"
+	stepOtherKind      wayStepID = "other_kind"
 	stepForcedTool     wayStepID = "forced_tool"
 	stepTools          wayStepID = "tools"
 	stepBooksMiss      wayStepID = "books_miss"
@@ -168,6 +169,7 @@ var waySteps = []wayStep{
 	{id: stepImageNote, part: partModel, title: "Напомняне, че не вижда снимки"},
 	{id: stepRemoveNote, part: partModel, title: "Напомняне, че не може да трие"},
 	{id: stepLinkLeft, part: partModel, title: "Линк, който остава неотворен"},
+	{id: stepOtherKind, part: partModel, title: "Файл от вид, който не записва – като текст"},
 	{id: stepNothingToAdd, part: partModel, title: "Няма такъв списък или бележка"},
 	{id: stepForcedTool, part: partModel, title: "Кодът задължава инструмент"},
 	{id: stepTools, part: partModel, title: "Инструменти"},
@@ -223,6 +225,7 @@ var wayNotes = []wayNote{
 	{"you have no tool that deletes, renames or moves a file", stepRemoveNote, "file"},
 	{"you have no tool that deletes or removes anything", stepRemoveNote, "thing"},
 	{"the link in this message was NOT opened", stepLinkLeft, ""},
+	{"you cannot make the file ", stepOtherKind, ""},
 	{"there is no such list or note", stepNothingToAdd, ""},
 	{"said that a file was written", stepRetryFiles, "claim"},
 	{"promised to do the work later", stepRetryFiles, "stall"},

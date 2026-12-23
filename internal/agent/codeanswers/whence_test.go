@@ -64,21 +64,21 @@ func TestTheWhenceAnswerReadsTheRecord(t *testing.T) {
 	ctx := context.Background()
 	user := uuid.New()
 
-	assert.Empty(t, a.whenceAnswer(ctx, user, "откъде знаеш?", nil), "no answer before it: the model answers")
-	assert.Empty(t, a.whenceAnswer(ctx, user, "разкажи ми за Германия", storedAnswer("x", ptr(""))))
+	assert.Empty(t, a.whenceAnswer(ctx, user, "откъде знаеш?", nil, EarlierAnswer{}, ""), "no answer before it: the model answers")
+	assert.Empty(t, a.whenceAnswer(ctx, user, "разкажи ми за Германия", storedAnswer("x", ptr("")), EarlierAnswer{}, ""))
 
-	assert.Contains(t, a.whenceAnswer(ctx, user, "откъде знаеш?", storedAnswer("Ще ти напомня.", ptr(CodeAnswerLog))), "сървърът")
-	assert.Contains(t, a.whenceAnswer(ctx, user, "откъде знаеш?", storedAnswer("Стар отговор.", nil)), "нямам запис")
+	assert.Contains(t, a.whenceAnswer(ctx, user, "откъде знаеш?", storedAnswer("Ще ти напомня.", ptr(CodeAnswerLog)), EarlierAnswer{}, ""), "сървърът")
+	assert.Contains(t, a.whenceAnswer(ctx, user, "откъде знаеш?", storedAnswer("Стар отговор.", nil), EarlierAnswer{}, ""), "нямам запис")
 
-	bones := a.whenceAnswer(ctx, user, "от къде знаеш отговора", storedAnswer("Човешкото тяло има 206 кости.", ptr("")))
+	bones := a.whenceAnswer(ctx, user, "от къде знаеш отговора", storedAnswer("Човешкото тяло има 206 кости.", ptr("")), EarlierAnswer{}, "")
 	assert.Equal(t, whenceNothingText, bones, "the case of 2026-11-15: no tool, no source")
 
-	germany := a.whenceAnswer(ctx, user, "От къде е инфото", storedAnswer("В документите в библиотеката ти има доста информация за Германия.", ptr("")))
+	germany := a.whenceAnswer(ctx, user, "От къде е инфото", storedAnswer("В документите в библиотеката ти има доста информация за Германия.", ptr("")), EarlierAnswer{}, "")
 	assert.Contains(t, germany, "не съм търсила нищо")
 	assert.Contains(t, germany, "бяха грешни", "the case of 2026-11-30: the answer said it was from the documents")
 
 	web := a.whenceAnswer(ctx, user, "откъде знаеш?", storedAnswer("Курсът е…",
-		ptr("web_search \"курс евро лев\": results read (3.2 KB)\nweb_fetch bnb.bg/rates: page read (12.0 KB)\nweb_search \"друго\": nothing found")))
+		ptr("web_search \"курс евро лев\": results read (3.2 KB)\nweb_fetch bnb.bg/rates: page read (12.0 KB)\nweb_search \"друго\": nothing found")), EarlierAnswer{}, "")
 	assert.Contains(t, web, "Търсих в интернет „курс евро лев“.")
 	assert.Contains(t, web, "Прочетох страницата bnb.bg/rates.")
 	assert.Contains(t, web, "„друго“ — не намерих нищо")
@@ -87,18 +87,18 @@ func TestTheWhenceAnswerReadsTheRecord(t *testing.T) {
 	assert.Contains(t, a.helpText(), "„Откъде знаеш?“")
 	assert.True(t, asksWhence("Откъде знаеш?"), "the words of the help are recognized")
 
-	general := a.whenceAnswer(ctx, user, "От къде черпиш знанията си", storedAnswer("x", ptr("")))
+	general := a.whenceAnswer(ctx, user, "От къде черпиш знанията си", storedAnswer("x", ptr("")), EarlierAnswer{}, "")
 	assert.Contains(t, general, "три места", "a question about her knowledge as a whole says it first")
 	assert.Contains(t, general, whenceNothingText)
 
 	// The first message of a conversation: the question about her knowledge as a whole is the
 	// code's (live check of 2026-12-11), a bare "откъде знаеш?" stays with the model.
 	for _, first := range []string{"откъде черпиш знанията си?", "Откъде знаеш изобщо?", "от къде знаеш толкова много"} {
-		alone := a.whenceAnswer(ctx, user, first, nil)
+		alone := a.whenceAnswer(ctx, user, first, nil, EarlierAnswer{}, "")
 		assert.True(t, strings.HasPrefix(alone, "Отговарям от три места"), first)
 		assert.Contains(t, alone, "„според книгите …“", first)
 		assert.NotContains(t, alone, "За предишния отговор", first)
 	}
-	assert.Empty(t, a.whenceAnswer(ctx, user, "откъде знаеш?", nil))
-	assert.Empty(t, a.whenceAnswer(ctx, user, "черпиш ли знания от книгите", nil), "not the whence question")
+	assert.Empty(t, a.whenceAnswer(ctx, user, "откъде знаеш?", nil, EarlierAnswer{}, ""))
+	assert.Empty(t, a.whenceAnswer(ctx, user, "черпиш ли знания от книгите", nil, EarlierAnswer{}, ""), "not the whence question")
 }

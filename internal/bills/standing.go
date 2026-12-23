@@ -328,7 +328,9 @@ func currencyOf(s string) string {
 
 // StandingFields are what the model names in a request for a standing bill.
 type StandingFields struct {
-	Issuer  string `json:"issuer"`
+	Issuer string `json:"issuer"`
+	// Thing is what is paid for, in the words of the message, when nobody it is paid to is named.
+	Thing   string `json:"thing"`
 	Kind    string `json:"kind"`
 	Summary string `json:"summary"`
 }
@@ -336,6 +338,7 @@ type StandingFields struct {
 const standingPrompt = `The person asks to keep a bill they pay again and again (every month or every year). Say who it is paid to and what it is for. Answer with the JSON only.
 
 - issuer: the company or the person it is paid to, as the message names it - copy the words, do not correct or complete them; "" when the message names none.
+- thing: what is paid for, one to three words copied from the message ("фитнес", "паркинг"); "" when the message does not say it.
 - kind: one of the kinds ("subscription" for a subscription to a service or games, "rent" for a rent, "phone_internet" for a phone or internet).
 - summary: one short line in Bulgarian: what it is for ("Абонамент за игри").
 
@@ -348,10 +351,11 @@ func standingSchema() json.RawMessage {
 		"type": "object",
 		"properties": map[string]any{
 			"issuer":  str(80),
+			"thing":   str(60),
 			"kind":    map[string]any{"type": "string", "enum": Kinds},
 			"summary": str(120),
 		},
-		"required":             []string{"issuer", "kind", "summary"},
+		"required":             []string{"issuer", "thing", "kind", "summary"},
 		"additionalProperties": false,
 	})
 	return raw
@@ -400,6 +404,36 @@ func standingIssuer(issuer, message string) string {
 	return ""
 }
 
+// standingName is the name a standing bill is kept with: who it is paid to, or, when the message names
+// nobody, what it is paid for ("плащам фитнес 20 евро" was kept as "абонаменти" and nothing could find it
+// again, P179). A thing that only says the kind again ("наем") is no name: the kind is said next to it.
+func standingName(f StandingFields, kind, message string) string {
+	if issuer := standingIssuer(f.Issuer, message); issuer != "" {
+		return issuer
+	}
+	thing := standingIssuer(f.Thing, message)
+	if thing == "" || saysKind(thing, kind) {
+		return ""
+	}
+	return thing
+}
+
+// saysKind tells whether every word of a name is one of the kind.
+func saysKind(name, kind string) bool {
+	for _, k := range kindWords {
+		if k.kind != kind {
+			continue
+		}
+		for _, w := range strings.Fields(name) {
+			if !k.re.MatchString(w) && len(stems(w)) > 0 {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 // standingKind is the kind the person's words name, else the model's, else "other".
 func standingKind(model, message string) string {
 	for _, k := range kindWords {
@@ -437,7 +471,8 @@ func (s *Service) ProposeStanding(ctx context.Context, userID uuid.UUID, session
 		slog.WarnContext(ctx, "the issuer of a standing bill could not be read", "err", err)
 		return "Не успях да разчета на кого се плаща сметката. Опитай пак след малко. Нищо не е записано.", true
 	}
-	st := Standing{Issuer: standingIssuer(f.Issuer, message), Kind: standingKind(f.Kind, message), Cents: r.Cents, Currency: r.Currency,
+	kind := standingKind(f.Kind, message)
+	st := Standing{Issuer: standingName(f, kind, message), Kind: kind, Cents: r.Cents, Currency: r.Currency,
 		Day: r.Day, Month: r.Month, Payment: r.Payment, Summary: clean(f.Summary, 120), RemindBefore: 1}
 	st.Until = dayPtr(r.Until)
 	// "… изтегля се автоматично, без напомняне" in the request itself.
