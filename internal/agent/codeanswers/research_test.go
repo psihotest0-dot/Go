@@ -1,6 +1,7 @@
 package codeanswers
 
 import (
+	"regexp"
 	"testing"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -62,7 +63,7 @@ func TestResearchPagesAreReadableOnesOfDifferentSites(t *testing.T) {
 		{Title: "E", Link: "https://e.example/ocr"},
 		{Title: "F", Link: "https://f.example/ocr"},
 	}
-	pages, spare := researchPages(hits)
+	pages, spare := researchPages(hits, false)
 	assert.Equal(t, []string{"A", "B", "C", "D", "E"}, titlesOf(pages))
 	assert.Equal(t, []string{"F", "A again"}, titlesOf(spare), "a second page of a site is after the first of every other")
 }
@@ -83,9 +84,8 @@ func TestResearchPagesTakeFirstWhatThePersonReads(t *testing.T) {
 		{Title: "Zdravý spánek a nespavost", Text: "Příčiny nespavosti, léčba a rady pro lepší spánek", Link: "https://cz.example/spanek"},
 		{Title: "Gout Self-Care", Text: "Résumé by Dr. Müller", Link: "https://clinic.example/gout"},
 		{Title: "Подаграта", Text: "Какво е подагра и как се лекува", Link: "https://bg.example/podagra"},
-	})
-	assert.Equal(t, []string{"Gout Self-Care", "Подаграта", "3. Choose the first non-unknown input type",
-		"Подагра - Справочник MSD Профессиональная версия", "Zdravý spánek a nespavost"}, titlesOf(pages))
+	}, false)
+	assert.Equal(t, []string{"Gout Self-Care", "Подаграта", "3. Choose the first non-unknown input type"}, titlesOf(pages), "three are enough without the other languages")
 	assert.Empty(t, spare)
 
 	// The English page of the same site goes before the Russian one of another; a second Russian one is left
@@ -98,22 +98,47 @@ func TestResearchPagesTakeFirstWhatThePersonReads(t *testing.T) {
 		{Title: "(8) (Доп", Link: "https://merck.example/pro.pdf#4"},
 		{Title: "Gout, consumer", Link: "https://merck.example/home"},
 		{Title: "Oracle Database to Cloud SQL for PostgreSQL", Text: "このドキュメントでは、ユーザーとスキーマの移行を説明します", Link: "https://cloud.example/x?hl=ja"},
-	})
+	}, false)
 	assert.Equal(t, []string{"Gout, consumer", "Gout, professional", "Подагра (профессиональная)"}, titlesOf(pages))
 
 	pages, _ = researchPages([]WebHit{
 		{Title: "title: Gout, professional", Link: "https://merck.example/pro.pdf#3"},
 		{Title: "(8) (Доп", Link: "https://merck.example/pro.pdf#4"},
-	})
+	}, false)
 	assert.Equal(t, []string{"Gout, professional"}, titlesOf(pages), "one document, however many of its passages were found")
 
 	var many []WebHit
 	for _, n := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"} {
 		many = append(many, WebHit{Title: "page " + n, Link: "https://" + n + ".example/x"})
 	}
-	pages, spare = researchPages(many)
+	pages, spare = researchPages(many, false)
 	assert.Len(t, pages, 5)
 	assert.Equal(t, []string{"page f", "page g", "page h"}, titlesOf(spare))
+}
+
+// The search of 2026-12-23 for tomatoes on a balcony, cut down.
+func TestBulgarianPagesComeFirstWhenTheyWereLookedFor(t *testing.T) {
+	hits := []WebHit{
+		{Title: "7 Profi-Tipps, wie Tomatenanbau im Topf gelingt", Text: "Tomaten gedeihen auch im Topf auf dem Balkon, wenn die Sorte und der Standort stimmen", Link: "https://de.example/x"},
+		{Title: "How to Grow Tomatoes on a Balcony", Text: "The factors to get right for a top harvest of tomatoes in the sun", Link: "https://en.example/x"},
+		{Title: "Наредба", Text: "Общи условия", Link: "https://law.example/x.pdf"},
+		{Title: "Одгледување домати", Text: "Што сѐ ви е потребно за успешен род во саксии: ќе ви кажеме, ѓубриво", Link: "https://mk.example/x"},
+		{Title: "Домати от терасата", Text: "10 златни правила за богата реколта", Link: "https://bg.example/x"},
+	}
+	pages, _ := researchPages(hits, true)
+	assert.Equal(t, []string{"Домати от терасата", "Наредба", "How to Grow Tomatoes on a Balcony"}, titlesOf(pages))
+	pages, _ = researchPages(hits, false)
+	assert.Equal(t, []string{"How to Grow Tomatoes on a Balcony", "Домати от терасата", "Наредба"}, titlesOf(pages))
+	pages, _ = researchPages(hits[:4], true)
+	assert.Equal(t, []string{"Наредба", "How to Grow Tomatoes on a Balcony", "7 Profi-Tipps, wie Tomatenanbau im Topf gelingt", "Одгледување домати"}, titlesOf(pages))
+	assert.False(t, otherLanguage("PostgreSQL B-tree GIN GiST BRIN"), "a few names are no language")
+}
+
+func TestTheSearchIsToldThatThePagesAreInBulgarian(t *testing.T) {
+	assert.Equal(t, "домати на балкон на български", researchFields{Pages: inBulgarian, Query: "домати на балкон"}.searchText())
+	assert.Equal(t, "касов бон в България", researchFields{Pages: inBulgarian, Query: "касов бон в България"}.searchText())
+	assert.Equal(t, "gout", researchFields{Pages: "english", Query: "gout"}.searchText())
+	assert.JSONEq(t, `["wanted", "topic", "pages", "query"]`, regexp.MustCompile(`"required": (\[.*?\])`).FindStringSubmatch(string(researchSchema()))[1])
 }
 
 func TestAPageIsNamedByItsTitleUnlessItNamesNothing(t *testing.T) {
@@ -133,7 +158,7 @@ func TestResearchPagesLeaveOutTheSameArticleTwiceAForeignScriptAndTheFragment(t 
 		{Title: "Tesseract OCR como API o servicio", Link: "https://mirror.example/es/api/"},
 		{Title: "Building an OCR pipeline", Link: "https://builder.aws.com/content/x#1"},
 	}
-	pages, _ := researchPages(hits)
+	pages, _ := researchPages(hits, false)
 	require.Len(t, pages, 2)
 	assert.Equal(t, "https://tesseractocr.org/es/api/", pages[0].Link)
 	assert.Equal(t, "https://builder.aws.com/content/x", pages[1].Link)

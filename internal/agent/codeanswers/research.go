@@ -111,23 +111,44 @@ type researchFields struct {
 	// Wanted is wantedGuide when the person asks for it.
 	Wanted string `json:"wanted"`
 	Topic  string `json:"topic"`
-	Query  string `json:"query"`
+	// Pages is inBulgarian when the pages to look for are in Bulgarian.
+	Pages string `json:"pages"`
+	Query string `json:"query"`
 }
 
-const wantedGuide = "guide"
+const (
+	wantedGuide = "guide"
+	inBulgarian = "bulgarian"
+)
 
-const researchReadPrompt = `You read a person's message to an assistant and decide whether they ask it to go through pages of the internet on a subject and make a guide (a file of notes) from them. Fill in three fields. Answer with the JSON only.
-- wanted: "guide" when the person asks the assistant to do this now: pages, articles or information from the internet on a subject, put into a file, a guide, notes or a document. "other" for everything else: one fact to look up and write down (a price, the weather, an hour, a result), a question whether something exists or is true, a summary to be told in the chat, a story of what somebody did or read, a file the person made.
+// searchText is what the search gets. For a query in Bulgarian it gives pages in the languages it likes:
+// seven such queries gave 36 % Bulgarian pages (tomatoes on a balcony: nine German of ten, an air
+// conditioner: none but Russian and the like), and with "на български" at the end 86 % (2026-12-23).
+func (f researchFields) searchText() string {
+	if f.Pages != inBulgarian || strings.Contains(strings.ToLower(f.Query), "българ") {
+		return f.Query
+	}
+	return f.Query + " на български"
+}
+
+const researchReadPrompt = `You read a person's message to an assistant and decide whether they ask it to go through pages of the internet on a subject and make a guide (a file of notes) from them. Fill in four fields. Answer with the JSON only.
+- wanted: "guide" when the person asks the assistant to do this now: pages, articles or information from the internet on a subject, put into a file, a guide, notes or a document. "other" for everything else: one fact to look up and write down (a price, the weather, an hour, a result), a question whether something exists or is true, a summary to be told in the chat, a story of what somebody did or read, a file the person made, only a link to something that exists.
 - topic: the subject of the guide in Bulgarian, 2 to 6 words, the way a title of a file names it: "изграждане на OCR система", "стоицизъм и тревожност", "грижа за орхидеи". No verbs of the request ("намери", "направи", "опитай"). Empty for "other".
-- query: what to type into a web search engine to find good free articles, tutorials and examples on the subject, at most 100 characters. In English for a technical, scientific or worldwide subject; in Bulgarian for a Bulgarian one (Bulgarian law, places or prices in Bulgaria). Empty for "other".
+- pages: the language of the pages to look for. "bulgarian" for everyday life (home, garden, plants, cooking, pets, car, shopping) and for everything that differs by country (documents, law, taxes, receipts, guarantees, rent, prices, services). "english" for programming, technology, science, health, sport, philosophy and history.
+- query: what to type into a web search engine to find good free articles, tutorials and examples on the subject, at most 100 characters, in the language of "pages". Empty for "other".
 The earlier messages may hold the subject when the last one only says where to look ("от интернет имах предвид").`
 
 // researchSchema has the fields in the order the model fills them in: first what is wanted. (A map
 // would put them in the order of the alphabet, the decision last.)
+//
+// The language of the pages is a field only so that it is decided before the query is written. Told in
+// the line of the query, for a receipt, tomatoes on a balcony or how to clean an air conditioner the
+// search was in English 22 times of 22, and the notes had the mistakes of the model's translation; as a
+// field before it, in Bulgarian 26 of 26 (2026-12-23).
 func researchSchema() json.RawMessage {
 	return json.RawMessage(fmt.Sprintf(`{"type": "object", "properties": {"wanted": {"type": "string", "enum": [%q, "other"]}, `+
-		`"topic": {"type": "string", "maxLength": %d}, "query": {"type": "string", "maxLength": %d}}, `+
-		`"required": ["wanted", "topic", "query"], "additionalProperties": false}`, wantedGuide, maxResearchTopicRunes, maxResearchQueryRunes))
+		`"topic": {"type": "string", "maxLength": %d}, "pages": {"type": "string", "enum": [%q, "english"]}, "query": {"type": "string", "maxLength": %d}}, `+
+		`"required": ["wanted", "topic", "pages", "query"], "additionalProperties": false}`, wantedGuide, maxResearchTopicRunes, inBulgarian, maxResearchQueryRunes))
 }
 
 // readResearch asks the local model whether a message is a request for a research, and for its subject
@@ -180,12 +201,17 @@ var noTextHosts = []string{"youtube.com", "youtu.be", "vimeo.com", "tiktok.com",
 // maxSparePages is how many pages wait in case one of the chosen gives nothing.
 const maxSparePages = 3
 
+// enoughPages in Bulgarian and English make a guide by themselves: a page in another language is taken only
+// when there are fewer. The local model translates, and its translation is where the mistakes are.
+const enoughPages = 3
+
 // researchPages are the results of a search a research reads, at most taskrun.MaxResearchPages, and the
 // ones it tries when one of them gives nothing (spare). Only an address that may be fetched, one a title
 // (the same article on two sites), none of a site without text and none whose title is in a script the
 // person does not read. First come the pages in Bulgarian and English, then the PDFs, then the other
-// languages (researchRank); in each the order is the one of the search, and a second page of a site
-// comes after the first one of every other; a page in another language is the last of all. The part of an
+// languages; when Bulgarian pages were looked for, the English ones are after them (researchRank). In each the order is the one of the search, and a second page of a site
+// comes after the first one of every other; a page in another language is taken only when there are fewer
+// than enoughPages of the rest. The part of an
 // address after "#" is dropped: the search adds "#1" to some, and a page has no such part.
 //
 // Until 2026-12-23 it was the first five as they came (P190): the guide about gout had a page in Russian
@@ -194,7 +220,7 @@ const maxSparePages = 3
 //
 // On 2026-11-28 the search for "OCR project examples architecture tutorials best practices" gave,
 // among its first five, the same article in Chinese on two sites, and a page with an Arabic title.
-func researchPages(hits []WebHit) (pages, spare []WebHit) {
+func researchPages(hits []WebHit, bulgarian bool) (pages, spare []WebHit) {
 	var usable []WebHit
 	titles, links := map[string]bool{}, map[string]bool{}
 	for _, h := range hits {
@@ -220,36 +246,43 @@ func researchPages(hits []WebHit) (pages, spare []WebHit) {
 		h.Title = siteNoise.ReplaceAllString(h.Title, "")
 		usable = append(usable, h)
 	}
-	slices.SortStableFunc(usable, func(a, b WebHit) int { return researchRank(a) - researchRank(b) })
+	slices.SortStableFunc(usable, func(a, b WebHit) int { return researchRank(a, bulgarian) - researchRank(b, bulgarian) })
 	var again, other []WebHit
 	sites := map[string]int{}
 	for _, h := range usable {
 		host := strings.TrimPrefix(strings.ToLower(asks.HostOf(h.Link)), "www.")
 		switch sites[host]++; {
-		case sites[host] == 1 && researchRank(h) == rankOther:
+		case sites[host] == 1 && researchRank(h, bulgarian) == rankOther:
 			other = append(other, h)
 		case sites[host] == 1:
 			pages = append(pages, h)
-		case sites[host] == 2 && researchRank(h) != rankOther:
+		case sites[host] == 2 && researchRank(h, bulgarian) != rankOther:
 			again = append(again, h)
 		}
 	}
-	pages = append(append(pages, again...), other...)
+	if pages = append(pages, again...); len(pages) < enoughPages {
+		pages = append(pages, other...)
+	}
 	n := min(len(pages), taskrun.MaxResearchPages)
 	return pages[:n], pages[n:min(len(pages), n+maxSparePages)]
 }
 
-// The place of a result by its kind: a page, a PDF - a law, a manual, a scan -, and another language than
-// Bulgarian and English.
+// The place of a result by its kind: a page, a PDF - a law, a manual, a scan -, one in English when the
+// Bulgarian ones were looked for, and another language than these two.
 const (
 	rankPage = iota
 	rankPDF
+	rankEnglish
 	rankOther
 )
 
-func researchRank(h WebHit) int {
-	if otherLanguage(h.Title + " " + h.Text) {
+func researchRank(h WebHit, bulgarian bool) int {
+	text := h.Title + " " + h.Text
+	if otherLanguage(text) {
 		return rankOther
+	}
+	if cyrillic, latin := lettersOf(text); bulgarian && cyrillic < latin {
+		return rankEnglish
 	}
 	if u, err := url.Parse(h.Link); err == nil && strings.HasSuffix(strings.ToLower(u.Path), ".pdf") {
 		return rankPDF
@@ -257,20 +290,42 @@ func researchRank(h WebHit) int {
 	return rankPage
 }
 
-// otherLanguage tells whether a title and a snippet are in another language than Bulgarian and English,
-// by the letters these two do not have: ы, э, ё of Russian, і, ї of Ukrainian, ј, њ of Serbian, and the
-// Latin letters with marks. One or two of them are a name ("Müller", "café").
+// lettersOf counts the letters of a text by alphabet.
+func lettersOf(text string) (cyrillic, latin int) {
+	for _, r := range text {
+		switch {
+		case unicode.Is(unicode.Cyrillic, r):
+			cyrillic++
+		case unicode.Is(unicode.Latin, r):
+			latin++
+		}
+	}
+	return cyrillic, latin
+}
+
+// englishWords are in every few sentences of English and are no words of its neighbours.
+var englishWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:the|and|of|to|with|your|you|for|is|are|how)(?:\P{L}|$)`)
+
+// otherLanguage tells whether a title and a snippet are in another language than Bulgarian and English:
+// by the letters these two do not have - ы, э, ё of Russian, і, ї of Ukrainian, ј, њ of Serbian, ѓ, ќ of
+// Macedonian, and the Latin letters with marks (one or two of them are a name: "Müller", "café") -, or, for
+// a longer text in Latin letters, by having no more than one of the most common words of English: German
+// has few marks.
 func otherLanguage(text string) bool {
 	cyrillic, marked := 0, 0
 	for _, r := range strings.ToLower(text) {
 		switch {
-		case strings.ContainsRune("ыэёіїєјњљћђ", r):
+		case strings.ContainsRune("ыэёіїєјњљћђѓќѕ", r):
 			cyrillic++
 		case r >= 'à' && r <= 'ɏ' && unicode.IsLetter(r), r >= 'Ḁ' && r <= 'ỿ':
 			marked++
 		}
 	}
-	return cyrillic >= 2 || marked >= 8
+	if cyrillic >= 2 || marked >= 8 {
+		return true
+	}
+	theirs, latin := lettersOf(text)
+	return latin > theirs && len(strings.Fields(text)) >= 15 && len(englishWords.FindAllString(text, 2)) < 2
 }
 
 // siteNoise is what a site puts around the title the search gives: "… · GitHub - Skip to content",
@@ -329,12 +384,12 @@ func (a *Answers) researchAnswer(ctx context.Context, userID uuid.UUID, session,
 		slog.WarnContext(ctx, "the request of a research could not be read; the model answers", "err", err)
 		return ""
 	}
-	hits, err := searcher.SearchWeb(ctx, fields.Query)
+	hits, err := searcher.SearchWeb(ctx, fields.searchText())
 	if err != nil {
 		slog.WarnContext(ctx, "the search of a research failed; the model answers", "err", err)
 		return ""
 	}
-	pages, spare := researchPages(hits)
+	pages, spare := researchPages(hits, fields.Pages == inBulgarian)
 	if len(pages) == 0 {
 		metrics.TaskRuns.WithLabelValues(taskrun.KindResearch, "no_documents").Inc()
 		return fmt.Sprintf("Потърсих в интернет „%s“, но не намерих страници, които мога да прочета като текст (видео и социални мрежи не стават). "+

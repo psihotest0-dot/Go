@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -124,6 +125,23 @@ func TestTheOtherPagesFoundWaitInTheProposal(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, p.Steps, 5)
 	assert.Equal(t, []string{"https://f.example/ocr", "https://g.example/ocr"}, p.Steps[0].Also)
+}
+
+func TestAResearchOnEverydayLifeLooksForBulgarianPages(t *testing.T) {
+	var asked string
+	e, _, _, reader := researchEnv(t, "")
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		asked = string(body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"results":[{"title":"Tomatoes on a balcony","url":"https://en.example/x"},{"title":"Домати на балкона","url":"https://bg.example/x"}]}`)
+	}))
+	t.Cleanup(web.Close)
+	e.reg.webBaseURL, e.reg.httpClient = web.URL, web.Client()
+	reader.answer = `{"wanted": "guide", "topic": "домати на балкон", "pages": "bulgarian", "query": "отглеждане на домати на балкон"}`
+	out := streamedText(t, e.say(t, "s", "изрови от интернет материали за домати на балкон и ми сглоби документ"))
+	assert.Contains(t, asked, "отглеждане на домати на балкон на български")
+	assert.Contains(t, out, "• Домати на балкона — bg.example\n• Tomatoes on a balcony — en.example", "the Bulgarian ones first")
 }
 
 func TestWholeToAResearchIsNoTaskOverLinksOfTheLibrary(t *testing.T) {
