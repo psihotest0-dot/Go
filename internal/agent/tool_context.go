@@ -101,6 +101,10 @@ type turnState struct {
 	// onlyAsks: the message only asks when he said something or what is known of him; create_memory has
 	// nothing to save (memory_follow.go).
 	onlyAsks bool
+	// told: he asked himself for something to be remembered (memory_kept.go).
+	told bool
+	// goneMemories: the texts of the memories that gave their place to a new one (memory_kept.go).
+	goneMemories []string
 	// billWaits: the message asks about a bill that waits for a yes (note_waiting_bill.go).
 	billWaits bool
 	// askedWhose: the model was asked once whose the fact is (memory_follow.go).

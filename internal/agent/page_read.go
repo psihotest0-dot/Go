@@ -42,6 +42,13 @@ var (
 	bareAddress = regexp.MustCompile(`(?i)(?:^|[\s(„"«])((?:www\.(?:[a-z0-9-]+\.)+[a-z]{2,}|(?:[a-z0-9-]+\.)+(?:bg|com|org|net|eu|edu|gov|info|io|dev|uk|de|fr|it|es|ru|tv|app|ai|me))/[^\s<>"'` + "`" + `\]]*|www\.(?:[a-z0-9-]+\.)+[a-z]{2,})`)
 	// linkSafetyWords: he asks whether the link is safe or should be opened at all.
 	linkSafetyWords = regexp.MustCompile(`(?i)(?:безопас|измам|фишинг|вирус|опасн|съмнител|подозрител|да\s+(?:го\s+|я\s+)?(?:отворя|натисна|цъкна|кликна)|не\s+(?:го\s+|я\s+)?(?:отваряй|чети)|\bsafe\b|\bscam\b|phishing|\bvirus|should\s+i\s+(?:open|click))`)
+	// linkFromOthers: the link came in a message of somebody else, and linkTrustWords: whether the site is to be
+	// believed. "Дойде ми SMS с https://… какво да правя?" was opened by the code (P190, 2026-12-23). linkToRead:
+	// he wants what is written there all the same.
+	linkFromOthers = regexp.MustCompile(`(?i)(?:^|\P{L})(?:пратиха|изпратиха|прати(?:л|ли)\s+(?:са\s+)?ми|получих|дойде|дойдоха|sms|смс|есемес\p{L}*|имейл\p{L}*|мейл\p{L}*|e-?mail|непознат\p{L}*|(?:пише|писа|пишат)\s+ми|ми\s+(?:пише|писа|прати)\s+(?:някой|непозн\p{L}*)|(?:да|ако)\s+(?:вляза|влизам|влеза)|(?:they|someone|somebody)\s+sent|i\s+(?:got|received))(?:\P{L}|$)`)
+	linkTrustWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:(?:вярва|довер|разчита)\p{L}*\s+(?:на\s+)?(?:\p{L}+\s+)?(?:сайт|линк|магазин|страница)\p{L}*|(?:сайт|линк|магазин|страница)\p{L}*\s+(?:\p{L}+\s+)?(?:истинск|фалшив|легитим|надежд|сигур)\p{L}*|` +
+		`(?:истинск|фалшив|легитим|надежд|сигур)\p{L}*\s+(?:\p{L}+\s+)?ли\s+е|legit(?:imate)?|trustworthy|fake|trust\s+(?:this|that|the))(?:\P{L}|$)`)
+	linkToRead = regexp.MustCompile(`(?i)(?:^|\P{L})(?:прочет\p{L}*|чета|обобщ\p{L}*|резюм\p{L}*|преведи|разкажи|какво\s+(?:пише|казва|твърди)|за\s+какво\s+(?:е|става|се)|стати\p{L}*|новина\p{L}*|рецепт\p{L}*|видео\p{L}*|книга\p{L}*|read|summari[sz]e|translate|article|news|recipe|what\s+does\s+it\s+say)(?:\P{L}|$)`)
 	// riskyPath and riskyQuery: an address that may do something by being opened, or that holds a key: a
 	// confirmation, a reset of a password, an unsubscription, a sign-in. A part of the path counts whole
 	// ("/docs/git-reset" is a page to read).
@@ -102,7 +109,7 @@ func pagesToRead(message string) []string {
 		return nil
 	}
 	if asksToAddToLibrary(message) || asksToSavePage(message) || asks.AboutLinks(message) || asks.ForManySteps(bare) ||
-		asksToRemember(bare) || linkSafetyWords.MatchString(bare) {
+		asksToRemember(bare) || linkInDoubt(bare) {
 		return nil
 	}
 	// "Запази ми този линк": the link itself. A text about the page ("направи резюме и го запиши") and a
@@ -126,6 +133,13 @@ func readable(links []string) []string {
 		out = append(out, link)
 	}
 	return out
+}
+
+// linkInDoubt tells whether the words around a link ask if it is safe, or say that it came from somebody
+// else and not to read what is there. words is the message without its links.
+func linkInDoubt(words string) bool {
+	return linkSafetyWords.MatchString(words) ||
+		(linkFromOthers.MatchString(words) || linkTrustWords.MatchString(words)) && !linkToRead.MatchString(words)
 }
 
 // riskyLink tells whether opening an address may do something, or whether it holds a key.

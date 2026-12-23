@@ -64,6 +64,40 @@ func TestAsksToWrite(t *testing.T) {
 	}
 }
 
+// "Направи ми файл с …" was no request for a file, so an answer that left the work was not asked again
+// (P190, 2026-12-23).
+func TestAsksForANewFile(t *testing.T) {
+	for _, m := range []string{
+		"Напиши ми файл с план за почистване", "Искам файл с рецептата", "Трябва ми файл с адресите", "Дай ми го във файл", "Сложи го в един файл", "Може ли да ми го дадеш като файл?",
+		"Напиши го в пазар.txt", "Ще ми направиш ли файл с упражненията?", "Изкарай ми таблицата в csv файл", "Прехвърли списъка във файл", "Write me a file with the plan", "I need a file with the list", "Put the list in a file",
+	} {
+		assert.True(t, ForNewFile(m), m)
+		assert.True(t, ToWrite(m), m)
+	}
+	for _, m := range []string{
+		"Какво има във файла?", "Искам да прочетеш файла", "Дай ми какво пише във файла", "Имам един файл с пароли", "Напиши ми функция, която чете от файл", "Напиши ми скрипт, който записва във файл",
+		"Как да направя файл с парола?", "Как да направиш файл с парола?", "Как се прави файл?", "Напиши ми стих", "Дай ми линк към файл с карти", "",
+	} {
+		assert.False(t, ForNewFile(m), m)
+	}
+}
+
+func TestAsksForAFileOfAnOfficeProgram(t *testing.T) {
+	for m, want := range map[string]string{
+		"Направи ми Word документ с план за деня": "Word", "Искам го в PDF": "PDF", "Запази го като пдф": "пдф", "Направи ми таблица в Ексел с тренировките": "Ексел", "Може ли в PDF?": "PDF",
+		"Може ли да ми го дадеш като Word файл?": "Word", "Сложи го в един Excel файл": "Excel", "Make me an Excel sheet with my costs": "Excel", "Направи ми презентация в PowerPoint": "PowerPoint",
+	} {
+		assert.Equal(t, want, ForOfficeFile(m), m)
+		assert.True(t, ToWrite(m), m)
+	}
+	for _, m := range []string{
+		"Кой е по-добър, Word или Excel?", "Как се прави pdf от снимка?", "Направи ми формула за Excel", "Направи ми формула в Excel", "Напиши ми макрос в Excel", "Преведи този PDF", "Имам един PDF за четене", "Търся книга в PDF",
+		"Дай ми съвети за Excel", "Word ми забива", "Искам да отворя PDF", "How to make a PDF?", "How do I make a PDF?",
+	} {
+		assert.Empty(t, ForOfficeFile(m), m)
+	}
+}
+
 func TestAsksToRemoveAFile(t *testing.T) {
 	asks := []string{
 		// the real chat of 2026-11-14, where the answer was "изтрих файла"
@@ -77,6 +111,9 @@ func TestAsksToRemoveAFile(t *testing.T) {
 		"Delete the file notes.txt",
 		"please remove my notes",
 		"rename plan.md",
+		"Искам да махнеш стария файл",
+		"Как да изтрия файла, който ми записа?", // hers
+		"Как да изтрия покупки.txt?",
 	}
 	for _, m := range asks {
 		assert.True(t, ToRemoveFile(m), m)
@@ -92,6 +129,9 @@ func TestAsksToRemoveAFile(t *testing.T) {
 		"Не го изтривай!",                // no file
 		"Добави сирене в list.txt",
 		"Колко файла имаш?",
+		// How he does it on his computer, and what he did himself: "you have no tool that deletes a file" stood
+		// next to them (P190, 2026-12-23).
+		"Как да изтрия файл в Windows?", "Как се изтриват файлове от телефона?", "How to rename a folder on a Mac?", "Изтрих файла с рецептите по грешка", "Кой премести файловете ми?",
 	}
 	for _, m := range doesNotAsk {
 		assert.False(t, ToRemoveFile(m), m)

@@ -155,6 +155,26 @@ func TestAThingThatStopped(t *testing.T) {
 		{"Петър вече не пуши.", "Петър спря да пие кафе.", relationBoth, relationBoth},
 		{"Ивайло играе Battlefield.", "Ивайло играе Dune.", relationBoth, relationBoth},
 		{"Петър пуши.", "Петър отказа цигарите.", relationSame, relationSame},
+		// "обича" goes with anything: only what is named can be what stopped (P190).
+		{"Ивайло обича леща.", "Ивайло вече не обича боб.", relationBoth, relationUnknown},
+		{"Ивайло обича месо с боб.", "Ивайло вече не обича боб.", relationBoth, relationContradicts},
+		{"Ивайло пие чая си със захар.", "Ивайло вече не пие чай.", relationBoth, relationUnknown}, // "чая" is another form: the model alone
+		{"Ивайло се интересува от медицина.", "Ивайло вече не обича мед.", relationBoth, relationUnknown},
+		{"Ивайло обича мед.", "Ивайло спря меда.", relationBoth, relationContradicts},
+		{"Ивайло пие чай вечер.", "Ивайло вече не пие чай.", relationBoth, relationContradicts},
+		{"Ивайло пие кафе без захар.", "Ивайло вече не пие бира без алкохол.", relationBoth, relationUnknown},
+		{"Ивайло играе шах.", "Ивайло спря да играе тетрис.", relationBoth, relationUnknown},
+		{"Ивайло мрази боб със сметана.", "Ивайло вече не обича боб.", relationBoth, relationBoth},
+		// Two things of his, not one that changed.
+		{"Лекарят на Ивайло е д-р Мюлер.", "Зъболекарят на Ивайло е д-р Шмит.", relationContradicts, relationBoth},
+		{"Сестрата на Ивайло се казва Мария.", "Майката на Ивайло се казва Мария.", relationContradicts, relationBoth},
+		{"Сестрата на Ивайло се казва Мария.", "Ивайло няма сестра.", relationContradicts, relationContradicts},
+		{"Домът на Ивайло е в Русе.", "Ивайло живее във Варна.", relationContradicts, relationContradicts},
+		{"Ивайло живее във Варна.", "Домът на Ивайло е в Русе.", relationContradicts, relationContradicts},
+		{"Ивайло играе Battlefield.", "Ивайло вече не играе.", relationBoth, relationContradicts},
+		{"Ивайло няма куче.", "Кучето на Ивайло се казва Рекс.", relationContradicts, relationContradicts},
+		{"Наемът на Ивайло е 700 евро.", "Наемът на Ивайло е 750 евро.", relationContradicts, relationContradicts},
+		{"Ивайло живее в Русе.", "Ивайло живее във Варна.", relationContradicts, relationContradicts},
 	} {
 		assert.Equal(t, c.want, c.model.corrected(c.kept, c.statement, false, false), c.statement)
 	}

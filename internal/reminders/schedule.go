@@ -14,7 +14,7 @@ import (
 	_ "time/tzdata" // the zone of the person on a machine without the zone files (Windows)
 )
 
-// Zone is the person's wall clock: Bremen (the clock of the owner's Windows machine).
+// Zone is the wall clock of the person: the one of the machine the server runs on.
 const Zone = "Europe/Berlin"
 
 // The repeats a reminder may have.

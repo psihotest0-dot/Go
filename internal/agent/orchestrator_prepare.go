@@ -284,6 +284,8 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 				// "… и го запази като broi.py": it is kept as text, and she says so (file_kind_note.go).
 				if asked, kept := otherKind(req.Content); asked != "" {
 					chatCtx.History = withNoteOnLastUser(chatCtx.History, otherKindNote(asked, kept))
+				} else if note := officeKindNote(req.Content); note != "" {
+					chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 				}
 				if turn.appendTo() == "" && addsToNothing(req.Content, chatCtx.History) {
 					chatCtx.History = withNoteOnLastUser(chatCtx.History, nothingToAddTo)
@@ -299,8 +301,12 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// and a corrected fact takes the place of the wrong one (memory_follow.go, P179).
 		if statusPlan == nil && !ofFile && turn.givenTool() == "" {
 			way.no(stepMemoryMore, time.Time{})
+			if asksToRemember(req.Content) {
+				turn.setTold()
+			}
 			if follow := o.memoryFollowOf(ctx, userID, req.Content, chatCtx); follow != nil {
 				turn.setMemoryFollow(follow)
+				turn.setTold()
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, follow.note())
 				turn.setRouted("")
 			}

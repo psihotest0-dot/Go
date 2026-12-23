@@ -21,7 +21,9 @@ const removeNothingNote = "[For the assistant, not written by the user: you have
 	"and tell them that a reminder goes with «махни напомнянето за …» and a memory with «Забрави, че …».]"
 
 // removeItWords: the whole message asks to remove "it" and names nothing.
-var removeItWords = regexp.MustCompile(`(?i)^\s*(?:моля,?\s+)?(?:махни|изтрий|премахни)\s+(?:го|я|ги|това|всичко)(?:,?\s+моля)?\s*[.!]*\s*$`)
+// "Изтрий това, моля те" and "Махни ги всичките" were not among them: "Разбрах те, изтривам го веднага" (P190).
+var removeItWords = regexp.MustCompile(`(?i)^\s*(?:моля(?:\s+те)?,?\s+|добре,?\s+|а\s+сега\s+)?(?:махни|изтрий|премахни|разкарай|изчисти|remove|delete|erase)\s+` +
+	`(?:го|я|ги|това|тези|тия|всичко|it|this|that|them|everything)(?:\s+(?:всичките|всички|нещо|неща|оттам|от\s+там|веднага|сега|пак|now))*(?:,?\s+(?:моля(?:\s+те)?|please))?\s*[.!]*\s*$`)
 
 // savedMemory is the record of a turn that saved a memory (tool_log.go).
 var savedMemory = regexp.MustCompile(`create_memory: saved`)

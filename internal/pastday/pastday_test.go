@@ -10,7 +10,7 @@ import (
 	"go-monolith/internal/reminders"
 )
 
-// Monday, 21.12.2026, 10:50 in Bremen.
+// Monday, 21.12.2026, 10:50 by the clock of the test.
 var monday = time.Date(2026, 12, 21, 10, 50, 0, 0, reminders.Location())
 
 func TestTheDayAMessageNames(t *testing.T) {

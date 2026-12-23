@@ -85,10 +85,16 @@ var gaveUp = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:вече\s+не|вече\s
 // contradicts the memory it shares a word with, and leaves the decision to the key where it shares
 // none ("пуши", "отказа цигарите"); of two names only one is his in the prompt ("Ивайло", "Иво").
 func (r factRelation) corrected(kept, statement string, sameKey, isName bool) factRelation {
+	if r == relationContradicts && ofDifferentThings(kept, statement) {
+		return relationBoth
+	}
 	if r != relationBoth {
 		return r
 	}
 	if gaveUp.MatchString(statement) && !gaveUp.MatchString(kept) {
+		if dislikes.MatchString(kept) {
+			return r
+		}
 		if shareAWord(kept, statement) {
 			return relationContradicts
 		}
@@ -100,15 +106,54 @@ func (r factRelation) corrected(kept, statement string, sameKey, isName bool) fa
 	return r
 }
 
-// shareAWord tells whether two facts share a word, the name both begin with left out.
-func shareAWord(a, b string) bool {
+var (
+	// dislikes: what is kept is that he does not like or do it, so "вече не обича боб" goes well with it.
+	dislikes = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:мрази|мразя|не\s+(?:обича|харесва|понася|яде|пие|гледа|играе|ходи)|алерги)`)
+	// anyThing are the verbs that go with any thing: "обича" is in "вече не обича боб" and in "обича леща".
+	// smallWord are words of three letters that name nothing.
+	smallWord = regexp.MustCompile(`^(?:при|със|без|под|над|към|или|още|все|как|кой|там|тук|той|има|пие|яде|the|and|his|has|for|not|any)$`)
+	anyThing  = regexp.MustCompile(`^(?:обича|харесва|мрази|играе|ходи|отива|гледа|яде|пие|има|няма|работи|слуша|чете|прави|живее|кара|учи|иска|вече|спря|спрял|спряла|престана|престанал|престанала|отказа|отказал|отказала|заряза|зарязал|зарязала|likes|loves|plays|goes|works|eats|drinks|longer|stopped)$`)
+)
+
+// ofDifferentThings tells whether two facts begin with different things of his and neither speaks of the
+// other's: "Лекарят на Ивайло е д-р Мюлер" and "Зъболекарят на Ивайло е д-р Шмит", "Сестрата … Мария" and "Майката …
+// Мария" are contradictions to the model (P190, 2026-12-23).
+func ofDifferentThings(a, b string) bool {
 	first, second := ForgetWords(a), ForgetWords(b)
+	if len(first) < 2 || len(second) < 2 {
+		return false
+	}
+	speaksOf := func(words []string, thing string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return SameWord(w, thing) })
+	}
+	return !speaksOf(second, first[0]) && !speaksOf(first, second[0])
+}
+
+// shareAWord tells whether a kept fact is about what stopped: the two share a word, the name both begin with
+// left out, and one that names a thing when the new fact names any.
+func shareAWord(kept, stopped string) bool {
+	first, second := ForgetWords(kept), ForgetWords(stopped)
 	if len(first) > 0 && len(second) > 0 && first[0] == second[0] {
 		first, second = first[1:], second[1:]
 	}
+	if things := slices.DeleteFunc(slices.Clone(second), anyThing.MatchString); len(things) > 0 {
+		second = things
+	}
 	return slices.ContainsFunc(first, func(w string) bool {
-		return utf8.RuneCountInString(w) > 3 && slices.ContainsFunc(second, func(v string) bool { return SameWord(w, v) })
+		return slices.ContainsFunc(second, func(v string) bool { return sameThing(w, v) })
 	})
+}
+
+// sameThing is SameWord for the words of a fact: one of three letters ("боб", "чай", "мед") is the same whole
+// or with an article, and not the beginning of a longer word ("медицина").
+func sameThing(a, b string) bool {
+	if utf8.RuneCountInString(a) > utf8.RuneCountInString(b) {
+		a, b = b, a
+	}
+	if utf8.RuneCountInString(a) == 3 {
+		return !smallWord.MatchString(a) && strings.HasPrefix(b, a) && utf8.RuneCountInString(b) <= 5
+	}
+	return SameWord(a, b)
 }
 
 // keptMemory is a memory in force next to a new fact, and how the fact stands to it.
@@ -119,10 +164,43 @@ type keptMemory struct {
 
 // relationTo asks the local model how the new statement stands to a kept one.
 func (w *MemoryConsolidationWorker) relationTo(ctx context.Context, kept, statement string) (factRelation, error) {
-	reqCtx, cancel := context.WithTimeout(llm.WithBackground(ctx), relationTimeout)
+	return relationOf(llm.WithBackground(ctx), w.llmClient, kept, statement)
+}
+
+// NextToFact tells what the memories nearest to a fact he just told her say of it (create_memory): same is the
+// one that says it already, nil for none, against those that cannot be true next to it. One the model gave
+// no answer for is in neither.
+func NextToFact(ctx context.Context, model llm.LLMClient, near []db.Memory, statement string) (same *db.Memory, against []db.Memory) {
+	for i, m := range near {
+		if m.ContentHash == db.GenerateHash(statement) {
+			same = &near[i]
+			continue
+		}
+		relation, err := relationOf(ctx, model, m.Content, statement)
+		if err != nil {
+			slog.WarnContext(ctx, "the model did not compare a new memory with a kept one", "memory_id", m.ID, "error", err)
+			metrics.MemoryFactRelations.WithLabelValues(factNotCompared).Inc()
+			continue
+		}
+		metrics.MemoryFactRelations.WithLabelValues(string(relation)).Inc()
+		switch relation.corrected(m.Content, statement, false, false) {
+		case relationSame:
+			if same == nil {
+				same = &near[i]
+			}
+		case relationContradicts:
+			against = append(against, m)
+		}
+	}
+	return same, against
+}
+
+// relationOf is one question to the model about two facts.
+func relationOf(ctx context.Context, model llm.LLMClient, kept, statement string) (factRelation, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, relationTimeout)
 	defer cancel()
 	oneLine := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	resp, err := w.llmClient.ChatWithJSONSchema(reqCtx, openai.ChatCompletionRequest{
+	resp, err := model.ChatWithJSONSchema(reqCtx, openai.ChatCompletionRequest{
 		Messages: []openai.ChatCompletionMessage{
 			{Role: openai.ChatMessageRoleSystem, Content: factRelationPrompt},
 			{Role: openai.ChatMessageRoleUser, Content: "OLD: " + oneLine(kept) + "\nNEW: " + oneLine(statement)},

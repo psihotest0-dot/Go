@@ -706,8 +706,10 @@ func (q *Queries) GetTopMemories(ctx context.Context, arg GetTopMemoriesParams) 
 
 const lastChatMemory = `-- name: LastChatMemory :one
 SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open FROM memories
-WHERE user_id = $1 AND status = 'active' AND created_at >= $2::timestamptz AND metadata->>'fact_key' IS NULL
-ORDER BY created_at DESC
+WHERE user_id = $1 AND status = 'active'
+  AND (created_at >= $2::timestamptz AND metadata->>'fact_key' IS NULL
+    OR created_at < $2::timestamptz AND updated_at >= $2::timestamptz)
+ORDER BY GREATEST(created_at, updated_at) DESC
 LIMIT 1
 `
 
@@ -717,7 +719,8 @@ type LastChatMemoryParams struct {
 }
 
 // The newest memory saved in the chat (create_memory) since a moment: what "Не, сбърках, …" right after
-// "Запомни, че …" corrects (P179, package G). The nightly job writes a fact_key, the chat does not.
+// "Запомни, че …" corrects (P179, package G). The nightly job writes a fact_key, the chat does not. One he
+// asked for that was kept already is not a new row: it is the one touched since then (memory_kept.go, P190).
 func (q *Queries) LastChatMemory(ctx context.Context, arg LastChatMemoryParams) (Memory, error) {
 	row := q.db.QueryRowContext(ctx, lastChatMemory, arg.UserID, arg.Since)
 	var i Memory

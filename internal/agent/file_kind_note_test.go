@@ -43,6 +43,39 @@ func TestTheNoteAboutAnotherKindIsNotThePersonsWords(t *testing.T) {
 	assert.Equal(t, "запази го като broi.py", withoutClosingNote("запази го като broi.py\n\n"+note))
 }
 
+// "Направи ми Excel таблица", "Искам го в PDF": no name, so no note, and the table was in the chat alone,
+// the PDF "готов за изтегляне" over a .txt (P190, 2026-12-23).
+func TestAFileOfAnOfficeProgramIsKeptAsText(t *testing.T) {
+	for m, want := range map[string][]string{
+		"Направи ми Word документ с план": {"as Word:", "ends in .md", "Word opens it", "the whole text"},
+		"Искам го в ворд":                 {"as Word:"},
+		"Дай ми го като docx":             {"as Word:"},
+		"Направи ми Excel таблица":        {"as Excel:", "ends in .csv", `the columns apart by ";"`, "opens it as a table"},
+		"Искам го в ексел":                {"as Excel:"},
+		"Запази го като xlsx":             {"as Excel:"},
+		"Запази го като PDF":              {"as PDF:", "ends in .md", "what goes into the file", "Never say that it is a PDF file"},
+		"Дай ми го в пдф":                 {"as PDF:"},
+		"Направи ми го в PowerPoint":      {"as PowerPoint:"},
+		"Направи ми го в пауърпойнт":      {"as PowerPoint:"},
+	} {
+		note := officeKindNote(m)
+		for _, w := range want {
+			assert.Contains(t, note, w, m)
+		}
+		assert.NotContains(t, note, "%!", m)
+		assert.True(t, strings.HasSuffix(note, otherKindNoteEnd), m)
+		assert.Equal(t, m, withoutClosingNote(m+"\n\n"+note), "the note is not the person's words")
+		assert.Equal(t, note, officeKindNote(m+"\n\n"+note), "read without its own note")
+	}
+	for _, m := range []string{"Запази го като отчет.docx", "Запиши го в план.md като PDF", "Какво е PDF?", "Здравей", "",
+		"Направи ми Word документ план.md",               // he named one she can keep
+		"Изтрий файла и го запази като PDF",              // the note of the removal is for it
+		"Здравей\n\n" + officeKindNote("Искам го в PDF"), // the words of the note are not his
+	} {
+		assert.Empty(t, officeKindNote(m), m)
+	}
+}
+
 func TestTheNameAFileIsKeptUnder(t *testing.T) {
 	for name, want := range map[string]string{
 		"word_counter.py": "word_counter.txt", "Index.HTML": "Index.txt", "отчет.docx": "отчет.md", "цени.xlsx": "цени.csv",

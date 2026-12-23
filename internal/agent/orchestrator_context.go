@@ -170,9 +170,15 @@ func earlierUserMessages(history []db.Message) []string {
 	return out
 }
 
-// topMemoryLimit is how many memories, by importance, the prompt always carries as
-// profile facts.
-const topMemoryLimit = 15
+// topMemoryLimit is how many memories, by importance, the prompt always carries as profile facts.
+//
+// It was 15. The few above it were all the search could find, so they stood right before nearly every message
+// (79 of 100 real ones), whatever it was about, and among them were the facts of least "importance": the
+// town, the work. "Ще вали ли утре?" does not find "живее в …" (it came last of all). Neither the distance
+// nor the second model tells a memory that fits from one that does not, so there is no limit to put there:
+// the profile holds them all while they are few (P190, 2026-12-23). A memory is about 25 tokens, and the
+// profile is in the cached part.
+const topMemoryLimit = 40
 
 // withoutProfileMemories returns the retrieved memories that are not among the
 // profile facts. While the memories are no more than topMemoryLimit, the profile

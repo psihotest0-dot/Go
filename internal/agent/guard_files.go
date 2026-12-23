@@ -145,8 +145,9 @@ func (o *Orchestrator) generateGuarded(
 	// on 2026-11-29 the answer analysed lines 1-327 of 501 as the file.
 	unread := turnFrom(ctx).attachmentReport()
 	inFolder := folderNotLibrary(userMessage, turnFrom(ctx))
+	gone := turnFrom(ctx).goneMemoriesReport()
 	reports := 0
-	for _, line := range []string{report, copies, unread, inFolder} {
+	for _, line := range []string{report, copies, unread, inFolder, gone} {
 		if line != "" {
 			reports++
 		}
@@ -154,7 +155,7 @@ func (o *Orchestrator) generateGuarded(
 	way.count(stepReports, reports)
 	// What waits for his yes, last: the next "да" is for it (codeanswers/proposal_yes.go, P176).
 	confirm := codeanswers.ConfirmLine(turnFrom(ctx).madeProposals())
-	for _, line := range []string{note, report, copies, unread, inFolder, confirm, turnFrom(ctx).billWaitsLine()} {
+	for _, line := range []string{note, report, copies, unread, inFolder, gone, confirm, turnFrom(ctx).billWaitsLine()} {
 		if line == "" {
 			continue
 		}

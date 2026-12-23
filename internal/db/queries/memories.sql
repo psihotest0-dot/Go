@@ -230,9 +230,12 @@ WHERE m.user_id = sqlc.arg('user_id') AND m.status IN ('active', 'candidate')
 ORDER BY said_at, m.id;
 
 -- The newest memory saved in the chat (create_memory) since a moment: what "Не, сбърках, …" right after
--- "Запомни, че …" corrects (P179, package G). The nightly job writes a fact_key, the chat does not.
+-- "Запомни, че …" corrects (P179, package G). The nightly job writes a fact_key, the chat does not. One he
+-- asked for that was kept already is not a new row: it is the one touched since then (memory_kept.go, P190).
 -- name: LastChatMemory :one
 SELECT * FROM memories
-WHERE user_id = sqlc.arg('user_id') AND status = 'active' AND created_at >= sqlc.arg('since')::timestamptz AND metadata->>'fact_key' IS NULL
-ORDER BY created_at DESC
+WHERE user_id = sqlc.arg('user_id') AND status = 'active'
+  AND (created_at >= sqlc.arg('since')::timestamptz AND metadata->>'fact_key' IS NULL
+    OR created_at < sqlc.arg('since')::timestamptz AND updated_at >= sqlc.arg('since')::timestamptz)
+ORDER BY GREATEST(created_at, updated_at) DESC
 LIMIT 1;

@@ -417,5 +417,5 @@ func leavesLink(message string) bool {
 		asksToAddToLibrary(message) || asksToSavePage(message) || asksToRemember(withoutLinks(message)) {
 		return false
 	}
-	return linkSafetyWords.MatchString(withoutLinks(message)) || slices.ContainsFunc(links, riskyLink)
+	return linkInDoubt(withoutLinks(message)) || slices.ContainsFunc(links, riskyLink)
 }

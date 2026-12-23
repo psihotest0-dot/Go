@@ -47,9 +47,9 @@ func TestNothingIsLeftOffTheMap(t *testing.T) {
 			assert.NotEmpty(t, mapNotes[kind][id].road, "%s %s: say in tool_map_notes.go how a message comes to it", kind, id)
 		}
 	}
-	// A step has its part of the way for a road: only one that was measured has a note.
 	for _, s := range waySteps {
 		known[db.WaysOfStep] = append(known[db.WaysOfStep], string(s.id))
+		assert.NotEmpty(t, mapNotes[db.WaysOfStep][string(s.id)].road, "step %s: say in tool_map_notes.go when it works and how it was measured", s.id)
 	}
 	assert.Len(t, mapNotes, len(known))
 	for kind, notes := range mapNotes {
@@ -73,7 +73,8 @@ func TestNothingIsLeftOffTheMap(t *testing.T) {
 	// "files" is a tool and a step, and each has its own words.
 	m := (&Orchestrator{}).buildMap(0, db.WayCounts{})
 	assert.NotEmpty(t, entryNamed(t, m, mapTools, filesStubTool).Road)
-	assert.Empty(t, entryNamed(t, m, mapSteps, string(stepFiles)).Road)
+	assert.NotEmpty(t, entryNamed(t, m, mapSteps, string(stepFiles)).Road)
+	assert.NotEqual(t, entryNamed(t, m, mapTools, filesStubTool).Road, entryNamed(t, m, mapSteps, string(stepFiles)).Road)
 }
 
 func TestTheStateOfAnEntryFollowsFromWhatIsKnown(t *testing.T) {

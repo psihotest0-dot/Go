@@ -273,7 +273,7 @@ func run() error {
 	}
 	documentOptions = append(documentOptions, ingest.WithCloud(cloudOCR.For(ingest.PlaceAttachments)))
 	attachmentService := attachments.NewService(database).WithDocuments(ingest.NewManager(documentOptions...))
-	toolRegistry := agent.NewDefaultToolRegistry(retrievalService, database, proposalService).WithAttachments(attachmentService)
+	toolRegistry := agent.NewDefaultToolRegistry(retrievalService, database, proposalService).WithAttachments(attachmentService).WithFactModel(llmClient)
 	orchestrator := agent.NewOrchestrator(database, retrievalService, llmClient, toolRegistry).WithAttachments(attachmentService)
 	// The passport of every answer: the way its message went, names and numbers only (P174).
 	orchestrator.WithPassports(cfg.SwitchedOn())

@@ -14,7 +14,8 @@ import (
 )
 
 func TestTheWordsThatAskToRemoveIt(t *testing.T) {
-	for _, m := range []string{"махни го", "Изтрий го!", "махни това", "премахни ги.", "моля, изтрий го", "изтрий всичко"} {
+	for _, m := range []string{"махни го", "Изтрий го!", "махни това", "премахни ги.", "моля, изтрий го", "изтрий всичко",
+		"Изтрий това, моля те", "Махни ги всичките", "Разкарай го", "Добре, изтрий го", "Премахни тези неща", "Delete it please"} { // "изтривам го веднага" (P190)
 		assert.True(t, asksToRemoveIt(m), m)
 		assert.True(t, asksToRemoveIt(m+"\n\n"+removeNothingNote), "with the note: %s", m)
 	}

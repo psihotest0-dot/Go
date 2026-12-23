@@ -240,10 +240,19 @@ func TestAsksForFolderList(t *testing.T) {
 }
 
 func TestALinkThatMayDoSomethingIsLeftClosed(t *testing.T) {
-	for _, m := range []string{"виж https://shop.example/verify?token=abc", "безопасно ли е да отворя " + pageOne + "?"} {
+	for _, m := range []string{
+		"виж https://shop.example/verify?token=abc", "безопасно ли е да отворя " + pageOne + "?",
+		// Sent by somebody else, or a site to be believed: the code opened them (P190, 2026-12-23).
+		"Дойде ми SMS с https://post.example/pay какво да правя?", "Какво мислиш за този линк, дето ми го пратиха: https://prize.example/win", "Може ли да му се вярва на този сайт https://loan.example",
+		"Това сигурен магазин ли е https://shop.example", "Пише ми някой да вляза в https://dar.example", "Is https://shop.example legit?",
+	} {
 		assert.True(t, leavesLink(m), m)
+		assert.Empty(t, pagesToRead(m), "and it is not opened: "+m)
 	}
-	for _, m := range []string{"виж " + pageOne, "Здравей", "добави в библиотеката https://a.example/x?key=1"} {
+	for _, m := range []string{
+		"виж " + pageOne, "Здравей", "добави в библиотеката https://a.example/x?key=1",
+		"Мама ми прати рецепта: https://food.example/baklava", "Колегата ми прати тази статия https://news.example/ai обобщи я", "Получих https://news.example/ai, какво пише там?", "Какво мислиш за идеята в https://blog.example/ideya",
+	} {
 		assert.False(t, leavesLink(m), m)
 	}
 	assert.Equal(t, "виж", withoutClosingNote("виж\n\n"+linkLeftNote), "the note is not the person's words")

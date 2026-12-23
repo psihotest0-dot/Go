@@ -179,6 +179,20 @@ func (s *RetrievalService) CreateMemory(ctx context.Context, userID uuid.UUID, c
 	return mem, nil
 }
 
+// NearestMemories are the memories in force closest in meaning to a fact about the person, the closest first.
+func (s *RetrievalService) NearestMemories(ctx context.Context, userID uuid.UUID, fact string, limit int) ([]db.Memory, error) {
+	vectors, err := s.embedder.EmbedTexts(ctx, []string{fact}, false) // a passage, as they were embedded
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate embedding: %w", err)
+	}
+	if len(vectors) == 0 || len(vectors[0]) != config.VectorDimension {
+		return nil, fmt.Errorf("the embedder returned no vector of %d numbers", config.VectorDimension)
+	}
+	return s.db.Queries.GetNearestLiveMemories(ctx, db.GetNearestLiveMemoriesParams{
+		UserID: userID, Embedding: pgvector.NewVector(vectors[0]), MaxRows: int32(limit), //nolint:gosec // a small constant of the caller
+	})
+}
+
 // We return unified results now
 type SearchResult struct {
 	ID         uuid.UUID

@@ -80,6 +80,40 @@ func sayTheName(result interface{}, asked, kept string) interface{} {
 	return fields
 }
 
+// officeKinds are the kinds asked for with no name of a file ("Направи ми Word документ", "Запази го като
+// PDF"): of these she said "готов за изтегляне като PDF" over a .txt, showed the table in the chat alone, or
+// left the file to him (P190, 2026-12-23). A sheet is kept as .csv, which Excel opens as a table; the columns
+// stand apart by ";", since a price has a comma in it.
+var officeKinds = []struct{ start, kind, ending, how string }{
+	{"w", "Word", ".md", "Word opens it"}, {"у", "Word", ".md", "Word opens it"}, {"во", "Word", ".md", "Word opens it"}, {"d", "Word", ".md", "Word opens it"},
+	{"e", "Excel", ".csv", "Excel opens it as a table"}, {"е", "Excel", ".csv", "Excel opens it as a table"}, {"x", "Excel", ".csv", "Excel opens it as a table"},
+	{"pd", "PDF", ".md", "it can be printed or saved as a PDF from any text editor"}, {"пд", "PDF", ".md", "it can be printed or saved as a PDF from any text editor"},
+	{"p", "PowerPoint", ".md", "the text can be pasted into the slides"}, {"п", "PowerPoint", ".md", "the text can be pasted into the slides"},
+}
+
+// officeKindNote is what the model is told when a message asks for such a kind and names no file, "" for any other.
+func officeKindNote(message string) string {
+	message = strings.TrimSpace(withoutClosingNote(message))
+	asked := strings.ToLower(asks.ForOfficeFile(message))
+	if asked == "" || asks.MentionsFileName(message) || asks.ToRemoveFile(message) {
+		return ""
+	}
+	for _, k := range officeKinds {
+		if !strings.HasPrefix(asked, k.start) {
+			continue
+		}
+		content := "the whole text in it"
+		if k.ending == ".csv" {
+			content = "the whole table in it: one row a line, the columns apart by \";\", the first line their names"
+		}
+		return fmt.Sprintf(otherKindNoteStart+"as %s: your folder takes plain text only (.txt, .md, .csv, .json, .yaml). Call write_file now, in this answer, with a short name of your own, in the language of the message and its letters, "+
+			"that ends in %s and %s. If the message speaks of something you wrote before, that is what goes into the file. Then say in one or two sentences that you do not make %s files, "+
+			"that you kept it as %s under that name, and that %s. Never say that it is a %s file or ready as one. Do not only show the content, and"+otherKindNoteEnd,
+			k.kind, k.ending, content, k.kind, k.ending, k.how, k.kind)
+	}
+	return ""
+}
+
 const (
 	otherKindNoteStart = "[Note for the assistant, not written by the user: you cannot make the file "
 	otherKindNoteEnd   = " do not tell the user to copy it by hand.]"

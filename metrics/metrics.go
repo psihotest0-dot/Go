@@ -37,13 +37,14 @@ var (
 	// LLMSilentStreams counts chat completions that went silent after they started: the
 	// model kept generating but llama-server sent nothing (Gemma 4 repeating its empty
 	// thought marker until the token limit, found 2026-11-13). "retried" means nothing
-	// had been shown yet and the turn was asked again with thinking on, "kept_partial"
-	// that the text shown so far was kept as the answer, and "failed" that thinking was
+	// had been shown yet and the turn was asked again as it was, "thinking_on" that the
+	// second try was silent too and the third goes with thinking on, "kept_partial" that
+	// the text shown so far was kept as the answer, and "failed" that thinking was
 	// already on, so the turn ended with an error.
 	LLMSilentStreams = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "llm_silent_streams_total",
 		Help: "Chat completions cut off after the model streamed nothing for too long, by outcome.",
-	}, []string{"outcome"}) // outcome: retried, kept_partial, failed
+	}, []string{"outcome"}) // outcome: retried, thinking_on, kept_partial, failed
 
 	// LLMBrokenStreams counts chat completions whose stream sent a line that is not a JSON
 	// chunk (2026-11-29: an empty "data:" line, "unexpected end of JSON input"). "retried"

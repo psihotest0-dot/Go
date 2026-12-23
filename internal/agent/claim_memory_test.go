@@ -35,6 +35,10 @@ func TestClaimsToRemember(t *testing.T) {
 		"Паркираше на ниво 3, място 47.":                        false,
 		"Запомни, че утре е петък.":                             false, // the request, not a claim
 		"Ще помня този момент.":                                 false, // no object: talk, not a save
+		"И аз ще запомня този смях!":                            false, // the moment, not a fact (P190)
+		"Ще запомня завинаги тази хубава вечер.":                false,
+		"Ще запомня този хубав ден. Запомних, че пиеш чай.":     true, // a fact stands next to it
+		"Ще запомня този факт.":                                 true,
 		// The answers of the measurement of "запомни" (2026-12-12) and the corpus of old answers.
 		"Разбрах те, мили мой, ще го помня. Тюркоазен е прекрасен цвят.":                  true,
 		"Ще помня, че това е твоят предпочитан цвят, когато планираме нещо заедно.":       true,

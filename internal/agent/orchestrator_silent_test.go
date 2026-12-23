@@ -23,6 +23,7 @@ type step struct {
 	wait      time.Duration
 	content   string
 	reasoning string
+	calls     []openai.ToolCall
 	block     bool
 	// drip repeats this step for ever: a stream that keeps sending chunks (every
 	// wait) that carry nothing.
@@ -64,7 +65,7 @@ func (s *scriptedStream) Recv() (openai.ChatCompletionStreamResponse, error) {
 		return openai.ChatCompletionStreamResponse{}, s.ctx.Err()
 	}
 	return openai.ChatCompletionStreamResponse{Choices: []openai.ChatCompletionStreamChoice{
-		{Delta: openai.ChatCompletionStreamChoiceDelta{Role: "assistant", Content: st.content, ReasoningContent: st.reasoning}},
+		{Delta: openai.ChatCompletionStreamChoiceDelta{Role: "assistant", Content: st.content, ReasoningContent: st.reasoning, ToolCalls: st.calls}},
 	}}, nil
 }
 
@@ -103,9 +104,9 @@ func (m *scriptedLLM) thinkingOf(i int) bool {
 
 func shortSilence(t *testing.T) {
 	t.Helper()
-	old := silentStreamTimeout
-	silentStreamTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { silentStreamTimeout = old })
+	oldStream, oldStart := silentStreamTimeout, silentStartTimeout
+	silentStreamTimeout, silentStartTimeout = 50*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { silentStreamTimeout, silentStartTimeout = oldStream, oldStart })
 }
 
 // thinkingOff is an orchestrator configured like the live one: thinking off (the
@@ -123,9 +124,9 @@ func generate(t *testing.T, o *Orchestrator) (string, error) {
 	return answer, err
 }
 
-// The loop of 2026-11-13: the stream starts and then sends nothing. It is cut off
-// after silentStreamTimeout and the turn is asked again, once, with thinking on.
-func TestASilentStreamIsAskedAgainWithThinkingOn(t *testing.T) {
+// The loop of 2026-11-13: the stream starts and then sends nothing. It is cut off and the same
+// request goes once more as it was: thinking makes a long one take 48 s (2026-12-23).
+func TestASilentStreamIsAskedAgainAsItWas(t *testing.T) {
 	shortSilence(t)
 	before := counterValue(t, metrics.LLMSilentStreams.WithLabelValues("retried"))
 	model := &scriptedLLM{scripts: [][]step{
@@ -141,9 +142,101 @@ func TestASilentStreamIsAskedAgainWithThinkingOn(t *testing.T) {
 	require.Equal(t, "Отговор", answer)
 	require.Len(t, model.requests, 2)
 	require.False(t, model.thinkingOf(0))
-	require.True(t, model.thinkingOf(1), "the second request must turn thinking on")
+	require.False(t, model.thinkingOf(1), "the second request goes as it was")
 	require.Less(t, time.Since(start), 2*time.Second, "the silence must be cut off, not waited out")
 	require.Equal(t, before+1, counterValue(t, metrics.LLMSilentStreams.WithLabelValues("retried")))
+}
+
+// Two silences in a row: only the third try thinks, and its answer is the answer.
+func TestTheThirdTryOfASilentStreamThinks(t *testing.T) {
+	shortSilence(t)
+	before := counterValue(t, metrics.LLMSilentStreams.WithLabelValues("thinking_on"))
+	model := &scriptedLLM{scripts: [][]step{
+		{{content: ""}, {block: true}},
+		{{content: ""}, {block: true}},
+		{{reasoning: "мисля"}, {content: "Отговор"}},
+	}}
+	o := thinkingOff(model)
+
+	answer, err := generate(t, o)
+
+	require.NoError(t, err)
+	require.Equal(t, "Отговор", answer)
+	require.Len(t, model.requests, 3)
+	require.False(t, model.thinkingOf(1))
+	require.True(t, model.thinkingOf(2))
+	require.Equal(t, before+1, counterValue(t, metrics.LLMSilentStreams.WithLabelValues("thinking_on")))
+}
+
+// Three silences: the turn ends with the error, there is no fourth request.
+func TestThreeSilencesEndTheTurn(t *testing.T) {
+	shortSilence(t)
+	silence := []step{{content: ""}, {block: true}}
+	model := &scriptedLLM{scripts: [][]step{silence, silence, silence, {{content: "не бива"}}}}
+	o := thinkingOff(model)
+
+	_, err := generate(t, o)
+
+	require.ErrorIs(t, err, errSilentStream)
+	require.Len(t, model.requests, 3)
+}
+
+// The second try shows a part and goes silent: the part is the answer, as in the first try.
+func TestAPartOfTheSecondTryIsKept(t *testing.T) {
+	shortSilence(t)
+	model := &scriptedLLM{scripts: [][]step{
+		{{content: ""}, {block: true}},
+		{{content: "Първата част."}, {block: true}},
+		{{content: "не бива"}},
+	}}
+	o := thinkingOff(model)
+
+	answer, err := generate(t, o)
+
+	require.NoError(t, err)
+	require.Equal(t, "Първата част.", answer)
+	require.Len(t, model.requests, 2)
+}
+
+// The local model is waited for less while it has brought nothing. After its first word, with
+// thinking on and for the paid model the longer wait stays: only the start was measured.
+func TestHowLongASilenceIsWaitedFor(t *testing.T) {
+	oldStream, oldStart := silentStreamTimeout, silentStartTimeout
+	silentStreamTimeout, silentStartTimeout = 10*time.Second, 50*time.Millisecond
+	t.Cleanup(func() { silentStreamTimeout, silentStartTimeout = oldStream, oldStart })
+	pause := 200 * time.Millisecond
+
+	t.Run("a late first word is a silence", func(t *testing.T) {
+		model := &scriptedLLM{scripts: [][]step{
+			{{content: ""}, {wait: pause, content: "късно"}},
+			{{content: "Отговор"}},
+		}}
+		answer, err := generate(t, thinkingOff(model))
+		require.NoError(t, err)
+		require.Equal(t, "Отговор", answer)
+	})
+	t.Run("a pause after the first word is not", func(t *testing.T) {
+		model := &scriptedLLM{scripts: [][]step{{{content: "Едно "}, {wait: pause, content: "две"}}}}
+		answer, err := generate(t, thinkingOff(model))
+		require.NoError(t, err)
+		require.Equal(t, "Едно две", answer)
+	})
+	t.Run("thinking on", func(t *testing.T) {
+		model := &scriptedLLM{scripts: [][]step{{{content: ""}, {wait: pause, content: "Готово"}}}}
+		b := legacyBudgets()
+		b.thinking = true
+		answer, err := generate(t, &Orchestrator{llmClient: model, budgets: b})
+		require.NoError(t, err)
+		require.Equal(t, "Готово", answer)
+	})
+	t.Run("the paid model", func(t *testing.T) {
+		model := &scriptedLLM{scripts: [][]step{{{content: ""}, {wait: pause, content: "Готово"}}}}
+		ctx := context.WithValue(context.Background(), llmClientKey{}, llm.LLMClient(model))
+		answer, _, err := thinkingOff(&scriptedLLM{}).generateResponse(ctx,
+			[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Здравей"}}, nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, "Готово", answer)
+	})
 }
 
 // Text the user already sees is not thrown away: it becomes the answer, and the
@@ -160,6 +253,20 @@ func TestASilentStreamAfterSomeTextKeepsTheText(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Първата част.", answer)
 	require.Len(t, model.requests, 1)
+}
+
+// The call that had begun after the text is dropped with the silence: half of its arguments never came.
+func TestASilentStreamDropsAHalfMadeCall(t *testing.T) {
+	shortSilence(t)
+	zero := 0
+	model := &scriptedLLM{scripts: [][]step{
+		{{content: "Записвам го."}, {calls: []openai.ToolCall{{Index: &zero, ID: "c", Function: openai.FunctionCall{Name: "write_file", Arguments: `{"name": "a`}}}}, {block: true}},
+	}}
+	result, err := thinkingOff(model).streamWithRescue(context.Background(), openai.ChatCompletionRequest{}, nil)
+
+	require.NoError(t, err)
+	require.Equal(t, "Записвам го.", result.content)
+	require.Empty(t, result.toolCalls)
 }
 
 // With thinking already on there is nothing left to try: the error goes to the
@@ -215,7 +322,6 @@ func TestEmptyChunksDoNotKeepTheStreamAlive(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Отговор", answer)
 	require.Len(t, model.requests, 2)
-	require.True(t, model.thinkingOf(1))
 	require.Less(t, time.Since(start), time.Second)
 }
 

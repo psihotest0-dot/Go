@@ -57,6 +57,11 @@ const (
 // ~6 s for 12 000 tokens. A variable so a test can shorten it.
 var silentStreamTimeout = 8 * time.Second
 
+// silentStartTimeout is the same for the local model while it has brought nothing at all: the
+// person looks at an empty answer, and in 111 real requests replayed on 2026-12-23 the first word
+// came at most 0.15 s after the first chunk (measurements\p190_paid_2026-12-23\v27).
+var silentStartTimeout = 4 * time.Second
+
 // errSilentStream is returned by streamOnce when the model went silent.
 var errSilentStream = errors.New("the model streamed nothing for too long")
 
@@ -170,9 +175,9 @@ func bringsProgress(resp openai.ChatCompletionStreamResponse) bool {
 // call deltas. Provider, network and callback errors are all returned: a
 // truncated answer must never look like a finished one.
 //
-// A stream that has started and then sends nothing for silentStreamTimeout is cut
-// off (closing the connection also stops the generation in llama-server) and
-// errSilentStream is returned with what had arrived.
+// A stream that has started and then sends nothing for silentStreamTimeout (or brings nothing in
+// the first silentStartTimeout) is cut off (closing the connection also stops the generation in
+// llama-server) and errSilentStream is returned with what had arrived.
 func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletionRequest, onDelta deltaFunc) (result streamResult, err error) {
 	seen := newStreamSeen(ctx, o, req)
 	defer func() { seen.done(result, err) }()
@@ -197,15 +202,19 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 			watchdog.Stop()
 		}
 	}()
-	resetWatchdog := func() {
+	resetWatchdog := func(progress bool) {
+		wait := silentStreamTimeout
+		if !progress {
+			wait = silentStart(ctx, req)
+		}
 		if watchdog == nil {
-			watchdog = time.AfterFunc(silentStreamTimeout, func() {
+			watchdog = time.AfterFunc(wait, func() {
 				silent.Store(true)
 				cancel()
 			})
 			return
 		}
-		watchdog.Reset(silentStreamTimeout)
+		watchdog.Reset(wait)
 	}
 
 	var content strings.Builder
@@ -245,8 +254,8 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 		// The first chunk of any kind starts the clock; after that only a chunk that
 		// brings something pushes the cut-off back. A stream of chunks with an empty
 		// delta is the same silence as no chunks at all.
-		if watchdog == nil || bringsProgress(resp) {
-			resetWatchdog()
+		if progress := bringsProgress(resp); watchdog == nil || progress {
+			resetWatchdog(progress)
 		}
 		// The usage arrives in a final chunk that has no choices.
 		if resp.Usage != nil {
@@ -284,8 +293,10 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 // streamWithRescue runs streamOnce and handles a stream that went silent:
 //   - text was already shown: it is kept as the answer and the turn ends there
 //     (a half-made tool call is dropped, never executed);
-//   - nothing was shown and thinking was off: the same request is sent once more
-//     with thinking on, which ended the loop in every measured case (4-9 s);
+//   - nothing was shown and thinking was off: the same request is sent once more as it was, and
+//     with thinking on only when that one is silent too. The silence is chance, not the request:
+//     two real ones, replayed ten times each on 2026-12-23, answered 9 and 7 times without thinking
+//     (median 1.4 s). Thinking always answers, but a long request takes it 48 s (at most 68);
 //   - thinking was already on: the error is returned, the client gets the usual
 //     error frame and the question stays in the history for /chat/regenerate.
 //
@@ -333,33 +344,52 @@ func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatComp
 			result, err = o.streamOnce(ctx, req, tracked)
 		}
 	}
+	for again := false; errors.Is(err, errSilentStream); again = true {
+		if sanitizeAssistantText(result.content) != "" {
+			slog.WarnContext(ctx, "the model went silent after part of its answer; the part is kept",
+				"silent_after", silentStreamTimeout, "kept_bytes", len(result.content))
+			metrics.LLMSilentStreams.WithLabelValues("kept_partial").Inc()
+			wayFrom(ctx).used(stepRescue, "kept_partial")
+			result.toolCalls = nil
+			return result, nil
+		}
+		if thinkingOn(req) {
+			slog.WarnContext(ctx, "the model went silent with thinking on; giving up", "silent_after", silentStreamTimeout)
+			metrics.LLMSilentStreams.WithLabelValues("failed").Inc()
+			return result, err
+		}
+		wayFrom(ctx).used(stepRescue, "silent")
+		if again {
+			slog.WarnContext(ctx, "the model went silent again; asking with thinking on")
+			metrics.LLMSilentStreams.WithLabelValues("thinking_on").Inc()
+			req = withThinkingOn(req)
+		} else {
+			slog.WarnContext(ctx, "the model went silent before it showed anything; asking again")
+			metrics.LLMSilentStreams.WithLabelValues("retried").Inc()
+		}
+		result, err = o.streamOnce(ctx, req, tracked)
+	}
 	if errors.Is(err, errRunawayCall) {
 		return result, nil
 	}
-	if !errors.Is(err, errSilentStream) {
-		return result, err
-	}
+	return result, err
+}
 
-	if sanitizeAssistantText(result.content) != "" {
-		slog.WarnContext(ctx, "the model went silent after part of its answer; the part is kept",
-			"silent_after", silentStreamTimeout, "kept_bytes", len(result.content))
-		metrics.LLMSilentStreams.WithLabelValues("kept_partial").Inc()
-		wayFrom(ctx).used(stepRescue, "kept_partial")
-		result.toolCalls = nil
-		return result, nil
-	}
+// thinkingOn says whether the request lets the model think before it answers.
+func thinkingOn(req openai.ChatCompletionRequest) bool {
+	on, _ := req.ChatTemplateKwargs["enable_thinking"].(bool)
+	return on
+}
 
-	if thinking, _ := req.ChatTemplateKwargs["enable_thinking"].(bool); thinking {
-		slog.WarnContext(ctx, "the model went silent with thinking on; giving up", "silent_after", silentStreamTimeout)
-		metrics.LLMSilentStreams.WithLabelValues("failed").Inc()
-		return result, err
+// silentStart is how long a stream that has started may bring nothing. Only what was measured waits
+// less: the local model without thinking. The paid one and the last try, with thinking, keep the
+// longer wait.
+func silentStart(ctx context.Context, req openai.ChatCompletionRequest) time.Duration {
+	_, paid := ctx.Value(llmClientKey{}).(llm.LLMClient) // set only for the paid model (model_routing.go)
+	if thinkingOn(req) || paid {
+		return silentStreamTimeout
 	}
-
-	slog.WarnContext(ctx, "the model went silent before it showed anything; asking again with thinking on",
-		"silent_after", silentStreamTimeout)
-	metrics.LLMSilentStreams.WithLabelValues("retried").Inc()
-	wayFrom(ctx).used(stepRescue, "silent")
-	return o.streamOnce(ctx, withThinkingOn(req), onDelta)
+	return silentStartTimeout
 }
 
 // mergeToolCallDeltas folds streamed tool call fragments into calls. Both the

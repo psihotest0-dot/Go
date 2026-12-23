@@ -28,6 +28,10 @@ var (
 	// цвят е тюркоазен" (2026-12-12); "ще помня този момент" says nothing is kept and is none.
 	rememberClaimWill = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ще\s+(?:го\s+|я\s+|ги\s+|това\s+|си\s+го\s+)?запомня|ще\s+(?:го|я|ги|това)\s+помня|ще\s+помня,?\s+че|` +
 		`i['’]ll\s+remember\s+(?:it|that|this))(?:[^\p{L}]|$)`)
+	// rememberFigure: what is "remembered" is the moment, not a fact: "И аз ще запомня този смях!" saved an
+	// invented fact about him, 2 of 2 times (P190, 2026-12-23).
+	rememberFigure = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:запомня|запомням|запомних)\s+(?:завинаги\s+|задълго\s+)?(?:този|тази|тези|това)\s+(?:\p{L}+\s+)?` +
+		`(?:смях|усмивк\p{L}*|момент\p{L}*|миг\p{L}*|вечер|нощ|ден|разговор\p{L}*|дум\p{L}*|чувств\p{L}*|настроение|виц\p{L}*|шег\p{L}*|реплик\p{L}*)(?:[^\p{L}]|$)`)
 	// rememberIntoMemory: "запазих го в паметта си", "ще я запазя в паметта си", "записвам я тук в паметта
 	// си" - a save into her memory, said done or promised now; up to four words between.
 	rememberIntoMemory = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:запазих|записах|съхраних|запазвам|записвам|съхранявам|` +
@@ -65,6 +69,7 @@ func ToRemember(answer string) bool {
 	answer = strings.TrimSpace(answer)
 	offer := strings.HasSuffix(answer, "?")
 	for _, sentence := range sentenceEnd.Split(answer, -1) {
+		sentence = rememberFigure.ReplaceAllString(sentence, " ")
 		for _, m := range rememberClaimDone.FindAllStringSubmatch(sentence, -1) {
 			if m[1] == "" {
 				return true

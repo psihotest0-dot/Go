@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"testing"
 
@@ -129,6 +130,23 @@ func TestLoadContextDoesNotRepeatTheProfileAndShowsDistances(t *testing.T) {
 		Score: 0.12, ScoreType: api.ScoreTypeDistance, SourceType: "concept",
 	}, chatCtx.Sources[0], "the closest first, as a distance")
 	assert.Equal(t, 0.13, chatCtx.Sources[1].Score)
+}
+
+// With 21 memories kept and 15 in the profile the search could find only the other six, and they stood
+// next to nearly every message, whatever it was about (P190, 2026-12-23): the profile holds them all.
+func TestAFewDozenMemoriesAreAllInTheProfile(t *testing.T) {
+	e := newContextEnv(t)
+	for i := range 39 {
+		e.memory(t, fmt.Sprintf("important %d", i), 9, 0.10)
+	}
+	e.memory(t, "живее във Варна", 1, 0.10)
+
+	chatCtx, memoryIDs := e.load(t)
+
+	assert.Len(t, chatCtx.TopMemories, 40)
+	assert.Contains(t, chatCtx.TopMemories, "живее във Варна")
+	assert.Empty(t, chatCtx.Memories)
+	assert.Empty(t, memoryIDs)
 }
 
 // A question about the library gets no concept summaries, in the prompt or in the

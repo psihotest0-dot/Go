@@ -21,6 +21,7 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/db"
+	"go-monolith/internal/llm"
 	"go-monolith/internal/pastday"
 	"go-monolith/internal/proposals"
 	"go-monolith/internal/reminders"
@@ -60,6 +61,8 @@ type DefaultToolRegistry struct {
 	plans *taskplan.Store
 	// pages fetches web_fetch's pages from this machine; nil means only the paid API (web_fetch_local.go).
 	pages pageFetcher
+	// factModel compares a new memory with the ones next to it; nil means it is saved without (memory_kept.go).
+	factModel llm.LLMClient
 	// wayback lets web_fetch, save_page and add_to_library read a link from its copy in the
 	// Wayback Machine (web_wayback.go).
 	wayback bool
@@ -483,32 +486,29 @@ func (r *DefaultToolRegistry) executeCreateMemory(ctx context.Context, userID uu
 		metadata = pqtype.NullRawMessage{RawMessage: raw, Valid: true}
 	}
 
+	const exists = "Memory already exists"
+	same, against := r.keptNextTo(ctx, userID, memory.Content)
+	if same != nil {
+		// Said again: it is in force from now on, and "И че …" right after it goes on with it (LastChatMemory).
+		if err := r.db.Queries.SetMemoryStatus(ctx, db.SetMemoryStatusParams{ID: same.ID, UserID: userID, Status: "active"}); err != nil {
+			return nil, fmt.Errorf("failed to confirm the memory: %w", err)
+		}
+		return keptMemoryResult(*same, exists, r.takePlaceOf(ctx, userID, *same, against)), nil
+	}
+
 	// Always save as "active" to avoid conflicts, letting the background worker consolidate.
 	mem, err := r.retrieval.CreateMemory(ctx, userID, memory.Content, memory.Importance, "active", metadata)
-	if err != nil {
-		if errors.Is(err, db.ErrMemoryExists) {
-			if err := r.replaceCorrected(ctx, userID, mem); err != nil {
-				return nil, err
-			}
-			// If it's the exact same content, we can just return success
-			return map[string]interface{}{
-				"status":    "success",
-				"message":   "Memory already exists",
-				"memory_id": mem.ID, // CreateMemoryWithCheck returns existing on ErrMemoryExists
-				"content":   mem.Content,
-			}, nil
-		}
+	already := errors.Is(err, db.ErrMemoryExists) // CreateMemoryWithCheck returns the existing one then
+	if err != nil && !already {
 		return nil, fmt.Errorf("failed to create memory: %w", err)
 	}
 	if err := r.replaceCorrected(ctx, userID, mem); err != nil {
 		return nil, err
 	}
-
-	return map[string]interface{}{
-		"status":    "success",
-		"memory_id": mem.ID,
-		"content":   mem.Content,
-	}, nil
+	if already {
+		return keptMemoryResult(mem, exists, nil), nil
+	}
+	return keptMemoryResult(mem, "", r.takePlaceOf(ctx, userID, mem, against)), nil
 }
 
 // importanceArg reads the optional importance of create_memory. Absent means the
