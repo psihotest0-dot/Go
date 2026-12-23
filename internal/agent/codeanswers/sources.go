@@ -2,6 +2,8 @@ package codeanswers
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -46,6 +48,12 @@ var (
 	sourcesNounPlural = regexp.MustCompile(`(?i)(?:^|\P{L})(?:източни[цж]\p{L}*|справки|справките|литература\p{L}*|цитира\p{L}*|библиограф\p{L}*|references|sources|bibliograph\p{L}*|citations)(?:\P{L}|$)`)
 	// sourcesFindVerb: they are to be looked for.
 	sourcesFindVerb = regexp.MustCompile(`(?i)(?:^|\P{L})(?:потърс\p{L}*|намер\p{L}*|търс\p{L}*|открий\p{L}*|откриеш|достигн\p{L}*|search\p{L}*|find|look\s+up)(?:\P{L}|$)`)
+	// sourcesWork: the works of the list in other words ("тези статии", "книгите в списъка"); sourcesThem:
+	// only pointed at ("има ли ги някъде"), which counts when the list is in the person's messages.
+	sourcesWork = regexp.MustCompile(`(?i)(?:^|\P{L})(?:стати[яи]\p{L}*|публикации\p{L}*|книги\p{L}*|списък\p{L}*|списъц\p{L}*|трудове\p{L}*|изследвания\p{L}*|papers?|articles?|books?|list)(?:\P{L}|$)`)
+	sourcesThem = regexp.MustCompile(`(?i)(?:^|\P{L})(?:ги|тях|тези|тия|нещо|някои?|кои|кое|каквото|them|these|those|any)(?:\P{L}|$)`)
+	// sourcesGet: they are to be got, or it is asked whether they can be.
+	sourcesGet = regexp.MustCompile(`(?i)(?:^|\P{L})(?:свал\p{L}*|изтегл\p{L}*|дръпн\p{L}*|извле[чк]\p{L}*|провер\p{L}*|виж(?:\s|те)\p{L}*|има\s+ли|безплатн\p{L}*|свободн\p{L}*|достъпн\p{L}*|download\p{L}*|free|check|available|get)(?:\P{L}|$)`)
 	// sectionNumber: "от раздел 11", "11-източници", "11. Справки", "11-ти раздел", "точка 3". A number
 	// right before the noun is a count, not a section: "потърси тези 5 източника" (review 2026-12-19,
 	// #25); only "раздел" takes one so ("11 раздел").
@@ -64,12 +72,66 @@ func asksToFindSources(message string) bool {
 	return sourcesNounPlural.MatchString(m) && sourcesFindVerb.MatchString(m)
 }
 
-// reference is one entry of a list of sources.
+// mayAskForSources tells whether a message has the words of such a request, when there is a list: near
+// tells that the list is in the person's own last messages, not only in a file. Whether it is one the model
+// says (readSourcesRequest): the words alone missed "провери кои от тези статии ги има безплатно" and took
+// "потърси в интернет източници за ползите от магнезия" for the list of an earlier message (P190).
+func mayAskForSources(message string, near bool) bool {
+	m := strings.TrimSpace(asks.URLPattern.ReplaceAllString(message, " "))
+	if m == "" {
+		return false
+	}
+	named := sourcesNounPlural.MatchString(m) || sourcesWork.MatchString(m)
+	return (named || near && sourcesThem.MatchString(m)) && (sourcesFindVerb.MatchString(m) || sourcesGet.MatchString(m))
+}
+
+const sourcesReadPrompt = `The conversation has a list of works (references, sources, a bibliography); its start is below. You read the person's newest message to their assistant and decide what they want. Answer with the JSON only.
+- "list": they ask the assistant, now, to look for the works of THIS list on the internet: whether they can be found, downloaded, extracted, read for free. They may call it the sources, the references, the articles, them, or a section of a file ("раздел 11", "section 3").
+- "other": everything else: new sources or articles on some subject, what the literature says of something, which of the works to read, a translation, the order or the mistakes of the list, a file or a summary made from it, or they only tell of something ("търсих", "четох", "видях": what they did themselves).`
+
+const wantedList = "list"
+
+// readSourcesRequest asks the local model whether a message asks to look for the works of a list on the
+// internet.
+func (a *Answers) readSourcesRequest(ctx context.Context, message string, refs []Reference) (bool, error) {
+	var b strings.Builder
+	b.WriteString(sourcesReadPrompt + "\n\nThe start of the list:\n")
+	for _, r := range refs[:min(len(refs), 3)] {
+		b.WriteString("- " + textutil.Fit(r.Text, 150) + "\n")
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, researchReadTimeout)
+	defer cancel()
+	resp, err := a.LLM.ChatWithJSONSchema(reqCtx, openai.ChatCompletionRequest{
+		Messages: []openai.ChatCompletionMessage{
+			{Role: openai.ChatMessageRoleSystem, Content: b.String()},
+			{Role: openai.ChatMessageRoleUser, Content: textutil.Fit(message, asks.MaxQuestionRunes)},
+		},
+		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
+		MaxTokens:   30,
+		Temperature: 0.1,
+	}, json.RawMessage(fmt.Sprintf(`{"type": "object", "properties": {"wanted": {"type": "string", "enum": [%q, "other"]}}, "required": ["wanted"], "additionalProperties": false}`, wantedList)))
+	if err != nil {
+		return false, err
+	}
+	if len(resp.Choices) == 0 {
+		return false, errors.New("the model gave no answer")
+	}
+	var got struct {
+		Wanted string `json:"wanted"`
+	}
+	if err := json.Unmarshal([]byte(textutil.StripCodeFence(resp.Choices[0].Message.Content)), &got); err != nil {
+		return false, fmt.Errorf("the answer is not the JSON asked for: %w", err)
+	}
+	return got.Wanted == wantedList, nil
+}
+
+// Reference is one entry of a list of sources.
 type Reference struct {
 	// Text is the entry without the markup of its link; Title its title, when it has one.
 	Text, Title string
-	// Link is the address the person wrote for it; Year the year of the entry.
-	Link, Year string
+	// Link is the address the person wrote for it; Year the year of the entry; DOI its number, which names
+	// the work by itself.
+	Link, Year, DOI string
 }
 
 const (
@@ -100,7 +162,7 @@ var (
 func parseReferences(text string) []Reference {
 	var out []Reference
 	seen := map[string]bool{}
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+	for _, line := range joinWrapped(strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")) {
 		line = strings.TrimSpace(listBullet.ReplaceAllString(line, ""))
 		if n := utf8.RuneCountInString(line); n < 6 || n > maxReferenceRunes {
 			continue
@@ -122,7 +184,8 @@ func parseReferences(text string) []Reference {
 }
 
 // splitEntries cuts a line at the semicolons that are outside brackets: one line may hold several
-// references ("…, [Technical trading revisited](…) (JFE 2012); Sullivan, Timmermann, White (1999)").
+// references ("…, [Technical trading revisited](…) (JFE 2012); Sullivan, Timmermann, White (1999)"). One with
+// a digit right after it is inside a reference: "Sleep. 2015;38(5):829-832".
 func splitEntries(line string) []string {
 	var out []string
 	depth, start := 0, 0
@@ -135,7 +198,7 @@ func splitEntries(line string) []string {
 				depth--
 			}
 		case ';':
-			if depth == 0 {
+			if depth == 0 && (i+1 >= len(line) || line[i+1] < '0' || line[i+1] > '9') {
 				out = append(out, strings.TrimSpace(line[start:i]))
 				start = i + 1
 			}
@@ -159,16 +222,25 @@ func parseEntry(item string) (Reference, bool) {
 		ref.Link = links[0]
 		item = strings.TrimSpace(asks.URLPattern.ReplaceAllString(item, " "))
 	}
+	ref.DOI = doiOf(ref.Link + " " + item)
+	if ref.Link == "" {
+		ref.Link = arxivLink(item)
+	}
 	if ref.Title == "" {
 		if m := quotedTitle.FindStringSubmatch(item); m != nil {
-			ref.Title = strings.TrimSpace(m[1])
+			ref.Title = strings.TrimRight(strings.TrimSpace(m[1]), ".,;")
 		}
 	}
-	if ys := entryYear.FindAllStringSubmatch(item, -1); len(ys) > 0 {
+	if ref.Title == "" {
+		ref.Title, ref.Year = styledTitle(strings.TrimRight(item, " ."))
+	}
+	if ys := entryYear.FindAllStringSubmatch(item, -1); ref.Year == "" && len(ys) > 0 {
 		ref.Year = ys[len(ys)-1][1]
 	}
 	ref.Text = strings.Join(strings.Fields(item), " ")
 	switch {
+	case ref.DOI != "":
+		return ref, true
 	case ref.Link != "" || ref.Title != "":
 		return ref, hasCapital(ref.Text)
 	case ref.Year != "":
@@ -204,12 +276,22 @@ func authorsOf(ref Reference) string {
 	return strings.Trim(text[:cut], " ,.:;(\"„“")
 }
 
+// givenFirst is one author with the given name first: "Matthew Walker -" of "Matthew Walker - Why We Sleep".
+var givenFirst = regexp.MustCompile(`^(?:\p{Lu}[\p{L}.'’-]*\s+){1,3}(\p{Lu}[\p{L}'’-]+)\s+[-–—]$`)
+
+// initialsOnly are the initials beside a surname: "MP" of "Walker MP", "M.-W" of "M.-W. Chang".
+var initialsOnly = regexp.MustCompile(`^(?:\p{Lu}{1,3}|\p{Lu}\.\S*)$`)
+
 // surnames are the capitalised words of the authors of a reference, at most four.
 func Surnames(ref Reference) []string {
 	var out []string
-	for _, w := range strings.FieldsFunc(authorsOf(ref), func(r rune) bool { return r == ',' || r == ' ' || r == '&' }) {
+	authors := authorsOf(ref)
+	if m := givenFirst.FindStringSubmatch(authors); m != nil {
+		return []string{m[1]}
+	}
+	for _, w := range strings.FieldsFunc(authors, func(r rune) bool { return r == ',' || r == ' ' || r == '&' }) {
 		w = strings.Trim(w, ".")
-		if utf8.RuneCountInString(w) < 2 || !unicode.IsUpper([]rune(w)[0]) || w == "And" {
+		if utf8.RuneCountInString(w) < 2 || !unicode.IsUpper([]rune(w)[0]) || w == "And" || initialsOnly.MatchString(w) {
 			continue
 		}
 		out = append(out, w)
@@ -274,6 +356,9 @@ func closedHost(host string) bool {
 // fullTextLink is the address of a full text a result points to, "" when it points to none: a PDF,
 // or a preprint of arXiv (whose page of the abstract becomes the address of its PDF).
 func fullTextLink(link string) string {
+	if page := webfetch.PMCArticle(link); page != "" {
+		return page // the page of the article holds its whole text
+	}
 	if _, err := webfetch.ValidateURL(link); err != nil {
 		return ""
 	}
@@ -396,8 +481,8 @@ func (f sourceFind) name() string {
 
 // referencesFor are the references the message is about: of the section it names of a file attached
 // to the conversation, else of the person's newest message with a list (this one included), else of
-// the newest attached file; and where they are from, in the person's words.
-func (a *Answers) referencesFor(ctx context.Context, userID uuid.UUID, session, message string, history []openai.ChatCompletionMessage) ([]Reference, string) {
+// the newest attached file; where they are from, in the person's words; and near: from a message.
+func (a *Answers) referencesFor(ctx context.Context, userID uuid.UUID, session, message string, history []openai.ChatCompletionMessage) (refs []Reference, where string, near bool) {
 	section := ""
 	if m := sectionNumber.FindStringSubmatch(message); m != nil {
 		section = m[1] + m[2]
@@ -412,9 +497,9 @@ func (a *Answers) referencesFor(ctx context.Context, userID uuid.UUID, session, 
 			return nil, ""
 		}
 		for _, f := range files {
-			text, where := f.Content, "във файла „"+f.Name+"“"
+			text, where := referencesPart(f.Content), "във файла „"+f.Name+"“"
 			if section != "" {
-				part, ok := sectionOf(text, section)
+				part, ok := sectionOf(f.Content, section)
 				if !ok {
 					continue
 				}
@@ -428,7 +513,7 @@ func (a *Answers) referencesFor(ctx context.Context, userID uuid.UUID, session, 
 	}
 	if section != "" || referenceFileWords.MatchString(message) {
 		if refs, where := fromFile(); refs != nil {
-			return refs, where
+			return refs, where, false
 		}
 	}
 	seen := 0
@@ -442,10 +527,27 @@ func (a *Answers) referencesFor(ctx context.Context, userID uuid.UUID, session, 
 			if seen > 1 {
 				where = "в по-ранното ти съобщение"
 			}
-			return refs, where
+			return refs, where, true
 		}
 	}
-	return fromFile()
+	refs, where = fromFile()
+	return refs, where, false
+}
+
+// referencesHeading is the heading over the list of the sources of a document.
+var referencesHeading = regexp.MustCompile(`(?im)^\s*(?:#{1,6}\s*)?(?:\d{1,2}[.)]?\s*)?(?:\*\*)?(?:използвана\s+)?(?:литература|източници|библиография|справки|цитирана\s+литература|references|bibliography|works\s+cited|literature|sources)(?:\*\*)?\s*:?\s*$`)
+
+// referencesPart is the list of the sources of a document, after the last such heading; the whole document
+// when it has none, or when no two references follow it.
+func referencesPart(text string) string {
+	at := referencesHeading.FindAllStringIndex(text, -1)
+	if len(at) == 0 {
+		return text
+	}
+	if part := text[at[len(at)-1][1]:]; len(parseReferences(part)) >= 2 {
+		return part
+	}
+	return text
 }
 
 // sectionHeading is the heading of a numbered section: "## 11. Източници", "11. Източници",
@@ -599,7 +701,7 @@ func (a *Answers) findOne(ctx context.Context, f *sourceFind, searcher webSearch
 // sourceSearchAnswer is the answer of the code to a request to look for the sources of a list: the
 // proposal, or why there is none; "" when the message is no such request or the server cannot do it.
 func (a *Answers) sourceSearchAnswer(ctx context.Context, userID uuid.UUID, session, message string, history []openai.ChatCompletionMessage) string {
-	if a.RunPlans == nil || !asksToFindSources(message) {
+	if a.RunPlans == nil || !mayAskForSources(message, true) {
 		return ""
 	}
 	prober, ok := a.Tools.(linkProber)
@@ -610,9 +712,18 @@ func (a *Answers) sourceSearchAnswer(ctx context.Context, userID uuid.UUID, sess
 	if !ok {
 		return ""
 	}
-	refs, where := a.referencesFor(ctx, userID, session, message, history)
-	if len(refs) == 0 {
+	refs, where, near := a.referencesFor(ctx, userID, session, message, history)
+	if len(refs) == 0 || !mayAskForSources(message, near) {
 		return "" // no list of references: the model answers as before
+	}
+	if wanted, err := a.readSourcesRequest(ctx, message, refs); err != nil {
+		slog.WarnContext(ctx, "the request for the sources of a list could not be read; its words decide", "err", err)
+		if !asksToFindSources(message) {
+			return ""
+		}
+	} else if !wanted {
+		slog.InfoContext(ctx, "the words of a search for the sources of a list, but none is asked for")
+		return ""
 	}
 	more := 0
 	if len(refs) > maxReferences {

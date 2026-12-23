@@ -171,6 +171,7 @@ var questionSteps = map[string]wayStepID{
 	"tone_note.go":            stepToneWish,
 	"summary.go":              stepSummary, // written after the answer, read by the next
 	"codeanswers/research.go": "",          // a task of the server, outside a turn
+	"codeanswers/sources.go":  "",          // the same
 }
 
 func TestEveryQuestionToTheLocalModelHasItsStep(t *testing.T) {

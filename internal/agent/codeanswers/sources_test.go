@@ -28,6 +28,36 @@ func TestAsksToFindSources(t *testing.T) {
 	}
 }
 
+// The words only let the message through to the model (P190, 2026-12-23).
+func TestMayAskForSources(t *testing.T) {
+	for _, m := range []string{
+		"опитай от раздел 11 да потърсиш в интернет дали някой от източнижите може да се извлече",
+		"провери кои от тези статии ги има безплатно",
+		"виж дали може да се свали нещо от литературата накрая",
+		"дай да видим кои от книгите в списъка можем да намерим",
+		"find the free ones of these references",
+	} {
+		assert.True(t, mayAskForSources(m, false), m)
+	}
+	for _, m := range []string{"изтегли тези, които са достъпни", "търси ги едно по едно и ми кажи кои стават"} {
+		assert.True(t, mayAskForSources(m, true), m)
+		assert.False(t, mayAskForSources(m, false), "only pointed at, and the list is in a file: "+m)
+	}
+	for _, m := range []string{"как си днес", "преведи ми заглавията", "https://a.example/references.pdf", "коя статия да прочета първо"} {
+		assert.False(t, mayAskForSources(m, true), m)
+	}
+}
+
+func TestTheListOfADocumentIsAfterItsHeading(t *testing.T) {
+	list := "- Walker, M. (2017). Why We Sleep. New York: Scribner.\n- Irwin, M. R. (2015). Why sleep is important. Annual Review, 66, 143."
+	doc := "# Сън\nЗа това писа „Сънят и паметта“ (Diekelmann, 2010).\n\n## 5. Използвана литература\n" + list
+	assert.Equal(t, "\n"+list, referencesPart(doc))
+	assert.Equal(t, "\n"+list, referencesPart("Sources\nнищо\nReferences:\n"+list), "the last heading")
+	none := "# Сън\n" + list + "\n\nReferences\nняма"
+	assert.Equal(t, none, referencesPart(none), "nothing follows the heading")
+	assert.Equal(t, list, referencesPart(list))
+}
+
 // A section the message names, and a count that is none (review 2026-12-19, #25).
 func TestTheSectionAMessageNames(t *testing.T) {
 	section := func(m string) string {
@@ -86,6 +116,7 @@ func TestFullTextLink(t *testing.T) {
 	assert.Equal(t, "https://arxiv.org/pdf/2512.23847", fullTextLink("https://arxiv.org/abs/2512.23847"))
 	assert.Equal(t, "https://b.example/download/pdf/123", fullTextLink("https://b.example/download/pdf/123"))
 	assert.Equal(t, "https://c.example/thesis.pdf", fullTextLink("https://c.example/thesis.pdf#31#45#31"), "the mark of a passage is no part of the page")
+	assert.Equal(t, "https://pmc.ncbi.nlm.nih.gov/articles/PMC2890316/", fullTextLink("https://www.ncbi.nlm.nih.gov/pmc/articles/PMC2890316/#1"))
 	for _, l := range []string{
 		"https://econpapers.repec.org/paper/x.pdf",  // a page of an abstract
 		"https://papers.ssrn.com/sol3/Delivery.pdf", // refuses programs
@@ -152,6 +183,11 @@ func TestTheCatalogueTakesTheWorkOfTheReferenceAndItsFreeCopies(t *testing.T) {
 	assert.Equal(t, []string{"https://repec.example/47WP.pdf", "https://b.example/47WP.pdf"}, f.PDFs,
 		"the copies of another record of the same work; no DOI, no Wiley, no fragment")
 	assert.True(t, f.Open)
+
+	// PubMed Central gives a program the page of an article, not its PDF (P190).
+	f = scholarPDFs([]scholar.Work{{Title: "Overnight therapy?", Open: true, PDFs: []string{"https://pmc.ncbi.nlm.nih.gov/articles/PMC2890316/pdf/nihms206917.pdf"},
+		Pages: []string{"https://europepmc.org/articles/pmc2890316", "https://doi.org/10.1037/a0016570", "https://www.ncbi.nlm.nih.gov/pmc/articles/3880190"}}}, Reference{Title: "Overnight therapy?"})
+	assert.Equal(t, []string{"https://pmc.ncbi.nlm.nih.gov/articles/PMC2890316/", "https://pmc.ncbi.nlm.nih.gov/articles/PMC3880190/"}, f.PDFs, "each once; another page is no text")
 
 	other := Reference{Title: "Day Trading for a Living?", Text: "Aziz, Day Trading for a Living?"}
 	assert.Equal(t, scholarFind{}, scholarPDFs(works, other), "the same title by another author is another work")

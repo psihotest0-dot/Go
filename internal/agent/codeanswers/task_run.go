@@ -245,6 +245,17 @@ func (a *Answers) startProposed(ctx context.Context, userID uuid.UUID, proposed 
 			parts += s.Parts
 		}
 		took = EstimateSeconds(taskrun.BookSeconds(parts))
+	default:
+		// The same time the proposal said: a link is first downloaded and put into the library.
+		links := 0
+		for _, s := range started.Steps {
+			if s.Link != "" && s.Ref == "" {
+				links++
+			}
+		}
+		if links > 0 {
+			took = EstimateSeconds(len(started.Steps)*taskrun.SecondsPerItem + links*ingestSecondsPerLink)
+		}
 	}
 	return fmt.Sprintf("Започнах. Работя на заден план, %s (≈ %s). Когато свърша, ще пиша тук какво е записано и какво не е станало. "+
 		"Междувременно можеш да ме питаш „докъде стигна?“ или да кажеш „спри“.", what, took)

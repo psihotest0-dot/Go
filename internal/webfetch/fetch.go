@@ -153,6 +153,8 @@ type Fetcher struct {
 	plainText    bool
 	// paperPage is the page that tells the title of a PDF with only a number in its link.
 	paperPage func(*url.URL) string
+	// articlePage is the page that holds the text of a link whose site keeps programs from the file itself.
+	articlePage func(string) string
 }
 
 // New builds a Fetcher.
@@ -166,6 +168,7 @@ func New(opts Options) *Fetcher {
 		wayback:      strings.TrimRight(opts.WaybackURL, "/"),
 		plainText:    opts.PlainText,
 		paperPage:    arxivPage,
+		articlePage:  PMCArticle,
 	}
 	if f.wayback == "" {
 		f.wayback = DefaultWaybackURL
@@ -226,7 +229,7 @@ func (f *Fetcher) allowed(raw string) error {
 
 // Fetch downloads the document at rawURL:
 //
-//   - a PDF is taken as it is;
+//   - a PDF is taken as it is (one of PubMed Central from the page of its article, pmc.go);
 //   - a page that names its PDF (<meta name="citation_pdf_url">, which the journals and
 //     working paper series put on the page of an article) gives that PDF;
 //   - a page that links its own file - an EPUB, PDF, DOCX or TXT whose address belongs to the
@@ -235,6 +238,9 @@ func (f *Fetcher) allowed(raw string) error {
 //   - a page with less text is refused: it is the abstract, and the library would hold a
 //     file that looks like the article and is not.
 func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Document, error) {
+	if page := f.articlePage(rawURL); page != "" {
+		rawURL = page
+	}
 	return f.fetch(ctx, rawURL, nil, func(page *url.URL, named string) (string, bool) {
 		target, err := page.Parse(named)
 		if err != nil || (target.Scheme != "http" && target.Scheme != "https") {

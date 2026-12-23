@@ -33,7 +33,10 @@ type researchReader struct {
 	read   [][]openai.ChatCompletionMessage
 }
 
-func (m *researchReader) ChatWithJSONSchema(_ context.Context, req openai.ChatCompletionRequest, _ interface{}) (openai.ChatCompletionResponse, error) {
+func (m *researchReader) ChatWithJSONSchema(_ context.Context, req openai.ChatCompletionRequest, schema interface{}) (openai.ChatCompletionResponse, error) {
+	if _, err := llm.SchemaJSON(schema); err != nil {
+		return openai.ChatCompletionResponse{}, err
+	}
 	m.read = append(m.read, req.Messages)
 	if m.fail {
 		return openai.ChatCompletionResponse{}, errors.New("down")

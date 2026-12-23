@@ -323,14 +323,19 @@ type schemaWrapper struct {
 	v interface{}
 }
 
-func (w schemaWrapper) MarshalJSON() ([]byte, error) {
-	if raw, ok := w.v.(json.RawMessage); ok {
+func (w schemaWrapper) MarshalJSON() ([]byte, error) { return SchemaJSON(w.v) }
+
+// SchemaJSON is a schema as it is sent; a map is an error. The fakes of the tests take any value: a fake
+// that should notice a schema the client cannot send asks here (P190: one did not, and on the live server
+// the call failed every time).
+func SchemaJSON(v interface{}) ([]byte, error) {
+	if raw, ok := v.(json.RawMessage); ok {
 		if !json.Valid(raw) {
 			return nil, fmt.Errorf("the JSON schema is not valid JSON")
 		}
 		return raw, nil
 	}
-	schema, err := jsonschema.GenerateSchemaForType(w.v)
+	schema, err := jsonschema.GenerateSchemaForType(v)
 	if err != nil {
 		return nil, err
 	}

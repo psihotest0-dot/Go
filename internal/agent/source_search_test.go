@@ -6,14 +6,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 
+	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/agent/codeanswers"
+	"go-monolith/internal/llm"
 	"go-monolith/internal/taskrun"
 )
 
@@ -70,6 +73,59 @@ const stwWork = `{"results":[{"title":"Data‐Snooping, Technical Trading Rule P
 	"authorships":[{"author":{"display_name":"Ryan Sullivan"}},{"author":{"display_name":"Allan Timmermann"}},{"author":{"display_name":"Halbert White"}}],
 	"best_oa_location":{"pdf_url":"https://onlinelibrary.wiley.com/doi/pdfdirect/10.1111/0022-1082.00163"},
 	"locations":[{"pdf_url":"https://onlinelibrary.wiley.com/doi/pdfdirect/10.1111/0022-1082.00163"},{"pdf_url":"http://eprints.example/119144/1/dp303.pdf"},{"pdf_url":"https://researchonline.example/id/eprint/119144/1/dp303.pdf"}]}]}`
+
+// sourcesReader is the model that reads the request for the sources of a list.
+type sourcesReader struct {
+	*llm.MockLLM
+	wanted string
+	read   []openai.ChatCompletionRequest
+}
+
+func (m *sourcesReader) ChatWithJSONSchema(_ context.Context, req openai.ChatCompletionRequest, schema interface{}) (openai.ChatCompletionResponse, error) {
+	if _, err := llm.SchemaJSON(schema); err != nil {
+		return openai.ChatCompletionResponse{}, err
+	}
+	m.read = append(m.read, req)
+	return openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{Message: openai.ChatCompletionMessage{Content: `{"wanted": "` + m.wanted + `"}`}}}}, nil
+}
+
+func TestTheModelSaysWhetherTheListIsAskedFor(t *testing.T) {
+	const list = "литература:\n- Xie, L., Kang, H. (2013). Sleep drives metabolite clearance from the adult brain. Science, 342, 373. doi:10.1126/science.1241224\n- Irwin, M. R. (2015). Why sleep is important for health. Annual Review of Psychology, 66, 143."
+	e, _, asked := sourcesEnvWith(t, nil, map[string]string{
+		"doi:10.1126/science.1241224": `{"results":[{"title":"Sleep Drives Metabolite Clearance from the Adult Brain","doi":"https://doi.org/10.1126/science.1241224","publication_year":2013,
+			"open_access":{"is_oa":true},"best_oa_location":{"pdf_url":"https://free.example/xie.pdf"}}]}`,
+	})
+	reader := &sourcesReader{MockLLM: e.model, wanted: "other"}
+	e.o.llmClient = reader
+	e.say(t, "s", list)
+	assert.Empty(t, reader.read, "no word of a search in the list itself")
+
+	turns := len(e.model.Requests)
+	e.say(t, "s", "потърси в интернет източници за ползите от магнезия")
+	require.Len(t, reader.read, 1)
+	assert.Empty(t, *asked, "the list of the earlier message is not asked for")
+	assert.Greater(t, len(e.model.Requests), turns, "the model answers the turn")
+	assert.Contains(t, reader.read[0].Messages[0].Content, "- Xie, L., Kang, H. (2013). Sleep drives metabolite clearance", "it sees the start of the list")
+
+	e.o.llmClient = e.model // gives no such answer: the words decide, and these are too wide
+	turns = len(e.model.Requests)
+	e.say(t, "s", "провери кои от тях ги има безплатно")
+	assert.Empty(t, *asked)
+	assert.Greater(t, len(e.model.Requests), turns)
+	e.o.llmClient = reader
+
+	reader.wanted = "list"
+	out := streamedText(t, e.say(t, "s", "провери кои от тях ги има безплатно"))
+	assert.Contains(t, out, "• Sleep drives metabolite clearance from the adult brain (Xie, 2013) (няма линк)\n  → https://free.example/xie.pdf (от каталога OpenAlex)")
+	assert.Contains(t, out, "Не намерих (1):\n• Why sleep is important for health (Irwin, 2015)")
+	assert.Contains(t, *asked, "openalex: filter=doi:10.1126/science.1241224&per-page=8")
+	assert.Contains(t, *asked, "openalex: per-page=8&search=Sleep drives metabolite clearance from the adult brain", "other copies of the work too")
+
+	took := regexp.MustCompile(`≈ [^)]+`)
+	start := streamedText(t, e.say(t, "s", "да"))
+	require.Contains(t, start, "Започнах")
+	assert.Equal(t, took.FindString(out), took.FindString(start), "the same time before the yes and after it")
+}
 
 func TestTheSourcesOfAListAreFoundAndProposed(t *testing.T) {
 	// The catalogue knows nothing of "Maxing out" here: the search is asked for it.
@@ -162,4 +218,14 @@ func TestAskingForSourcesWithoutAListIsLeftToTheModel(t *testing.T) {
 	e.say(t, "s", "намери в интернет източниците за стоицизма")
 	assert.Empty(t, *asked)
 	assert.Greater(t, len(e.model.Requests), before, "the model answers")
+}
+
+func TestTheListOfAnAttachedDocumentIsTheOneAtItsEnd(t *testing.T) {
+	e, _, _ := sourcesEnv(t, nil)
+	e.o.llmClient = &sourcesReader{MockLLM: e.model, wanted: "list"}
+	e.attach(t, e.userID, "s", "сън.md", "# Сън\n- Според „Сънят и паметта на човека“ (Diekelmann, 2010) сънят помага.\n\n## Литература\n"+
+		"- Walker, M. (2017). Why We Sleep. New York: Scribner.\n- Irwin, M. R. (2015). Why sleep is important for health. Annual Review of Psychology, 66, 143.\n")
+	out := streamedText(t, e.say(t, "s", "виж дали може да се свали нещо от литературата накрая"))
+	assert.Contains(t, out, "Справките във файла „сън.md“ са 2")
+	assert.NotContains(t, out, "Diekelmann")
 }

@@ -50,19 +50,25 @@ type Work struct {
 	Year     int
 	Surnames []string
 	PDFs     []string
+	// Pages are the pages of the places that hold a free version of it.
+	Pages []string
+	// DOI is the number of the work, lower case, without the address before it.
+	DOI string
 	// Open: the catalogue knows a free version of it somewhere (open_access.is_oa), even one the code
 	// cannot fetch (SSRN).
 	Open bool
 }
 
-// Query is what is looked for: the title of a reference, or the surnames of its authors with its year.
+// Query is what is looked for: the DOI of a reference, its title, or the surnames of its authors with its
+// year; the first that is given.
 type Query struct {
+	DOI      string
 	Title    string
 	Surnames []string
 	Year     string
 }
 
-// URL is the address of the lookup of q at base (DefaultURL when empty): its title, or (without one)
+// URL is the address of the lookup of q at base (DefaultURL when empty): its DOI, its title, or (without)
 // the surnames of its authors with its year; "" when there is not enough to look for.
 func URL(base string, q Query) string {
 	if base == "" {
@@ -70,6 +76,10 @@ func URL(base string, q Query) string {
 	}
 	v := url.Values{}
 	v.Set("per-page", strconv.Itoa(perPage))
+	if q.DOI != "" {
+		v.Set("filter", "doi:"+q.DOI)
+		return base + "?" + v.Encode()
+	}
 	if q.Title != "" {
 		v.Set("search", q.Title)
 		return base + "?" + v.Encode()
@@ -125,6 +135,7 @@ func Search(ctx context.Context, client *http.Client, address string) ([]Work, e
 	var answer struct {
 		Results []struct {
 			Title       string `json:"title"`
+			DOI         string `json:"doi"`
 			Year        int    `json:"publication_year"`
 			Authorships []struct {
 				Author struct {
@@ -138,7 +149,9 @@ func Search(ctx context.Context, client *http.Client, address string) ([]Work, e
 				IsOA bool `json:"is_oa"`
 			} `json:"open_access"`
 			Locations []struct {
-				PDF string `json:"pdf_url"`
+				PDF  string `json:"pdf_url"`
+				Page string `json:"landing_page_url"`
+				IsOA bool   `json:"is_oa"`
 			} `json:"locations"`
 		} `json:"results"`
 	}
@@ -149,7 +162,7 @@ func Search(ctx context.Context, client *http.Client, address string) ([]Work, e
 	metrics.WebToolRequests.WithLabelValues("openalex", "ok").Inc()
 	works := make([]Work, 0, len(answer.Results))
 	for _, w := range answer.Results {
-		work := Work{Title: strings.Join(strings.Fields(w.Title), " "), Year: w.Year, Open: w.Access.IsOA}
+		work := Work{Title: strings.Join(strings.Fields(w.Title), " "), Year: w.Year, Open: w.Access.IsOA, DOI: strings.ToLower(strings.TrimPrefix(w.DOI, "https://doi.org/"))}
 		for _, a := range w.Authorships {
 			if fields := strings.Fields(a.Author.Name); len(fields) > 0 {
 				work.Surnames = append(work.Surnames, fields[len(fields)-1])
@@ -167,6 +180,9 @@ func Search(ctx context.Context, client *http.Client, address string) ([]Work, e
 		}
 		for _, l := range w.Locations {
 			add(l.PDF)
+			if l.IsOA && l.Page != "" {
+				work.Pages = append(work.Pages, l.Page)
+			}
 		}
 		works = append(works, work)
 	}
