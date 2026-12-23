@@ -78,8 +78,10 @@ var (
 	// afterCondition: what follows "веднага" when it is the start of a condition.
 	afterCondition = regexp.MustCompile(`(?i)^\s+(?:щом|след|като|когато|ако|as\s+soon|once|when|after)`)
 	// onHisWord: the sentence before it waits for his word: "просто кажи и ще го направя веднага" got "не
-	// работя на заден план" under a list of the folder (P176).
-	onHisWord = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ако|щом|кажи|кажеш|пожелаеш|потвърди|потвърдиш|if|once|tell\s+me|just\s+say|say\s+so)(?:[^\p{L}.!?\n][^.!?\n]*)?$`)
+	// работя на заден план" under a list of the folder (P176). What he is asked to send counts as well: "Кажи ми
+	// файла или текста и веднага ще го направя за теб" got "Обещах го, но нищо не беше направено" and a second
+	// answer (P190, 2026-12-23). "Дай ми минутка" is no such word.
+	onHisWord = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ако|щом|кажи|кажеш|пожелаеш|потвърди|потвърдиш|(?:из)?прати|напиши|посочи|уточни|избери|if|once|tell\s+me|send\s+me|just\s+say|say\s+so)(?:[^\p{L}.!?\n][^.!?\n]*)?$`)
 	// quotedWords are what he is to say, and no words of hers: "кажи ми „напомни ми...“ с часа и ще го запиша
 	// веднага" got the same line, for the dots of the quotation ended its sentence (P176, group 3, 2026-12-23).
 	quotedWords = regexp.MustCompile(`„[^“”\n]*[“”]|«[^»\n]*»`)
@@ -165,8 +167,8 @@ func asksBack(answer string) bool {
 // PromisesFile tells whether an answer promises a file for later: "Ще създам този файл в папката ти
 // като `OCR_Project_Guide.md`…" (the owner's Telegram, 2026-11-24, 21:35) closed an outline of the
 // file in the chat, and no tool was called; PromisesWork wants "веднага" or "в момента" and missed
-// it. The verb and the file are in one sentence, which is not a condition or a question, and the
-// answer does not hand the turn back with a question. Meant for an answer after which no tool was
+// it. The verb and the file are in one sentence, which is not a condition or a question and does not
+// wait for his word first (onHisWord), and the answer does not hand the turn back with a question. Meant for an answer after which no tool was
 // called. A plain filter: a false alarm costs one more request to the model, with the file tools.
 func PromisesFile(answer string) bool {
 	answer = strings.TrimSpace(answer)
@@ -175,11 +177,18 @@ func PromisesFile(answer string) bool {
 		if !fileMention.MatchString(sentence) || lookupCondition.MatchString(filePurpose.ReplaceAllString(sentence, "")) {
 			continue
 		}
-		if fileNowVerb.MatchString(sentence) || fileGiven.MatchString(sentence) || !asks && fileWillVerb.MatchString(sentence) {
+		if fileNowVerb.MatchString(sentence) || fileGiven.MatchString(sentence) || !asks && willMakeFile(sentence) {
 			return true
 		}
 	}
 	return false
+}
+
+// willMakeFile tells whether the sentence promises a file without waiting for his word: "Кажи ми файла и
+// веднага ще го направя" waits, "Ще го направя във файл, кажи ми после дали става" does not.
+func willMakeFile(sentence string) bool {
+	at := fileWillVerb.FindStringIndex(sentence)
+	return at != nil && !onHisWord.MatchString(sentence[:at[0]])
 }
 
 // LeavesTheWork tells whether an answer to a request to write, given after no tool was
