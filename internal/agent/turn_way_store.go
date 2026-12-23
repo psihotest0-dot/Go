@@ -226,11 +226,16 @@ func showWay(v db.CodeVersion, at time.Time, rec wayRecord) shownWay {
 	return out
 }
 
-// RegisterWayRoutes adds the passport of an answer to a mux whose requests already carry the user:
+// RegisterWayRoutes adds the passport of an answer and the map of the tools (tool_map.go) to a mux whose
+// requests already carry the user:
 //
-//	GET /messages/{id}/way   200 the passport; 404 for an answer without one
+//	GET /messages/{id}/way              200 the passport; 404 for an answer without one
+//	GET /ways/map?days=30               200 everything she works with, how often and how well
+//	GET /ways?kind=tool&id=web_search   200 the newest answers with a passport, all or of one entry
 func (o *Orchestrator) RegisterWayRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /messages/{id}/way", o.HandleAnswerWay)
+	mux.HandleFunc("GET /ways/map", o.HandleToolMap)
+	mux.HandleFunc("GET /ways", o.HandleWays)
 }
 
 // HandleAnswerWay returns the passport of an answer of the user.

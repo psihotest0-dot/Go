@@ -57,6 +57,18 @@ func TestTheCodeSaysThatNothingWasBegun(t *testing.T) {
 	planned.Plan = &taskplan.Plan{}
 	assert.Empty(t, a.nothingBegan(ctx, planned))
 
+	// "The plan" with no plan in the conversation, whatever was done before it (2026-12-23).
+	searched := storedAnswer("Има.", ptr("web_search \"новини\": results read (1 KB)"))
+	for _, m := range []string{"Докъде стигна с плана?", "докъде сме с плана", "Лили, до къде си със задачата?", "докъде е планът"} {
+		in := turn(m, "има ли новини", searched)
+		assert.Equal(t, noPlanText, a.nothingBegan(ctx, in), m)
+		in.Plan = &taskplan.Plan{}
+		assert.Empty(t, a.nothingBegan(ctx, in), "with a plan: "+m)
+	}
+	for _, m := range []string{"докъде стигна с плана за почивката?", "докъде стигна с плана за файловете", "какъв е планът?", "докъде стигна с книгата?"} {
+		assert.Empty(t, a.nothingBegan(ctx, turn(m, "", nil)), m)
+	}
+
 	files := func(f []jobs.DistillationFile, err error) *Answers {
 		return &Answers{Distillation: func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return f, err }}
 	}

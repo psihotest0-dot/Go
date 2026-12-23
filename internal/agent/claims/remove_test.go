@@ -48,6 +48,7 @@ func TestAnAnswerThatRemovesIt(t *testing.T) {
 		assert.False(t, RemovesIt(a), a)
 	}
 	assert.True(t, KeptThing("нещо, което съм записала като памет"))
+	assert.True(t, KeptThing("Ако имаш предвид някоя от моите записи за теб, просто кажи „Забрави, че...“"))
 	assert.False(t, KeptThing("не забравяй шапката"))
 }
 

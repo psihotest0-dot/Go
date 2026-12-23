@@ -51,6 +51,30 @@ func TestTheWeatherAndADateToCheckAreSearched(t *testing.T) {
 		assert.False(t, asksToCheckWhen(m), m)
 	}
 
+	for _, m := range []string{
+		"Утре сутринта трябва да ида с влак до Хамбург, кога има", // the review of the tools, 2026-12-23
+		"кога тръгва автобусът за Берлин в петък",
+		"в колко тръгва последният влак за Бремен",
+		"кой е първият полет за София утре",
+		"намери разписанието на ферибота до острова",
+		"when does the next train to Hamburg leave",
+	} {
+		assert.True(t, asksForTimetable(m), m)
+		assert.Equal(t, "web_search", forcedFirstTool(toolDefinitions(), m), m)
+	}
+	for _, m := range []string{
+		"кога ми е полетът",         // what he told her
+		"кога тръгва влакът ми",     // the same
+		"when is my flight",         // the same
+		"пътувам с влак към работа", // no question
+		"кога има мач довечера",
+		"потърси в книгите кога тръгва влакът на Ана Каренина",
+		"изпуснах последния автобус",
+		"",
+	} {
+		assert.False(t, asksForTimetable(m), m)
+	}
+
 	tools := toolDefinitions()
 	require.NotNil(t, onlyTool(tools, "web_search"))
 	assert.Equal(t, "web_search", forcedFirstTool(tools, "какво ще е времето за тази седмица във Бремен"))

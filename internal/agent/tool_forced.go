@@ -207,7 +207,7 @@ func forcedFirstTool(tools []openai.Tool, message string) string {
 	case asksForNews(message) && onlyTool(tools, "web_search") != nil:
 		return "web_search"
 	// "Какво ще е времето тази седмица?", "Провери до коя дата е базарът": the same (web_force.go).
-	case (asksForForecast(message) || asksToCheckWhen(message)) && onlyTool(tools, "web_search") != nil:
+	case (asksForForecast(message) || asksToCheckWhen(message) || asksForTimetable(message)) && onlyTool(tools, "web_search") != nil:
 		return "web_search"
 	case asksAboutLibrary(message) && onlyTool(tools, listDocumentsTool) != nil:
 		return listDocumentsTool

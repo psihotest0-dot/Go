@@ -210,7 +210,8 @@ func (o *Orchestrator) generateChecked(
 		// "Добавих масло към списъка ти", of the file the answer before wrote.
 		len(own) == 0 && claims.AddedToList(content) && fileJustWritten(finalMessages) != "",
 		// "Запазих го в твоите бележки" of a list. What he asks to remember is a memory (claim_memory.go).
-		len(own) == 0 && claims.SavedToNotes(content) && !asksToRemember(userMessage):
+		len(own) == 0 && claims.SavedToNotes(content) && !asksToRemember(userMessage),
+		fileLeftOut(userMessage, content, own, turn):
 		retry = &writeRetry
 	case ignored, stalled && !asks.ForStatus(userMessage) &&
 		(userNamedFile || claims.MentionsFile(content) || asks.ToSave(userMessage)):
@@ -234,6 +235,21 @@ func (o *Orchestrator) generateChecked(
 	required = withoutTools(required, savePageTool)
 	retried, retriedCalls, err := o.retryUnbacked(ctx, messages, open, required, *retry, onDelta)
 	return retried, append(executed, retriedCalls...), err
+}
+
+// fileLeftOut tells whether a turn of a few steps did the others and left the file out: "намери в
+// книгите…, потърси в интернет… и накрая запиши резюме във файл сън.md" got the search, the summary in the
+// chat and "Готова съм с файла!", with no file and no correction, 1 time of 3 (P182, 2026-12-23). The
+// checks of a promise are for a turn with no tool at all. Here the message names a file to be written, the
+// tools only looked, and the answer says that the file is being written, or that "it" is ("Записах го.").
+// A plan of the task is work as well: "Направих план" is true.
+func fileLeftOut(userMessage, content string, own []openai.ToolCall, turn *turnState) bool {
+	planned := slices.ContainsFunc(own, func(c openai.ToolCall) bool {
+		return c.Function.Name == planSetTool || c.Function.Name == planUpdateTool
+	})
+	return !planned && len(own) > 0 && onlyLooked(own) && !usedFileTools(own) && !turn.writeBacked() && !asks.ForStatus(userMessage) &&
+		claims.MentionsFile(userMessage) && asks.ToWrite(userMessage) &&
+		(claims.PromisesFile(content) || claims.FileChange(content, false, true) == claims.WriteCorrection)
 }
 
 // fileRetry is what differs between the two reasons to ask a turn again with the file tools:

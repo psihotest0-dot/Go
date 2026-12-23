@@ -26,9 +26,21 @@ var bareStatusQuestion = regexp.MustCompile(`(?i)^\s*(?:(?:е|ами|и|а|хе�
 	`(?:успя(?:ла)?\s+ли|стана\s+ли|готово\s+ли(?:\s+е)?|свърши\s+ли|приключи\s+ли|докъде\s+(?:стигна|си)|до\s+къде\s+(?:стигна|си)|` +
 	`did\s+you\s+(?:finish|manage)(?:\s+it)?|is\s+it\s+(?:done|ready))(?:[,\s]+лили)?\s*[?!.\s]*$`)
 
+// planStatusQuestion asks how far "the plan" is and names no other: with no plan in the conversation she
+// told of a plan of his for the holidays, made up from the talk before, 2 times of 2 (P182, 2026-12-23).
+var planStatusQuestion = regexp.MustCompile(`(?i)^\s*(?:(?:е|ами|и|а|хей|лили|кажи)[,\s]+){0,2}(?:докъде|до\s+къде)\s+` +
+	`(?:(?:стигна(?:ла)?|стигнахме|си|сме)\s+с(?:ъс)?\s+(?:плана|задачата)|е\s+(?:планът|плана|задачата))(?:[,\s]+лили)?\s*[?!.\s]*$`)
+
+// noPlanText is the answer to it.
+const noPlanText = "Кое имаш предвид? В този разговор нямам започнат план или задача. Кажи ми какво да направя и започвам."
+
 // nothingBegan is the answer of the code to a bare "успя ли?" with no work behind it, "" when there was
 // some, or when it cannot be told.
 func (a *Answers) nothingBegan(ctx context.Context, in Input) string {
+	if in.Plan == nil && planStatusQuestion.MatchString(in.Message) {
+		metrics.UserFileOps.WithLabelValues("status", "none").Inc()
+		return noPlanText
+	}
 	if in.Plan != nil || !bareStatusQuestion.MatchString(in.Message) {
 		return ""
 	}

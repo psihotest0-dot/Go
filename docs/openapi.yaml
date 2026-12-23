@@ -226,6 +226,79 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /ways/map:
+    parameters:
+    - $ref: '#/components/parameters/UserId'
+    - name: days
+      in: query
+      required: false
+      description: Count only the last so many days; without it, everything.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3650
+    get:
+      summary: The map of everything Lili works with
+      description: >-
+        The tools of the model, the answers of the code, the steps of a message and what is
+        done with no message (P182): how a message comes to each, how many times it was used
+        and when last (counted from the passports of the user's answers and, before them, from
+        the record of the tools), and what the review of the tools found.
+      responses:
+        '200':
+          description: The map
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolMap'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /ways:
+    parameters:
+    - $ref: '#/components/parameters/UserId'
+    - name: kind
+      in: query
+      required: false
+      description: >-
+        Only the answers of one entry of the map: `tool` (it was called), `code` (it
+        answered) or `step` (it did its work or could not). Goes with `id`.
+      schema:
+        type: string
+        enum: [tool, code, step]
+    - name: id
+      in: query
+      required: false
+      description: The id of the entry. Goes with `kind`.
+      schema:
+        type: string
+    - name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 30
+    get:
+      summary: The newest answers that have a passport
+      description: The newest first; the passport of each is `GET /messages/{id}/way`.
+      responses:
+        '200':
+          description: The answers, possibly none
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WayList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /memories:
     post:
       summary: Create a new memory
@@ -2552,6 +2625,127 @@ components:
           type: string
           enum: ['ok', 'refused', 'failed', 'bad_args', 'duplicate']
         ms:
+          type: integer
+    ToolMap:
+      type: object
+      required: [days, answers, groups]
+      properties:
+        days:
+          type: integer
+          description: The window that was asked for, 0 for everything.
+        answers:
+          type: integer
+          description: How many answers of the window have a passport.
+        first:
+          type: string
+          format: date-time
+          description: When the oldest of them was given; absent when there is none.
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/MapGroup'
+    MapGroup:
+      type: object
+      required: [id, title, about, entries]
+      properties:
+        id:
+          type: string
+          enum: ['tools', 'code', 'steps', 'self']
+        title:
+          type: string
+        about:
+          type: string
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/MapEntry'
+    MapEntry:
+      type: object
+      required: [kind, id, title, 'on', state, used]
+      properties:
+        kind:
+          type: string
+          enum: ['tool', 'code', 'step', 'job']
+          description: With `id` it asks `GET /ways` for the answers; a `job` has none.
+        id:
+          type: string
+        title:
+          type: string
+        part:
+          type: string
+          description: The part of the way a step belongs to.
+        'on':
+          type: boolean
+          description: Whether it is switched on in this server.
+        road:
+          type: string
+          description: How a message comes to it, in Bulgarian.
+        state:
+          type: string
+          enum: ['works', 'weak', 'unmeasured']
+          description: >-
+            What the review says: measured and right, measured with a known weakness
+            (`left`), or never measured on its own.
+        measured:
+          type: string
+          description: The day of the last measurement.
+        score:
+          type: string
+        found:
+          type: string
+          description: What the review found and what was done about it.
+        left:
+          type: string
+          description: What is still weak.
+        used:
+          type: integer
+        forced:
+          type: integer
+          description: In how many answers the code required the tool.
+        last:
+          type: string
+          format: date-time
+        results:
+          type: object
+          additionalProperties:
+            type: integer
+          description: >-
+            How it ended: the results of a tool (`WayTool.result`) or the states of a step
+            (`WayStep.state`), with how many times.
+        mean_ms:
+          type: integer
+    WayList:
+      type: object
+      required: [answers]
+      properties:
+        answers:
+          type: array
+          items:
+            $ref: '#/components/schemas/WayLine'
+    WayLine:
+      type: object
+      required: [message_id, session_id, at, question, whole_ms]
+      properties:
+        message_id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+        at:
+          type: string
+          format: date-time
+        question:
+          type: string
+          description: The start of the message it answers.
+        code_title:
+          type: string
+          description: The answer of the code that gave it; absent for the model.
+        tools:
+          type: array
+          description: The names of the tools it called.
+          items:
+            type: string
+        whole_ms:
           type: integer
     RateAnswerRequest:
       type: object

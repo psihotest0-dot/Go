@@ -130,6 +130,11 @@ var fileWillVerb = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+(?:(?:го|я|г
 var fileNowVerb = regexp.MustCompile(`(?i)^\s*(?:(?:готово|добре|ок|окей|ето|сега|веднага|разбира\s+се|чудесно|супер|разбрах|дадено)[\s,.!:—–-]+){0,2}(?:(?:го|я|ги|ти)\s+)?` +
 	`(?:записвам|запазвам|съхранявам|създавам|дописвам|добавям|слагам)(?:[^\p{L}]|$)`)
 
+// fileGiven: the text is shown as the one that is being saved - "Ето резюмето, което записвам в файла
+// `сън.md`:" with "Готова съм с файла!" under it, and no file (P182, 2026-12-23).
+var fileGiven = regexp.MustCompile(`(?i)(?:^\s*(?:ето|това\s+е)(?:[^\p{L}][^.!?]*)?,\s*ко(?:ето|йто|ято|ито)\s+(?:ти\s+)?(?:записвам|запазвам|съхранявам|слагам)(?:[^\p{L}]|$)|` +
+	`(?:^|[^\p{L}])готов[аи]?\s+(?:съм|сме)\s+с\s+файла(?:[^\p{L}]|$))`)
+
 // filePurpose is the end of a sentence that says what the file is for: the "когато" of "ще запиша списъка в
 // файл, за да го имаш, когато се подготвяш" is no condition.
 var filePurpose = regexp.MustCompile(`(?i)[\s,]+(?:за\s+да|така\s+че|so\s+that|so\s+you)\s.*$`)
@@ -170,7 +175,7 @@ func PromisesFile(answer string) bool {
 		if !fileMention.MatchString(sentence) || lookupCondition.MatchString(filePurpose.ReplaceAllString(sentence, "")) {
 			continue
 		}
-		if fileNowVerb.MatchString(sentence) || !asks && fileWillVerb.MatchString(sentence) {
+		if fileNowVerb.MatchString(sentence) || fileGiven.MatchString(sentence) || !asks && fileWillVerb.MatchString(sentence) {
 			return true
 		}
 	}

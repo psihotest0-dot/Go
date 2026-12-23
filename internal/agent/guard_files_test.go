@@ -252,6 +252,71 @@ func TestTheRetryKeepsTheRuleOfFilesAndWeb(t *testing.T) {
 	assert.Contains(t, toolNames(mock.Requests[1].Tools), writeFileTool)
 }
 
+const (
+	threeSteps  = "Намери в книгите какво пише за съня и накрая запиши кратко резюме във файл сън.md"
+	saidWritten = "Ето резюмето, което записвам в файла `сън.md`:\n\n- Сънят е активен процес.\n\nГотова съм с файла! Искаш ли да добавим още нещо?"
+)
+
+// The search was made and the file was left out: "Готова съм с файла!" was believed, for a tool had been
+// called in the turn (P182, 2026-12-23).
+func TestAFileLeftOutOfAFewStepsIsAskedForAgain(t *testing.T) {
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{toolCallChunk(0, "c1", searchDocumentsTool, `{"query":"сън"}`)},
+		{textChunk(saidWritten)},
+		{textChunk("Записах го.")},
+	}}
+	o := newGroupOrchestrator(mock, &fakeToolRegistry{})
+
+	content, _, err := o.generateResponse(t.Context(),
+		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: threeSteps}}, o.turnTools(), nil)
+
+	require.NoError(t, err)
+	require.Len(t, mock.Requests, 3, "asked once more")
+	assert.Contains(t, toolNames(mock.Requests[2].Tools), writeFileTool)
+	assert.Equal(t, "required", mock.Requests[2].ToolChoice)
+	assert.True(t, strings.HasSuffix(content, claims.WriteCorrection), content)
+}
+
+func TestAFileLeftOut(t *testing.T) {
+	call := func(name string) openai.ToolCall {
+		return openai.ToolCall{Function: openai.FunctionCall{Name: name}}
+	}
+	searched := []openai.ToolCall{call(searchDocumentsTool), call("web_search")}
+	_, turn := withTurn(t.Context(), "s", false)
+	assert.True(t, fileLeftOut(threeSteps, saidWritten, searched, turn))
+	assert.False(t, fileLeftOut(threeSteps, saidWritten, nil, turn), "no tool at all: the checks of a promise")
+	assert.False(t, fileLeftOut(threeSteps, saidWritten, append(searched, call(writeFileTool)), turn), "a file tool was called")
+	assert.False(t, fileLeftOut(threeSteps, saidWritten, append(searched, call(readFileTool)), turn), "she looked in her files")
+	assert.False(t, fileLeftOut("Какво пише за съня във файла сън.md и в книгите?", saidWritten, searched, turn), "a file is asked about, not for")
+	assert.False(t, fileLeftOut(threeSteps, "Ето резюмето: сънят е активен процес.", searched, turn), "it says nothing of the file")
+	assert.True(t, fileLeftOut(threeSteps, "Записах го.", searched, turn), "\"it\" is the file he asked for")
+	assert.False(t, fileLeftOut(threeSteps, "Записах го.", append(searched, call(createMemoryTool)), turn), "\"it\" may be the memory")
+	assert.False(t, fileLeftOut(threeSteps, "Направих план с три стъпки.", append(searched, call(planSetTool)), turn), "a plan was made")
+	assert.False(t, fileLeftOut("Какво пише в книгите за съня?", saidWritten, searched, turn), "no file was asked for")
+	assert.False(t, fileLeftOut("Запиши какво пише в книгите за съня", saidWritten, searched, turn), "no file was named")
+	assert.False(t, fileLeftOut("Докъде стигна? Запиши го във файл", saidWritten, searched, turn), "a question about the work")
+
+	_, wrote := withTurn(t.Context(), "s", false)
+	wrote.noteFileWrite()
+	assert.False(t, fileLeftOut(threeSteps, saidWritten, searched, wrote), "it was written")
+}
+
+// Asked again and still no file: the correction stands under the answer.
+func TestAFileLeftOutTwiceIsCorrected(t *testing.T) {
+	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+		{toolCallChunk(0, "c1", searchDocumentsTool, `{"query":"сън"}`)},
+		{textChunk(saidWritten)},
+		{textChunk(saidWritten)},
+	}}
+	o := newGroupOrchestrator(mock, &fakeToolRegistry{})
+
+	content, _, err := o.generateResponse(t.Context(),
+		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: threeSteps}}, o.turnTools(), nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, saidWritten+"\n\n"+claims.WriteCorrection, content)
+}
+
 func TestARemovalClaimIsNotRetried(t *testing.T) {
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{textChunk("Изтрих файла notes.txt и записах нов файл.")},

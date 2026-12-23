@@ -78,6 +78,9 @@ var answerChecks = []answerCheck{
 			if note == "" && len(f.executed) == 0 && !asksToRemember(f.userMessage) && claims.SavedToNotes(f.content) {
 				note = claims.WriteCorrection
 			}
+			if note == "" && fileLeftOut(f.userMessage, f.content, f.executed, f.turn) {
+				note = claims.WriteCorrection
+			}
 			if note == claims.RemovalCorrection && f.turn.writeBacked() && asks.ToTakeOutOfFile(f.userMessage) {
 				return "" // "изтрих хляба от списъка": a part of the file, in the text that is proposed
 			}

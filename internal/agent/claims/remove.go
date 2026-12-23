@@ -35,8 +35,9 @@ var (
 		`(не\s+)?(?:го|я|ги)\s+(?:изтривам|изтрих|махам|махнах|премахвам|премахнах|заличавам|заличих))(?:[^\p{L}]|$)`)
 	// willRemoveIt: "ще го изтрия веднага".
 	willRemoveIt = regexp.MustCompile(`(?i)(?:^|[^\p{L}])ще\s+(?:го|я|ги|това)\s+(?:изтрия|махна|премахна|залича)(?:[^\p{L}]|$)`)
-	// keptThing: what she keeps for him besides the files.
-	keptThing = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:памет(?:та)?|спомен\p{L}*|напомнян\p{L}*|събити\p{L}*|календар\p{L}*|memory|memories|reminders?)(?:[^\p{L}]|$)`)
+	// keptThing: what she keeps for him besides the files, also as the words that forget one: "просто кажи
+	// „Забрави, че...“" and then "изтривам го" to his "да" had no correction (P182, 2026-12-23).
+	keptThing = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:забрави,?\s+че|памет(?:та)?|спомен\p{L}*|напомнян\p{L}*|събити\p{L}*|календар\p{L}*|memory|memories|reminders?)(?:[^\p{L}]|$)`)
 )
 
 // RemovesIt tells whether a short answer says that the assistant removes something, or did. A promise in

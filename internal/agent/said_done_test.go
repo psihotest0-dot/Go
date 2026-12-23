@@ -202,6 +202,9 @@ func TestTheCorrectionOfWhatIsSaidToBeDone(t *testing.T) {
 	assert.Empty(t, check("Махнах напомнянето „да платиш тока“ ✅", "да", "Вече го премахнах от напомнянията."), "the code removed it just before")
 	assert.Empty(t, check("Махнах го — няма да питам за „интервю“ (петък, 25.12).", "да", "Махнах го от плановете ти."))
 	assert.Equal(t, claims.RemoveCorrection, check("Напомнянето „да платиш тока“ чака.", "да", "Премахнах напомнянето."))
+	// The measurement of 2026-12-23: only the words that forget a memory named what it was about.
+	assert.Equal(t, claims.RemoveCorrection, check("Ако имаш предвид някоя от моите записи за теб, просто кажи „Забрави, че...“, а ако е в текста, кажи какво.",
+		"да", "Разбрах те, изтривам го. Когато искаш да премахнеш нещо, просто кажи."))
 
 	saved := "Запомних го." + codeanswers.HistoryToolNote("create_memory: saved")
 	const fixed = "Разбрах, коригирам веднага – чисто кафе, без мед."
