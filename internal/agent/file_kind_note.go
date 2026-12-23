@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/userfiles"
@@ -89,6 +92,19 @@ var officeKinds = []struct{ start, kind, ending, how string }{
 	{"e", "Excel", ".csv", "Excel opens it as a table"}, {"е", "Excel", ".csv", "Excel opens it as a table"}, {"x", "Excel", ".csv", "Excel opens it as a table"},
 	{"pd", "PDF", ".md", "it can be printed or saved as a PDF from any text editor"}, {"пд", "PDF", ".md", "it can be printed or saved as a PDF from any text editor"},
 	{"p", "PowerPoint", ".md", "the text can be pasted into the slides"}, {"п", "PowerPoint", ".md", "the text can be pasted into the slides"},
+}
+
+// ofIt: the message speaks of something before it: "Запази го като PDF".
+var ofIt = regexp.MustCompile(`(?i)(?:^|\P{L})(?:го|я|ги|това|it|this|that)(?:\P{L}|$)`)
+
+// officeNote is officeKindNote for the last message of a conversation, "" when it speaks of "it" and nothing was
+// written before: a file of something made up was kept then (P190, 2026-12-23), and without the note she asks.
+func officeNote(message string, history []openai.ChatCompletionMessage) string {
+	answered := func(m openai.ChatCompletionMessage) bool { return m.Role == openai.ChatMessageRoleAssistant }
+	if ofIt.MatchString(message) && !slices.ContainsFunc(history, answered) {
+		return ""
+	}
+	return officeKindNote(message)
 }
 
 // officeKindNote is what the model is told when a message asks for such a kind and names no file, "" for any other.

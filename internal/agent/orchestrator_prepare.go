@@ -284,7 +284,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 				// "… и го запази като broi.py": it is kept as text, and she says so (file_kind_note.go).
 				if asked, kept := otherKind(req.Content); asked != "" {
 					chatCtx.History = withNoteOnLastUser(chatCtx.History, otherKindNote(asked, kept))
-				} else if note := officeKindNote(req.Content); note != "" {
+				} else if note := officeNote(req.Content, chatCtx.History); note != "" {
 					chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 				}
 				if turn.appendTo() == "" && addsToNothing(req.Content, chatCtx.History) {

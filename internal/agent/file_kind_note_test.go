@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go-monolith/internal/userfiles"
 )
 
 func TestAFileOfAKindThatIsNotWrittenHere(t *testing.T) {
@@ -41,6 +43,25 @@ func TestTheNoteAboutAnotherKindIsNotThePersonsWords(t *testing.T) {
 	assert.Contains(t, note, "files of the kind .py")
 	assert.True(t, strings.HasSuffix(note, otherKindNoteEnd), "the note is found by its end")
 	assert.Equal(t, "запази го като broi.py", withoutClosingNote("запази го като broi.py\n\n"+note))
+}
+
+func TestNothingIsKeptAsAPDFWhenNothingWasWritten(t *testing.T) {
+	e := newForgetEnv(t)
+	store, err := userfiles.Open(t.TempDir(), userfiles.Limits{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	e.reg.WithFiles(store)
+	e.o.groups = []toolGroup{filesGroup()}
+	lastMessage := func() string {
+		messages := e.chat.Requests[len(e.chat.Requests)-1].Messages
+		return messages[len(messages)-1].Content
+	}
+	e.tell(t, "Запази го като PDF")
+	assert.NotContains(t, lastMessage(), otherKindNoteStart, "there is no „it“ yet: she asks")
+	e.tell(t, "Запази го като PDF")
+	assert.Contains(t, lastMessage(), otherKindNoteStart+"as PDF")
+
+	assert.Contains(t, officeNote("Направи ми Word документ с план", nil), "as Word", "the message says all of it")
 }
 
 // "Направи ми Excel таблица", "Искам го в PDF": no name, so no note, and the table was in the chat alone,
