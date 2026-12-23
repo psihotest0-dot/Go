@@ -165,7 +165,6 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		turn.setCodeAnswer(name)
 		way.no(stepCodeAnswer, time.Time{})
 	}
-	way.fact(factFiles, len(plan.files) > 0)
 	way.fact(factTask, statusPlan != nil)
 	way.fact(factBook, chatCtx.HasBook)
 	way.fact(factExplain, turn.explaining())
@@ -246,14 +245,15 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		chatCtx.History = o.analyse(ctx, userID, req.SessionID, req.Content, plan.files, false, turn, chatCtx.History)
 	} else if req.Mode == "" && turn.statusAnswerText() == "" {
 		// The local model chooses the road of a question (route_by_model.go, P171) before the roads
-		// that ask whether a tool is forced (the books lift, thinking ahead). Not with a file of the
-		// conversation, a task, a pinned book, an explanation or more of a book: they have their own.
+		// that ask whether a tool is forced (the books lift, thinking ahead). Not for a message about an
+		// attached file, a task, a pinned book, an explanation or more of a book: they have their own.
 		//
 		// A question about what he has ahead gets the list next to it (note_agenda.go, P175): there is
 		// nothing to search, so no road is chosen and no other note about the subject is added.
 		//
 		// First of all the page or the file the message names: the code reads it, and no other road is
 		// chosen (given_calls.go, P176).
+		ofFile := len(plan.files) > 0
 		if statusPlan == nil {
 			turn.setGiven(o.givenCalls(ctx, userID, req.Content, chatCtx.History, tools, attached))
 			// "А save_report къде записва?" with a file attached: the place is read (attachment_place.go).
@@ -261,8 +261,14 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 				turn.setGiven(o.attachmentPlaceCalls(ctx, userID, req.SessionID, req.Content, hidden, attached))
 			}
 			turn.setAboutAttached(aboutAttachedOnly(req.Content, chatCtx.History, attached))
+			// The files of the conversation take only the messages about them (attachment_turn.go, P180).
+			if ofFile = o.takenByFile(ctx, userID, req.Content, plan.files, chatCtx.History, tools, turn); !ofFile {
+				// Nor is a file attached a moment ago read first, or named next to the message.
+				justShown = nil
+				turn.setHiddenAttachments(hidden, false)
+			}
 			// "Сложи и яйца в списъка за пазаруване": the file is not named (append_force.go).
-			if turn.givenTool() == "" && len(attached) == 0 && hasTool(tools, filesStubTool) {
+			if turn.givenTool() == "" && !ofFile && hasTool(tools, filesStubTool) {
 				turn.setAppendTo(fileToAppendTo(req.Content, fileNamesOf(o.folderFiles(ctx, userID)), attached, fileJustWritten(chatCtx.History)))
 				// "… и го запази като broi.py": it is kept as text, and she says so (file_kind_note.go).
 				if asked, kept := otherKind(req.Content); asked != "" {
@@ -277,9 +283,10 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 				turn.setLinkCommand(linkCommand(tools, strings.TrimSpace(withoutClosingNote(req.Content)), chatCtx.History))
 			}
 		}
+		way.fact(factFiles, ofFile)
 		// "И че мразя мляко в него", "Не, сбърках, без мед го пия" right after "Запомни, че …": it is saved,
 		// and a corrected fact takes the place of the wrong one (memory_follow.go, P179).
-		if statusPlan == nil && len(plan.files) == 0 && turn.givenTool() == "" {
+		if statusPlan == nil && !ofFile && turn.givenTool() == "" {
 			way.no(stepMemoryMore, time.Time{})
 			if follow := o.memoryFollowOf(ctx, userID, req.Content, chatCtx); follow != nil {
 				turn.setMemoryFollow(follow)
@@ -289,7 +296,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		}
 		// "Не ми давай съвети, когато съм уморен": a wish for the way she talks is proposed as a note
 		// (tone_note.go, P176).
-		if turn.followedMemory() == nil && o.toneTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, turn) {
+		if turn.followedMemory() == nil && o.toneTurn(req.Content, tools, ofFile, statusPlan != nil, turn) {
 			o.readToneWish(ctx, req.Content, turn)
 		}
 		if turn.givenTool() == "" && leavesLink(req.Content) {
@@ -299,7 +306,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// The road is chosen already: nothing more is asked about the message.
 		chosen := turn.givenTool() != "" || turn.linkTool() != "" || turn.wantsToneNote() || turn.appendTo() != "" || turn.followedMemory() != nil
 		agenda := ""
-		if len(plan.files) == 0 && statusPlan == nil && !chosen {
+		if !ofFile && statusPlan == nil && !chosen {
 			if o.reminders != nil {
 				way.no(stepAgenda, time.Time{})
 			}
@@ -328,7 +335,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			turn.showAgenda(agenda)
 		} else if past != "" && !chosen {
 			turn.setRouted("")
-		} else if len(plan.files) == 0 && statusPlan == nil && !chatCtx.HasBook && !turn.explaining() && !turn.asksMoreOfBook() &&
+		} else if !ofFile && statusPlan == nil && !chatCtx.HasBook && !turn.explaining() && !turn.asksMoreOfBook() &&
 			!chosen && !leavesLink(req.Content) {
 			if o.asksOfNamedBook(ctx, userID, req.Content) {
 				turn.setRouted(searchDocumentsTool)
@@ -353,12 +360,16 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			// names the file needs no note.
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, justAttachedNote(justShown))
 			turn.setAboutAttached(true)
+		} else if turn.isFileByModel() && len(hidden) == 0 && past == "" {
+			// "А в кои дни работят?" some messages after a price list: the text is in the prompt, and she
+			// asked which shop he means. A file that is not in the prompt is read first (readsAttachmentFirst).
+			chatCtx.History = withNoteOnLastUser(chatCtx.History, aboutFileNote(attached))
 		}
 		if agenda != "" {
 			// The list is the answer.
 		} else if past != "" {
 			chatCtx.History = withNoteOnLastUser(chatCtx.History, past)
-		} else if o.booksLiftTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+		} else if o.booksLiftTurn(req.Content, tools, ofFile, statusPlan != nil, chatCtx.HasBook, turn) {
 			// His mood, his health, a question of knowledge no other road took: the code reads the message
 			// and puts what his books say next to it (books_lift.go, P153).
 			if note := o.booksLiftFor(ctx, userID, req.Content, earlierUserTexts(chatCtx.History), turn); note != "" {
@@ -371,7 +382,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		}
 		// A plan he tells: the local model says whether it is one, and Lili pictures him doing it
 		// (think_ahead.go, P157). Never a complaint, a joke or going to sleep.
-		if agenda == "" && past == "" && o.thinkAheadTurn(req.Content, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+		if agenda == "" && past == "" && o.thinkAheadTurn(req.Content, tools, ofFile, statusPlan != nil, chatCtx.HasBook, turn) {
 			if note := o.thinkAheadFor(ctx, req.Content); note != "" {
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			}
@@ -381,7 +392,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// thinking ahead. A regeneration gets none: the thing was kept as raised by the answer it
 		// replaces.
 		if !regenerate && agenda == "" && past == "" &&
-			o.raiseTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+			o.raiseTurn(req.Content, chatCtx.History, tools, ofFile, statusPlan != nil, chatCtx.HasBook, turn) {
 			if note := o.raiseNoteFor(ctx, userID, req.Content, promptClock()); note != "" {
 				chatCtx.History = withNoteOnLastUser(chatCtx.History, note)
 			}
@@ -389,7 +400,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// The level of the relationship (relation_level.go, P163): last, as it was measured; never on a
 		// turn the code sends to a tool.
 		reproach := false
-		if o.relationTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+		if o.relationTurn(req.Content, chatCtx.History, tools, ofFile, statusPlan != nil, chatCtx.HasBook, turn) {
 			for _, s := range []wayStepID{stepRelationLevel, stepRelationThinks, stepReproach} {
 				if s == stepRelationLevel || o.relationThoughts {
 					way.no(s, time.Time{})
@@ -404,7 +415,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 		// next to a note that has its own ending: an event she asks about, a plan of the answer, a
 		// reproach; nor when he asked for a fact or a day, which needs an answer and no question.
 		if askAbout == nil && answerPlan == nil && !reproach && past == "" &&
-			chatTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+			chatTurn(req.Content, chatCtx.History, tools, ofFile, statusPlan != nil, chatCtx.HasBook, turn) {
 			if o.curiousReplies {
 				way.no(stepCurious, time.Time{})
 			}
@@ -413,7 +424,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			}
 		}
 		// In a talk she must not copy the sentences of her old answers (copied_sentences.go, P179).
-		if agenda == "" && past == "" && chatTurn(req.Content, chatCtx.History, tools, len(plan.files) > 0, statusPlan != nil, chatCtx.HasBook, turn) {
+		if agenda == "" && past == "" && chatTurn(req.Content, chatCtx.History, tools, ofFile, statusPlan != nil, chatCtx.HasBook, turn) {
 			way.no(stepCopied, time.Time{})
 			turn.setOwnSentences(ownSentences(req.Content, chatCtx.History))
 		}

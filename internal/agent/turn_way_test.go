@@ -162,6 +162,7 @@ func TestEveryFeatureHasItsStep(t *testing.T) {
 // questionSteps ties each file that asks the local model something aside from the answer to its step.
 var questionSteps = map[string]wayStepID{
 	"analyze.go":              stepAnalysis,
+	"attachment_turn.go":      stepOfFile,
 	"books_lift.go":           stepBooksLift,
 	"books_miss.go":           stepBooksMiss,
 	"note_raise.go":           stepRaise,

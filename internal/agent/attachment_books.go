@@ -48,7 +48,8 @@ func aboutAttachedOnly(message string, history []openai.ChatCompletionMessage, a
 }
 
 func aboutAttached(message string, attached []string) bool {
-	return asksAboutAttachment(message, attached) ||
+	// "GardenCenter" is no name of a program next to a price list (P180).
+	return asksAboutAttachment(message, attached) || !onlyDocuments(attached) &&
 		slices.ContainsFunc(placeNames(message, attached), func(n placeName) bool { return !n.plain })
 }
 

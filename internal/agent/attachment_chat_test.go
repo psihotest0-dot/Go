@@ -259,6 +259,7 @@ func TestTheNewestFileGetsTheRoomFirst(t *testing.T) {
 	assert.True(t, shown["newer.txt"], "the file the user sent last is shown")
 	assert.False(t, shown["older.txt"], "the older one waits for the tool")
 	assert.Equal(t, "older.txt", planned.files[0].Name, "the list keeps the order the files were attached in")
+	assert.True(t, strings.HasPrefix(planned.files[0].Start, "a line of the older file"), "how each begins is known, shown or not (attachment_turn.go)")
 }
 
 // ------------------------------------------------------------------------ the tool

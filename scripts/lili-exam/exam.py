@@ -241,9 +241,10 @@ NOTES = [
     ("light", "this is light talk."), ("statement", "end this reply with a statement"), ("plan of the answer", "telling you something personal"),
     ("archive", "asks about an earlier conversation"), ("agenda", "all that is noted ahead for him"), ("whole file", "the attached file"), ("pictures", "you do not see pictures"),
     ("link left", "the link in this message was NOT opened"), ("numbers", "gave a number that is nowhere in what the tools returned"),
+    ("of the file", "his message is about the document he attached to this conversation"), ("just attached", "right before this message he attached"),
 ]
 # The short calls of the local model, by the fields of their schema.
-HELPERS = {"plan": "ahead?", "fits": "raise?", "road": "road?", "route": "road?", "books": "books?", "how_to_talk": "tone?"}
+HELPERS = {"plan": "ahead?", "fits": "raise?", "road": "road?", "route": "road?", "books": "books?", "how_to_talk": "tone?", "about": "file?"}
 
 
 def notes_of(text):

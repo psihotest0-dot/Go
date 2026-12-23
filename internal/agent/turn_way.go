@@ -82,6 +82,7 @@ const (
 	stepLinkLeft       wayStepID = "link_left"
 	stepOtherKind      wayStepID = "other_kind"
 	stepJustAttached   wayStepID = "just_attached"
+	stepOfFile         wayStepID = "of_file"
 	stepWaitingBill    wayStepID = "waiting_bill"
 	stepOffReminder    wayStepID = "off_reminder"
 	stepForcedTool     wayStepID = "forced_tool"
@@ -148,6 +149,7 @@ var waySteps = []wayStep{
 	{id: stepAnswerPlan, part: partRead, title: "План на отговора (лично съобщение)", on: func(o *Orchestrator) bool { return o.answerPlanner != nil }},
 	{id: stepCodeAnswer, part: partCode, title: "Кодът отговаря вместо модела"},
 	{id: stepMode, part: partRoad, title: "Бутон, избран от човека"},
+	{id: stepOfFile, part: partRoad, title: "За закачения файл ли е съобщението", on: func(o *Orchestrator) bool { return o.attachments != nil }},
 	{id: stepMemoryMore, part: partRoad, title: "Продължава или поправя „Запомни…“"},
 	{id: stepAgenda, part: partRoad, title: "Какво му е записано напред", on: func(o *Orchestrator) bool { return o.reminders != nil }},
 	{id: stepRoute, part: partRoad, title: "Моделът избира пътя", on: func(o *Orchestrator) bool { return o.routeByModel }},
@@ -233,6 +235,7 @@ var wayNotes = []wayNote{
 	{"the link in this message was NOT opened", stepLinkLeft, ""},
 	{"you cannot make the file ", stepOtherKind, ""},
 	{"right before this message he attached ", stepJustAttached, ""},
+	{"his message is about the document he attached to this conversation", stepOfFile, aboutDocument},
 	{"he uploaded a bill, it waits for his yes", stepWaitingBill, ""},
 	{"what he says was called off or moved has a reminder", stepOffReminder, ""},
 	{"there is no such list or note", stepNothingToAdd, ""},
@@ -248,7 +251,7 @@ var wayNotes = []wayNote{
 
 // Why other roads were not looked at (wayRecord.Facts).
 const (
-	factFiles    = "files"
+	factFiles    = "of_file"
 	factTask     = "task"
 	factBook     = "pinned_book"
 	factExplain  = "explain"

@@ -47,7 +47,7 @@ func asksToAnalyseByTheBooks(message string, names []string) bool {
 	if !byTheBooksWords.MatchString(message) && !baseWords.MatchString(message) || !analysisAskWords.MatchString(message) {
 		return false
 	}
-	if attachmentWords.MatchString(message) || itWords.MatchString(message) {
+	if attachmentWords.MatchString(message) || attachedCodeWords.MatchString(message) || itWords.MatchString(message) {
 		return true
 	}
 	lower := strings.ToLower(message)

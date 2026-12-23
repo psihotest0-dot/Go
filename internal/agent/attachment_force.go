@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"path"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -22,8 +23,11 @@ import (
 const attachmentAskMaxRunes = 300
 
 var (
-	// attachmentWords: the code, the attached file, the file itself.
-	attachmentWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:код|кода|кодът|кодa|скрипт\p{L}*|програмата|прикач\p{L}*|закач\p{L}*|закъч\p{L}*|файла|файлът|файлa|този\s+файл|тоя\s+файл|моя\s+файл|code|script|attach\p{L}*|the\s+file|this\s+file)(?:\P{L}|$)`)
+	// attachedCodeWords: the code itself. Next to a price list "подобрения по кода" is about something else
+	// (P180), so they do not count when only documents and pictures are attached.
+	attachedCodeWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:код|кода|кодът|кодa|скрипт\p{L}*|програмата|code|script)(?:\P{L}|$)`)
+	// attachmentWords: the attached file, the file itself.
+	attachmentWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:прикач\p{L}*|закач\p{L}*|закъч\p{L}*|файла|файлът|файлa|този\s+файл|тоя\s+файл|моя\s+файл|attach\p{L}*|the\s+file|this\s+file)(?:\P{L}|$)`)
 	// byTheBooksWords: the books or the library named as the source of the answer.
 	byTheBooksWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:(?:според|от|по)\s+(?:\p{L}+\s+){0,3}?(?:книгите|книги|библиотеката)|(?:в|във)\s+(?:\p{L}+\s+){0,2}?(?:книгите|книги))(?:\P{L}|$)|` +
 		`(?:according\s+to|based\s+on|from|in)\s+(?:the\s+|my\s+)?(?:books|library)(?:\P{L}|$)`)
@@ -38,7 +42,7 @@ func asksAboutAttachment(message string, names []string) bool {
 	if message == "" || utf8.RuneCountInString(message) > attachmentAskMaxRunes || asks.ToWrite(message) {
 		return false
 	}
-	if attachmentWords.MatchString(message) {
+	if attachmentWords.MatchString(message) || attachedCodeWords.MatchString(message) && !onlyDocuments(names) {
 		return true
 	}
 	lower := strings.ToLower(message)
@@ -48,6 +52,21 @@ func asksAboutAttachment(message string, names []string) bool {
 		}
 	}
 	return false
+}
+
+// pictureKinds are the pictures whose text is attached (attachments/document.go).
+var pictureKinds = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".tif": true, ".tiff": true, ".bmp": true, ".heic": true}
+
+// onlyDocuments tells whether every file is a document or a picture by its name; the text of a picture
+// is attached as "снимка.png.txt".
+func onlyDocuments(names []string) bool {
+	for _, name := range names {
+		kind := path.Ext(strings.TrimSuffix(strings.ToLower(name), ".txt"))
+		if !documentKinds[kind] && !pictureKinds[kind] && kind != ".epub" {
+			return false
+		}
+	}
+	return len(names) > 0
 }
 
 // asksByTheBooks tells whether a message names the books or the library as the source of the answer:
@@ -108,11 +127,13 @@ func (t *turnState) hiddenAttachmentNames() []string {
 
 // readsAttachmentFirst tells whether the first round must call read_attachment: the message is
 // about an attached file (or came right after an upload in Telegram) and some attached file is not
-// shown in the prompt.
+// shown in the prompt. A question the local model took for one about the file counts too ("Колко дни
+// отпуск имам?" next to a long contract, attachment_turn.go); "жалко" does not.
 func readsAttachmentFirst(t *turnState, message string) bool {
 	names := t.hiddenAttachmentNames()
 	if len(names) == 0 {
 		return false
 	}
-	return asksAboutAttachment(message, names) || (t.cameAfterUpload() && asksRightAfterUpload(message))
+	return asksAboutAttachment(message, names) || (t.cameAfterUpload() && asksRightAfterUpload(message)) ||
+		(t.isFileByModel() && routeCandidate(withoutClosingNote(message), nil))
 }

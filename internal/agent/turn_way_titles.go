@@ -58,7 +58,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"save_style_note":  "бележка за тона",
 	"web_search":       "търсене в интернет",
 	"web_fetch":        "четене на страница",
-	filesStubTool:      "нейните файлове", // also ModeFiles and factFiles
+	filesStubTool:      "нейните файлове", // also ModeFiles
 	"list_files":       "списък на файловете ѝ",
 	"read_file":        "четене на неин файл",
 	"write_file":       "запис на файл",
@@ -110,7 +110,12 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"books_web_local": "книги и интернет остават тук",
 	"default":         "остава тук, както обикновено",
 
+	// What a message is about, with a file attached (attachment_turn.go).
+	aboutDocument: "за закачения файл",
+	aboutOther:    "за друго",
+
 	// The facts of a turn.
+	factFiles:    "за закачения файл",
 	factTask:     "задача в разговора",
 	factBook:     "закачена книга",
 	factMore:     "иска още от книгата",

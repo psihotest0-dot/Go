@@ -537,6 +537,13 @@ var (
 		Help: "Candidate messages by the road the local model chose (books, web, library, none, error).",
 	}, []string{"event"})
 
+	// AboutAttached counts the messages of a conversation with an attached file the local model was asked
+	// about (P180, attachment_turn.go): document, other, or error (the file took the message).
+	AboutAttached = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "about_attached_total",
+		Help: "Messages next to an attached file by what the local model says they are about (document, other, error).",
+	}, []string{"event"})
+
 	// RollingSummary counts the passes of the conversation's rolling summary by result: stored (the
 	// new points added), nothing_new (the model found nothing to keep; the messages count as read),
 	// cut (the answer hit its limit: not stored, the messages stay pending), empty, error,

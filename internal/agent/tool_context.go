@@ -146,6 +146,9 @@ type turnState struct {
 	// aboutAttached: the message is about a file attached to the conversation, and does not ask the books
 	// (attachment_books.go).
 	aboutAttached bool
+	// fileByModel is set when it was the local model that said so (attachment_turn.go): the message names
+	// no file.
+	fileByModel bool
 	// appendFile is the file of the folder the message adds to without its name (append_force.go).
 	appendFile string
 	// attachmentReads are the lines of the attached files read_attachment returned in this turn, and
