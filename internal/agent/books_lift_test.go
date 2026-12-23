@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,7 +144,7 @@ func liftModel(t *testing.T, d any) *llm.MockLLM {
 }
 
 func TestReadForBooksKeepsOnlyKnownSections(t *testing.T) {
-	model := liftModel(t, map[string]any{"books": true, "sections": []string{"psychology", "astrology"}, "bg": "  самота  ", "en": "loneliness"})
+	model := liftModel(t, map[string]any{"books": true, "sections": []string{"psychology", "astrology"}, "subject_bg": "  самота  ", "subject_en": "loneliness"})
 	o := &Orchestrator{llmClient: model}
 
 	d, err := o.readForBooks(context.Background(), "Чувствам се самотен", []string{"преди", "после"})
@@ -477,5 +479,21 @@ func TestThePassagesComeWhenTheMapHasNoPlace(t *testing.T) {
 			assert.NotContains(t, note, liftRule)
 			assert.Contains(t, note, "Loneliness and sadness ease")
 		})
+	}
+}
+
+// The server of the model writes the fields of a schema in the order of their names, whatever order the
+// schema has (P180): with the subject first ("bg") the model said yes to 25 of 83 messages that need no
+// book, with the decision first to 15, by the same text.
+func TestTheGateDecidesBeforeItNamesTheSubject(t *testing.T) {
+	var schema struct {
+		Properties map[string]any `json:"properties"`
+		Required   []string       `json:"required"`
+	}
+	require.NoError(t, json.Unmarshal(booksLiftSchema(), &schema))
+	assert.Equal(t, "books", slices.Sorted(maps.Keys(schema.Properties))[0])
+	assert.Equal(t, []string{"books"}, schema.Required, "a no ends there")
+	for name := range schema.Properties {
+		assert.Contains(t, booksLiftPrompt, `"`+name+`": `, "the examples show the fields of the schema")
 	}
 }

@@ -266,6 +266,9 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 				// Nor is a file attached a moment ago read first, or named next to the message.
 				justShown = nil
 				turn.setHiddenAttachments(hidden, false)
+			} else if turn.givenTool() == "" && readsAttachmentFirst(turn, req.Content) {
+				// Of a long document the part with the answer, not the first lines (attachment_place.go).
+				turn.setGiven(o.attachmentQuestionCall(ctx, userID, req.SessionID, req.Content, hidden, attached))
 			}
 			// "Сложи и яйца в списъка за пазаруване": the file is not named (append_force.go).
 			if turn.givenTool() == "" && !ofFile && hasTool(tools, filesStubTool) {

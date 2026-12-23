@@ -43,10 +43,15 @@ func (r *DefaultToolRegistry) findInFile(ctx context.Context, userID uuid.UUID, 
 	if len(lines) <= userfiles.DefaultReadLines && len(strings.Join(lines, "\n")) <= r.files.Limits().MaxReadBytes {
 		return nil, nil
 	}
+	return r.partsByQuestion(ctx, "file", name, lines, question, false), nil
+}
 
+// partsByQuestion are the parts of a long text nearest to a question; what is its kind for the passport of
+// the answer ("file", "attachment"). With head its beginning is there too: what the document is, and whose.
+func (r *DefaultToolRegistry) partsByQuestion(ctx context.Context, what, name string, lines []string, question string, head bool) map[string]interface{} {
 	matching := places.Lines(lines, question)
 	blocks := places.Blocks(lines)
-	order := nearestPlaces(ctx, r.placeRank, "file", question, blocks)
+	order := nearestPlaces(ctx, r.placeRank, what, question, blocks)
 	if len(matching) > 0 && len(matching) <= fewLines {
 		first := make([]int, 0, len(matching)+len(order))
 		for _, l := range matching {
@@ -64,6 +69,9 @@ func (r *DefaultToolRegistry) findInFile(ctx context.Context, userID uuid.UUID, 
 			break
 		}
 		shown, used = append(shown, i), used+len(blocks[i].Text)
+	}
+	if head && len(shown) > 0 && !slices.Contains(shown, 0) {
+		shown = append(shown, 0)
 	}
 	slices.Sort(shown)
 
@@ -90,11 +98,11 @@ func (r *DefaultToolRegistry) findInFile(ctx context.Context, userID uuid.UUID, 
 	}
 	if len(parts) == 0 {
 		result["message"] = fmt.Sprintf("No line of the file has these words. Try other words, or read it in parts with start_line (it has %d lines).", len(lines))
-		return result, nil
+		return result
 	}
 	result["message"] = "The file is long: these are the parts nearest to what was asked, NOT the whole file. To read elsewhere, call again with start_line. " +
 		"If the answer is not here, say that you did not find it in the parts you read, not that the file does not have it."
-	return result, nil
+	return result
 }
 
 // fileNotThere is the result of a reading of a file that is not in the folder.

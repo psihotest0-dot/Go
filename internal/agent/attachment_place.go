@@ -12,7 +12,9 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/places"
 	"go-monolith/internal/attachments"
+	"go-monolith/internal/textutil"
 )
 
 // A message that names a place of an attached file gets that place read by the code (P176, 2026-12-22),
@@ -47,6 +49,12 @@ var (
 	// usesAsk: "къде се вика save_report?" is about the uses of a name: read around its definition, the model
 	// told where the function is (3 of 3).
 	usesAsk = regexp.MustCompile(`(?i)(?:^|\P{L})(?:къде|откъде|кой|коя|кое|кои|where|who|what)\s+(?:[\p{L}\p{N}_]+\s+){0,2}?(?:вика|викат|извиква|извикват|използва|използват|ползва|ползват|called|used|calls|uses)(?:\P{L}|$)`)
+
+	// oneThingAsk: "провери колко дни отпуск имам" looks for one thing, "провери договора" for none.
+	oneThingAsk = regexp.MustCompile(`(?i)(?:^|\P{L})(?:колко|кога|къде|кой|коя|кое|кои|кого|дали|има\s+ли|how\s+(?:much|many|long)|when|where|who|whether)(?:\P{L}|$)`)
+
+	// opinionAsk: what she thinks of all of it, with no word of wholeFileWords.
+	opinionAsk = regexp.MustCompile(`(?i)(?:^|\P{L})(?:как\s+(?:ти\s+)?се\s+(?:струва|вижда|стори)|как\s+(?:го|я|ги)\s+(?:намираш|виждаш)|харесва(?:т)?\s+ли\s+ти|how\s+do\s+you\s+(?:like|find))(?:\P{L}|$)`)
 
 	cyrillicLetter = regexp.MustCompile(`\p{Cyrillic}`)
 	// generalWords are about programs, not in one.
@@ -188,4 +196,40 @@ func (o *Orchestrator) attachmentPlaceCalls(ctx context.Context, userID uuid.UUI
 		return nil
 	}
 	return placeCalls(names, usesAsk.MatchString(message), files, hidden)
+}
+
+// attachmentQuestionCall reads the parts of a long attached document nearest to a question about it, nil for
+// any other message. Forced to read, the model took the first lines: of a contract of 95 articles "Колко
+// дни отпуск имам?" was answered with "не е посочено", and the days were in article 90 (P180, 2026-12-23).
+// A question about the end gets the last lines. A question about all of the file is read otherwise, and so
+// is a program: there the model asks for the lines itself, as measured (P176).
+func (o *Orchestrator) attachmentQuestionCall(ctx context.Context, userID uuid.UUID, session, message string, hidden, attached []string) []openai.ToolCall {
+	if o.attachments == nil || asksAboutWholeFile(message, hidden) || asksToAnalyseByTheBooks(message, attached) {
+		return nil
+	}
+	files, err := o.attachments.Files(ctx, userID, session)
+	if err != nil {
+		slog.WarnContext(ctx, "the attached files could not be read for the question; the turn reads them with the tool", "err", err)
+		return nil
+	}
+	file, ok := analysisFile(files, message)
+	if !ok || !slices.Contains(hidden, file.Name) || !isDocument(file.Name) {
+		return nil
+	}
+	question := strings.Join(strings.Fields(cutNameIn(strings.TrimSpace(withoutClosingNote(message)), file.Name)), " ")
+	args := map[string]interface{}{"name": file.Name}
+	switch {
+	case asks.ToWrite(question) || utf8.RuneCountInString(question) > attachmentAskMaxRunes:
+		return nil
+	case (wholeFileWords.MatchString(question) || opinionAsk.MatchString(question)) && !oneThingAsk.MatchString(question):
+		// "Провери договора за грешки", "Как ти се струва?": no part is nearest to that.
+		return nil
+	case asks.ForTheEnd(question):
+		args["start_line"] = max(1, len(attachments.SplitLines(file.Content))-endOfFileLines+1)
+	case len(places.Words(question)) > 0:
+		args[questionArg] = textutil.Fit(question, maxFindRunes)
+	default:
+		return nil
+	}
+	return []openai.ToolCall{givenCall(0, readAttachmentTool, args)}
 }

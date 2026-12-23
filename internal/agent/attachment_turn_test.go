@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -211,7 +212,7 @@ func TestTheNoteAboutTheFileIsNotHisWords(t *testing.T) {
 // With a file the message is not about, every road is as with no file at all; none is looked at for a
 // message about the file.
 func TestNextToAFileEveryRoadIsAsWithNoFile(t *testing.T) {
-	yes := map[string]any{"route": routeNone, "plan": true, "how_to_talk": true, "books": true, "sections": []string{"psychology"}, "bg": "самота", "en": "loneliness", "fits": true}
+	yes := map[string]any{"route": routeNone, "plan": true, "how_to_talk": true, "books": true, "sections": []string{"psychology"}, "subject_bg": "самота", "subject_en": "loneliness", "fits": true}
 	for _, c := range []struct {
 		road    wayStepID
 		message string
@@ -286,10 +287,11 @@ func TestWhatIsSaidOfTheFileNextToAMessage(t *testing.T) {
 		fresh               bool
 		note                bool   // the note about the file
 		first               string // the tool of the first round
+		read                bool   // the code read the place of the question before it
 		says, what          string // the model, "" for the document; the passport
 	}{
 		{name: "shown", message: "А спирачките колко са?", text: "Регулиране на спирачки 12 EUR", note: true, what: aboutDocument},
-		{name: "too big", message: "А спирачките колко са?", text: bigFile(), first: readAttachmentTool, what: aboutDocument},
+		{name: "too big", message: "А спирачките колко са?", text: bigFile(), read: true, what: aboutDocument},
 		{name: "something else, too big, right after the upload", message: "Уморих се днес, а ти как си?", text: bigFile(), fresh: true, says: aboutOther, what: aboutOther},
 		{name: "about it, too big, right after the upload", message: "Как ти се струва?", text: bigFile(), fresh: true, first: readAttachmentTool, what: aboutDocument},
 		{name: "a day of the past", message: "Какво ти казах вчера?", text: "Цени", what: aboutDocument},
@@ -313,6 +315,9 @@ func TestWhatIsSaidOfTheFileNextToAMessage(t *testing.T) {
 			assert.NotContains(t, said, justAttachedNote(names))
 			_, rec, _ := passportOf(t, e, "curious")
 			assert.Equal(t, c.what, stepOf(t, rec, stepOfFile).What)
+			assert.Equal(t, c.read, slices.ContainsFunc(model.Requests[0].Messages, func(m openai.ChatCompletionMessage) bool {
+				return m.Role == openai.ChatMessageRoleTool
+			}))
 			if c.first == "" {
 				assert.Nil(t, model.Requests[0].ToolChoice)
 			} else {

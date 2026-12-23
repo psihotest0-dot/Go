@@ -18,6 +18,9 @@ import (
 // of them, a part at a time.
 const readAttachmentTool = "read_attachment"
 
+// questionArg is what the code looks for in a long attached file: the parts nearest to a question.
+const questionArg = "question"
+
 func attachmentToolDefinition() openai.Tool {
 	return openai.Tool{
 		Type: openai.ToolTypeFunction,
@@ -81,6 +84,11 @@ func (r *DefaultToolRegistry) executeReadAttachment(ctx context.Context, userID 
 	// with instructions in it. What the turn writes from it goes through the user.
 	turnFrom(ctx).markExternal(sourceAttachments)
 	metrics.ChatAttachments.WithLabelValues("read").Inc()
+
+	// Only the code asks so (attachmentQuestionCall): the model has find.
+	if question, ok := stringArg(args, questionArg); ok {
+		return r.partsByQuestion(ctx, "attachment", file.Name, attachments.SplitLines(file.Content), question, true), nil
+	}
 
 	if text, ok := stringArg(args, "find"); ok {
 		found := attachments.FindText(file, text)

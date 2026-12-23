@@ -57,16 +57,32 @@ func asksAboutAttachment(message string, names []string) bool {
 // pictureKinds are the pictures whose text is attached (attachments/document.go).
 var pictureKinds = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".tif": true, ".tiff": true, ".bmp": true, ".heic": true}
 
+// fileKind is the kind of a file by its name; a text kept from another file has the kind of that one
+// ("снимка.png.txt", "main.go.txt"), a plain .txt none.
+func fileKind(name string) string {
+	return path.Ext(strings.TrimSuffix(strings.ToLower(name), ".txt"))
+}
+
 // onlyDocuments tells whether every file is a document or a picture by its name; the text of a picture
 // is attached as "снимка.png.txt".
 func onlyDocuments(names []string) bool {
 	for _, name := range names {
-		kind := path.Ext(strings.TrimSuffix(strings.ToLower(name), ".txt"))
+		kind := fileKind(name)
 		if !documentKinds[kind] && !pictureKinds[kind] && kind != ".epub" {
 			return false
 		}
 	}
 	return len(names) > 0
+}
+
+// isDocument tells whether a file is a text a person reads, by its name: a document, a picture, a note. The
+// text of a program is not, nor what looks like it ("main.go.txt").
+func isDocument(name string) bool {
+	switch fileKind(name) {
+	case "", ".md", ".csv", ".htm", ".html":
+		return true
+	}
+	return onlyDocuments([]string{name})
 }
 
 // asksByTheBooks tells whether a message names the books or the library as the source of the answer:

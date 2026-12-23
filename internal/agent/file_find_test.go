@@ -33,6 +33,7 @@ func TestReadFileFindsThePlace(t *testing.T) {
 	_, err = store.Create(e.userID, "малък.md", "ключът е у Петър")
 	require.NoError(t, err)
 	ctx, turn := e.turn("s", false)
+	ctx, way := withWay(ctx)
 	find := func(name, what string) map[string]interface{} {
 		t.Helper()
 		res, err := e.callFile(t, ctx, readFileTool, map[string]interface{}{"name": name, "find": what})
@@ -55,6 +56,8 @@ func TestReadFileFindsThePlace(t *testing.T) {
 	assert.Equal(t, []map[string]interface{}{{"line": 350, "text": "Ден 350: купих телескоп от магазина за 240 евро."}}, res["lines_with_the_words"])
 	assert.Contains(t, contents(res), "240 евро")
 	assert.Contains(t, contents(res), "Ден 349:", "with what is around it")
+	assert.NotContains(t, contents(res), "Ден 1:", "only the parts: he knows his own file")
+	assert.Equal(t, "file", way.steps[stepPlaces].What)
 	assert.Contains(t, res["message"], "NOT the whole file")
 	assert.True(t, turn.has(sourceUserFiles))
 	assert.LessOrEqual(t, len(contents(res)), 2*maxFilePartsBytes)

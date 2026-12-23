@@ -37,7 +37,12 @@ import (
 //     says whether a book could add a real idea or fact, in which sections, and the subject in
 //     Bulgarian and in English. On the 418 real messages: yes for 12 of 12 he did not ask the books
 //     about, 23 of 24 questions of knowledge, a right section for 43 of 44; yes for 38 of the other
-//     371 (most of them are answered by other roads before this one); 0.36 s median.
+//     371 (most of them are answered by other roads before this one); 0.36 s median. That was without
+//     a JSON schema; with it the live gate said yes to 34 of 142 messages that need no book, because the
+//     server writes the fields in the order of their names and the subject came before the decision.
+//     Since P180 (2026-12-23) the decision comes first and the text is stricter: 11 of 142, yes for 35
+//     of the 37 that need one (37 before), 0.8 s instead of 1.4 s. Of the 406 messages of his talks 34
+//     no longer get the books; their answers, blind: better without them 20, with them 4, equal 9.
 //   - the subject is searched, not the message: a passage that lifts the answer for 21 of 45
 //     labelled messages against 8 with the message itself; the sections add a little more (24).
 //   - the passages go next to the message with a note: answer him first, then one idea in her own
@@ -117,19 +122,30 @@ func booksLiftByMap(sections []string) bool {
 	return true
 }
 
-// booksLiftPrompt is the prompt of the measurement (gate v2), word for word.
+// booksLiftPrompt is the prompt of the measurement (gate_v4.txt of P180), word for word.
 var booksLiftPrompt = `You help an AI friend answer the owner's chat message. She has his library of books in these sections: ` + strings.Join(booksLiftSections, ", ") + `.
-Say yes ONLY when THIS message itself names a subject that a book could explain or shed light on: a feeling or a life problem of his, a health problem, a concept or a question of knowledge, a technology, money and investing, a work of literature, a period of history.
-Say no when the message is about using the assistant itself (files, links, downloads, saving, reminders, bills, her tools or abilities, "try again", "start", "did you manage?"), when it only continues a task or answers her question with a word or two, when it is a greeting, a thanks, a joke or his plans, news or weather.
+Say yes ONLY when an idea or a fact from a book would truly help in the answer to THIS message, because the message itself does one of these:
+- tells of a feeling that weighs on him or of a problem in his life;
+- tells of a health complaint of his or of an illness he has or thinks he has, or asks about health;
+- asks a question of knowledge: a concept, a technology, history, money and investing, a book, an author.
+A word that could be the title of a section or of a book is not enough: he has to feel it, suffer from it or ask about it. One such thing in the middle of news about his day is enough.
+Say no when the message is:
+- about using the assistant itself (files, links, downloads, saving, reminders, bills, her tools or abilities, "try again", "start", "did you manage?");
+- a word or two that continue a task or answer her question; a call to her by name; a question about her;
+- a greeting, a thanks, praise, a joke, flirting;
+- what he does, did or will do today: work, food, rest, a film, a game, a trip, shopping, also a visit to a doctor that found nothing;
+- what he likes or what he watches; news or weather.
 Examples (not from his chat):
-"Чувствам се самотен напоследък" -> {"books": true, "sections": ["psychology"], "bg": "самота и как да се справим", "en": "coping with loneliness"}
-"Имам болки в кръста от седмица" -> {"books": true, "sections": ["medicine"], "bg": "болки в кръста причини", "en": "lower back pain causes"}
-"Как работи garbage collector-ът в Go?" -> {"books": true, "sections": ["programming"], "bg": "garbage collector в Go", "en": "Go garbage collector"}
-"Мисля да вложа спестяванията си в злато" -> {"books": true, "sections": ["economics"], "bg": "инвестиране в злато", "en": "investing in gold"}
+"Чувствам се самотен напоследък" -> {"books": true, "sections": ["psychology"], "subject_bg": "самота и как да се справим", "subject_en": "coping with loneliness"}
+"Имам болки в кръста от седмица" -> {"books": true, "sections": ["medicine"], "subject_bg": "болки в кръста причини", "subject_en": "lower back pain causes"}
+"Как работи garbage collector-ът в Go?" -> {"books": true, "sections": ["programming"], "subject_bg": "garbage collector в Go", "subject_en": "Go garbage collector"}
+"Мисля да вложа спестяванията си в злато" -> {"books": true, "sections": ["economics"], "subject_bg": "инвестиране в злато", "subject_en": "investing in gold"}
 "Опитай пак" -> {"books": false}
 "Запиши в един файл всичко за проекта" -> {"books": false}
 "Изтегли книгата от този линк" -> {"books": false}
-"Довечера ще гледам филм" -> {"books": false}
+"Довечера ще гледам филм за Наполеон" -> {"books": false}
+"Днес работих, после пазарувах и пак ме заболя кръстът" -> {"books": true, "sections": ["medicine"], "subject_bg": "болки в кръста", "subject_en": "lower back pain"}
+"Бях на зъболекар, всичко е наред" -> {"books": false}
 "Какво знаеш за мен?" -> {"books": false}
 Answer with JSON only, the section names exactly as in the list.
 
@@ -158,21 +174,23 @@ const (
 type booksLiftDecision struct {
 	Books    bool     `json:"books"`
 	Sections []string `json:"sections"`
-	BG       string   `json:"bg"`
-	EN       string   `json:"en"`
+	BG       string   `json:"subject_bg"`
+	EN       string   `json:"subject_en"`
 }
 
 func booksLiftSchema() json.RawMessage {
 	// No maxItems: a bounded array made the local model loop (the themes of the memories, 2026-11-22).
+	// The server writes the fields in the order of their names, so "books" has to sort before the others;
+	// only it is required, and a "no" ends there.
 	raw, _ := json.Marshal(map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"books":    map[string]any{"type": "boolean"},
-			"sections": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": booksLiftSections}},
-			"bg":       map[string]any{"type": "string", "maxLength": booksLiftTopicRunes},
-			"en":       map[string]any{"type": "string", "maxLength": booksLiftTopicRunes},
+			"books":      map[string]any{"type": "boolean"},
+			"sections":   map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": booksLiftSections}},
+			"subject_bg": map[string]any{"type": "string", "maxLength": booksLiftTopicRunes},
+			"subject_en": map[string]any{"type": "string", "maxLength": booksLiftTopicRunes},
 		},
-		"required":             []string{"books", "sections", "bg", "en"},
+		"required":             []string{"books"},
 		"additionalProperties": false,
 	})
 	return raw
