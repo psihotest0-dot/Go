@@ -243,8 +243,8 @@ func (o *Orchestrator) takenByFile(ctx context.Context, userID uuid.UUID, sessio
 	}
 	start := time.Now()
 	about := ofFileByWords(turn, tools, message, names)
-	if about == "" && o.agendaNote(ctx, userID, message) != "" {
-		about = aboutOther // "Какво ми предстои тази седмица?"
+	if about == "" && o.agendaNamed(ctx, userID, message) {
+		about = aboutOther // "Какво ми предстои тази седмица?"; "имам ли … в неделя" may be about the document
 	}
 	if about == "" && turn.cameAfterUpload() && turn.hidesDocument() && asksForPart(message) {
 		// "Как започва?", "обобщи ми третата глава" right after a book was attached: the model that decides

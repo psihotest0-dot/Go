@@ -49,8 +49,9 @@ var (
 	agendaMine = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:имам|нямам|имах|нямах|ми|съм)(?:[^\p{L}]|$)`)
 	// agendaWords name an agenda.
 	agendaWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:срещ[аи]|срещата|срещите|ангажимент\p{L}*|уговорк\p{L}*|предсто\p{L}*|планиран[оаи]|насрочен\p{L}*|часът|час\s+(?:при|за)|запазен\s+час)(?:[^\p{L}]|$)`)
-	// agendaAnything: "имам ли нещо за утре", "какво имам в петък" - with a day.
-	agendaAnything = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:имам|нямам)\s+ли\s+(?:\p{L}+\s+){0,3}?(?:нещо|работа|задачи)|какво\s+имам)(?:[^\p{L}]|$)`)
+	// agendaAnything: "имам ли нещо за утре", "какво имам в петък" - with a day. "Имам ли работа в неделя" is
+	// not here: next to a photo of the shifts it is about them.
+	agendaAnything = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:имам|нямам)\s+ли\s+(?:\p{L}+\s+){0,3}?нещо|какво\s+имам)(?:[^\p{L}]|$)`)
 	// agendaOnADay: "имам ли интервю в петък" (P176, group 3, 2026-12-23: with no interview noted she looked in
 	// the books and told of the lawyers in them). With a day, whatever he asks for; a thing that is kept
 	// elsewhere is not on the agenda.
@@ -93,16 +94,18 @@ func (e agendaEntry) line(now time.Time, loc *time.Location) string {
 
 // asksAboutAgenda tells whether a message asks what he has ahead, or when something of the entries is.
 func asksAboutAgenda(message string, entries []agendaEntry, now time.Time, loc *time.Location) bool {
-	if !agendaQuestion(message) {
-		return false
-	}
+	return agendaQuestion(message) && (namesAgenda(message, entries, now, loc) ||
+		agendaOnADay.MatchString(message) && !agendaElsewhere.MatchString(message) && reminders.Read(message, now, loc).DateSaid)
+}
+
+// namesAgenda tells whether the words of a question name his agenda or an entry of it. Without that "имам ли …
+// в неделя" is about the agenda only when no document can be meant: "Имам ли с какво да се прибера в неделя
+// след 18?" under the photo of a timetable was told that nothing is noted for Sunday, 6 of 6 (attachment_turn.go).
+func namesAgenda(message string, entries []agendaEntry, now time.Time, loc *time.Location) bool {
 	if agendaMine.MatchString(message) && agendaWords.MatchString(message) {
 		return true
 	}
 	if agendaAnything.MatchString(message) && reminders.Read(message, now, loc).DateSaid {
-		return true
-	}
-	if agendaOnADay.MatchString(message) && !agendaElsewhere.MatchString(message) && reminders.Read(message, now, loc).DateSaid {
 		return true
 	}
 	return agendaWhen.MatchString(message) && slices.ContainsFunc(entries, func(e agendaEntry) bool { return codeanswers.NamesEntry(message, e.text) })
@@ -116,19 +119,31 @@ func agendaQuestion(message string) bool {
 // agendaNote is the note with what is noted ahead for a message that asks about it, "" for any other.
 func (o *Orchestrator) agendaNote(ctx context.Context, userID uuid.UUID, message string) string {
 	message = strings.TrimSpace(withoutClosingNote(message))
-	if o.reminders == nil || !agendaQuestion(message) {
+	entries, ok := o.agendaFor(ctx, userID, message)
+	if !ok || !asksAboutAgenda(message, entries, o.reminders.Now(), o.reminders.Loc) {
 		return ""
 	}
-	now, loc := o.reminders.Now(), o.reminders.Loc
-	entries, err := o.agenda(ctx, userID, now)
+	return agendaNoteFor(message, entries, o.reminders.Now(), o.reminders.Loc)
+}
+
+// agendaNamed tells whether the words of a message are enough to say that it asks about his agenda.
+func (o *Orchestrator) agendaNamed(ctx context.Context, userID uuid.UUID, message string) bool {
+	message = strings.TrimSpace(withoutClosingNote(message))
+	entries, ok := o.agendaFor(ctx, userID, message)
+	return ok && namesAgenda(message, entries, o.reminders.Now(), o.reminders.Loc)
+}
+
+// agendaFor reads the entries for a message that can be about them; false for any other, or when they cannot be read.
+func (o *Orchestrator) agendaFor(ctx context.Context, userID uuid.UUID, message string) ([]agendaEntry, bool) {
+	if o.reminders == nil || !agendaQuestion(message) {
+		return nil, false
+	}
+	entries, err := o.agenda(ctx, userID, o.reminders.Now())
 	if err != nil {
 		slog.WarnContext(ctx, "what is noted ahead could not be read; no note", "err", err)
-		return ""
+		return nil, false
 	}
-	if !asksAboutAgenda(message, entries, now, loc) {
-		return ""
-	}
-	return agendaNoteFor(message, entries, now, loc)
+	return entries, true
 }
 
 // agenda is what is noted ahead of now, the next first.
