@@ -56,16 +56,12 @@ func asksWhatHeDid(message string) bool {
 // pastDayNote is what the two said in the time a message names. With a subject in the message, the
 // messages about it come first.
 func (o *Orchestrator) pastDayNote(ctx context.Context, ask pastAsk, span pastday.Span) string {
-	if words := pastTalkWords(ask.message); len(words) > 0 && asksAboutPastTalk(ask.message) {
+	if words := pastTalkWords(ask.message); len(words) > 0 && (ask.place != anyTalk || asksAboutPastTalk(ask.message)) {
 		if note := o.pastDaySubjectNote(ctx, ask, span, words); note != "" {
 			return note
 		}
 	}
-	before := span.To
-	if ask.now.Before(before) {
-		before = ask.now
-	}
-	rows, err := o.db.Queries.ListSpokenMessages(ctx, db.ListSpokenMessagesParams{UserID: ask.userID, Since: span.From, Before: before, RowLimit: pastDayRows})
+	rows, elsewhere, err := o.spokenOfDay(ctx, ask, span)
 	if err != nil {
 		slog.WarnContext(ctx, "could not read what was said on a day", "err", err)
 		metrics.ArchiveRecall.WithLabelValues("error").Inc()
@@ -92,7 +88,11 @@ func (o *Orchestrator) pastDayNote(ctx context.Context, ask pastAsk, span pastda
 		return b.String()
 	}
 	metrics.ArchiveRecall.WithLabelValues("day").Inc()
-	b.WriteString("The code read everything the two of you said then, in every conversation:\n")
+	if elsewhere {
+		fmt.Fprintf(&b, "In %s the two of you did not say a word then: say so. What was said then was elsewhere, in the conversation named below:\n", namedTalkTitle(ask.place))
+	} else {
+		fmt.Fprintf(&b, "The code read everything the two of you said then, in %s:\n", namedTalkTitle(ask.place))
+	}
 	b.WriteString(dayLines(rows, ask, span.Days > 1))
 	b.WriteString(later)
 	b.WriteString("\nAnswer from these lines alone: what he did, what he told you, what you talked about - the few things that matter, in your " +
@@ -114,7 +114,7 @@ func spanName(ask pastAsk, span pastday.Span) string {
 // the subject; found only on other days, it says so. "" when nothing anywhere holds the words: then the
 // day itself is told.
 func (o *Orchestrator) pastDaySubjectNote(ctx context.Context, ask pastAsk, span pastday.Span, words []string) string {
-	rows, err := o.searchSpoken(ctx, ask, words, false)
+	rows, elsewhere, err := o.spokenAbout(ctx, ask, words)
 	if err != nil {
 		return ""
 	}
@@ -134,7 +134,7 @@ func (o *Orchestrator) pastDaySubjectNote(ctx context.Context, ask pastAsk, span
 	metrics.ArchiveRecall.WithLabelValues("found").Inc()
 	var b strings.Builder
 	b.WriteString(pastDayNoteStart)
-	fmt.Fprintf(&b, "%s. The code searched everything the two of you have said for %s. %s", spanName(ask, span), quotedWords(words), where)
+	fmt.Fprintf(&b, "%s. The code searched everything the two of you have said for %s. %s%s", spanName(ask, span), quotedWords(words), elsewhere, where)
 	writeSpokenHits(&b, hits, ask)
 	b.WriteString("\nAnswer from these passages, in your own words, and when the day is not the one he named, say which it was. " +
 		"What is not here you do not know: say so, and never invent what was said." + archiveSearchDone + "]")

@@ -222,6 +222,7 @@ var wayNotes = []wayNote{
 	{"[Note for the answer: the attached ", stepWholeFile, ""},
 	{"asks about an earlier conversation: when something was said", stepArchive, "when"},
 	{"asks about an earlier conversation, of a time he names", stepArchive, "day"},
+	{"asks about an earlier conversation, of a talk he names", stepArchive, "talk"},
 	{"the person asks about an earlier conversation", stepArchive, ""},
 	{"he asks you for a fact about himself", stepAboutHim, ""},
 	{"a moment ago you saved in your memory: ", stepMemoryMore, ""},

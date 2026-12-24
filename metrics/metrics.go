@@ -466,11 +466,12 @@ var (
 
 	// ArchiveRecall counts the messages about something said earlier (plan item P107 part B, P179) by what
 	// the code gave the model: found, not_found, latest (no subject: the newest archived conversations),
+	// named (the end of the conversation he named, P177),
 	// empty (no archive), day (what was said on a day), empty_day, fact (what is known of him, for a
 	// question about himself), fact_said (with messages of his that hold its words), error.
 	ArchiveRecall = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "archive_recall_total",
-		Help: "Messages about an earlier conversation by the result of the search (found, not_found, latest, empty, day, empty_day, fact, fact_said, error).",
+		Help: "Messages about an earlier conversation by the result of the search (found, not_found, latest, named, empty, day, empty_day, fact, fact_said, error).",
 	}, []string{"event"})
 
 	// CopiedSentences counts the sentences of an old answer of hers that were taken out of a new one

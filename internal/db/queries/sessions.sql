@@ -64,7 +64,8 @@ LIMIT sqlc.arg('row_limit');
 -- moment, newest first, each with the message before and after it in its conversation and the name an
 -- archived conversation has: what the chat reads when the person asks about something said earlier
 -- (P107 part B; every conversation and not only the archived ones since P179, package G). only_user
--- leaves the replies out.
+-- leaves the replies out. place leaves only the talks he named (P177): 'telegram', 'app', 'other' (not
+-- the one he asks in, current) or '' for all; an archived one is where it was before the archive.
 -- name: SearchSpokenMessages :many
 SELECT m.session_id, m.role, m.content, m.created_at::timestamptz AS created_at,
        COALESCE(b.role, '')::text AS before_role, COALESCE(b.content, '')::text AS before_content,
@@ -82,6 +83,11 @@ LEFT JOIN LATERAL (SELECT p.role, p.content FROM messages p
 WHERE m.user_id = sqlc.arg('user_id') AND m.created_at < sqlc.arg('before')::timestamptz
       AND (m.role = 'user' OR NOT sqlc.arg('only_user')::boolean)
       AND m.content ILIKE ANY(sqlc.arg('patterns')::text[])
+      AND CASE sqlc.arg('place')::text
+          WHEN 'telegram' THEN COALESCE(a.original_session_id, m.session_id) LIKE 'tg-%'
+          WHEN 'app' THEN COALESCE(a.original_session_id, m.session_id) NOT LIKE 'tg-%'
+          WHEN 'other' THEN m.session_id <> sqlc.arg('current')::text
+          ELSE true END
 ORDER BY m.created_at DESC, m.id DESC
 LIMIT sqlc.arg('row_limit');
 
@@ -92,7 +98,26 @@ SELECT m.session_id, m.role, m.content, m.created_at::timestamptz AS created_at,
 FROM messages m
 LEFT JOIN archived_sessions a ON a.user_id = m.user_id AND a.session_id = m.session_id
 WHERE m.user_id = sqlc.arg('user_id') AND m.created_at >= sqlc.arg('since')::timestamptz AND m.created_at < sqlc.arg('before')::timestamptz
+      AND CASE sqlc.arg('place')::text
+          WHEN 'telegram' THEN COALESCE(a.original_session_id, m.session_id) LIKE 'tg-%'
+          WHEN 'app' THEN COALESCE(a.original_session_id, m.session_id) NOT LIKE 'tg-%'
+          WHEN 'other' THEN m.session_id <> sqlc.arg('current')::text
+          ELSE true END
 ORDER BY m.created_at, m.id
+LIMIT sqlc.arg('row_limit');
+
+-- The end of the talks he named, the newest message first (P177: "какво говорихме в Телеграм?").
+-- name: LatestSpokenMessages :many
+SELECT m.session_id, m.role, m.content, m.created_at::timestamptz AS created_at, COALESCE(a.name, '')::text AS name
+FROM messages m
+LEFT JOIN archived_sessions a ON a.user_id = m.user_id AND a.session_id = m.session_id
+WHERE m.user_id = sqlc.arg('user_id') AND m.created_at < sqlc.arg('before')::timestamptz
+      AND CASE sqlc.arg('place')::text
+          WHEN 'telegram' THEN COALESCE(a.original_session_id, m.session_id) LIKE 'tg-%'
+          WHEN 'app' THEN COALESCE(a.original_session_id, m.session_id) NOT LIKE 'tg-%'
+          WHEN 'other' THEN m.session_id <> sqlc.arg('current')::text
+          ELSE true END
+ORDER BY m.created_at DESC, m.id DESC
 LIMIT sqlc.arg('row_limit');
 
 -- The last time the two spoke before a stretch of time and the first time after it, for a day on which

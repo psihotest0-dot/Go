@@ -83,6 +83,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	// The kinds of a note (wayNotes) and of a choice.
 	"when":           "кога е казано",
 	"day":            "какво е казано в един ден",
+	"talk":           "какво е казано в разговора, който е назован",
 	"gap":            "минало е време",
 	"now":            "кога е сега",
 	"statement":      "без въпрос",

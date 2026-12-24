@@ -166,7 +166,7 @@ func TestADayIsReadFromEveryConversation(t *testing.T) {
 	note := e.note(t)
 	assert.Contains(t, note, pastDayNoteStart+dayName(1)+". Now it is "+dayName(0))
 	assert.Contains(t, note, "— Telegram:\n13:07 he: Сутринта с кафето кодех малко\n13:08 you: Хаха, класиката!\n18:00 he: завчера бях на работа\n")
-	assert.Contains(t, note, "— another conversation:\n17:30 he: сега е ред на обяда\n")
+	assert.Contains(t, note, "— another conversation, in the app:\n17:30 he: сега е ред на обяда\n")
 	assert.NotContains(t, note, "синузит")
 	assert.Equal(t, "Какво си говорихме вчера?", withoutClosingNote(note), "the note is not part of the message")
 
@@ -176,7 +176,7 @@ func TestADayIsReadFromEveryConversation(t *testing.T) {
 
 	// A subject of that day, and one of another day.
 	e.tell(t, "Какво ти казах вчера за обяда?")
-	assert.Contains(t, e.note(t), "What was said about it then, newest first:\n\n— another conversation, "+dayName(1)+":\nThe person: сега е ред на обяда\n")
+	assert.Contains(t, e.note(t), "What was said about it then, newest first:\n\n— another conversation, in the app, "+dayName(1)+":\nThe person: сега е ред на обяда\n")
 	e.tell(t, "Какво ти казах вчера за синузита?")
 	assert.Contains(t, e.note(t), "Nothing was said about it then. It was spoken of on other days, newest first:\n\n— conversation \"Чат 1\", "+dayName(9))
 	e.tell(t, "Какво ти казах вчера за жирафите?")

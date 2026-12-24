@@ -131,6 +131,72 @@ func (q *Queries) DeleteSessionTraces(ctx context.Context, arg DeleteSessionTrac
 	return result.RowsAffected()
 }
 
+const latestSpokenMessages = `-- name: LatestSpokenMessages :many
+SELECT m.session_id, m.role, m.content, m.created_at::timestamptz AS created_at, COALESCE(a.name, '')::text AS name
+FROM messages m
+LEFT JOIN archived_sessions a ON a.user_id = m.user_id AND a.session_id = m.session_id
+WHERE m.user_id = $1 AND m.created_at < $2::timestamptz
+      AND CASE $3::text
+          WHEN 'telegram' THEN COALESCE(a.original_session_id, m.session_id) LIKE 'tg-%'
+          WHEN 'app' THEN COALESCE(a.original_session_id, m.session_id) NOT LIKE 'tg-%'
+          WHEN 'other' THEN m.session_id <> $4::text
+          ELSE true END
+ORDER BY m.created_at DESC, m.id DESC
+LIMIT $5
+`
+
+type LatestSpokenMessagesParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Before   time.Time `json:"before"`
+	Place    string    `json:"place"`
+	Current  string    `json:"current"`
+	RowLimit int32     `json:"row_limit"`
+}
+
+type LatestSpokenMessagesRow struct {
+	SessionID string    `json:"session_id"`
+	Role      string    `json:"role"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+	Name      string    `json:"name"`
+}
+
+// The end of the talks he named, the newest message first (P177: "какво говорихме в Телеграм?").
+func (q *Queries) LatestSpokenMessages(ctx context.Context, arg LatestSpokenMessagesParams) ([]LatestSpokenMessagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, latestSpokenMessages,
+		arg.UserID,
+		arg.Before,
+		arg.Place,
+		arg.Current,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LatestSpokenMessagesRow{}
+	for rows.Next() {
+		var i LatestSpokenMessagesRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Role,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listArchivedSessions = `-- name: ListArchivedSessions :many
 SELECT a.session_id, a.original_session_id, a.name, a.archived_at,
        (SELECT count(*) FROM messages m WHERE m.user_id = a.user_id AND m.session_id = a.session_id)::bigint AS messages,
@@ -197,14 +263,21 @@ SELECT m.session_id, m.role, m.content, m.created_at::timestamptz AS created_at,
 FROM messages m
 LEFT JOIN archived_sessions a ON a.user_id = m.user_id AND a.session_id = m.session_id
 WHERE m.user_id = $1 AND m.created_at >= $2::timestamptz AND m.created_at < $3::timestamptz
+      AND CASE $4::text
+          WHEN 'telegram' THEN COALESCE(a.original_session_id, m.session_id) LIKE 'tg-%'
+          WHEN 'app' THEN COALESCE(a.original_session_id, m.session_id) NOT LIKE 'tg-%'
+          WHEN 'other' THEN m.session_id <> $5::text
+          ELSE true END
 ORDER BY m.created_at, m.id
-LIMIT $4
+LIMIT $6
 `
 
 type ListSpokenMessagesParams struct {
 	UserID   uuid.UUID `json:"user_id"`
 	Since    time.Time `json:"since"`
 	Before   time.Time `json:"before"`
+	Place    string    `json:"place"`
+	Current  string    `json:"current"`
 	RowLimit int32     `json:"row_limit"`
 }
 
@@ -223,6 +296,8 @@ func (q *Queries) ListSpokenMessages(ctx context.Context, arg ListSpokenMessages
 		arg.UserID,
 		arg.Since,
 		arg.Before,
+		arg.Place,
+		arg.Current,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -342,8 +417,13 @@ LEFT JOIN LATERAL (SELECT p.role, p.content FROM messages p
 WHERE m.user_id = $2 AND m.created_at < $1::timestamptz
       AND (m.role = 'user' OR NOT $3::boolean)
       AND m.content ILIKE ANY($4::text[])
+      AND CASE $5::text
+          WHEN 'telegram' THEN COALESCE(a.original_session_id, m.session_id) LIKE 'tg-%'
+          WHEN 'app' THEN COALESCE(a.original_session_id, m.session_id) NOT LIKE 'tg-%'
+          WHEN 'other' THEN m.session_id <> $6::text
+          ELSE true END
 ORDER BY m.created_at DESC, m.id DESC
-LIMIT $5
+LIMIT $7
 `
 
 type SearchSpokenMessagesParams struct {
@@ -351,6 +431,8 @@ type SearchSpokenMessagesParams struct {
 	UserID   uuid.UUID `json:"user_id"`
 	OnlyUser bool      `json:"only_user"`
 	Patterns []string  `json:"patterns"`
+	Place    string    `json:"place"`
+	Current  string    `json:"current"`
 	RowLimit int32     `json:"row_limit"`
 }
 
@@ -370,13 +452,16 @@ type SearchSpokenMessagesRow struct {
 // moment, newest first, each with the message before and after it in its conversation and the name an
 // archived conversation has: what the chat reads when the person asks about something said earlier
 // (P107 part B; every conversation and not only the archived ones since P179, package G). only_user
-// leaves the replies out.
+// leaves the replies out. place leaves only the talks he named (P177): 'telegram', 'app', 'other' (not
+// the one he asks in, current) or ” for all; an archived one is where it was before the archive.
 func (q *Queries) SearchSpokenMessages(ctx context.Context, arg SearchSpokenMessagesParams) ([]SearchSpokenMessagesRow, error) {
 	rows, err := q.db.QueryContext(ctx, searchSpokenMessages,
 		arg.Before,
 		arg.UserID,
 		arg.OnlyUser,
 		pq.Array(arg.Patterns),
+		arg.Place,
+		arg.Current,
 		arg.RowLimit,
 	)
 	if err != nil {

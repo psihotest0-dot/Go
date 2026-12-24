@@ -101,6 +101,9 @@ var (
 		"септември": true, "октомври": true, "ноември": true, "декември": true, "един": true, "една": true, "два": true, "две": true, "три": true,
 		"четири": true, "пет": true, "шест": true, "седем": true, "осем": true, "девет": true, "десет": true, "няколко": true, "последните": true,
 		"през": true, "около": true, "лили": true,
+		"писала": true, "препоръча": true, "отговори": true, "обясни": true, "предложи": true, "обеща": true, "посъветва": true, "решихме": true,
+		"разбрахме": true, "уговорихме": true, "договорихме": true, "виж": true, "покажи": true, "припомни": true, "погледни": true, "провери": true,
+		"намери": true, "обобщи": true, "разкажи": true, "продължи": true, "продължим": true, "последно": true, "накратко": true,
 		"mention": true, "mentioned": true, "say": true, "said": true, "know": true, "known": true, "learn": true, "days": true, "day": true,
 		"today": true, "night": true, "morning": true, "evening": true, "weekend": true, "monday": true, "tuesday": true, "wednesday": true,
 		"thursday": true, "friday": true, "saturday": true, "sunday": true, "have": true, "been": true, "since": true, "long": true, "first": true,
@@ -160,6 +163,8 @@ type pastAsk struct {
 	loc     *time.Location
 	// earlier are the words before the message: "А кога ти го казах?" asks about them.
 	earlier []openai.ChatCompletionMessage
+	// place is the talk he names (named_talk.go), "" for none; message is without its words then.
+	place string
 }
 
 // pastTalkNote is the note for a message that asks about something said earlier - when it was said, what
@@ -175,15 +180,16 @@ func (o *Orchestrator) pastTalkNote(ctx context.Context, userID uuid.UUID, sessi
 			ask.now = c.HistoryAt[last]
 		}
 	}
+	ask.place, ask.message = namedTalk(ask.message)
 	if asksWhenSaid(ask.message) {
-		return o.whenSaidNote(ctx, ask)
+		return o.whenSaidNote(ctx, ask.everywhere()) // each line names its talk
 	}
-	past := asksAboutPastTalk(ask.message)
+	past := ask.place != anyTalk || asksAboutPastTalk(ask.message)
 	if span, ok := pastday.Read(ask.message, ask.now, ask.loc); ok && (past || asksWhatHeDid(ask.message)) {
 		return o.pastDayNote(ctx, ask, span)
 	}
 	// "Помниш ли как се казва брат ми?" asks for a fact, "Помниш ли какво ти казах за него?" for a talk.
-	if !ofFile && asksOfHimself(ask.message) && !asksWhatHeDid(ask.message) {
+	if !ofFile && ask.place == anyTalk && asksOfHimself(ask.message) && !asksWhatHeDid(ask.message) {
 		return o.aboutHimNote(ctx, ask)
 	}
 	if !past {
@@ -196,6 +202,7 @@ func (o *Orchestrator) pastTalkNote(ctx context.Context, userID uuid.UUID, sessi
 func (o *Orchestrator) searchSpoken(ctx context.Context, ask pastAsk, words []string, onlyUser bool) ([]db.SearchSpokenMessagesRow, error) {
 	rows, err := o.db.Queries.SearchSpokenMessages(ctx, db.SearchSpokenMessagesParams{
 		UserID: ask.userID, Before: ask.now, Patterns: archivePatterns(words), OnlyUser: onlyUser, RowLimit: archiveRecallRows,
+		Place: ask.place, Current: ask.session,
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "could not search the earlier conversations", "err", err)
@@ -209,9 +216,12 @@ func (o *Orchestrator) archiveRecallNote(ctx context.Context, ask pastAsk) strin
 	userID := ask.userID
 	words := pastTalkWords(ask.message)
 	if len(words) == 0 {
+		if ask.place != anyTalk {
+			return o.namedTalkNote(ctx, ask)
+		}
 		return o.archiveLatestNote(ctx, userID)
 	}
-	rows, err := o.searchSpoken(ctx, ask, words, false)
+	rows, where, err := o.spokenAbout(ctx, ask, words)
 	if err != nil {
 		return ""
 	}
@@ -238,7 +248,7 @@ func (o *Orchestrator) archiveRecallNote(ctx context.Context, ask pastAsk) strin
 	metrics.ArchiveRecall.WithLabelValues("found").Inc()
 	var b strings.Builder
 	fmt.Fprintf(&b, "[Note for the answer: the person asks about an earlier conversation. The code searched everything the two "+
-		"of you have said for %s. What it found, newest first:\n", quotedWords(words))
+		"of you have said for %s. %sWhat it found, newest first:\n", quotedWords(words), where)
 	writeSpokenHits(&b, hits, ask)
 	b.WriteString("\nAnswer from these passages and from this conversation, and say in which conversation and on which day it was. " +
 		"What is not here you do not know: say so, and never invent what was said." + archiveSearchDone + "]")
@@ -378,7 +388,7 @@ func talkTitle(sessionID, name, current string) string {
 	case strings.HasPrefix(sessionID, api.TelegramSessionPrefix):
 		return "Telegram"
 	}
-	return "another conversation"
+	return "another conversation, in the app"
 }
 
 func archiveTitle(name string) string {
