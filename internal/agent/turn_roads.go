@@ -285,14 +285,14 @@ func (p *turnPrep) noteOfFiles() {
 	if len(p.justShown) > 0 && p.past == "" && p.noTask() && !p.turn.isAboutAttached() {
 		// "Какво искат от мен?" right after a letter was attached (attachment_just.go). A message that
 		// names the file needs no note.
-		p.note(justAttachedNote(p.justShown))
+		p.note(justAttachedNote(p.req.Content, p.justShown))
 		p.turn.setAboutAttached(true)
 		return
 	}
 	if p.turn.isFileByModel() && len(p.hidden) == 0 && p.past == "" {
 		// "А в кои дни работят?" some messages after a price list: the text is in the prompt, and she
 		// asked which shop he means. A file that is not in the prompt is read first (readsAttachmentFirst).
-		p.note(aboutFileNote(p.files.files))
+		p.note(aboutFileNote(p.req.Content, p.files.files))
 	}
 }
 

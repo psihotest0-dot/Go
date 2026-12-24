@@ -38,7 +38,7 @@ const noteTextMaxRunes = 2000
 // receipt and added two prices wrong, and in a small prompt the same model did not. Of 17 questions three times
 // 33 of 51 were right without it, 48 with it; the text before the message instead of after it gave 36 (P190,
 // 2026-12-23).
-func textInNote(files []promptFile) string {
+func textInNote(message string, files []promptFile) string {
 	names, texts, runes, word := make([]string, 0, len(files)), make([]string, 0, len(files)), 0, ""
 	for _, f := range files {
 		names = append(names, f.Name)
@@ -51,6 +51,7 @@ func textInNote(files []promptFile) string {
 			word = onEmptyStomachNote
 		}
 	}
+	word += hoursAfterNote(message, files)
 	out := "«" + strings.Join(names, "», «") + "»"
 	if runes > noteTextMaxRunes {
 		return out + ", and the whole text of it is in the section with the attached documents above. " + word
@@ -71,8 +72,8 @@ const onEmptyStomachNote = "In this document „nüchtern“ means „на гл�
 
 // justAttachedNote is the note with the names of what was just attached. It has no example: "a thing allowed
 // from 18 years on is not for a child of 12" came back in an answer about a poster (P190).
-func justAttachedNote(files []promptFile) string {
-	return justAttachedStart + textInNote(files) +
+func justAttachedNote(message string, files []promptFile) string {
+	return justAttachedStart + textInNote(message, files) +
 		"His message is about it, unless it plainly names another thing or only greets you: answer from that text, " +
 		"with the days, the hours, the sums and the names that stand there. " +
 		"What plainly follows from the text for his question - an age, a day or a sum that fits or does not fit - you say straight. " +

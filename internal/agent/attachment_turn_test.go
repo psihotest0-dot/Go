@@ -146,8 +146,8 @@ func TestAFileTakesOnlyTheMessagesAboutIt(t *testing.T) {
 			assert.Contains(t, systemPromptOf(t, model), "ceni.pdf", "the file stays in the prompt")
 			said := liftLastUser(t, model)
 			ceni := []promptFile{{Name: "ceni.pdf", Text: "Регулиране на спирачки 12 EUR"}}
-			assert.Equal(t, c.what == aboutDocument && !c.fresh, strings.Contains(said, aboutFileNote(ceni)), "she is told which document")
-			assert.Equal(t, c.what == aboutDocument && c.fresh, strings.Contains(said, justAttachedNote(ceni)))
+			assert.Equal(t, c.what == aboutDocument && !c.fresh, strings.Contains(said, aboutFileNote("", ceni)), "she is told which document")
+			assert.Equal(t, c.what == aboutDocument && c.fresh, strings.Contains(said, justAttachedNote("", ceni)))
 		})
 	}
 }
@@ -207,7 +207,7 @@ func TestAQuestionAboutABigFileReadsItFirst(t *testing.T) {
 }
 
 func TestTheNoteAboutTheFileIsNotHisWords(t *testing.T) {
-	assert.Equal(t, "А спирачките?", withoutClosingNote("А спирачките?\n\n"+aboutFileNote([]promptFile{{Name: "ceni.pdf"}, {Name: "b.pdf"}})))
+	assert.Equal(t, "А спирачките?", withoutClosingNote("А спирачките?\n\n"+aboutFileNote("", []promptFile{{Name: "ceni.pdf"}, {Name: "b.pdf"}})))
 }
 
 // With a file the message is not about, every road is as with no file at all; none is looked at for a
@@ -314,7 +314,7 @@ func TestWhatIsSaidOfTheFileNextToAMessage(t *testing.T) {
 			liftChat(t, o, e, "curious", c.message)
 
 			said := liftLastUser(t, model)
-			assert.Equal(t, c.note, strings.Contains(said, aboutFileNote([]promptFile{{Name: names[0], Text: c.text}})), said)
+			assert.Equal(t, c.note, strings.Contains(said, aboutFileNote("", []promptFile{{Name: names[0], Text: c.text}})), said)
 			assert.Equal(t, c.note, strings.Contains(said, aboutFileStart), said)
 			assert.NotContains(t, said, justAttachedStart)
 			assert.Equal(t, c.whole, strings.Contains(said, "so it was read in parts"))

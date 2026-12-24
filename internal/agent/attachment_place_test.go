@@ -195,7 +195,7 @@ func TestALongDocumentIsReadWhereTheAnswerIs(t *testing.T) {
 	assert.Empty(t, calls("Какво пише в него?"), "no word of it names a place")
 	assert.Empty(t, calls("Как от всички книги ще го анализираш, има ли грешки?"), "the road of the button")
 	assert.Equal(t, []map[string]any{{"name": "dogovor.txt", "question": "Колко дни отпуск имам?"}},
-		placeArgs(t, calls("Колко дни отпуск имам?\n\n"+aboutFileNote([]promptFile{{Name: names[0], Text: "Отпуск 20 дни"}}))), "our notes are no words of his")
+		placeArgs(t, calls("Колко дни отпуск имам?\n\n"+aboutFileNote("", []promptFile{{Name: names[0], Text: "Отпуск 20 дни"}}))), "our notes are no words of his")
 	long := placeArgs(t, calls("Колко дни отпуск имам, "+strings.Repeat("ако работя и в събота ", 12)))
 	require.Len(t, long, 1)
 	assert.Len(t, []rune(long[0]["question"].(string)), maxFindRunes)
