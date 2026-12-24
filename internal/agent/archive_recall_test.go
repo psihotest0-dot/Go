@@ -158,7 +158,7 @@ func TestAnEarlierConversationIsReadFromTheArchive(t *testing.T) {
 	assert.Contains(t, note, `— conversation "Чат 3", 29.11.2026, 2 messages;`)
 	assert.Contains(t, note, "say plainly that you found nothing about it")
 
-	e.tell(t, "За какво говорихме миналия път?")
+	e.tell(t, "За какво говорихме в стария чат?")
 	note = e.note(t)
 	assert.Contains(t, note, "without naming a subject")
 	assert.Contains(t, note, `— conversation "Чат 3", 29.11.2026, 2 messages; began with: Пия твърде много кафе`)
@@ -179,7 +179,7 @@ func TestTheNewestConversationsHaveSummaries(t *testing.T) {
 		UserID: e.userID, SessionID: id, Summary: "Разговор за\nградината", CoveredUntilMessageID: m[0].ID, CoveredUntilAt: time.Now(),
 	}))
 
-	e.tell(t, "what were we talking about last time?")
+	e.tell(t, "what were we talking about in the old chat?")
 
 	note := e.note(t)
 	assert.Contains(t, note, "— an unnamed conversation, ")
@@ -197,7 +197,7 @@ func TestAnEmptyArchiveIsSaidToBeEmpty(t *testing.T) {
 	_, err = e.db.ArchiveSession(context.Background(), other.ID, "x", "чужд")
 	require.NoError(t, err)
 
-	e.tell(t, "За какво говорихме миналия път?")
+	e.tell(t, "За какво говорихме в архива?")
 	assert.Contains(t, e.note(t), "The archive of earlier conversations is empty.")
 
 	e.tell(t, "Какво ти казах за котката?")

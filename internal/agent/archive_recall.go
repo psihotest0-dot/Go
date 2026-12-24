@@ -27,7 +27,7 @@ import (
 // its messages under an "archived:" id (db.ArchiveSession). When a message speaks of an earlier
 // conversation, the code searches the messages for the words of the message and puts what it
 // found next to the message, with the day and the name of each conversation; the model answers from
-// it. Without words to search for, the code gives the newest archived conversations. With nothing
+// it. Without words to search for, the code gives the last time they talked (last_time.go). With nothing
 // found the note says so, so the model does not invent a conversation.
 //
 // Until 2026-12-22 it searched the archived conversations alone. The talk with him goes on in
@@ -219,6 +219,9 @@ func (o *Orchestrator) archiveRecallNote(ctx context.Context, ask pastAsk) strin
 		if ask.place != anyTalk {
 			return o.namedTalkNote(ctx, ask)
 		}
+		if !namesTheArchive.MatchString(ask.message) {
+			return o.lastTimeNote(ctx, ask)
+		}
 		return o.archiveLatestNote(ctx, userID)
 	}
 	rows, where, err := o.spokenAbout(ctx, ask, words)
@@ -290,8 +293,8 @@ func withoutArchiveNote(content string) string {
 const archiveSearchDone = " The search of the earlier conversations is done and this is what it holds: do not offer to search it again. " +
 	"Never tell the person to call a tool."
 
-// archiveLatestNote is the note for "за какво говорихме миналия път?": the newest archived
-// conversations with their summaries.
+// archiveLatestNote is the note for "какво има в архива?", "за какво говорихме в стария чат?": the newest
+// archived conversations with their summaries.
 func (o *Orchestrator) archiveLatestNote(ctx context.Context, userID uuid.UUID) string {
 	latest, ok := o.archiveLatest(ctx, userID)
 	switch {
