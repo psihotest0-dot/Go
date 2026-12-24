@@ -17,7 +17,7 @@ import (
 // rule (plan item P42).
 func TestSaveStyleNoteOnlyProposes(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, turn := e.turn("sess-1", false)
+	ctx, turn := e.turn("sess-1")
 
 	res, err := e.reg.ExecuteTool(ctx, styleNoteTool, map[string]interface{}{
 		"key": "humour", "value": "Шегува се — отговаряй с шега",
@@ -39,7 +39,7 @@ func TestSaveStyleNoteOnlyProposes(t *testing.T) {
 
 func TestSaveStyleNoteNeedsAKeyAndAValue(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, _ := e.turn("sess", false)
+	ctx, _ := e.turn("sess")
 	_, err := e.reg.ExecuteTool(ctx, styleNoteTool, map[string]interface{}{"value": "кратко"})
 	require.Error(t, err)
 	_, err = e.reg.ExecuteTool(ctx, styleNoteTool, map[string]interface{}{"key": "length"})

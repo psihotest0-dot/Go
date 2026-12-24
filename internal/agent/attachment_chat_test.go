@@ -277,7 +277,7 @@ func TestReadAttachmentReturnsNumberedPartsAndWhereToGoOn(t *testing.T) {
 		fmt.Fprintf(&b, "row %d\n", i)
 	}
 	e.attach(t, e.userID, "tool-chat", "rows.txt", b.String())
-	ctx, turn := e.turn("tool-chat", false)
+	ctx, turn := e.turn("tool-chat")
 
 	first := e.read(t, ctx, map[string]interface{}{"name": "rows.txt", "max_lines": float64(10)})
 
@@ -301,7 +301,7 @@ func TestReadAttachmentToldWhichFilesThereAreWhenTheNameIsWrong(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.attach(t, e.userID, "tool-chat-2", "a.go", "package a\n")
 	e.attach(t, e.userID, "tool-chat-2", "b.go", "package b\n")
-	ctx, turn := e.turn("tool-chat-2", false)
+	ctx, turn := e.turn("tool-chat-2")
 
 	res := e.read(t, ctx, map[string]interface{}{"name": "c.go"})
 
@@ -313,7 +313,7 @@ func TestReadAttachmentToldWhichFilesThereAreWhenTheNameIsWrong(t *testing.T) {
 
 func TestReadAttachmentNeedsANameAndAConversation(t *testing.T) {
 	e := newAttachmentEnv(t)
-	ctx, _ := e.turn("tool-chat-3", false)
+	ctx, _ := e.turn("tool-chat-3")
 
 	_, err := e.reg.ExecuteTool(ctx, readAttachmentTool, map[string]interface{}{})
 	requireArgError(t, err, `"name"`)
@@ -331,7 +331,7 @@ func TestReadAttachmentCannotReachAnotherUsersFile(t *testing.T) {
 	e := newAttachmentEnv(t)
 	stranger := e.newUserForTest(t)
 	e.attach(t, stranger, "tool-chat-4", "theirs.py", "TOKEN = 'y'\n")
-	ctx, _ := e.turn("tool-chat-4", false)
+	ctx, _ := e.turn("tool-chat-4")
 
 	res := e.read(t, ctx, map[string]interface{}{"name": "theirs.py"})
 

@@ -93,7 +93,7 @@ func TestTheEarlierAnswerSaysWhetherItSearchedTheLibrary(t *testing.T) {
 func (e *toolEnv) askNext(t *testing.T, message string, earlier codeanswers.EarlierAnswer) ([]searchedPassage, *turnState, map[string]interface{}) {
 	t.Helper()
 	earlier.Newest, earlier.Searched = true, true
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	turn.setEarlierAnswer(earlier)
 	turn.setMore(moreOf(message, earlier))
 	res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, message), searchDocumentsTool, map[string]interface{}{"query": message})
@@ -236,7 +236,7 @@ func TestARequestForMoreForcesTheSearch(t *testing.T) {
 		{textChunk("Нататък пише…")},
 	}}
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{result: map[string]any{"status": "success", "results": []any{}}})
-	ctx, turn := withTurn(t.Context(), "s", false)
+	ctx, turn := withTurn(t.Context(), "s")
 	turn.setMore(moreNext)
 
 	_, executed, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "още"}}, o.turnTools(), nil)

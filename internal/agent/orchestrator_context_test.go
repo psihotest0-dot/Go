@@ -212,27 +212,26 @@ func TestPromptBudgetIsSharedBetweenSections(t *testing.T) {
 	}
 }
 
-// TestPromptBudgetBoundsConceptChunks mirrors what loadContext does with the
-// retrieved concept chunks, which are the largest unbounded input: even a query
-// that matches many long passages must stay inside the budget.
-func TestPromptBudgetBoundsConceptChunks(t *testing.T) {
-	chunks := make([]string, 0, 50)
-	for i := 0; i < 50; i++ {
-		chunks = append(chunks, strings.Repeat("концепт ", 500))
+// TestPromptBudgetBoundsMemories mirrors what loadContext does with the memories: however
+// many long ones there are, they stay inside the budget.
+func TestPromptBudgetBoundsMemories(t *testing.T) {
+	memories := make([]string, 0, 200)
+	for range 200 {
+		memories = append(memories, strings.Repeat("спомен ", 500))
 	}
 
-	kept := newPromptBudget(defaultPromptContextTokens).take(chunks, maxConceptChunkChars)
+	kept := newPromptBudget(defaultPromptContextTokens).take(memories, maxRetrievedMemoryChars)
 
-	if len(kept) == 0 {
-		t.Fatal("expected at least one chunk to be kept")
+	if len(kept) == 0 || len(kept) == len(memories) {
+		t.Fatalf("kept %d of %d memories, want some and not all", len(kept), len(memories))
 	}
 
 	total := 0
-	for _, chunk := range kept {
-		if n := utf8.RuneCountInString(chunk); n > maxConceptChunkChars {
-			t.Fatalf("kept chunk has %d runes, want at most %d", n, maxConceptChunkChars)
+	for _, memory := range kept {
+		if n := utf8.RuneCountInString(memory); n > maxRetrievedMemoryChars {
+			t.Fatalf("kept memory has %d runes, want at most %d", n, maxRetrievedMemoryChars)
 		}
-		total += estimateTokens(chunk)
+		total += estimateTokens(memory)
 	}
 	if total > defaultPromptContextTokens {
 		t.Fatalf("kept %d tokens, want at most %d", total, defaultPromptContextTokens)

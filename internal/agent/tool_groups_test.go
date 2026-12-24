@@ -51,7 +51,7 @@ func TestTheStubAndTheToolsAreWhatWasMeasured(t *testing.T) {
 
 func TestGenerateResponseUnlocksTheFileToolsWhenTheModelAsks(t *testing.T) {
 	e, store := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
 		{toolCallChunk(0, "call_2", writeFileTool, `{"name":"бележки.md","content":"мляко и хляб"}`)},
@@ -95,7 +95,7 @@ func TestGenerateResponseUnlocksTheFileToolsWhenTheModelAsks(t *testing.T) {
 // tools, a model that lists the folder before it writes would never get to write.
 func TestUnlockingDoesNotUseUpARoundForTools(t *testing.T) {
 	e, store := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
 		{toolCallChunk(0, "call_2", listFilesTool, `{}`)},
@@ -117,7 +117,7 @@ func TestUnlockingDoesNotUseUpARoundForTools(t *testing.T) {
 // the rounds for tools, as any other.
 func TestAGroupUnlocksOnce(t *testing.T) {
 	e, _ := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
 	}}
@@ -154,7 +154,7 @@ func TestAfterReadingAFileTheWebIsNotOffered(t *testing.T) {
 	e, store := newFilesToolEnv(t)
 	_, err := store.Create(e.userID, "plan.txt", "private plans")
 	require.NoError(t, err)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
 		{toolCallChunk(0, "call_2", readFileTool, `{"name":"plan.txt"}`)},
@@ -178,7 +178,7 @@ func TestAfterReadingAFileTheWebIsNotOffered(t *testing.T) {
 
 func TestAfterTheWebReadFileIsNotOffered(t *testing.T) {
 	e, _ := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", "web_search", `{"query":"weather"}`)},
 		{toolCallChunk(0, "call_2", filesStubTool, `{}`)},
@@ -203,7 +203,7 @@ func TestAfterTheWebReadFileIsNotOffered(t *testing.T) {
 // offers only the tools that came and requires a call; the round after that is free.
 func TestTheRoundAfterAnUnlockMustCallOneOfTheNewTools(t *testing.T) {
 	e, store := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
 		{toolCallChunk(0, "call_2", writeFileTool, `{"name":"a.txt","content":"text"}`)},
@@ -229,7 +229,7 @@ func TestTheRoundAfterAnUnlockMustCallOneOfTheNewTools(t *testing.T) {
 // read_file to be required.
 func TestTheForcedRoundOffersOnlyWhatMayBeUsed(t *testing.T) {
 	e, _ := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", "web_search", `{"query":"weather"}`)},
 		{toolCallChunk(0, "call_2", filesStubTool, `{}`)},

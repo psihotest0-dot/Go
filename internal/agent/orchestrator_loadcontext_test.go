@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"go-monolith/internal/api"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/dbtest"
@@ -108,28 +107,33 @@ func (e *contextEnv) load(t *testing.T) (chatContext, []string) {
 }
 
 // The prompt carries the profile facts at every message. While the memories are no
-// more than the profile holds, "Лична памет" would only repeat them - and the summary
-// that is not close stays out, the close one comes with its distance, not a percentage.
-func TestLoadContextDoesNotRepeatTheProfileAndShowsDistances(t *testing.T) {
+// more than the profile holds, "Лична памет" would only repeat them.
+func TestLoadContextDoesNotRepeatTheProfile(t *testing.T) {
 	e := newContextEnv(t)
 	e.memory(t, "Ивайло се казва.", 5, 0.10)
 	e.memory(t, "малко уморен днес", 5, 0.12)
 	e.memory(t, "промени по един друг проект", 5, 0.20)
-	e.summaries(t, map[string]float64{"Close summary": 0.13, "Closer summary": 0.12, "Far summary": 0.20})
 
 	chatCtx, memoryIDs := e.load(t)
 
 	assert.ElementsMatch(t, []string{"Ивайло се казва.", "малко уморен днес", "промени по един друг проект"}, chatCtx.TopMemories)
 	assert.Empty(t, chatCtx.Memories, "all three are in the profile already")
 	assert.Empty(t, memoryIDs)
-	assert.Equal(t, []string{"Closer summary", "Close summary"}, chatCtx.Chunks, "the far summary (0.20: inside the tool search's limit of 0.25, outside the prompt's 0.14) stays out")
+	assert.Empty(t, chatCtx.Sources)
+}
 
-	require.Len(t, chatCtx.Sources, 2)
-	assert.Equal(t, api.SourceInfo{
-		ChunkID: chatCtx.Sources[0].ChunkID, FileName: "book.txt", ContentSnippet: "Closer summary",
-		Score: 0.12, ScoreType: api.ScoreTypeDistance, SourceType: "concept",
-	}, chatCtx.Sources[0], "the closest first, as a distance")
-	assert.Equal(t, 0.13, chatCtx.Sources[1].Score)
+// The summaries of the books do not come into the prompt or among the sources, however near the
+// message is to one of them: the books come through their search or through the lift (P185).
+func TestLoadContextLeavesTheSummariesOfTheBooksOut(t *testing.T) {
+	e := newContextEnv(t)
+	e.summaries(t, map[string]float64{"The nearest summary": 0.01, "Close summary": 0.12})
+
+	chatCtx, _ := e.load(t)
+
+	assert.Empty(t, chatCtx.Sources)
+	prompt, err := buildSystemPrompt(chatCtx)
+	require.NoError(t, err)
+	assert.NotContains(t, prompt.Content, "summary")
 }
 
 // With 21 memories kept and 15 in the profile the search could find only the other six, and they stood
@@ -149,44 +153,14 @@ func TestAFewDozenMemoriesAreAllInTheProfile(t *testing.T) {
 	assert.Empty(t, memoryIDs)
 }
 
-// A question about the library gets no concept summaries, in the prompt or in the
-// panel: its answer is the list of files, and the summaries near it are covers and
-// introductions that only match the word "книги". The memories stay, and any
-// other question still gets its summaries.
-func TestLoadContextLeavesTheSummariesOutOfALibraryQuestion(t *testing.T) {
-	e := newContextEnv(t)
-	for i := 0; i < topMemoryLimit; i++ {
-		e.memory(t, "important and far "+uuid.NewString(), 9, 0.90)
-	}
-	e.memory(t, "unimportant but near", 1, 0.10)
-	e.summaries(t, map[string]float64{"The cover of a book": 0.12})
-	load := func(question string) chatContext {
-		chatCtx, _, err := e.o.loadContext(context.Background(), e.userID, ChatRequest{SessionID: "session", Content: question})
-		require.NoError(t, err)
-		return chatCtx
-	}
-
-	for _, q := range []string{"С какви книги разполагаш?", "What books do you have?", "Имаш ли книга за стоицизма?"} {
-		lib := load(q)
-		assert.Empty(t, lib.Chunks, q)
-		assert.Equal(t, []string{"unimportant but near"}, lib.Memories, q)
-		require.Len(t, lib.Sources, 1, q)
-		assert.Equal(t, "memory", lib.Sources[0].SourceType, q)
-	}
-
-	other := load("Какво казва Марк Аврелий за смъртта?")
-	assert.Equal(t, []string{"The cover of a book"}, other.Chunks, "a question that is not about the library keeps its summaries")
-}
-
 // Beyond the profile's limit a memory that fits the message is still found and
-// shown: as a source with no measure, after the summaries.
+// shown: as a source with no measure.
 func TestLoadContextStillFindsAMemoryOutsideTheProfile(t *testing.T) {
 	e := newContextEnv(t)
 	for i := 0; i < topMemoryLimit; i++ {
 		e.memory(t, "important and far "+uuid.NewString(), 9, 0.90)
 	}
 	e.memory(t, "unimportant but near", 1, 0.10)
-	e.summaries(t, map[string]float64{"Close summary": 0.13})
 
 	chatCtx, memoryIDs := e.load(t)
 
@@ -195,11 +169,10 @@ func TestLoadContextStillFindsAMemoryOutsideTheProfile(t *testing.T) {
 	assert.Equal(t, []string{"unimportant but near"}, chatCtx.Memories)
 	assert.Len(t, memoryIDs, 1)
 
-	require.Len(t, chatCtx.Sources, 2)
-	assert.Equal(t, "concept", chatCtx.Sources[0].SourceType)
-	assert.Equal(t, "memory", chatCtx.Sources[1].SourceType)
-	assert.Zero(t, chatCtx.Sources[1].Score, "a memory has no distance to show")
-	assert.Empty(t, chatCtx.Sources[1].ScoreType)
+	require.Len(t, chatCtx.Sources, 1)
+	assert.Equal(t, "memory", chatCtx.Sources[0].SourceType)
+	assert.Zero(t, chatCtx.Sources[0].Score, "a memory has no distance to show")
+	assert.Empty(t, chatCtx.Sources[0].ScoreType)
 }
 
 // loadContext is loadContextWithLimits with the budgets of the configuration.

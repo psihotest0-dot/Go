@@ -51,7 +51,7 @@ func TestAModeRequiresItsToolsInTheFirstRound(t *testing.T) {
 			}}
 			o := newGroupOrchestrator(mock, &fakeToolRegistry{result: map[string]string{"status": "ok"}})
 			tools := append(o.turnTools(), addToLibraryDefinition())
-			ctx, turn := withTurn(t.Context(), "s", false)
+			ctx, turn := withTurn(t.Context(), "s")
 			turn.setMode(mode)
 
 			_, executed, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{

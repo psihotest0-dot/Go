@@ -27,8 +27,8 @@ func passage(name, text string) api.SourceInfo {
 }
 
 // ---------------------------------------------------------------- the budget
-// The panel lists what the model was given. A memory or summary that the prompt
-// budget cut off was never read, and must not be shown as a source.
+// The panel lists what the model was given. A memory that the prompt budget
+// cut off was never read, and must not be shown as a source.
 func TestLoadContextListsOnlyTheSourcesTheBudgetLeftInThePrompt(t *testing.T) {
 	e := newContextEnv(t)
 	for i := 0; i < topMemoryLimit; i++ {
@@ -37,12 +37,10 @@ func TestLoadContextListsOnlyTheSourcesTheBudgetLeftInThePrompt(t *testing.T) {
 	for i, distance := range []float64{0.10, 0.11, 0.12} {
 		e.memory(t, fmt.Sprintf("near memory %d %s", i, strings.Repeat("x", 120)), 1, distance)
 	}
-	e.summaries(t, map[string]float64{"Close summary": 0.12, "Closer summary": 0.10})
 
 	everything, _ := e.load(t)
 	require.Len(t, everything.Memories, 3, "with the default budget everything fits")
-	require.Len(t, everything.Chunks, 2)
-	require.Len(t, everything.Sources, 5)
+	require.Len(t, everything.Sources, 3)
 
 	// Room for the profile and exactly one retrieved memory (they cost the same).
 	room := estimateTokens(everything.Memories[0]) + 1
@@ -56,7 +54,6 @@ func TestLoadContextListsOnlyTheSourcesTheBudgetLeftInThePrompt(t *testing.T) {
 	cut, _ := e.load(t)
 
 	require.Len(t, cut.Memories, 1, "the budget cut two memories")
-	assert.Empty(t, cut.Chunks, "and both summaries")
 	require.Len(t, cut.Sources, 1, "the panel lists the one memory the model has")
 	assert.Equal(t, "memory", cut.Sources[0].SourceType)
 	assert.Equal(t, cut.Memories[0], cut.Sources[0].ContentSnippet)
@@ -64,7 +61,7 @@ func TestLoadContextListsOnlyTheSourcesTheBudgetLeftInThePrompt(t *testing.T) {
 
 // ------------------------------------------------------------- the turn state
 func TestTheTurnAnnouncesEachFoundPassageOnce(t *testing.T) {
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 	first, second, third := passage("a.txt", "one"), passage("b.txt", "two"), passage("c.txt", "three")
 
 	turn.addSources([]api.SourceInfo{first, second})
@@ -86,7 +83,7 @@ func TestOutsideAChatTurnThereAreNoFoundSources(t *testing.T) {
 }
 
 func TestTheStoredAnswerKeepsThePromptSourcesAndAddsTheFoundPassages(t *testing.T) {
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 	inPrompt, found := passage("summary.txt", "in the prompt"), passage("book.txt", "found by the tool")
 	turn.addSources([]api.SourceInfo{inPrompt, found})
 
@@ -122,7 +119,7 @@ func streamedFrames(t *testing.T, mock *llm.MockLLM, tools ToolRegistry, promptS
 	t.Helper()
 	o := newGenerateOrchestrator(mock, tools)
 	req := httptest.NewRequest(http.MethodPost, "/chat/stream", nil)
-	ctx, _ := withTurn(req.Context(), "s", false)
+	ctx, _ := withTurn(req.Context(), "s")
 	rec := httptest.NewRecorder()
 
 	_, err := o.streamResponse(rec, req.WithContext(ctx), "s",
@@ -247,7 +244,7 @@ func TestSearchDocumentsPutsThePassagesItReturnedIntoTheTurnsSources(t *testing.
 	}
 	require.NoError(t, e.db.Queries.CreateDocumentChunksBatch(ctx, arg))
 
-	turnCtx, turn := e.turn("s", false)
+	turnCtx, turn := e.turn("s")
 	res, err := e.reg.ExecuteTool(turnCtx, "search_documents", map[string]interface{}{"query": question})
 	require.NoError(t, err)
 	returned := resultMap(t, res)["results"].([]map[string]interface{})

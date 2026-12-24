@@ -22,7 +22,7 @@ func toolCall(id, name, args string) openai.ToolCall {
 func TestTheSameCallInATurnRunsOnce(t *testing.T) {
 	tools := &fakeToolRegistry{result: map[string]interface{}{"status": "success", "results": []interface{}{}}}
 	o := newGenerateOrchestrator(&llm.MockLLM{}, tools)
-	ctx, turn := withTurn(context.Background(), "s", false)
+	ctx, turn := withTurn(context.Background(), "s")
 	before := counterValue(t, metrics.ToolCalls.WithLabelValues(searchDocumentsTool, toolResultDuplicate))
 
 	first := o.executeToolCalls(ctx, []openai.ToolCall{toolCall("c1", searchDocumentsTool, `{"query":"Марк Аврелий","limit":3}`)}, defaultToolResultTokens)
@@ -45,7 +45,7 @@ func TestTheSameCallInATurnRunsOnce(t *testing.T) {
 func TestAnotherArgumentOrAFailedCallRunsAgain(t *testing.T) {
 	tools := &fakeToolRegistry{result: "ok"}
 	o := newGenerateOrchestrator(&llm.MockLLM{}, tools)
-	ctx, _ := withTurn(context.Background(), "s", false)
+	ctx, _ := withTurn(context.Background(), "s")
 
 	o.executeToolCalls(ctx, []openai.ToolCall{toolCall("c1", "web_fetch", `{"url":"https://a.org/x"}`)}, defaultToolResultTokens)
 	o.executeToolCalls(ctx, []openai.ToolCall{toolCall("c2", "web_fetch", `{"url":"https://a.org/y"}`)}, defaultToolResultTokens)
@@ -64,7 +64,7 @@ func TestAnotherArgumentOrAFailedCallRunsAgain(t *testing.T) {
 func TestAChangeLetsTheEarlierCallsRunAgain(t *testing.T) {
 	tools := &fakeToolRegistry{result: map[string]interface{}{"status": "saved"}}
 	o := newGenerateOrchestrator(&llm.MockLLM{}, tools)
-	ctx, _ := withTurn(context.Background(), "s", false)
+	ctx, _ := withTurn(context.Background(), "s")
 	read := toolCall("r", readFileTool, `{"name":"a.txt"}`)
 	write := toolCall("w", writeFileTool, `{"name":"a.txt","content":"x"}`)
 
@@ -99,7 +99,7 @@ func TestTheRoundsDoNotRunTheSameCallTwice(t *testing.T) {
 		{textChunk("Пак.")},
 	}}
 	o := newGenerateOrchestrator(mock, tools)
-	ctx, _ := withTurn(context.Background(), "s", false)
+	ctx, _ := withTurn(context.Background(), "s")
 	user := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "потърси q"}}
 	offer := []openai.Tool{{Type: openai.ToolTypeFunction, Function: &openai.FunctionDefinition{Name: "web_search"}}}
 

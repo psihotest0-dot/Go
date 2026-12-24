@@ -26,7 +26,7 @@ func savePageEnv(t *testing.T, pages *fakePages) (*toolEnv, *userfiles.Store, co
 	previous := savePageClock
 	savePageClock = func() time.Time { return time.Date(2026, 11, 23, 20, 0, 0, 0, time.UTC) }
 	t.Cleanup(func() { savePageClock = previous })
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	return e, store, ctx, turn
 }
 

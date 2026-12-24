@@ -42,7 +42,7 @@ func commonPrefix(a, b string) int {
 func TestThePromptDateIsTheHourAndStandsBetweenTheStableAndTheChangingBlocks(t *testing.T) {
 	c := chatContext{
 		StyleNotes: []string{"СТИЛ-БЕЛЕЖКА"}, TopMemories: []string{"ПРОФИЛЕН-ФАКТ"},
-		RollingSum: "РЕЗЮМЕ-X", Memories: []string{"СПОМЕН-Y"}, Chunks: []string{"ОТКЪС-Z"},
+		RollingSum: "РЕЗЮМЕ-X", Memories: []string{"СПОМЕН-Y"},
 	}
 	out := promptAt(t, time.Date(2026, 11, 16, 16, 47, 33, 0, time.Local), c)
 
@@ -54,21 +54,21 @@ func TestThePromptDateIsTheHourAndStandsBetweenTheStableAndTheChangingBlocks(t *
 	for _, stable := range []string{"EXAMPLE TONE", "СТИЛ-БЕЛЕЖКА", "ПРОФИЛЕН-ФАКТ"} {
 		assert.Less(t, strings.Index(out, stable), date, "%q is before the date: it does not change from turn to turn", stable)
 	}
-	for _, changing := range []string{"РЕЗЮМЕ-X", "СПОМЕН-Y", "ОТКЪС-Z", "REPLY RULES"} {
+	for _, changing := range []string{"РЕЗЮМЕ-X", "СПОМЕН-Y", "REPLY RULES"} {
 		assert.Greater(t, strings.Index(out, changing), date, "%q is after the date: it may change with the question", changing)
 	}
 }
 
 // What is reused is the common beginning of two requests. Two turns of one conversation, a
-// few minutes apart, with other memories and passages found for the question, share the
+// few minutes apart, with other memories found for the question, share the
 // whole beginning up to the changing blocks: the character, the rules, the examples, the
 // notes on how we talk and the profile.
 func TestTwoTurnsOfAConversationShareTheBeginningOfThePrompt(t *testing.T) {
 	stable := chatContext{StyleNotes: []string{"СТИЛ-БЕЛЕЖКА"}, TopMemories: []string{"ПРОФИЛЕН-ФАКТ"}}
 	first := stable
-	first.Memories, first.Chunks = []string{"СПОМЕН-ЕДНО"}, []string{"ОТКЪС-ЕДНО"}
+	first.Memories = []string{"СПОМЕН-ЕДНО"}
 	second := stable
-	second.Memories, second.Chunks = []string{"СПОМЕН-ДВЕ"}, []string{"ОТКЪС-ДВЕ"}
+	second.Memories = []string{"СПОМЕН-ДВЕ"}
 
 	a := promptAt(t, time.Date(2026, 11, 16, 16, 5, 1, 0, time.Local), first)
 	b := promptAt(t, time.Date(2026, 11, 16, 16, 58, 40, 0, time.Local), second)

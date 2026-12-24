@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"log/slog"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -43,7 +42,6 @@ const (
 	maxDiaryChars           = 300
 	maxTopMemoryChars       = 400
 	maxRetrievedMemoryChars = 800
-	maxConceptChunkChars    = 1500
 
 	// maxSourceSnippetChars bounds the text a retrieval hit contributes to the
 	// `sources` event, so the SSE payload stays small regardless of chunk size.
@@ -203,7 +201,7 @@ func withoutProfileMemories(retrieved []retrieval.SearchResult, profile []db.Mem
 }
 
 // loadContextWithLimits gathers what the prompt of a turn holds (memories, profile, rules, notes,
-// history, concepts) within the token budgets given: a turn with
+// history) within the token budgets given: a turn with
 // attached files has less room for the history and the retrieved context (see
 // planAttachments).
 func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UUID, req ChatRequest, lim budgets) (chatContext, []string, error) {
@@ -224,7 +222,6 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 	}
 
 	var memories []retrieval.SearchResult
-	var conceptChunks []retrieval.SearchResult
 	var searchErr error
 
 	// The history is read first: the search for memories uses the person's earlier messages
@@ -241,7 +238,7 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 	}
 
 	if !skip {
-		memories, conceptChunks, searchErr = o.retrieval.SearchForContext(ctx, userID, req.Content, earlierUserMessages(dbMsgs), 5)
+		memories, searchErr = o.retrieval.SearchForContext(ctx, userID, req.Content, earlierUserMessages(dbMsgs), 5)
 		// Retrieval is an enhancement, not a requirement: a degraded search must
 		// not cost the user their answer, so the error is logged and the chat
 		// continues without retrieved context.
@@ -250,25 +247,8 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 		}
 	}
 
-	// A question about the library itself ("с какви книги разполагаш") is answered
-	// from list_documents, which forcedFirstTool calls first. The summaries the search
-	// finds for it match the word "книги", not a topic - the cover of one book, the
-	// introduction of another - and they went into the prompt and the panel as if
-	// they were the answer's sources. Measured on 2026-11-14 (13 library questions,
-	// 52 turns with the real model): the answers are as good without them, also for
-	// a topic ("a book about black holes" still names Hawking, from the list). The
-	// memories stay: they are about the user, not about the books.
-	if asksAboutLibrary(req.Content) && len(conceptChunks) > 0 {
-		o.trace(ctx, userID, req.SessionID, "library_question_without_summaries", map[string]interface{}{
-			"dropped": len(conceptChunks),
-		})
-		conceptChunks = nil
-	}
-	// A conversation pinned to a book (books_pinned.go): the summaries of the other books are not
-	// what it is about.
-	if chatCtx.Book, chatCtx.HasBook = o.codeAnswers().SessionBook(ctx, userID, req.SessionID); chatCtx.HasBook {
-		conceptChunks = onlyBookConcepts(conceptChunks, chatCtx.Book)
-	}
+	// A conversation pinned to a book (books_pinned.go).
+	chatCtx.Book, chatCtx.HasBook = o.codeAnswers().SessionBook(ctx, userID, req.SessionID)
 
 	// Fetch Top Memories. Best effort as well, so a profile lookup failure does
 	// not abort the generation. They are fetched before the retrieved memories are
@@ -289,10 +269,6 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 	for _, m := range memories {
 		chatCtx.Memories = append(chatCtx.Memories, m.Content)
 		memoryIDs = append(memoryIDs, m.ID.String())
-	}
-
-	for _, c := range conceptChunks {
-		chatCtx.Chunks = append(chatCtx.Chunks, c.Content)
 	}
 
 	// Fetch Global Rules. Like retrieval, the rules are an enhancement: a
@@ -344,20 +320,18 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 
 	// Bound the dynamic part of the system prompt. The rules and the notes on how
 	// to talk come first because the user confirmed them explicitly, then her diary
-	// (a few lines), the profile facts, the retrieved memories and finally the concept chunks,
-	// which are the most voluminous and therefore the most disposable.
+	// (a few lines), the profile facts and the retrieved memories.
 	budget := newPromptBudget(lim.promptContextTokens)
 	chatCtx.Rules = budget.take(chatCtx.Rules, maxRuleChars)
 	chatCtx.StyleNotes = budget.take(chatCtx.StyleNotes, maxRuleChars)
 	chatCtx.Diary = budget.take(chatCtx.Diary, maxDiaryChars)
 	chatCtx.TopMemories = budget.take(chatCtx.TopMemories, maxTopMemoryChars)
 	chatCtx.Memories = budget.take(chatCtx.Memories, maxRetrievedMemoryChars)
-	chatCtx.Chunks = budget.take(chatCtx.Chunks, maxConceptChunkChars)
 
 	// The panel lists what the model was given. take keeps a prefix, so the first
-	// len(kept) memories and summaries are the ones in the prompt; a source the
+	// len(kept) memories are the ones in the prompt; a source the
 	// budget cut would be shown as read although the model never saw it.
-	chatCtx.Sources = contextSources(memories[:len(chatCtx.Memories)], conceptChunks[:len(chatCtx.Chunks)])
+	chatCtx.Sources = contextSources(memories[:len(chatCtx.Memories)])
 
 	return chatCtx, memoryIDs, nil
 }
@@ -380,10 +354,12 @@ func passageSource(res retrieval.SearchResult) api.SourceInfo {
 	}.At(res.Place)
 }
 
-// contextSources are the sources of the prompt for the memories and concept
-// summaries it carries: the closest summary first, then the memories in the order
-// they were found, each chunk once.
-func contextSources(memories, concepts []retrieval.SearchResult) []api.SourceInfo {
+// contextSources are the sources of the prompt for the memories it carries, in the order they were found,
+// each once. Until 2026-12-24 the summaries of the books nearest to the message came with them (P185): with the
+// limit the measurements asked for they came at 1 of 419 of his messages, and there of another subject; at the
+// questions to the books they only stood next to the passages of the search. The summaries still lend their
+// themes to that search (retrieval.SearchRawChunks).
+func contextSources(memories []retrieval.SearchResult) []api.SourceInfo {
 	var sources []api.SourceInfo
 	for _, m := range memories {
 		sources = append(sources, api.SourceInfo{
@@ -395,27 +371,7 @@ func contextSources(memories, concepts []retrieval.SearchResult) []api.SourceInf
 			SourceType: "memory",
 		})
 	}
-	for _, c := range concepts {
-		sources = append(sources, api.SourceInfo{
-			ChunkID:        c.ID,
-			FileName:       c.FileName,
-			ContentSnippet: sourceSnippet(c.Content),
-			Score:          api.RoundDistance(c.Distance),
-			ScoreType:      api.ScoreTypeDistance,
-			SourceType:     "concept",
-		})
-	}
-
-	sources = withoutKnownSources(nil, sources)
-	sort.SliceStable(sources, func(i, j int) bool {
-		a, b := sources[i], sources[j]
-		aMeasured, bMeasured := a.ScoreType == api.ScoreTypeDistance, b.ScoreType == api.ScoreTypeDistance
-		if aMeasured != bMeasured {
-			return aMeasured
-		}
-		return aMeasured && a.Score < b.Score
-	})
-	return sources
+	return withoutKnownSources(nil, sources)
 }
 
 // withoutKnownSources returns the sources of extra whose chunk is not in known,

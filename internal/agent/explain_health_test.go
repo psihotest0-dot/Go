@@ -87,7 +87,7 @@ func TestOnlyAnExplanationAboutHealthGoesToThePaidModel(t *testing.T) {
 	const message = "Какво е апендицит?"
 	explain := func(t *testing.T, o *Orchestrator, ctx context.Context, subject string, health bool) string {
 		t.Helper()
-		ctx, turn := withTurn(ctx, "s", false)
+		ctx, turn := withTurn(ctx, "s")
 		turn.setExplain(subject)
 		turn.setExplainHealth(health)
 		content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, nil, nil)
@@ -107,7 +107,7 @@ func TestOnlyAnExplanationAboutHealthGoesToThePaidModel(t *testing.T) {
 	assert.Equal(t, "локално", explain(t, o(false), context.Background(), "апендицит", true), "the setting is off")
 	assert.Equal(t, "локално", explain(t, o(true), WithLLMChoice(context.Background(), no()), "апендицит", true), "the button of the conversation decides first")
 
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 	turn.setExplainHealth(true)
 	assert.False(t, turn.explainsHealth(), "a turn that explains nothing is not about health")
 }

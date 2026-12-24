@@ -32,7 +32,7 @@ func TestRenderedPromptsHaveNoCarriageReturns(t *testing.T) {
 	manager := NewTemplateManager("")
 	data := map[string]interface{}{
 		"CurrentDate": "2026-11-02 10:00:00", "Rules": []string{"правило"}, "TopMemories": []string{"факт"},
-		"RollingSummary": "обобщение", "RelevantMemories": []string{"спомен"}, "Chunks": []string{"откъс"},
+		"RollingSummary": "обобщение", "RelevantMemories": []string{"спомен"},
 		"PreviousSummary": "старо", "MessagesText": "нови",
 	}
 	for _, name := range TemplateNames() {
@@ -61,10 +61,9 @@ func TestEmbeddedTemplatesRender(t *testing.T) {
 		"TopMemories":      []string{"Живее в София"},
 		"RollingSummary":   "обобщение-X",
 		"RelevantMemories": []string{"спомен-Y"},
-		"Chunks":           []string{"откъс-Z"},
 	})
 	require.NoError(t, err)
-	for _, want := range []string{"2026-11-01 10:00:00", "Говори на български", "Живее в София", "обобщение-X", "спомен-Y", "откъс-Z"} {
+	for _, want := range []string{"2026-11-01 10:00:00", "Говори на български", "Живее в София", "обобщение-X", "спомен-Y"} {
 		assert.Contains(t, chat, want)
 	}
 

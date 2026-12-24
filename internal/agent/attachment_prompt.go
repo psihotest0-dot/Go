@@ -26,7 +26,7 @@ const (
 	attachmentEntryTokens   = 45
 
 	// The room taken for the files comes from the history and from the dynamic part of the
-	// prompt (memories, book summaries), never below these floors: a conversation about a
+	// prompt (memories), never below these floors: a conversation about a
 	// file still needs its last few messages.
 	minHistoryTokensWithFiles       = 1200
 	minPromptContextTokensWithFiles = 900

@@ -99,9 +99,9 @@ func newToolEnv(t *testing.T) *toolEnv {
 }
 
 // turn starts a chat turn for the user and returns the context its tools run in.
-func (e *toolEnv) turn(session string, retrievedDocuments bool) (context.Context, *turnState) {
+func (e *toolEnv) turn(session string) (context.Context, *turnState) {
 	ctx := context.WithValue(context.Background(), api.ParsedUserIDKey, e.userID)
-	return withTurn(ctx, session, retrievedDocuments)
+	return withTurn(ctx, session)
 }
 
 func (e *toolEnv) rules(t *testing.T) []string {
@@ -150,7 +150,7 @@ func requireArgError(t *testing.T, err error, contains string) {
 
 func TestSaveGlobalRuleOnlyProposes(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, turn := e.turn("sess-1", false)
+	ctx, turn := e.turn("sess-1")
 
 	res, err := e.reg.ExecuteTool(ctx, "save_global_rule", map[string]interface{}{
 		"key": "language", "value": "Говори на български",
@@ -175,7 +175,7 @@ func TestSaveGlobalRuleOnlyProposes(t *testing.T) {
 
 func TestRuleProposedAfterReadingAWebPageCarriesItsOrigin(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, _ := e.turn("sess", false)
+	ctx, _ := e.turn("sess")
 
 	_, err := e.reg.ExecuteTool(ctx, "web_fetch", map[string]interface{}{"url": "https://example.com/page"})
 	require.NoError(t, err)
@@ -192,7 +192,7 @@ func TestRuleProposedAfterReadingAWebPageCarriesItsOrigin(t *testing.T) {
 
 func TestCreateMemoryIsSavedAtOnce(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, turn := e.turn("sess", false)
+	ctx, turn := e.turn("sess")
 
 	res, err := e.reg.ExecuteTool(ctx, "create_memory", map[string]interface{}{"content": "Казва се Иван", "importance": float64(8)})
 	require.NoError(t, err)
@@ -219,7 +219,7 @@ func TestCreateMemoryAfterExternalTextIsSavedAndMarked(t *testing.T) {
 		{
 			name: "web search",
 			setup: func(t *testing.T, e *toolEnv) context.Context {
-				ctx, _ := e.turn("s", false)
+				ctx, _ := e.turn("s")
 				_, err := e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": "времето"})
 				require.NoError(t, err)
 				return ctx
@@ -229,20 +229,12 @@ func TestCreateMemoryAfterExternalTextIsSavedAndMarked(t *testing.T) {
 		{
 			name: "web fetch",
 			setup: func(t *testing.T, e *toolEnv) context.Context {
-				ctx, _ := e.turn("s", false)
+				ctx, _ := e.turn("s")
 				_, err := e.reg.ExecuteTool(ctx, "web_fetch", map[string]interface{}{"url": "https://example.com"})
 				require.NoError(t, err)
 				return ctx
 			},
 			want: sourceWebFetch,
-		},
-		{
-			name: "document text already in the prompt",
-			setup: func(t *testing.T, e *toolEnv) context.Context {
-				ctx, _ := e.turn("s", true)
-				return ctx
-			},
-			want: sourceRetrievedDocuments,
 		},
 	}
 	for _, tc := range tests {
@@ -271,7 +263,7 @@ func TestCreateMemoryAfterExternalTextIsSavedAndMarked(t *testing.T) {
 
 func TestSearchingDocumentsWithoutResultsLeavesTheTurnClean(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 
 	res, err := e.reg.ExecuteTool(ctx, "search_documents", map[string]interface{}{"query": "какво пише в договора за наема"})
 	require.NoError(t, err)
@@ -288,7 +280,7 @@ func TestSearchingDocumentsWithoutResultsLeavesTheTurnClean(t *testing.T) {
 func TestFailedWebCallDoesNotMarkTheTurn(t *testing.T) {
 	e := newToolEnv(t)
 	e.web.handler = func(w http.ResponseWriter, r *http.Request) { http.Error(w, "boom", http.StatusBadGateway) }
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 
 	_, err := e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": "нещо"})
 	require.Error(t, err)
@@ -297,7 +289,7 @@ func TestFailedWebCallDoesNotMarkTheTurn(t *testing.T) {
 
 func TestToolLimits(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	_, err := e.reg.ExecuteTool(ctx, "save_global_rule", map[string]interface{}{
 		"key": strings.Repeat("к", proposals.MaxRuleKeyRunes+1), "value": "v",
@@ -341,7 +333,7 @@ func TestCreateMemoryImportance(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newToolEnv(t)
-			ctx, _ := e.turn("s", false)
+			ctx, _ := e.turn("s")
 			args := map[string]interface{}{"content": "Факт за теста"}
 			if tc.value != nil {
 				args["importance"] = tc.value
@@ -364,7 +356,7 @@ func TestCreateMemoryImportance(t *testing.T) {
 
 func TestToolTellsTheModelWhenTooManyProposalsWait(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	for i := 0; i < proposals.MaxPending; i++ {
 		_, err := e.reg.ExecuteTool(ctx, "save_global_rule", map[string]interface{}{
 			"key": "k" + strings.Repeat("x", i), "value": "стойност",
@@ -378,7 +370,7 @@ func TestToolTellsTheModelWhenTooManyProposalsWait(t *testing.T) {
 
 func TestWebToolsCallTheAPIAndMarkTheResultUntrusted(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	before := counterValue(t, metrics.WebToolRequests.WithLabelValues("web_search", "ok"))
 
 	res, err := e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": "столицата на България"})
@@ -399,7 +391,7 @@ func TestWebToolsCallTheAPIAndMarkTheResultUntrusted(t *testing.T) {
 func TestWebToolWithoutAKeyMakesNoRequest(t *testing.T) {
 	e := newToolEnv(t)
 	t.Setenv("DEEPSEEK_API_KEY", "")
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	_, err := e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": "нещо"})
 
@@ -410,7 +402,7 @@ func TestWebToolWithoutAKeyMakesNoRequest(t *testing.T) {
 
 func TestWebSearchQueryLimit(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	_, err := e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": strings.Repeat("я", codeanswers.MaxWebQueryRunes+1)})
 	requireArgError(t, err, "limit is 128")
@@ -422,7 +414,7 @@ func TestWebSearchQueryLimit(t *testing.T) {
 
 func TestWebFetchRefusesLocalAndMalformedAddresses(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	for _, bad := range []string{
 		"http://127.0.0.1:8080/healthz",
@@ -467,7 +459,7 @@ func TestWebResponseIsBounded(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`"}`))
 	}
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 
 	_, err := e.reg.ExecuteTool(ctx, "web_fetch", map[string]interface{}{"url": "https://example.com/huge"})
 
@@ -487,7 +479,7 @@ func TestWebErrorsDoNotLeakTheResponse(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"error":{"message":"bad key sk-SECRET-VALUE","account":"private"}}`))
 	}
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	_, err := e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": "нещо"})
 

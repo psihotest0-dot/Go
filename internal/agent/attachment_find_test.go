@@ -22,7 +22,7 @@ func handlersFile() string {
 func TestReadAttachmentFindsALineInABigFile(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.attach(t, e.userID, "find-chat", "handlers.go", handlersFile())
-	ctx, turn := e.turn("find-chat", false)
+	ctx, turn := e.turn("find-chat")
 
 	res := e.read(t, ctx, map[string]interface{}{"name": "handlers.go", "find": "SPECIAL"})
 
@@ -41,7 +41,7 @@ func TestReadAttachmentFindsALineInABigFile(t *testing.T) {
 func TestReadAttachmentSaysSoWhenNothingMatchesOrTooMuchDoes(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.attach(t, e.userID, "find-chat-2", "handlers.go", handlersFile())
-	ctx, _ := e.turn("find-chat-2", false)
+	ctx, _ := e.turn("find-chat-2")
 
 	none := e.read(t, ctx, map[string]interface{}{"name": "handlers.go", "find": "nothing like this"})
 	assert.EqualValues(t, 0, none["total_matches"])
@@ -56,7 +56,7 @@ func TestReadAttachmentSaysSoWhenNothingMatchesOrTooMuchDoes(t *testing.T) {
 func TestReadAttachmentWithoutFindStillReadsInParts(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.attach(t, e.userID, "find-chat-3", "handlers.go", handlersFile())
-	ctx, _ := e.turn("find-chat-3", false)
+	ctx, _ := e.turn("find-chat-3")
 
 	res := e.read(t, ctx, map[string]interface{}{"name": "handlers.go", "start_line": float64(299)})
 

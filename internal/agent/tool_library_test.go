@@ -154,7 +154,7 @@ func TestAsksWhatToRead(t *testing.T) {
 	// The list asks for a title then, and only then.
 	e := newToolEnv(t)
 	e.book(t, "Stoics.pdf", 1)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, "Коя да прочета първо?"), listDocumentsTool, map[string]interface{}{})
 	require.NoError(t, err)
 	assert.Equal(t, libraryListNote+whatToReadNote, resultMap(t, res)["note"])
@@ -209,7 +209,7 @@ func (e *toolEnv) card(t *testing.T, file uuid.UUID, title, titleBG, author, aut
 
 func TestListDocumentsNamesTheFinishedFilesOnly(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, turn := e.turn("session", false)
+	ctx, turn := e.turn("session")
 
 	add := func(name, status, category string) uuid.UUID {
 		f, err := e.db.Queries.CreateIngestedFile(ctx, db.CreateIngestedFileParams{
@@ -249,7 +249,7 @@ func TestListDocumentsNamesTheFinishedFilesOnly(t *testing.T) {
 
 func TestListDocumentsOfAnEmptyLibrary(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, turn := e.turn("session", false)
+	ctx, turn := e.turn("session")
 
 	res, err := e.reg.ExecuteTool(ctx, listDocumentsTool, map[string]interface{}{})
 	require.NoError(t, err)

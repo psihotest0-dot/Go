@@ -20,7 +20,7 @@ const billQuestion = "Сметка за ток: 42,10 €, срок 15.12.2026.\
 func codeAnswerStream(t *testing.T, answer string, asks streamAsks) string {
 	t.Helper()
 	o := newGenerateOrchestrator(&llm.MockLLM{}, nil)
-	ctx, turn := withTurn(context.Background(), "s", false)
+	ctx, turn := withTurn(context.Background(), "s")
 	turn.setStatusAnswer(answer)
 	rec := httptest.NewRecorder()
 	ctx = withStreamOut(ctx, newStreamOut(rec, asks))

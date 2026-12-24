@@ -53,7 +53,7 @@ func longArticle() string {
 
 func fetchedPage(t *testing.T, o *Orchestrator, message string, budget int) (string, *turnWay) {
 	t.Helper()
-	ctx, _ := withTurn(WithCurrentQuery(context.Background(), message), "s", false)
+	ctx, _ := withTurn(WithCurrentQuery(context.Background(), message), "s")
 	ctx, way := withWay(ctx)
 	out := o.executeToolCalls(ctx, []openai.ToolCall{givenCall(0, "web_fetch", map[string]interface{}{"url": pageOne})}, budget)
 	require.Len(t, out, 1)

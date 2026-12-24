@@ -119,7 +119,7 @@ func TestAnExplanationSearchesTheLibraryFirst(t *testing.T) {
 			{textChunk("Горутината е...")},
 		}}
 		o := newGenerateOrchestrator(mock, &fakeToolRegistry{result: map[string]interface{}{"status": "success"}})
-		ctx, turn := withTurn(context.Background(), "s", false)
+		ctx, turn := withTurn(context.Background(), "s")
 		if explain {
 			turn.setExplain("горутините в Go")
 		}
@@ -141,7 +141,7 @@ func TestAnExplanationGoesWhereExplainLLMSays(t *testing.T) {
 	const message = "обясни ми каналите в Go"
 	explain := func(t *testing.T, o *Orchestrator, ctx context.Context) (string, string) {
 		t.Helper()
-		ctx, turn := withTurn(ctx, "s", false)
+		ctx, turn := withTurn(ctx, "s")
 		turn.setExplain("каналите в Go")
 		content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, nil, nil)
 		require.NoError(t, err)
@@ -215,7 +215,7 @@ func TestSearchDocumentsGivesTheDossierOfAnExplanation(t *testing.T) {
 		}
 	}
 
-	turnCtx, turn := e.turn("s", false)
+	turnCtx, turn := e.turn("s")
 	turnCtx = WithCurrentQuery(turnCtx, "не разбирам какво са горутините в Go")
 	turn.setExplain("горутините в Go")
 	args := map[string]interface{}{"query": "горутини в Go", "query_en": "what are goroutines in Go"}

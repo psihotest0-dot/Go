@@ -132,7 +132,7 @@ func TestATurnSearchesWhatLeftTheWindow(t *testing.T) {
 // conversation does; the search gives it back, marked, and the tool log tells them apart.
 func TestSearchMemoriesFindsWhatWasSaidInTheConversation(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, turn := e.turn("sess", false)
+	ctx, turn := e.turn("sess")
 	turn.setConversation(summaryPoints(keysSummary))
 
 	args := map[string]interface{}{"query": "ключове за мазето"}

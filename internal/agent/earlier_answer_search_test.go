@@ -64,7 +64,7 @@ type searchedPassage struct {
 // askAfter runs search_documents for message, with earlier as the answer before it.
 func (e *toolEnv) askAfter(t *testing.T, message string, earlier codeanswers.EarlierAnswer) ([]searchedPassage, *turnState, map[string]interface{}) {
 	t.Helper()
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	turn.setEarlierAnswer(earlier)
 	res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, message), searchDocumentsTool, map[string]interface{}{"query": message})
 	require.NoError(t, err)

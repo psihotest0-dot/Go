@@ -18,7 +18,7 @@ import (
 // group that was unlocked buys more rounds.
 func TestAnUnlockedGroupGetsRoomForThreeSteps(t *testing.T) {
 	e, store := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
 		{toolCallChunk(0, "call_2", writeFileTool, `{"name":"a.txt","content":"мляко"}`)},
@@ -41,7 +41,7 @@ func TestAnUnlockedGroupGetsRoomForThreeSteps(t *testing.T) {
 // The room has an end: a group buys groupExtraRounds more rounds, not an endless turn.
 func TestTheRoomOfAGroupHasAnEnd(t *testing.T) {
 	e, _ := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	steps := [][]openai.ChatCompletionStreamResponse{{toolCallChunk(0, "call_0", filesStubTool, `{}`)}}
 	for i := range 10 {
 		steps = append(steps, []openai.ChatCompletionStreamResponse{

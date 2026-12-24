@@ -60,7 +60,7 @@ func TestEverySearchBringsThePlaceOfThePassage(t *testing.T) {
 	}
 
 	for _, message := range []string{"откъс 3", "какво пише във файла Seneka_-_Pisma"} {
-		ctx, turn := e.turn("s", false)
+		ctx, turn := e.turn("s")
 		res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, message), searchDocumentsTool, map[string]interface{}{"query": message})
 		require.NoError(t, err)
 		out := resultMap(t, res)

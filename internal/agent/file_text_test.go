@@ -34,7 +34,7 @@ func TestACopyOfTheReadingIsNotWrittenIntoTheFile(t *testing.T) {
 	require.NoError(t, err)
 	const copied = `{"content":"сирене\nдомати","name":"списък.txt","start_line":1,"total_lines":2}`
 
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	_, err = e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "списък.txt", "content": copied})
 	require.NoError(t, err)
 	waiting := e.pending(t)

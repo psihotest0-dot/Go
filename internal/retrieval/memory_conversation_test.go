@@ -83,7 +83,7 @@ func TestAShortMessageFindsTheMemoryOfItsConversation(t *testing.T) {
 	svc := retrieval.NewRetrievalService(d, embedder)
 	earlier := []string{"цяла седмица съм нощем", "днес пак нощна смяна"}
 
-	got, _, err := svc.SearchForContext(ctx, user.ID, "а как да се справя?", earlier, 2)
+	got, err := svc.SearchForContext(ctx, user.ID, "а как да се справя?", earlier, 2)
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 	assert.Equal(t, []uuid.UUID{cat, shifts}, []uuid.UUID{got[0].ID, got[1].ID},
@@ -91,7 +91,7 @@ func TestAShortMessageFindsTheMemoryOfItsConversation(t *testing.T) {
 
 	embedder.seen = nil
 	long := "кажи ми нещо повече за котката ми, моля те, интересно ми е"
-	_, _, err = svc.SearchForContext(ctx, user.ID, long, earlier, 2)
+	_, err = svc.SearchForContext(ctx, user.ID, long, earlier, 2)
 	require.NoError(t, err)
 	assert.Equal(t, []string{long}, embedder.seen, "a long message is searched alone")
 }

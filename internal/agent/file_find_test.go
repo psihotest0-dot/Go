@@ -32,7 +32,7 @@ func TestReadFileFindsThePlace(t *testing.T) {
 	require.NoError(t, err)
 	_, err = store.Create(e.userID, "малък.md", "ключът е у Петър")
 	require.NoError(t, err)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	ctx, way := withWay(ctx)
 	find := func(name, what string) map[string]interface{} {
 		t.Helper()

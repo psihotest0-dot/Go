@@ -38,7 +38,7 @@ func say(text string) *llm.MockLLM {
 
 func ask(t *testing.T, o *Orchestrator, ctx context.Context, question string) (string, answeredBy, error) {
 	t.Helper()
-	ctx, _ = withTurn(ctx, "s", false)
+	ctx, _ = withTurn(ctx, "s")
 	content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: question}}, toolDefinitions(), nil)
 	return content, turnFrom(ctx).answeredByWhom(), err
 }
@@ -179,7 +179,7 @@ func TestTheStreamTellsWhoAnswered(t *testing.T) {
 	local, paid := say("локално"), say("облак")
 	o := routed(local, paid, true)
 	req := httptest.NewRequest(http.MethodPost, "/chat/stream", nil)
-	ctx, _ := withTurn(req.Context(), "s", false)
+	ctx, _ := withTurn(req.Context(), "s")
 	req = req.WithContext(ctx)
 	rec := httptest.NewRecorder()
 

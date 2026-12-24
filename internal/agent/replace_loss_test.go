@@ -15,7 +15,7 @@ func TestAReplacementThatLosesTextTellsTheModelToAppend(t *testing.T) {
 	e, store := newFilesToolEnv(t)
 	_, err := store.Create(e.userID, "a.txt", "първи ред на файла\nвтори ред на файла\nтрети ред на файла")
 	require.NoError(t, err)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	res, err := e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "a.txt", "content": "нещо съвсем друго"})
 
@@ -34,7 +34,7 @@ func TestAReplacementThatKeepsTheTextHasNoWarning(t *testing.T) {
 	e, store := newFilesToolEnv(t)
 	_, err := store.Create(e.userID, "a.txt", "първи ред\nвтори ред")
 	require.NoError(t, err)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	res, err := e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "a.txt", "content": "първи ред\nвтори ред\nтрети ред"})
 

@@ -75,7 +75,7 @@ func TestAnAnalysisInWordsIsATurnOfTheButton(t *testing.T) {
 	e.attach(t, e.userID, "aw5", "main.py", flutterApp)
 	model := analysisModel(t, docTopic{Category: "programming", Language: "python"})
 	o := analysisOrchestrator(t, e, model)
-	ctx, turn := e.turn("aw5", false)
+	ctx, turn := e.turn("aw5")
 	history := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: allBooksQuestion}}
 
 	got := o.analyse(ctx, e.userID, "aw5", allBooksQuestion, []promptFile{{Name: "main.py"}}, true, turn, history)
@@ -119,7 +119,7 @@ func TestTheNameOfAnAttachedFileSearchesItsSubject(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.seedBook(t, "Python Cookbook.pdf", "programming", "Use asyncio tasks to keep a GUI responsive.")
 	e.attach(t, e.userID, "aw4", "main.py", flutterApp)
-	ctx, _ := e.turn("aw4", false)
+	ctx, _ := e.turn("aw4")
 	ctx = context.WithValue(ctx, api.ParsedUserIDKey, e.userID)
 
 	assert.Equal(t, "Python asyncio flet", e.reg.attachedCodeSubject(ctx, e.userID, "MAIN.PY"))

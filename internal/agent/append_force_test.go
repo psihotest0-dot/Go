@@ -139,7 +139,7 @@ func TestAddingToANamedFileMustCallAppendFile(t *testing.T) {
 	// The tools of a conversation without a file of its own (orchestrator_prepare.go).
 	tools := withoutTools(o.turnTools(), readAttachmentTool)
 
-	ctx, _ := withTurn(context.Background(), "s", false)
+	ctx, _ := withTurn(context.Background(), "s")
 	_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Добави в списък.txt мляко"}}, tools, nil)
 
 	require.NoError(t, err)
@@ -159,7 +159,7 @@ func TestAddingIsNotAReplacement(t *testing.T) {
 	_, err := store.Create(e.userID, "списък.txt", "хляб\nсирене\nдомати")
 	require.NoError(t, err)
 	turn := func(message string) context.Context {
-		ctx, _ := e.turn("s", false)
+		ctx, _ := e.turn("s")
 		return context.WithValue(ctx, currentQueryKey{}, message)
 	}
 	write := func(message, content string) (map[string]interface{}, error) {
@@ -190,7 +190,7 @@ func TestAddingToAFileThatIsNotThereAsks(t *testing.T) {
 	_, err := store.Create(e.userID, "списък.txt", "хляб")
 	require.NoError(t, err)
 	for name, external := range map[string]bool{"at once": false, "after a page": true} {
-		ctx, turn := e.turn("s", false)
+		ctx, turn := e.turn("s")
 		if external {
 			turn.markExternal(sourceWebFetch)
 		}

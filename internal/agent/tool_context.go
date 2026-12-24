@@ -44,7 +44,6 @@ const (
 	sourceWebFetch           = "web_fetch"
 	sourceSearchDocuments    = "search_documents"
 	sourceListDocuments      = "list_documents"
-	sourceRetrievedDocuments = "retrieved_documents"
 	// sourceAttachments: the text of a file the user attached to the conversation.
 	sourceAttachments = "attachments"
 	// sourceUserFiles: the text of a file in the user's folder of notes (read_file). It may
@@ -351,13 +350,9 @@ func (t *turnState) resolveURL(raw string) (link string, corrected, ok bool) {
 	return link, ok, ok
 }
 
-// withTurn starts the state of a chat turn. retrievedDocuments tells that text
-// from the user's documents is already in the prompt.
-func withTurn(ctx context.Context, sessionID string, retrievedDocuments bool) (context.Context, *turnState) {
+// withTurn starts the state of a chat turn.
+func withTurn(ctx context.Context, sessionID string) (context.Context, *turnState) {
 	turn := &turnState{sessionID: sessionID}
-	if retrievedDocuments {
-		turn.markExternal(sourceRetrievedDocuments)
-	}
 	return context.WithValue(ctx, turnKey{}, turn), turn
 }
 

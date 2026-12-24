@@ -84,7 +84,7 @@ func TestTheBestScoreIsHeardByTheCheckOfTheBooks(t *testing.T) {
 		"failed":             {&fakeReranker{err: errors.New("down")}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ctx, turn := withTurn(context.Background(), "s", false)
+			ctx, turn := withTurn(context.Background(), "s")
 			turn.watchBookSearch()
 			(&DefaultToolRegistry{}).WithLibraryRerank(c.rank).bestPassages(ctx, "в", pool, retrieval.BookNames{}, 2, false)
 			assert.Equal(t, c.sure, turn.sureOfBooks())
@@ -150,7 +150,7 @@ func TestSearchDocumentsGivesThePassagesTheModelChose(t *testing.T) {
 	e := newToolEnv(t)
 	const question = "как се грижим за лозите"
 	scopeLibrary(t, e, question)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	ctx = WithCurrentQuery(ctx, question)
 	rank := &fakeReranker{score: []string{question + " 5", question + " 4", question + " 3"}}
 	e.reg.WithLibraryRerank(rank)
@@ -165,7 +165,7 @@ func TestSearchDocumentsGivesThePassagesTheModelChose(t *testing.T) {
 	assert.Len(t, turn.foundSources(), 3)
 	assert.GreaterOrEqual(t, len(rank.docs), 6, "all six passages of the book were in the pool")
 
-	ctx, _ = e.turn("s2", false)
+	ctx, _ = e.turn("s2")
 	ctx = WithCurrentQuery(ctx, "какво пише във файла CLBSV2")
 	rank.score = []string{"пет", "три"}
 	res, err = e.reg.ExecuteTool(ctx, "search_documents", map[string]interface{}{"query": "какво пише във файла CLBSV2"})

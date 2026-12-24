@@ -44,7 +44,6 @@ const (
 	stepRules          wayStepID = "rules"
 	stepProfile        wayStepID = "profile"
 	stepMemories       wayStepID = "memories"
-	stepBookSummaries  wayStepID = "book_summaries"
 	stepDiary          wayStepID = "diary"
 	stepTimeGap        wayStepID = "time_gap"
 	stepFutureAsk      wayStepID = "future_ask"
@@ -142,7 +141,6 @@ var waySteps = []wayStep{
 	{id: stepRules, part: partRead, title: "Общи правила и бележки за тона"},
 	{id: stepProfile, part: partRead, title: "Постоянни спомени (профилът)"},
 	{id: stepMemories, part: partRead, title: "Спомени, намерени за съобщението"},
-	{id: stepBookSummaries, part: partRead, title: "Резюмета на книги, намерени за съобщението"},
 	{id: stepDiary, part: partRead, title: "Дневникът на Лили"},
 	{id: stepTimeGap, part: partRead, title: "Колко време е минало"},
 	{id: stepFutureAsk, part: partRead, title: "Пита как е минало събитие", on: func(o *Orchestrator) bool { return o.future != nil }},

@@ -114,7 +114,7 @@ func TestTheNameAFileIsKeptUnder(t *testing.T) {
 // refused it, and the answer said "Записах го в word_counter.txt" with nothing saved.
 func TestAScriptTheModelNamesIsKeptAsText(t *testing.T) {
 	e, store := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	res, err := e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "word_counter.py", "content": "print(1)"})
 	require.NoError(t, err)
 	assert.Equal(t, statusSaved, res["status"])
@@ -138,7 +138,7 @@ func TestAScriptTheModelNamesIsKeptAsText(t *testing.T) {
 	res, err = e.callFile(t, ctx, readFileTool, map[string]interface{}{"name": "word_counter.py"})
 	require.NoError(t, err)
 	assert.Contains(t, res["content"], "print(1)")
-	ctx, _ = e.turn("s", false)
+	ctx, _ = e.turn("s")
 	res, err = e.callFile(t, ctx, appendFileTool, map[string]interface{}{"name": "word_counter.py", "content": "print(3)"})
 	require.NoError(t, err)
 	assert.Equal(t, "word_counter.txt", res["name"])

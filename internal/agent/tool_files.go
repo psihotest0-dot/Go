@@ -110,16 +110,9 @@ func (r *DefaultToolRegistry) WithFiles(store *userfiles.Store) *DefaultToolRegi
 
 // untrustedForFiles tells whether the turn has read text the user did not write: a web
 // page, a book passage, an attached file, a file of the folder. A write in such a turn is
-// not done at once; it is a proposal. (The passages that come with the prompt itself,
-// sourceRetrievedDocuments, are not counted: they are there in most turns and would turn
-// every write into a question.)
+// not done at once; it is a proposal.
 func untrustedForFiles(turn *turnState) bool {
-	for _, source := range turn.externalSources() {
-		if source != sourceRetrievedDocuments {
-			return true
-		}
-	}
-	return false
+	return len(turn.externalSources()) > 0
 }
 
 func fileOp(op, result string) { metrics.UserFileOps.WithLabelValues(op, result).Inc() }

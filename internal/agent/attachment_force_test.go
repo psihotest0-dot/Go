@@ -54,7 +54,7 @@ func TestAMessageAboutAHiddenAttachmentReadsItFirst(t *testing.T) {
 		{textChunk("Това е входната точка на клиента на Flet.")},
 	}}
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{result: map[string]any{"lines": "1: import asyncio"}})
-	ctx, turn := withTurn(t.Context(), "s", false)
+	ctx, turn := withTurn(t.Context(), "s")
 	turn.setHiddenAttachments([]string{"main.py"}, false)
 	tools := append(o.turnTools(), attachmentToolDefinition())
 
@@ -77,7 +77,7 @@ func TestTheMessageRightAfterAnUploadReadsTheFileFirst(t *testing.T) {
 			{textChunk("Отчетът казва, че…")},
 		}}
 		o := newGroupOrchestrator(mock, &fakeToolRegistry{result: map[string]any{"lines": "1: Отчет"}})
-		ctx, turn := withTurn(t.Context(), "tg-42", false)
+		ctx, turn := withTurn(t.Context(), "tg-42")
 		turn.setHiddenAttachments([]string{"отчет.pdf"}, after)
 
 		_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "обобщи го"}},
@@ -103,7 +103,7 @@ func TestAShownAttachmentIsLeftToTheModel(t *testing.T) {
 	for _, hidden := range [][]string{nil, {}} {
 		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk("Кодът е кратък и ясен.")}}}
 		o := newGroupOrchestrator(mock, &fakeToolRegistry{})
-		ctx, turn := withTurn(t.Context(), "s", false)
+		ctx, turn := withTurn(t.Context(), "s")
 		turn.setHiddenAttachments(hidden, false)
 		_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "какво мислиш за този код"}},
 			append(o.turnTools(), attachmentToolDefinition()), nil)
@@ -120,7 +120,7 @@ func TestAQuestionAboutTheNewsSearchesFirst(t *testing.T) {
 		{textChunk("Ето новините от днес.")},
 	}}
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{result: map[string]any{"results": []any{}}})
-	ctx, _ := withTurn(t.Context(), "s", false)
+	ctx, _ := withTurn(t.Context(), "s")
 	_, executed, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: "Здравей Лили ,какви са днешните водещи световни новини"},
 	}, o.turnTools(), nil)
@@ -179,7 +179,7 @@ func TestTheFileIsReadAndThenTheBooksAreSearched(t *testing.T) {
 		{textChunk("По Python Cookbook: изнеси настройките в отделен модул.")},
 	}}
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{result: map[string]any{"lines": "1: import asyncio"}})
-	ctx, turn := withTurn(t.Context(), "s", false)
+	ctx, turn := withTurn(t.Context(), "s")
 	turn.setHiddenAttachments([]string{"main.py"}, false)
 	tools := append(o.turnTools(), attachmentToolDefinition())
 
@@ -203,7 +203,7 @@ func TestAQuestionByTheBooksSearchesFirst(t *testing.T) {
 		{textChunk("Ето съвета.")},
 	}}
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{result: map[string]any{"results": []any{}}})
-	ctx, _ := withTurn(t.Context(), "s", false)
+	ctx, _ := withTurn(t.Context(), "s")
 	_, executed, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: "според базата данни от книгите ,какъв съвет би ми дала"},
 	}, o.turnTools(), nil)

@@ -219,7 +219,7 @@ func TestTheRoundsSayWhatTheyDoBetweenTheWords(t *testing.T) {
 		o := newGenerateOrchestrator(mock, tools)
 		rec := httptest.NewRecorder()
 		out := newStreamOut(rec, streamAsks{status: asked})
-		ctx, _ := withTurn(context.Background(), "s", false)
+		ctx, _ := withTurn(context.Background(), "s")
 		ctx = withStreamOut(ctx, out)
 		onDelta := func(content, _ string) error {
 			if content != "" {
@@ -304,7 +304,7 @@ func TestAQuestionToTheBooksSaysItsSearchAndTheCheckOfThePassages(t *testing.T) 
 	model := searchThenAnswer(verdict(`{"subject": "отглеждане на домати в градината", "about": []}`))
 	o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: cookbookPassages()}}
 	ctx, out, rec := statusStream(true)
-	ctx, _ = withTurn(ctx, "s", false)
+	ctx, _ = withTurn(ctx, "s")
 
 	content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: tomatoQuestion}},
 		toolDefinitions(), func(c, _ string) error { out.sendData(map[string]string{"content": c}); return nil })
@@ -475,7 +475,7 @@ func TestTheStoredAnswerIsGivenOnlyToAClientThatAsked(t *testing.T) {
 func TestTheStoredAnswerIsSentAsTheHistoryKeepsIt(t *testing.T) {
 	mock := &llm.MockLLM{StreamChunks: []openai.ChatCompletionStreamResponse{textChunk("<think>да видим</think>Помня, че обичаш чай.")}}
 	o := newGenerateOrchestrator(mock, nil)
-	ctx, turn := withTurn(context.Background(), "s", false)
+	ctx, turn := withTurn(context.Background(), "s")
 	turn.markAskedAgain()
 	rec := httptest.NewRecorder()
 	ctx = withStreamOut(ctx, newStreamOut(rec, streamAsks{replace: true}))
@@ -494,7 +494,7 @@ func TestATurnAskedAgainIsMarked(t *testing.T) {
 	asked := func(t *testing.T, s script, message string) bool {
 		t.Helper()
 		o := newGroupOrchestrator(&llm.MockLLM{StreamScript: s}, &fakeToolRegistry{result: map[string]any{"results": []any{}}})
-		ctx, turn := withTurn(t.Context(), "s", false)
+		ctx, turn := withTurn(t.Context(), "s")
 		_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}},
 			o.turnTools(), func(string, string) error { return nil })
 		require.NoError(t, err)

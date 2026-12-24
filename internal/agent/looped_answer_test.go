@@ -30,7 +30,7 @@ const (
 func loopTurn(t *testing.T, mock *llm.MockLLM, message string) (content, streamed string, way *turnWay, err error) {
 	t.Helper()
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{})
-	ctx, _ := withTurn(t.Context(), "s", false)
+	ctx, _ := withTurn(t.Context(), "s")
 	ctx, way = withWay(ctx)
 	var b strings.Builder
 	content, _, err = o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, nil,

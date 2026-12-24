@@ -38,7 +38,7 @@ func TestTheWebSearchGivesTheModelAShortList(t *testing.T) {
 	e := newToolEnv(t)
 	answer := searchAnswer(10)
 	e.web.handler = func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(answer)) }
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	res, err := e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": "Марк Аврелий"})
 	require.NoError(t, err)

@@ -170,37 +170,9 @@ func TestSearchRawChunksWithoutNearbyConceptsAddsNothing(t *testing.T) {
 	assert.Empty(t, e.found(t, "зюзюфлекс"))
 }
 
-func (e *chunkEnv) contextSummaries(t *testing.T, question string) []string {
-	t.Helper()
-	_, concepts, err := e.svc.SearchForContext(context.Background(), e.user, question, nil, 5)
-	require.NoError(t, err)
-	var texts []string
-	for _, c := range concepts {
-		texts = append(texts, c.Content)
-	}
-	return texts
-}
-
-// The summaries that go into the chat prompt must be close: the model weaves them
-// into its answer, so an unrelated one - which the books' hub summaries are for any
-// short remark, at 0.17-0.21 - does harm. 56 files measured on 2026-11-06. With 210
-// files the owner's real messages - about links, files, code - reached summaries at
-// 0.14-0.17 that were not on topic (P85, 2026-12-04), so 0.15 stays out too.
-func TestSearchForContextKeepsOnlyCloseConceptSummaries(t *testing.T) {
-	e := newChunkEnv(t, []chunkSpec{
-		{text: "Summary at 0.13", distance: 0.13, chunkType: "concept_summary"},
-		{text: "Summary at 0.15", distance: 0.15, chunkType: "concept_summary"},
-		{text: "Summary at 0.20", distance: 0.20, chunkType: "concept_summary"},
-		{text: "Summary at 0.30", distance: 0.30, chunkType: "concept_summary"},
-	})
-
-	assert.Equal(t, []string{"Summary at 0.13"}, e.contextSummaries(t, "зюзюфлекс"))
-}
-
 // The tool search takes the themes of summaries up to the wider limit: that is what
-// finds an English book from a Bulgarian question (9 of 11 against 6 of 11 without),
-// and it must not shrink with the limit of the prompt.
-func TestSearchRawChunksTakesThemesFromSummariesBeyondTheContextLimit(t *testing.T) {
+// finds an English book from a Bulgarian question (9 of 11 against 6 of 11 without).
+func TestSearchRawChunksTakesThemesFromSummariesUpToTheWiderLimit(t *testing.T) {
 	e := newChunkEnv(t, []chunkSpec{
 		{
 			text: "Summary of the book on psychic energy.", distance: 0.20, chunkType: "concept_summary",
@@ -210,7 +182,6 @@ func TestSearchRawChunksTakesThemesFromSummariesBeyondTheContextLimit(t *testing
 	})
 
 	assert.Equal(t, []string{"The libido is psychic energy that can change its object."}, e.found(t, "зюзюфлекс"))
-	assert.Empty(t, e.contextSummaries(t, "зюзюфлекс"))
 }
 
 // searchObservations is what a series of the search quality metrics holds so far:
@@ -244,7 +215,6 @@ func TestSearchRawChunksMeasuresTheNearestPassage(t *testing.T) {
 	})
 	distBefore := observed(t, metrics.RetrievalNearestDistance, metrics.RetrievalSearchChunks)
 	resultsBefore := observed(t, metrics.RetrievalResults, metrics.RetrievalSearchChunks)
-	contextBefore := observed(t, metrics.RetrievalResults, metrics.RetrievalSearchContext)
 
 	require.Len(t, e.found(t, "зюзюфлекс"), 3)
 
@@ -254,7 +224,6 @@ func TestSearchRawChunksMeasuresTheNearestPassage(t *testing.T) {
 	results := observed(t, metrics.RetrievalResults, metrics.RetrievalSearchChunks).since(resultsBefore)
 	assert.Equal(t, searchObservations{count: 1, sum: 3}, results)
 	// The summaries looked up for their themes are not the search of the prompt.
-	assert.Equal(t, contextBefore, observed(t, metrics.RetrievalResults, metrics.RetrievalSearchContext))
 }
 
 // A search that returned nothing, or only what the text half found, is seen in the
@@ -272,44 +241,6 @@ func TestSearchRawChunksWithoutAVectorMatchRecordsNoDistance(t *testing.T) {
 	assert.Equal(t, distBefore, observed(t, metrics.RetrievalNearestDistance, metrics.RetrievalSearchChunks))
 	results := observed(t, metrics.RetrievalResults, metrics.RetrievalSearchChunks).since(resultsBefore)
 	assert.Equal(t, searchObservations{count: 2, sum: 1}, results)
-}
-
-// The search for the summaries of the prompt is measured on its own, after its
-// limit of 0.14.
-func TestSearchForContextMeasuresTheNearestSummary(t *testing.T) {
-	e := newChunkEnv(t, []chunkSpec{
-		{text: "Summary at 0.13", distance: 0.13, chunkType: "concept_summary"},
-		{text: "Summary at 0.12", distance: 0.12, chunkType: "concept_summary"},
-		{text: "Summary at 0.30", distance: 0.30, chunkType: "concept_summary"},
-	})
-	distBefore := observed(t, metrics.RetrievalNearestDistance, metrics.RetrievalSearchContext)
-	resultsBefore := observed(t, metrics.RetrievalResults, metrics.RetrievalSearchContext)
-	chunksBefore := observed(t, metrics.RetrievalResults, metrics.RetrievalSearchChunks)
-
-	require.Len(t, e.contextSummaries(t, "зюзюфлекс"), 2)
-
-	dist := observed(t, metrics.RetrievalNearestDistance, metrics.RetrievalSearchContext).since(distBefore)
-	assert.Equal(t, uint64(1), dist.count)
-	assert.InDelta(t, 0.12, dist.sum, 1e-5)
-	results := observed(t, metrics.RetrievalResults, metrics.RetrievalSearchContext).since(resultsBefore)
-	assert.Equal(t, searchObservations{count: 1, sum: 2}, results)
-	assert.Equal(t, chunksBefore, observed(t, metrics.RetrievalResults, metrics.RetrievalSearchChunks))
-}
-
-// A prompt search with no summary within the limit - the usual case for a greeting -
-// is a 0 in the count and nothing in the distance.
-func TestSearchForContextWithNothingCloseRecordsNoDistance(t *testing.T) {
-	e := newChunkEnv(t, []chunkSpec{
-		{text: "Summary at 0.20", distance: 0.20, chunkType: "concept_summary"},
-	})
-	distBefore := observed(t, metrics.RetrievalNearestDistance, metrics.RetrievalSearchContext)
-	resultsBefore := observed(t, metrics.RetrievalResults, metrics.RetrievalSearchContext)
-
-	assert.Empty(t, e.contextSummaries(t, "зюзюфлекс"))
-
-	assert.Equal(t, distBefore, observed(t, metrics.RetrievalNearestDistance, metrics.RetrievalSearchContext))
-	results := observed(t, metrics.RetrievalResults, metrics.RetrievalSearchContext).since(resultsBefore)
-	assert.Equal(t, searchObservations{count: 1, sum: 0}, results)
 }
 
 // Without the embedder the tool search falls back to the text half alone: it is
@@ -340,9 +271,9 @@ func TestSearchRawChunksTextFallbackRecordsOnlyTheCount(t *testing.T) {
 	assert.Equal(t, searchObservations{count: 1, sum: 2}, results)
 }
 
-// Only the two measured searches have series: the searches that are only a means
+// Only the measured search has series: the searches that are only a means
 // (the themes of the tool search, SearchAll) must not add one with an empty label.
-func TestOnlyTheMeasuredSearchesHaveSeries(t *testing.T) {
+func TestOnlyTheMeasuredSearchHasSeries(t *testing.T) {
 	e := newChunkEnv(t, []chunkSpec{
 		{text: "Summary at 0.15", distance: 0.15, chunkType: "concept_summary", metadata: `{"themes": ["energy"]}`},
 		{text: "Български откъс на 0.12", distance: 0.12},
@@ -363,6 +294,6 @@ func TestOnlyTheMeasuredSearchesHaveSeries(t *testing.T) {
 				searches = append(searches, l.GetValue())
 			}
 		}
-		assert.ElementsMatch(t, []string{metrics.RetrievalSearchChunks, metrics.RetrievalSearchContext}, searches)
+		assert.Equal(t, []string{metrics.RetrievalSearchChunks}, searches)
 	}
 }

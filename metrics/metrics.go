@@ -595,10 +595,10 @@ var (
 	}, []string{"kind"})
 
 	// The quality of the searches (plan item P30): the distance limits of the search
-	// (retrieval.go: 0.20 for passages, 0.23 across languages, 0.17 for the summaries in
-	// the prompt) were set by hand on measured questions, and a drift - new books, a new
-	// embedding model - showed only in a new measurement. Both are observed after the
-	// limits, once per search: a tool call with query_en is two "chunks" searches.
+	// (retrieval.go: 0.20 for passages, 0.23 across languages) were set by hand on measured
+	// questions, and a drift - new books, a new embedding model - showed only in a new
+	// measurement. Both are observed after the limits, once per search: a tool call with
+	// query_en is two "chunks" searches.
 	//
 	// RetrievalNearestDistance is the cosine distance of the nearest result that the
 	// vector half of a search found. A search that returned nothing, or only what the
@@ -617,13 +617,10 @@ var (
 	}, []string{"search"})
 )
 
-// The values of the search label of RetrievalNearestDistance and RetrievalResults:
-// "chunks" is the search of the search_documents tool (passages of the books), "context"
-// the search for the concept summaries that go into the chat prompt on every turn.
-const (
-	RetrievalSearchChunks  = "chunks"
-	RetrievalSearchContext = "context"
-)
+// RetrievalSearchChunks is the value of the search label of RetrievalNearestDistance and
+// RetrievalResults: the search of the search_documents tool (passages of the books). Until
+// 2026-12-24 there was "context" too, the summaries that went into the prompt (P185).
+const RetrievalSearchChunks = "chunks"
 
 func init() {
 	// The Oracle series exist at zero from the start. A counter that first shows up at 1
@@ -650,11 +647,9 @@ func init() {
 	for _, reason := range []string{"no_evidence", "not_in_message", "name_not_a_name"} {
 		MemoryFactsDropped.WithLabelValues(reason)
 	}
-	// And for the searches, so that the panels show both from the start.
-	for _, search := range []string{RetrievalSearchChunks, RetrievalSearchContext} {
-		RetrievalNearestDistance.WithLabelValues(search)
-		RetrievalResults.WithLabelValues(search)
-	}
+	// And for the search of the books, so that its panels show it from the start.
+	RetrievalNearestDistance.WithLabelValues(RetrievalSearchChunks)
+	RetrievalResults.WithLabelValues(RetrievalSearchChunks)
 }
 
 // The values of the mode label of the Oracle series. "none" is a call that did not say (the

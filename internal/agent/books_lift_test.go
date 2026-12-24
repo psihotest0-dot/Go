@@ -110,7 +110,7 @@ func TestBooksLiftTextHidesTheBooksTitles(t *testing.T) {
 func TestBooksLiftTurnLeavesOtherRoadsAlone(t *testing.T) {
 	o := &Orchestrator{booksLift: true}
 	tools := o.turnTools()
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 	sad := "Чувствам се самотен и тъжен напоследък, нищо не ми се прави"
 
 	assert.True(t, o.booksLiftTurn(sad, tools, false, false, false, turn))
@@ -123,10 +123,10 @@ func TestBooksLiftTurnLeavesOtherRoadsAlone(t *testing.T) {
 	assert.False(t, o.booksLiftTurn("  ", tools, false, false, false, turn))
 	assert.False(t, o.booksLiftTurn("Запомни, че скенерът ми е на 14 декември", tools, false, false, false, turn), "a forced tool")
 
-	_, explaining := withTurn(context.Background(), "s", false)
+	_, explaining := withTurn(context.Background(), "s")
 	explaining.setExplain("стоицизъм")
 	assert.False(t, o.booksLiftTurn(sad, tools, false, false, false, explaining), "an explanation")
-	_, more := withTurn(context.Background(), "s", false)
+	_, more := withTurn(context.Background(), "s")
 	more.setMore(moreNext)
 	assert.False(t, o.booksLiftTurn(sad, tools, false, false, false, more), "more of a book")
 }

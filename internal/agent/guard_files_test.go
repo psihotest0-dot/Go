@@ -79,7 +79,7 @@ func TestAWriteClaimWithoutAWriteIsCorrected(t *testing.T) {
 
 func TestAWriteClaimAfterARealWriteIsLeftAlone(t *testing.T) {
 	e, store := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
 		{toolCallChunk(0, "call_2", writeFileTool, `{"name":"бележки.md","content":"мляко"}`)},
@@ -99,7 +99,7 @@ func TestAnAppendCountsAsAWrite(t *testing.T) {
 	e, store := newFilesToolEnv(t)
 	_, err := store.Create(e.userID, "list.txt", "мляко")
 	require.NoError(t, err)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
 		{toolCallChunk(0, "call_2", appendFileTool, `{"name":"list.txt","content":"хляб"}`)},
@@ -119,7 +119,7 @@ func TestAnAppendCountsAsAWrite(t *testing.T) {
 func TestAFileOfTheFolderIsNotTheLibrary(t *testing.T) {
 	const message = "Запази рецептата в библиотеката"
 	e, _ := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
 		{toolCallChunk(0, "call_2", writeFileTool, `{"name":"рецепта.md","content":"2 яйца"}`)},
@@ -153,7 +153,7 @@ func TestAProposalIsNotAWriteForTheGuard(t *testing.T) {
 	e, store := newFilesToolEnv(t)
 	_, err := store.Create(e.userID, "plan.md", "стар")
 	require.NoError(t, err)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "call_1", filesStubTool, `{}`)},
 		{toolCallChunk(0, "call_2", writeFileTool, `{"name":"plan.md","content":"нов"}`)},
@@ -203,7 +203,7 @@ func TestAWriteClaimWithoutAToolIsAskedAgainWithTheFileTools(t *testing.T) {
 	e, store := newFilesToolEnv(t)
 	_, err := store.Create(e.userID, "test_file.txt", "Здравей")
 	require.NoError(t, err)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{textChunk("Добавих в test_file.txt една мисъл.")},
 		{toolCallChunk(0, "call_1", appendFileTool, `{"name":"test_file.txt","content":"Кодът е изкуство."}`)},
@@ -269,7 +269,7 @@ func TestARetryThatStillWritesNothingIsCorrected(t *testing.T) {
 
 // After the web the retry does not offer read_file, as no round of such a turn does.
 func TestTheRetryKeepsTheRuleOfFilesAndWeb(t *testing.T) {
-	ctx, turn := withTurn(t.Context(), "s", false)
+	ctx, turn := withTurn(t.Context(), "s")
 	turn.markExternal(sourceWebSearch)
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{textChunk("Записах времето във файла времето.txt.")},
@@ -316,7 +316,7 @@ func TestAFileLeftOut(t *testing.T) {
 		return openai.ToolCall{Function: openai.FunctionCall{Name: name}}
 	}
 	searched := []openai.ToolCall{call(searchDocumentsTool), call("web_search")}
-	_, turn := withTurn(t.Context(), "s", false)
+	_, turn := withTurn(t.Context(), "s")
 	assert.True(t, fileLeftOut(threeSteps, saidWritten, searched, turn))
 	assert.False(t, fileLeftOut(threeSteps, saidWritten, nil, turn), "no tool at all: the checks of a promise")
 	assert.False(t, fileLeftOut(threeSteps, saidWritten, append(searched, call(writeFileTool)), turn), "a file tool was called")
@@ -330,7 +330,7 @@ func TestAFileLeftOut(t *testing.T) {
 	assert.False(t, fileLeftOut("Запиши какво пише в книгите за съня", saidWritten, searched, turn), "no file was named")
 	assert.False(t, fileLeftOut("Докъде стигна? Запиши го във файл", saidWritten, searched, turn), "a question about the work")
 
-	_, wrote := withTurn(t.Context(), "s", false)
+	_, wrote := withTurn(t.Context(), "s")
 	wrote.noteFileWrite()
 	assert.False(t, fileLeftOut(threeSteps, saidWritten, searched, wrote), "it was written")
 }

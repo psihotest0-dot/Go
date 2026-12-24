@@ -23,7 +23,7 @@ func TestAWriteLeftForConfirmationIsNoFalseClaim(t *testing.T) {
 	require.NotNil(t, claim.note)
 	const answer = "Подготвих кратко резюме на двата файла в нов файл „резюмета.md“. Можеш да го потвърдиш, за да го запиша окончателно."
 
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 	assert.Equal(t, claims.WriteCorrection, claim.note(context.Background(), nil, answerFacts{content: answer, turn: turn}),
 		"with nothing written and nothing proposed it is a false claim")
 

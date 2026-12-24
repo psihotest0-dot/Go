@@ -398,7 +398,7 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 	// would do it again or to another one; the model would answer a "да" it cannot act on.
 	if codeAnswer != "" {
 		slog.InfoContext(ctx, "the answer to regenerate is the code's; it is said again", "session_id", regenReq.SessionID)
-		codeCtx, turn := withTurn(r.Context(), regenReq.SessionID, false)
+		codeCtx, turn := withTurn(r.Context(), regenReq.SessionID)
 		turn.setStatusAnswer(codeAnswer + regeneratedCodeNote)
 		// Nothing is stored: the answer in the conversation stays the one it was.
 		if _, err := o.streamResponse(w, r.WithContext(codeCtx), regenReq.SessionID, nil, nil, nil, nil); err != nil {

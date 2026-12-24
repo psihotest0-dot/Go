@@ -57,7 +57,7 @@ func TestNoPassageOnTheSubjectIsSaidByTheCodeWithAnOfferOfTheInternet(t *testing
 	o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: found}}
 	before := booksMissCount(booksMissOffered)
 	var streamed strings.Builder
-	ctx, _ := withTurn(context.Background(), "s", false)
+	ctx, _ := withTurn(context.Background(), "s")
 
 	content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: tomatoQuestion}},
 		toolDefinitions(), func(c, _ string) error { streamed.WriteString(c); return nil })
@@ -127,7 +127,7 @@ func TestAPassageTheRerankerIsSureOfIsNotJudged(t *testing.T) {
 	}
 
 	// The score of a search after the first one, or in a turn that is not checked, says nothing.
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 	turn.noteBestPassage(3)
 	assert.False(t, turn.sureOfBooks())
 	turn.watchBookSearch()
@@ -214,7 +214,7 @@ func TestOnlyAQuestionToTheBooksWithTheInternetOnOfferIsChecked(t *testing.T) {
 			model := searchThenAnswer(verdict(`{"subject": "домати", "about": []}`))
 			model.StreamScript = append(model.StreamScript, []openai.ChatCompletionStreamResponse{textChunk("отговорът на модела")})
 			o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: c.result}}
-			ctx, _ := withTurn(context.Background(), "s", false)
+			ctx, _ := withTurn(context.Background(), "s")
 
 			content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: c.message}}, c.tools, nil)
 
@@ -228,7 +228,7 @@ func TestOnlyAQuestionToTheBooksWithTheInternetOnOfferIsChecked(t *testing.T) {
 func TestTheButtonOfTheBooksIsCheckedToo(t *testing.T) {
 	model := searchThenAnswer(verdict(`{"subject": "домати", "about": []}`))
 	o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: cookbookPassages()}}
-	ctx, turn := withTurn(context.Background(), "s", false)
+	ctx, turn := withTurn(context.Background(), "s")
 	turn.setMode(ModeBooks)
 
 	content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "как се отглеждат домати"}}, toolDefinitions(), nil)
@@ -244,7 +244,7 @@ func TestTheOfferDropsAProposalThatWaited(t *testing.T) {
 	o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: cookbookPassages()}}
 	plans := withTasks(e, o)
 	proposeTask(t, e, plans, "s")
-	ctx, _ := withTurn(context.WithValue(context.Background(), api.ParsedUserIDKey, e.userID), "s", false)
+	ctx, _ := withTurn(context.WithValue(context.Background(), api.ParsedUserIDKey, e.userID), "s")
 
 	content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: tomatoQuestion}}, toolDefinitions(), nil)
 
@@ -263,7 +263,7 @@ func TestAYesToTheOfferSearchesTheInternet(t *testing.T) {
 		{textChunk("От интернет: …")},
 	}}
 	o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: "ok"}}
-	ctx, _ := withTurn(context.Background(), "s", false)
+	ctx, _ := withTurn(context.Background(), "s")
 
 	content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: tomatoQuestion},

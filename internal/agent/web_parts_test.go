@@ -45,7 +45,7 @@ func partsTurn(t *testing.T, mock *partsModel, reg ToolRegistry, message string)
 	t.Helper()
 	o := newGroupOrchestrator(mock.MockLLM, reg)
 	o.llmClient = mock
-	ctx, _ := withTurn(context.WithValue(t.Context(), currentQueryKey{}, message), "s", false)
+	ctx, _ := withTurn(context.WithValue(t.Context(), currentQueryKey{}, message), "s")
 	ctx, way := withWay(ctx)
 	_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, o.turnTools(),
 		func(string, string) error { return nil })
@@ -113,7 +113,7 @@ func TestWhatTheModelReadsOfTheResults(t *testing.T) {
 
 func TestTheTextsOfTheSearchesOfATurn(t *testing.T) {
 	o := newGroupOrchestrator(&llm.MockLLM{}, &fakeToolRegistry{})
-	ctx, turn := withTurn(t.Context(), "s", false)
+	ctx, turn := withTurn(t.Context(), "s")
 	call := func(name string) openai.ToolCall { return openai.ToolCall{Function: openai.FunctionCall{Name: name}} }
 	calls := []openai.ToolCall{call("web_search"), call("web_search"), call("web_search"), call("web_fetch")}
 	assert.Equal(t, 1, o.noteWebTexts(ctx, calls, []any{webResult("едно"), webResult("две"), nil, webResult("страница")}), "the last search that worked")
@@ -149,13 +149,13 @@ func TestWithoutTheQuestionTheAnswerIsWrittenAsBefore(t *testing.T) {
 	}
 
 	o := newGroupOrchestrator(&llm.MockLLM{Error: errors.New("down")}, &fakeToolRegistry{})
-	ctx, _ := withTurn(context.WithValue(t.Context(), currentQueryKey{}, marketQuestion), "s", false)
+	ctx, _ := withTurn(context.WithValue(t.Context(), currentQueryKey{}, marketQuestion), "s")
 	assert.Empty(t, o.silentPartsNote(ctx, "bis 20:30 Uhr"), "the model is down")
 
 	o = newGroupOrchestrator(&llm.MockLLM{Response: reply}, &fakeToolRegistry{})
 	require.NotEmpty(t, o.silentPartsNote(ctx, "bis 20:30 Uhr"))
 	assert.Empty(t, o.silentPartsNote(ctx, ""), "nothing was found")
-	both, turn := withTurn(ctx, "s", false)
+	both, turn := withTurn(ctx, "s")
 	turn.markBooksAndWeb()
 	assert.Empty(t, o.silentPartsNote(both, "bis 20:30 Uhr"), "the books and the internet")
 	paid := &llm.MockLLM{Response: reply}

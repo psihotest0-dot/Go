@@ -133,13 +133,14 @@ func TestAnAnswerFromTheDocumentsWithoutASearchIsAskedAgainWithTheBooks(t *testi
 	assert.Equal(t, "required", mock.Requests[1].ToolChoice)
 }
 
-// The same answer in a turn whose prompt carried summaries of the books (the concept chunks) is
-// left alone: "В документите…" may then be true.
+// The same answer in a turn whose prompt carried passages of the books (the lift of the books puts
+// them there) is left alone: "В документите…" may then be true.
 func TestAnAnswerFromTheDocumentsIsLeftAloneWhenThePromptHadPassages(t *testing.T) {
 	c := realInformationTurns[3]
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk(c.answer)}}}
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{})
-	ctx, _ := withTurn(t.Context(), "s", true)
+	ctx, turn := withTurn(t.Context(), "s")
+	turn.markExternal(sourceSearchDocuments)
 
 	content, executed, err := o.generateResponse(ctx,
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: c.message}}, o.turnTools(), nil)

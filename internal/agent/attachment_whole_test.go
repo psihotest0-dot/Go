@@ -150,7 +150,7 @@ func TestACutReadingKeepsWholeLines(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.attach(t, e.userID, "w4", "analyze.go", fiveHundredLines())
 	o := orchestratorWith(t, e, answeringModel())
-	ctx, turn := e.turn("w4", false)
+	ctx, turn := e.turn("w4")
 	full := e.read(t, ctx, map[string]interface{}{"name": "analyze.go"})
 	fullEnd := full["end_line"].(int)
 
@@ -176,7 +176,7 @@ func TestACutReadingKeepsWholeLines(t *testing.T) {
 		"За целия файл натисни „Анализ“: той го чете на части.", end), turn.attachmentReport())
 
 	// No room even for a line: the result is left out, and no line counts as read.
-	ctx, turn = e.turn("w4", false)
+	ctx, turn = e.turn("w4")
 	msgs = o.executeToolCalls(ctx, []openai.ToolCall{{ID: "c2", Type: openai.ToolTypeFunction,
 		Function: openai.FunctionCall{Name: readAttachmentTool, Arguments: `{"name":"analyze.go"}`}}}, 40)
 	require.Len(t, msgs, 1)
@@ -200,7 +200,7 @@ func TestReadingsLeftWhenTheRoundsRanOutAreSaid(t *testing.T) {
 		{textChunk("Кодът е подреден.")},
 	}}
 	o := orchestratorWith(t, e, mock)
-	ctx, turn := e.turn("w5", false)
+	ctx, turn := e.turn("w5")
 	turn.setHiddenAttachments([]string{"analyze.go"}, false)
 
 	answer, executed, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "къде е handler300 в този файл"}},
@@ -214,7 +214,7 @@ func TestReadingsLeftWhenTheRoundsRanOutAreSaid(t *testing.T) {
 
 func TestAttachmentReport(t *testing.T) {
 	read := func(cut bool, spans ...[2]int) *turnState {
-		_, turn := withTurn(t.Context(), "s", false)
+		_, turn := withTurn(t.Context(), "s")
 		for _, s := range spans {
 			turn.noteAttachmentRead("a.go", s[0], s[1], 501, cut)
 		}
@@ -233,12 +233,12 @@ func TestAttachmentReport(t *testing.T) {
 	analysed.setMode(ModeAnalyze)
 	assert.Empty(t, analysed.attachmentReport(), "the button has the file already")
 
-	_, leftover := withTurn(t.Context(), "s", false)
+	_, leftover := withTurn(t.Context(), "s")
 	leftover.noteAttachmentRead("a.go", 1, 120, 501, false)
 	leftover.noteLeftoverReads([]openai.ToolCall{{Function: openai.FunctionCall{Name: readAttachmentTool, Arguments: `{"name":"a.go","start_line":121}`}}})
 	assert.Contains(t, leftover.attachmentReport(), "прочетох само редове 1–120 от 501")
 
-	_, other := withTurn(t.Context(), "s", false)
+	_, other := withTurn(t.Context(), "s")
 	other.noteAttachmentRead("a.go", 1, 120, 501, false)
 	other.noteLeftoverReads([]openai.ToolCall{{Function: openai.FunctionCall{Name: writeFileTool, Arguments: `{"name":"a.go"}`}}})
 	assert.Empty(t, other.attachmentReport(), "a call of another tool is no reading")

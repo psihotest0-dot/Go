@@ -35,7 +35,6 @@ func buildSystemPrompt(ctx chatContext) (openai.ChatCompletionMessage, error) {
 		"TopMemories":      ctx.TopMemories,
 		"RollingSummary":   ctx.RollingSum,
 		"RelevantMemories": ctx.Memories,
-		"Chunks":           ctx.Chunks,
 		"Attachments":      ctx.Attachments,
 		"Curious":          ctx.Curious,
 	})

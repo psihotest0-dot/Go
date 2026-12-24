@@ -93,7 +93,7 @@ func (a *fakeAdder) Add(_ context.Context, _ uuid.UUID, name string, src io.Read
 func libraryAddCtx(t *testing.T, userText string) (context.Context, *turnState) {
 	t.Helper()
 	ctx := context.WithValue(t.Context(), api.ParsedUserIDKey, uuid.New())
-	ctx, turn := withTurn(ctx, "s", false)
+	ctx, turn := withTurn(ctx, "s")
 	turn.setUserURLs(userURLKeys([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: userText}}))
 	return ctx, turn
 }

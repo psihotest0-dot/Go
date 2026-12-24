@@ -61,7 +61,7 @@ func TestSearchDocumentsAddsTheLanguageOfTheAttachedCode(t *testing.T) {
 	reg := NewDefaultToolRegistry(retrieval.NewRetrievalService(e.db, log), e.db, e.svc)
 
 	run := func(language string, args map[string]interface{}) []string {
-		ctx, turn := e.turn("s", false)
+		ctx, turn := e.turn("s")
 		turn.setCodeLanguage(language)
 		before := len(log.seen())
 		res, err := reg.ExecuteTool(ctx, "search_documents", args)

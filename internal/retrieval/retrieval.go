@@ -84,38 +84,6 @@ const (
 	// not the old ones (50 and 51 of 53). Kept.
 	conceptMaxDistance = 0.25
 
-	// contextConceptMaxDistance is the limit for the summaries that go into the chat
-	// prompt as "ideas from the books" (SearchForContext), where an unrelated summary
-	// is not a harmless miss: the model is told to weave it into its answer. Measured
-	// on 2026-11-06 with 56 files (16 211 summaries) on 16 questions the books answer,
-	// 4 of the real chat that they answer and 21 that they do not (greetings, thanks,
-	// remarks about the day, the weather, football): the nearest summary of the 21 was
-	// at 0.174-0.271 (a few books - Dalio, "Chicken Soup", "The Innovators" - are the
-	// nearest to almost any short Bulgarian remark), and for the questions the books
-	// answer it was the right book only below 0.17 (8 of 9; from 0.18 up 1 of 7). So
-	// 0.17 lets in none of the 21 and loses one useful match (0.182), but the margin to
-	// the nearest unrelated one is 0.004: re-measure when files are added. The old
-	// 0.25, calibrated on 4-8 books, let in 18 of the 21.
-	//
-	// 2026-11-08, 97 files (26 398 summaries), 47 questions the books answer and 31
-	// messages they do not: the nearest summary of the 31 was at 0.174-0.269, none
-	// below 0.17 (the margin is the same 0.004 as with 56 files); 27 of the 47 have
-	// a summary below 0.17, and 68 % of the summaries below 0.17 come from a right
-	// book (between 0.17 and 0.21 it is 24-57 %, the worst bucket 0.18-0.19). Kept. The sample
-	// of messages is small; look at it again if an unrelated idea turns up in a reply.
-	//
-	// 2026-12-04, 210 files (51 790 summaries), plan item P85: the made-up messages were
-	// still beyond it (2 of 43 below 0.17), but the owner's real ones were not. Of 341
-	// real messages, 58 had a summary below 0.17 and about 2 of those were on topic (the
-	// rest: requests about links, files, code and the bot next to a summary of Go file
-	// handling, of a book's cover, or one that only says its text was too short - that
-	// one was the nearest to 20 of them); 19 stored answers had carried such a summary,
-	// 1 on topic. Below 0.14: 2 of the 341, the one on topic among them. Questions the
-	// books answer keep a right idea below 0.14 for 26 of 93 (45 below 0.17); their
-	// passages come from search_documents in any case. Lowered to 0.14. Re-measure on
-	// the real messages, not on made-up ones: they are much nearer to the summaries.
-	contextConceptMaxDistance = 0.14
-
 	// conceptMatchCount is how many concept summaries a search may return.
 	conceptMatchCount = 3
 )
@@ -198,10 +166,8 @@ type SearchResult struct {
 	ID         uuid.UUID
 	Content    string
 	SourceType string
-	Score      float64
-	// Distance is the cosine distance to the question, set for concept summaries.
-	// Score is (1 - Distance) there, which is not a similarity worth showing.
-	Distance float64
+	// Score is (1 - the cosine distance) for a concept summary, which is not a similarity worth showing.
+	Score    float64
 	FileName string
 	// Place is where in the book a passage stands (empty for one cut before P181).
 	Place ingest.Place
@@ -345,16 +311,15 @@ func (s *RetrievalService) searchChunks(ctx context.Context, search string, user
 }
 
 // searchConcepts returns the concept-summary chunks closer to queryVec than
-// maxDistance along with the themes recorded in their metadata. search names the
-// search in the metrics (see observeSearch).
-func (s *RetrievalService) searchConcepts(ctx context.Context, search string, userID uuid.UUID, queryVec []float32, maxDistance float64) ([]SearchResult, []string, error) {
+// conceptMaxDistance along with the themes recorded in their metadata.
+func (s *RetrievalService) searchConcepts(ctx context.Context, userID uuid.UUID, queryVec []float32) ([]SearchResult, []string, error) {
 	var rows []db.SearchConceptChunksRow
 	err := s.db.WithSearchSettings(ctx, func(q *db.Queries) (err error) {
 		rows, err = q.SearchConceptChunks(ctx, db.SearchConceptChunksParams{
 			UserID:      userID,
 			Embedding:   pgvector.NewVector(queryVec),
 			VectorLimit: db.SearchVectorCandidates,
-			MaxDistance: maxDistance,
+			MaxDistance: conceptMaxDistance,
 			MatchCount:  conceptMatchCount,
 		})
 		return err
@@ -365,11 +330,7 @@ func (s *RetrievalService) searchConcepts(ctx context.Context, search string, us
 
 	var res []SearchResult
 	var themes []string
-	nearest := 0.0
-	for i, row := range rows {
-		if i == 0 || row.Distance < nearest {
-			nearest = row.Distance
-		}
+	for _, row := range rows {
 		var meta struct {
 			Themes []string `json:"themes"`
 		}
@@ -381,11 +342,9 @@ func (s *RetrievalService) searchConcepts(ctx context.Context, search string, us
 			Content:    row.Content,
 			SourceType: "concept",
 			Score:      1.0 - row.Distance, // naive conversion
-			Distance:   row.Distance,
 			FileName:   row.FileName,
 		})
 	}
-	observeSearch(search, len(res), nearest, len(rows) > 0)
 	return res, themes, nil
 }
 
@@ -405,7 +364,7 @@ func (s *RetrievalService) SearchAll(ctx context.Context, userID uuid.UUID, quer
 	var concepts []SearchResult
 	var themes []string
 	if queryVec != nil {
-		concepts, themes, err = s.searchConcepts(ctx, "", userID, queryVec, conceptMaxDistance)
+		concepts, themes, err = s.searchConcepts(ctx, userID, queryVec)
 		if err != nil {
 			slog.WarnContext(ctx, "failed to search concept chunks", "error", err)
 		}
@@ -464,10 +423,9 @@ func CosineSimilarity(a, b []float32) float32 {
 	return dotProduct / (float32(math.Sqrt(float64(normA))) * float32(math.Sqrt(float64(normB))))
 }
 
-// SearchForContext finds what the prompt of a turn holds besides the history: the memories for
-// the message (earlier: the person's earlier messages in the conversation, the most recent first,
-// used for a short message - see memory_query.go) and the concept summaries close to it.
-func (s *RetrievalService) SearchForContext(ctx context.Context, userID uuid.UUID, query string, earlier []string, limit int) (memories []SearchResult, conceptChunks []SearchResult, err error) {
+// SearchForContext finds the memories for the message of a turn (earlier: the person's earlier messages in the
+// conversation, the most recent first, used for a short message - see memory_query.go).
+func (s *RetrievalService) SearchForContext(ctx context.Context, userID uuid.UUID, query string, earlier []string, limit int) ([]SearchResult, error) {
 	start := time.Now()
 	defer func() {
 		metrics.StageLatency.WithLabelValues("search_for_context").Observe(time.Since(start).Seconds())
@@ -475,35 +433,12 @@ func (s *RetrievalService) SearchForContext(ctx context.Context, userID uuid.UUI
 
 	queryVec, err := s.embedQuery(ctx, query)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-
 	if queryVec == nil {
-		memories, err = s.searchMemories(ctx, userID, query, limit, nil)
-		if err != nil {
-			return nil, nil, err
-		}
-		return memories, nil, nil
+		return s.searchMemories(ctx, userID, query, limit, nil)
 	}
-
-	eg, childCtx := errgroup.WithContext(ctx)
-	eg.Go(func() (err error) {
-		memories, err = s.memoriesInConversation(childCtx, userID, query, earlier, limit, queryVec)
-		return err
-	})
-	eg.Go(func() error {
-		var conceptErr error
-		conceptChunks, _, conceptErr = s.searchConcepts(childCtx, metrics.RetrievalSearchContext, userID, queryVec, contextConceptMaxDistance)
-		if conceptErr != nil {
-			slog.WarnContext(ctx, "failed to search concept chunks", "error", conceptErr)
-		}
-		return nil
-	})
-	if err := eg.Wait(); err != nil {
-		return nil, nil, err
-	}
-
-	return memories, conceptChunks, nil
+	return s.memoriesInConversation(ctx, userID, query, earlier, limit, queryVec)
 }
 
 // SearchRawChunks is the search behind the search_documents tool: the chunks of
@@ -536,7 +471,7 @@ func (s *RetrievalService) SearchRawPool(ctx context.Context, userID uuid.UUID, 
 	var themes []string
 	if queryVec != nil {
 		// The themes only widen the search; without them it still works.
-		if _, themes, err = s.searchConcepts(ctx, "", userID, queryVec, conceptMaxDistance); err != nil {
+		if _, themes, err = s.searchConcepts(ctx, userID, queryVec); err != nil {
 			slog.WarnContext(ctx, "failed to search concept chunks for themes", "error", err)
 			themes = nil
 		}

@@ -246,7 +246,7 @@ func TestAddToLibraryWithoutTheArchiveIsAsBefore(t *testing.T) {
 }
 
 func TestTheArchiveReport(t *testing.T) {
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 	assert.Empty(t, turn.archiveReport())
 
 	turn.addArchivedCopy(archivedCopy{url: "https://example.org/a", on: copyDay, reason: string(webfetch.ReasonBlocked)})
@@ -272,7 +272,7 @@ func TestTheAnswerSaysThatThePageIsACopyWhateverTheModelSays(t *testing.T) {
 		{textChunk("Статията разглежда нощната доходност.")},
 	}}
 	o := newGroupOrchestrator(mock, r)
-	ctx, _ := withTurn(context.WithValue(context.Background(), api.ParsedUserIDKey, uuid.New()), "s", false)
+	ctx, _ := withTurn(context.WithValue(context.Background(), api.ParsedUserIDKey, uuid.New()), "s")
 	var streamed strings.Builder
 
 	content, executed, err := o.generateResponse(ctx,
@@ -295,7 +295,7 @@ func TestAnAnswerFromALivePageGetsNoArchiveLine(t *testing.T) {
 		{textChunk("Прочетох я.")},
 	}}
 	o := newGroupOrchestrator(mock, r)
-	ctx, _ := withTurn(context.WithValue(context.Background(), api.ParsedUserIDKey, uuid.New()), "s", false)
+	ctx, _ := withTurn(context.WithValue(context.Background(), api.ParsedUserIDKey, uuid.New()), "s")
 	content, _, err := o.generateResponse(ctx,
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "прочети https://example.org/fine"}}, o.turnTools(), nil)
 	require.NoError(t, err)

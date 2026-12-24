@@ -129,7 +129,7 @@ func TestPromisesFile(t *testing.T) {
 // The promise of a file with no tool called is asked again with the file tools, as a promise of work is.
 func TestAPromiseOfAFileIsAskedAgainWithTheFileTools(t *testing.T) {
 	e, store := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{textChunk(realFilePromise)},
 		{toolCallChunk(0, "call_1", writeFileTool, `{"name":"OCR_Project_Guide.md","content":"# Справочник"}`)},
@@ -152,7 +152,7 @@ func TestAListSaidToBeInTheNotesIsWritten(t *testing.T) {
 	const question = "Направи ми списък какво да си взема за двудневно пътуване и ми го запази някъде"
 	claim := "Запазих го в твоите бележки, за да можеш да го провериш лесно.\n\n* Паспорт\n* Четка\n\nЗа какъв вид пътуване се готвиш?"
 	e, store := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{textChunk(claim)},
 		{toolCallChunk(0, "call_1", writeFileTool, `{"name":"пътуване.md","content":"* Паспорт\n* Четка"}`)},
@@ -170,7 +170,7 @@ func TestAListSaidToBeInTheNotesIsWritten(t *testing.T) {
 	// The file tools not on offer: a line under the answer.
 	mock = &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk(claim)}}}
 	o = newGroupOrchestrator(mock, e.reg)
-	ctx, _ = e.turn("s", false)
+	ctx, _ = e.turn("s")
 	content, _, err = o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: question}}, withoutTools(o.turnTools(), filesStubTool), nil)
 	require.NoError(t, err)
 	assert.Equal(t, claim+"\n\n"+claims.WriteCorrection, content)
@@ -195,7 +195,7 @@ func TestAPromiseWithNothingToKeepIsOnlyCorrected(t *testing.T) {
 	for note, requests := range map[string]int{"": 2, "\n\n" + nothingToKeep: 1} {
 		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk(promise)}, {textChunk("Кой текст имаш предвид?")}}}
 		o := newGroupOrchestrator(mock, e.reg)
-		ctx, _ := e.turn("s", false)
+		ctx, _ := e.turn("s")
 		content, _, err := o.generateResponse(ctx,
 			[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Запази го като PDF" + note}}, o.turnTools(), nil)
 		require.NoError(t, err)
@@ -221,7 +221,7 @@ func TestAPromiseOfAFileThatIsNotAskedAgainIsCorrected(t *testing.T) {
 // asked again with the file tools, a call required; only the second answer is stored.
 func TestAPromiseOfWorkLaterIsAskedAgainWithTheFileTools(t *testing.T) {
 	e, store := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{textChunk(realStall)},
 		{toolCallChunk(0, "call_1", writeFileTool, `{"name":"article.md","content":"цялата статия"}`)},

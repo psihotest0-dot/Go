@@ -177,7 +177,7 @@ func TestHowAFileIsRead(t *testing.T) {
 
 // The code calls one thing: the roads chosen for the message before it are left.
 func TestTheGivenCallIsTheRoadOfTheTurn(t *testing.T) {
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 	turn.setExplain("стоицизъм")
 	turn.setMore(moreNext)
 	turn.setRouted("web_search")
@@ -260,7 +260,7 @@ func TestALinkThatMayDoSomethingIsLeftClosed(t *testing.T) {
 
 // withGiven is a turn whose calls the code makes, as prepareTurn leaves it.
 func withGiven(o *Orchestrator, message string, tools []openai.Tool) (context.Context, *turnState, []openai.ChatCompletionMessage) {
-	ctx, turn := withTurn(context.Background(), "s", false)
+	ctx, turn := withTurn(context.Background(), "s")
 	messages := []openai.ChatCompletionMessage{chatLine(openai.ChatMessageRoleUser, message)}
 	turn.setGiven(o.givenCalls(ctx, [16]byte{1}, message, messages, tools, nil))
 	return ctx, turn, messages
@@ -341,7 +341,7 @@ func TestAFileIsReadByTheCodeAndTheFileToolsAreOpen(t *testing.T) {
 	o := newGenerateOrchestrator(model, e.reg)
 	o.groups = []toolGroup{filesGroup()}
 	tools := o.turnTools()
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	message := "Какво пише в план.md?"
 	messages := []openai.ChatCompletionMessage{chatLine(openai.ChatMessageRoleUser, message)}
 	turn.setGiven(o.givenCalls(ctx, e.userID, message, messages, tools, nil))
@@ -367,7 +367,7 @@ func TestALongFileThatIsCutSaysWhereToReadOn(t *testing.T) {
 		"name": "дневник.md", "total_lines": 900, "start_line": 1, "end_line": 400, "next_start_line": 401, "content": strings.Join(lines, "\n"),
 	}}
 	o := newGenerateOrchestrator(say("x"), registry)
-	ctx, _ := withTurn(context.Background(), "s", false)
+	ctx, _ := withTurn(context.Background(), "s")
 
 	out := o.executeToolCalls(ctx, []openai.ToolCall{givenCall(0, readFileTool, map[string]interface{}{"name": "дневник.md"})}, 900)
 
@@ -380,14 +380,14 @@ func TestALongFileThatIsCutSaysWhereToReadOn(t *testing.T) {
 func TestACutPageSaysThatOnlyItsBeginningIsThere(t *testing.T) {
 	registry := &fakeToolRegistry{result: map[string]interface{}{"result": map[string]interface{}{"content": strings.Repeat("дума ", 4000)}}}
 	o := newGenerateOrchestrator(say("x"), registry)
-	ctx, _ := withTurn(context.Background(), "s", false)
+	ctx, _ := withTurn(context.Background(), "s")
 	call := []openai.ToolCall{givenCall(0, "web_fetch", map[string]interface{}{"url": pageOne})}
 
 	cut := o.executeToolCalls(ctx, call, 1000)[0].Content
 	assert.True(t, strings.HasSuffix(cut, pageCutNote))
 	assert.LessOrEqual(t, estimateTokens(cut), 1000)
 
-	ctx, _ = withTurn(context.Background(), "s", false)
+	ctx, _ = withTurn(context.Background(), "s")
 	whole := o.executeToolCalls(ctx, call, 100_000)[0].Content
 	assert.NotContains(t, whole, pageCutNote)
 }
@@ -397,7 +397,7 @@ func TestAWronglyCopiedLinkIsReadFromThePersonsOne(t *testing.T) {
 	link := "https://www.ncbi.example/pmc/articles/PMC7654321/"
 	pages := &oneAddress{good: link}
 	r := (&DefaultToolRegistry{}).WithLocalWebFetch(pages)
-	ctx, turn := withTurn(context.Background(), "s", false)
+	ctx, turn := withTurn(context.Background(), "s")
 	turn.setUserURLs(userURLKeys([]openai.ChatCompletionMessage{chatLine(openai.ChatMessageRoleUser, "виж "+link)}))
 
 	_, err := r.executeWebFetch(ctx, map[string]interface{}{"url": strings.Replace(link, "PMC765", "PMC756", 1)})

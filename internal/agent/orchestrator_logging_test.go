@@ -142,7 +142,7 @@ func TestUnusableToolArgumentsAreNotLogged(t *testing.T) {
 // A link web_fetch refuses is logged by its host, not whole.
 func TestARefusedLinkIsLoggedByItsHost(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, _ := e.turn("sess", false)
+	ctx, _ := e.turn("sess")
 	lines := jsonLogs(t)
 	_, err := e.reg.ExecuteTool(ctx, "web_fetch", map[string]interface{}{"url": "http://192.168.1.7/notes/diagnosis?name=private"})
 	require.Error(t, err)

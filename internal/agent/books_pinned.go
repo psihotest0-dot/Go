@@ -7,7 +7,6 @@ import (
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/codeanswers"
-	"go-monolith/internal/retrieval"
 )
 
 var (
@@ -30,18 +29,6 @@ func pinnedBookTurn(turn *turnState, tools []openai.Tool, message string) bool {
 		return false
 	}
 	return true
-}
-
-// onlyBookConcepts keeps the summaries of the concepts of the pinned book: the others are of books
-// the conversation is not about.
-func onlyBookConcepts(chunks []retrieval.SearchResult, book codeanswers.SessionBook) []retrieval.SearchResult {
-	var out []retrieval.SearchResult
-	for _, c := range chunks {
-		if c.FileName == book.Name {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 func (t *turnState) setPinnedBook(book codeanswers.SessionBook, ok bool) {

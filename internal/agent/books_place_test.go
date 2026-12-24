@@ -129,7 +129,7 @@ func chaptersOfBook(chapters int) []ingest.Passage {
 // place in it (-1 for a note), the texts, and the result.
 func (e *toolEnv) askBook(t *testing.T, b placedBook, name, message string) (at []int, texts []string, out map[string]any, turn *turnState) {
 	t.Helper()
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	turn.setPinnedBook(retrieval.NamedFile{ID: b.file, Name: name}, true)
 	res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, message), searchDocumentsTool, map[string]interface{}{"query": message})
 	require.NoError(t, err)
@@ -332,7 +332,7 @@ func TestThePartOfABookIsGivenOnce(t *testing.T) {
 	e := newToolEnv(t)
 	const name = "Kniga.epub"
 	b := e.placedBook(t, name, chaptersOfBook(6), true)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	turn.setPinnedBook(retrieval.NamedFile{ID: b.file, Name: name}, true)
 	ctx = WithCurrentQuery(ctx, "Как свършва книгата?")
 	var notes []any
@@ -351,7 +351,7 @@ func TestThePartOfABookTheMessageNames(t *testing.T) {
 	b := e.placedBook(t, "Putuvane kum moreto.epub", chaptersOfBook(6), true)
 	e.placedBook(t, "Druga kniga.epub", chaptersOfBook(3), true)
 	ask := func(message string) map[string]any {
-		ctx, _ := e.turn("s", false)
+		ctx, _ := e.turn("s")
 		res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, message), searchDocumentsTool, map[string]interface{}{"query": message})
 		require.NoError(t, err)
 		return resultMap(t, res)

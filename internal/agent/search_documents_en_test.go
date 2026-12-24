@@ -93,7 +93,7 @@ func TestSearchDocumentsSearchesTheEnglishQueryToo(t *testing.T) {
 	e := newToolEnv(t)
 	log := &embedderLog{}
 	reg := NewDefaultToolRegistry(retrieval.NewRetrievalService(e.db, log), e.db, e.svc)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	const bulgarian, english = "Как се формират навиците според Уилям Джеймс?", "How are habits formed according to William James?"
 
 	run := func(args map[string]interface{}) []string {
@@ -147,7 +147,7 @@ func TestSearchDocumentsMergesWhatTheEnglishQueryFound(t *testing.T) {
 	dbtest.RebuildChunkIndexes(t, e.db.Pool)
 
 	contents := func(args map[string]interface{}) []string {
-		turnCtx, _ := e.turn("s", false)
+		turnCtx, _ := e.turn("s")
 		res, err := reg.ExecuteTool(turnCtx, "search_documents", args)
 		require.NoError(t, err)
 		var out []string

@@ -76,22 +76,20 @@ func TestATurnWithNothingFoundHasNoContextMessage(t *testing.T) {
 }
 
 // The context is moved only before the person's message: a history that ends with an answer
-// keeps the memories and the summaries in the system prompt.
+// keeps the memories in the system prompt.
 func TestTheContextStaysWhenTheLastMessageIsNotThePersons(t *testing.T) {
 	previous := prompts.GlobalManager
 	prompts.Init("")
 	t.Cleanup(func() { prompts.GlobalManager = previous })
-	c := chatContext{Memories: []string{"спомен"}, Chunks: []string{"резюме"}}
+	c := chatContext{Memories: []string{"спомен"}}
 	msg, err := takeTurnContext(&c, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleAssistant, Content: "ето"}})
 	require.NoError(t, err)
 	assert.Nil(t, msg)
 	assert.Equal(t, []string{"спомен"}, c.Memories)
-	assert.Equal(t, []string{"резюме"}, c.Chunks)
 
 	moved, err := takeTurnContext(&c, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "а?"}})
 	require.NoError(t, err)
 	require.NotNil(t, moved)
-	assert.Contains(t, moved.Content, "### Идеи и прозрения от книгите (Internalized Concepts):\nрезюме")
+	assert.Contains(t, moved.Content, "### Лична памет за потребителя (Memories):\nспомен")
 	assert.Nil(t, c.Memories)
-	assert.Nil(t, c.Chunks)
 }

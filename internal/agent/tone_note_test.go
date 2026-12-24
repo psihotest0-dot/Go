@@ -50,7 +50,7 @@ func TestToneCandidates(t *testing.T) {
 func TestToneTurnLeavesOtherRoadsAlone(t *testing.T) {
 	o := &Orchestrator{toneNotes: true}
 	tools := o.turnTools()
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 
 	assert.True(t, o.toneTurn(toneSentence, tools, false, false, turn))
 	assert.False(t, (&Orchestrator{}).toneTurn(toneSentence, tools, false, false, turn), "off")
@@ -59,10 +59,10 @@ func TestToneTurnLeavesOtherRoadsAlone(t *testing.T) {
 	assert.False(t, o.toneTurn(toneSentence, onlyTool(tools, ruleTool), false, false, turn), "no such tool")
 	assert.False(t, o.toneTurn("Отсега нататък не ми давай съвети, когато съм уморен", tools, false, false, turn), "a rule: no need to ask")
 
-	_, explaining := withTurn(context.Background(), "s", false)
+	_, explaining := withTurn(context.Background(), "s")
 	explaining.setExplain("стоицизъм")
 	assert.False(t, o.toneTurn(toneSentence, tools, false, false, explaining), "an explanation")
-	_, more := withTurn(context.Background(), "s", false)
+	_, more := withTurn(context.Background(), "s")
 	more.setMore(moreNext)
 	assert.False(t, o.toneTurn(toneSentence, tools, false, false, more), "more of a book")
 }

@@ -58,7 +58,7 @@ func TestAskingForTheWholeListAfterAWebAnswerSearchesAgain(t *testing.T) {
 	}}
 	reg := &fakeToolRegistry{result: map[string]any{"results": []any{}}}
 	o := newGroupOrchestrator(mock, reg)
-	ctx, _ := withTurn(t.Context(), "s", false)
+	ctx, _ := withTurn(t.Context(), "s")
 
 	content, executed, err := o.generateResponse(ctx, matchesHistory("Искам да ми изброил всички мачове от лигата за днес"), o.turnTools(), nil)
 
@@ -74,7 +74,7 @@ func TestAskingForTheWholeListAfterAWebAnswerSearchesAgain(t *testing.T) {
 func TestAskingForAllWithoutAWebAnswerIsLeftToTheModel(t *testing.T) {
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk("Ето всички.")}}}
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{})
-	ctx, _ := withTurn(t.Context(), "s", false)
+	ctx, _ := withTurn(t.Context(), "s")
 	_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: "кажи ми всички планети"},
 	}, o.turnTools(), nil)

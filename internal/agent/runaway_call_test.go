@@ -24,7 +24,7 @@ func runawayTurn(t *testing.T, mock *llm.MockLLM, reg ToolRegistry) (string, []o
 	b := legacyBudgets()
 	b.thinking = false
 	o.budgets = b
-	ctx, _ := withTurn(t.Context(), "s", false)
+	ctx, _ := withTurn(t.Context(), "s")
 	content, executed, err := o.generateResponse(ctx,
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Изкарай ми инфо за стоицизма от документите."}}, o.turnTools(), nil)
 	require.NoError(t, err)

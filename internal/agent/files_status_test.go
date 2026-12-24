@@ -98,7 +98,7 @@ func (s *statusRegistry) FilesChangedSince(uuid.UUID, time.Time) (bool, error) {
 func statusCtx(t *testing.T) context.Context {
 	t.Helper()
 	ctx := context.WithValue(t.Context(), api.ParsedUserIDKey, uuid.New())
-	ctx, turn := withTurn(ctx, "s", false)
+	ctx, turn := withTurn(ctx, "s")
 	turn.setRequestSince(time.Now().Add(-time.Hour))
 	return ctx
 }
@@ -176,14 +176,14 @@ func TestTheStatusCheckNeedsToKnowSinceWhenAndWhoseFiles(t *testing.T) {
 	msg := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "успя ли ?"}}
 
 	// no time recorded: the turn does not know what to compare with
-	ctx, _ := withTurn(context.WithValue(t.Context(), api.ParsedUserIDKey, uuid.New()), "s", false)
+	ctx, _ := withTurn(context.WithValue(t.Context(), api.ParsedUserIDKey, uuid.New()), "s")
 	o := newGroupOrchestrator(mock(), &statusRegistry{changed: false})
 	content, _, err := o.generateResponse(ctx, msg, o.turnTools(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, answer, content, "no time")
 
 	// no user in the context
-	ctx, turn := withTurn(t.Context(), "s", false)
+	ctx, turn := withTurn(t.Context(), "s")
 	turn.setRequestSince(time.Now().Add(-time.Hour))
 	o = newGroupOrchestrator(mock(), &statusRegistry{changed: false})
 	content, _, err = o.generateResponse(ctx, msg, o.turnTools(), nil)

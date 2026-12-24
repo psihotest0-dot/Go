@@ -11,7 +11,7 @@ import (
 // The prompt cache of the model servers (plan step 2.11). A server reuses the start of a
 // request that is the same as the start of the one before; the local Gemma (sliding-window
 // attention, two context checkpoints in Lemonade) only when the new request is the old one with
-// more at its end. The memories and the book summaries found for a turn stood in the system
+// more at its end. The memories found for a turn stood in the system
 // prompt, before the history, so every turn with other ones made the whole history be read again.
 //
 // So they go in a system message of their own (always, since P129 on 2026-12-11)
@@ -46,7 +46,7 @@ import (
 // returns nil (and leaves the context as it is) when there is nothing to move or the last
 // message of the history the model reads is not the person's.
 func takeTurnContext(c *chatContext, history []openai.ChatCompletionMessage) (*openai.ChatCompletionMessage, error) {
-	if len(c.Memories) == 0 && len(c.Chunks) == 0 {
+	if len(c.Memories) == 0 {
 		return nil, nil
 	}
 	if n := len(history); n == 0 || history[n-1].Role != openai.ChatMessageRoleUser {
@@ -54,12 +54,11 @@ func takeTurnContext(c *chatContext, history []openai.ChatCompletionMessage) (*o
 	}
 	text, err := prompts.GlobalManager.Render("chat_turn_context.tmpl", map[string]interface{}{
 		"RelevantMemories": c.Memories,
-		"Chunks":           c.Chunks,
 	})
 	if err != nil {
 		return nil, err
 	}
-	c.Memories, c.Chunks = nil, nil
+	c.Memories = nil
 	return &openai.ChatCompletionMessage{Role: openai.ChatMessageRoleSystem, Content: strings.TrimSpace(text)}, nil
 }
 

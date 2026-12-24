@@ -52,7 +52,7 @@ func TestTheNoteOfTheLevelIsNotHisWords(t *testing.T) {
 func TestTheLevelLeavesTheRoadsOfTheToolsAlone(t *testing.T) {
 	o := &Orchestrator{relationLevels: true}
 	tools := o.turnTools()
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 
 	assert.True(t, o.relationTurn("Здравей мило", nil, tools, false, false, false, turn), "light talk gets it")
 	assert.True(t, o.relationTurn("Днес ми беше тежко на работа", nil, tools, false, false, false, turn))
@@ -74,10 +74,10 @@ func TestTheLevelLeavesTheRoadsOfTheToolsAlone(t *testing.T) {
 	assert.False(t, o.relationTurn("да", offer, tools, false, false, false, turn), "a yes to the internet")
 	assert.True(t, o.relationTurn("да", offer[2:], tools, false, false, false, turn), "a yes with no offer before it")
 
-	_, explaining := withTurn(context.Background(), "s", false)
+	_, explaining := withTurn(context.Background(), "s")
 	explaining.setExplain("стоицизъм")
 	assert.False(t, o.relationTurn("Здравей мило", nil, tools, false, false, false, explaining), "an explanation")
-	_, more := withTurn(context.Background(), "s", false)
+	_, more := withTurn(context.Background(), "s")
 	more.setMore(moreNext)
 	assert.False(t, o.relationTurn("Здравей мило", nil, tools, false, false, false, more), "more of a book")
 }

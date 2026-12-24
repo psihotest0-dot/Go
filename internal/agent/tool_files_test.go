@@ -53,7 +53,7 @@ func (e *toolEnv) fileText(t *testing.T, store *userfiles.Store, name string) st
 
 func TestFileToolsAreOffWithoutAFolder(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	for _, tool := range []string{filesStubTool, listFilesTool, readFileTool, writeFileTool, appendFileTool} {
 		_, err := e.reg.ExecuteTool(ctx, tool, map[string]interface{}{"name": "a.txt", "content": "x"})
@@ -64,7 +64,7 @@ func TestFileToolsAreOffWithoutAFolder(t *testing.T) {
 
 func TestTheStubSaysWhichToolsCame(t *testing.T) {
 	e, _ := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	res, err := e.callFile(t, ctx, filesStubTool, nil)
 
@@ -77,7 +77,7 @@ func TestTheStubSaysWhichToolsCame(t *testing.T) {
 
 func TestWriteFileSavesANewFileAtOnce(t *testing.T) {
 	e, store := newFilesToolEnv(t)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	before := counterValue(t, metrics.UserFileOps.WithLabelValues("write", "saved"))
 
 	res, err := e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "списък.txt", "content": "мляко\nхляб"})
@@ -95,7 +95,7 @@ func TestWriteFileOverAnExistingFileIsAProposal(t *testing.T) {
 	e, store := newFilesToolEnv(t)
 	_, err := store.Create(e.userID, "a.txt", "old text")
 	require.NoError(t, err)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 
 	res, err := e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "a.txt", "content": "new text"})
 
@@ -119,7 +119,7 @@ func TestWritingAfterReadingTextFromOutsideIsAProposal(t *testing.T) {
 	for _, source := range []string{sourceWebFetch, sourceWebSearch, sourceSearchDocuments, sourceAttachments, sourceListDocuments, sourceUserFiles} {
 		t.Run(source, func(t *testing.T) {
 			e, store := newFilesToolEnv(t)
-			ctx, turn := e.turn("s", false)
+			ctx, turn := e.turn("s")
 			turn.markExternal(source)
 
 			res, err := e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "a.txt", "content": "text"})
@@ -137,24 +137,11 @@ func TestWritingAfterReadingTextFromOutsideIsAProposal(t *testing.T) {
 	}
 }
 
-// The passages that come with the prompt itself are there in most turns; counting them
-// would turn every write into a question.
-func TestPassagesOfThePromptDoNotTurnAWriteIntoAProposal(t *testing.T) {
-	e, store := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", true)
-
-	res, err := e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "a.txt", "content": "text"})
-
-	require.NoError(t, err)
-	assert.Equal(t, "saved", res["status"])
-	assert.Equal(t, "text", e.fileText(t, store, "a.txt"))
-}
-
 func TestAppendFile(t *testing.T) {
 	e, store := newFilesToolEnv(t)
 	_, err := store.Create(e.userID, "списък.txt", "мляко")
 	require.NoError(t, err)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	res, err := e.callFile(t, ctx, appendFileTool, map[string]interface{}{"name": "списък.txt", "content": "хляб"})
 	require.NoError(t, err)
@@ -172,7 +159,7 @@ func TestAppendAfterReadingTextFromOutsideIsAProposal(t *testing.T) {
 	e, store := newFilesToolEnv(t)
 	_, err := store.Create(e.userID, "a.txt", "one")
 	require.NoError(t, err)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	turn.markExternal(sourceWebFetch)
 
 	res, err := e.callFile(t, ctx, appendFileTool, map[string]interface{}{"name": "a.txt", "content": "two"})
@@ -193,7 +180,7 @@ func TestReadFile(t *testing.T) {
 	e, store := newFilesToolEnv(t)
 	_, err := store.Create(e.userID, "a.txt", "line 1\nline 2\nline 3\nline 4")
 	require.NoError(t, err)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 
 	res, err := e.callFile(t, ctx, readFileTool, map[string]interface{}{"name": "a.txt", "start_line": float64(2), "max_lines": float64(2)})
 
@@ -232,7 +219,7 @@ func TestReadFile(t *testing.T) {
 
 func TestListFiles(t *testing.T) {
 	e, store := newFilesToolEnv(t)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 
 	res, err := e.callFile(t, ctx, listFilesTool, nil)
 	require.NoError(t, err)
@@ -261,7 +248,7 @@ func TestTheFilesAndTheWebDoNotMixInOneTurn(t *testing.T) {
 		e, store := newFilesToolEnv(t)
 		_, err := store.Create(e.userID, "secret.txt", "private")
 		require.NoError(t, err)
-		ctx, _ := e.turn("s", false)
+		ctx, _ := e.turn("s")
 		_, err = e.callFile(t, ctx, readFileTool, map[string]interface{}{"name": "secret.txt"})
 		require.NoError(t, err)
 
@@ -278,7 +265,7 @@ func TestTheFilesAndTheWebDoNotMixInOneTurn(t *testing.T) {
 		e, store := newFilesToolEnv(t)
 		_, err := store.Create(e.userID, "secret.txt", "private")
 		require.NoError(t, err)
-		ctx, _ := e.turn("s", false)
+		ctx, _ := e.turn("s")
 		_, err = e.reg.ExecuteTool(ctx, "web_search", map[string]interface{}{"query": "weather"})
 		require.NoError(t, err)
 
@@ -293,11 +280,11 @@ func TestTheFilesAndTheWebDoNotMixInOneTurn(t *testing.T) {
 		e, store := newFilesToolEnv(t)
 		_, err := store.Create(e.userID, "a.txt", "text")
 		require.NoError(t, err)
-		first, _ := e.turn("s", false)
+		first, _ := e.turn("s")
 		_, err = e.callFile(t, first, readFileTool, map[string]interface{}{"name": "a.txt"})
 		require.NoError(t, err)
 
-		second, _ := e.turn("s", false)
+		second, _ := e.turn("s")
 		_, err = e.reg.ExecuteTool(second, "web_search", map[string]interface{}{"query": "weather"})
 
 		require.NoError(t, err)
@@ -306,7 +293,7 @@ func TestTheFilesAndTheWebDoNotMixInOneTurn(t *testing.T) {
 
 func TestFileToolsExplainAWrongCallToTheModel(t *testing.T) {
 	e, _ := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	tests := []struct {
 		name string
@@ -340,7 +327,7 @@ func TestFileToolsExplainAWrongCallToTheModel(t *testing.T) {
 
 func TestFileLimitsAreExplainedToTheModel(t *testing.T) {
 	e, store := newFilesToolEnvWithLimits(t, userfiles.Limits{MaxFiles: 1})
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	_, err := e.callFile(t, ctx, writeFileTool, map[string]interface{}{"name": "a.txt", "content": "x"})
 	require.NoError(t, err)
 
@@ -360,7 +347,7 @@ func TestFilesOfOneUserAreNotSeenByAnother(t *testing.T) {
 	stranger, err := e.db.Queries.CreateUser(context.Background())
 	require.NoError(t, err)
 	t.Cleanup(func() { dbtest.DeleteUser(t, e.db.Pool, stranger.ID) })
-	ctx, _ := withTurn(context.WithValue(context.Background(), api.ParsedUserIDKey, stranger.ID), "s", false)
+	ctx, _ := withTurn(context.WithValue(context.Background(), api.ParsedUserIDKey, stranger.ID), "s")
 
 	res, err := e.callFile(t, ctx, readFileTool, map[string]interface{}{"name": "a.txt"})
 	require.NoError(t, err)

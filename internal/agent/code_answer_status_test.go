@@ -25,7 +25,7 @@ import (
 func TestACodeAnswerAsksNoModel(t *testing.T) {
 	mock := &llm.MockLLM{StreamChunks: []openai.ChatCompletionStreamResponse{textChunk("Да, успях!")}}
 	o := newGenerateOrchestrator(mock, &fakeToolRegistry{})
-	ctx, turn := withTurn(context.Background(), "s", false)
+	ctx, turn := withTurn(context.Background(), "s")
 	turn.setStatusAnswer("Не. Нищо не е записано.")
 	var streamed strings.Builder
 	content, executed, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: "user", Content: "успя ли?"}}, toolDefinitions(),

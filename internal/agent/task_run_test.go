@@ -219,7 +219,7 @@ func TestWhileATaskRunsSayingThatWorkGoesOnIsNoStall(t *testing.T) {
 		}
 	}
 	require.NotNil(t, stall.note)
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 	facts := answerFacts{content: "В момента работя по файловете, когато свърша ще ти кажа.", turn: turn}
 	assert.Equal(t, claims.StallCorrection, stall.note(context.Background(), nil, facts), "without a task it is a promise no one keeps")
 	turn.markTaskRunning()

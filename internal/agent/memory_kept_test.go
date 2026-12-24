@@ -108,7 +108,7 @@ func TestAPageRemovesNoMemory(t *testing.T) {
 	const town = "Ивайло живее в Русе."
 	e := newToolEnv(t)
 	e.reg.WithFactModel(&factModel{says: map[string]string{town: "contradicts"}})
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	_, err := e.reg.ExecuteTool(ctx, createMemoryTool, map[string]interface{}{"content": town})
 	require.NoError(t, err)
 	turn.setTold()
@@ -124,7 +124,7 @@ func TestAFactIsSavedWithoutTheModel(t *testing.T) {
 	e := newToolEnv(t)
 	model := &factModel{broken: true}
 	e.reg.WithFactModel(model)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	turn.setTold()
 	for _, fact := range []string{"Обича боб.", "Обича леща."} {
 		_, err := e.reg.ExecuteTool(ctx, createMemoryTool, map[string]interface{}{"content": fact})

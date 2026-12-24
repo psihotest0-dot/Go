@@ -90,11 +90,11 @@ func TestReadRouteFails(t *testing.T) {
 func TestFirstToolOf(t *testing.T) {
 	tools := toolDefinitions()
 	routed := func(tool string) *turnState {
-		_, turn := withTurn(context.Background(), "s", false)
+		_, turn := withTurn(context.Background(), "s")
 		turn.setRouted(tool)
 		return turn
 	}
-	_, notChosen := withTurn(context.Background(), "s", false)
+	_, notChosen := withTurn(context.Background(), "s")
 
 	// Not chosen (off, failed): the words, as before.
 	assert.Equal(t, searchDocumentsTool, firstToolOf(nil, tools, "Какво ще правим тази вечер"))
@@ -120,7 +120,7 @@ func TestTheRoadTheModelChoseIsForced(t *testing.T) {
 		{textChunk("Около 90 000 $.")},
 	}}
 	o := &Orchestrator{llmClient: local, tools: &fakeToolRegistry{result: "BTC $90,012.40"}}
-	ctx, turn := withTurn(context.Background(), "s", false)
+	ctx, turn := withTurn(context.Background(), "s")
 	turn.setRouted("web_search")
 
 	content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Колко струва биткойн в момента"}}, toolDefinitions(), nil)

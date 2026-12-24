@@ -27,7 +27,7 @@ func answerThen(answer, message string) []openai.ChatCompletionMessage {
 
 // pinnedTurn is the state of a turn of a conversation pinned to a book.
 func pinnedTurn(book codeanswers.SessionBook) (context.Context, *turnState) {
-	ctx, turn := withTurn(context.Background(), "s", false)
+	ctx, turn := withTurn(context.Background(), "s")
 	turn.setPinnedBook(book, true)
 	return ctx, turn
 }
@@ -50,7 +50,7 @@ func TestPinnedBookTurn(t *testing.T) {
 		assert.False(t, pinnedBookTurn(turn, toolDefinitions(), m), m)
 	}
 	assert.False(t, pinnedBookTurn(turn, onlyTool(toolDefinitions(), "web_search"), "Какво казва за гнева?"), "no search on offer")
-	_, free := withTurn(context.Background(), "s", false)
+	_, free := withTurn(context.Background(), "s")
 	assert.False(t, pinnedBookTurn(free, toolDefinitions(), "авторът смята ли, че болката е полезна"), "no book pinned")
 }
 
@@ -72,7 +72,7 @@ func TestAPinnedConversationSearchesTheBookFirst(t *testing.T) {
 		return mock
 	}
 
-	free, _ := withTurn(context.Background(), "s", false)
+	free, _ := withTurn(context.Background(), "s")
 	mock := run(free)
 	assert.Nil(t, mock.Requests[0].ToolChoice, "without a pin the model chooses")
 
@@ -120,7 +120,7 @@ func TestTheSearchStaysInThePinnedBook(t *testing.T) {
 	seneca := codeanswers.SessionBook{ID: e.fileIDOf(t, "Сенека - Писма.pdf"), Name: "Сенека - Писма.pdf"}
 
 	search := func(message string) ([]string, map[string]interface{}) {
-		ctx, turn := e.turn("s", false)
+		ctx, turn := e.turn("s")
 		turn.setPinnedBook(seneca, true)
 		res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, message), searchDocumentsTool, map[string]interface{}{"query": message})
 		require.NoError(t, err)
@@ -344,19 +344,6 @@ func TestTheTurnOfAPinnedConversationKnowsTheBook(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestOnlyTheConceptsOfThePinnedBookStay(t *testing.T) {
-	chunks := []retrieval.SearchResult{
-		{Content: "a", FileName: "Сенека - Писма.pdf"},
-		{Content: "b", FileName: "Готварска книга.pdf"},
-		{Content: "c", FileName: "Сенека - Писма.pdf"},
-	}
-	got := onlyBookConcepts(chunks, codeanswers.SessionBook{Name: "Сенека - Писма.pdf"})
-	require.Len(t, got, 2)
-	assert.Equal(t, "a", got[0].Content)
-	assert.Equal(t, "c", got[1].Content)
-	assert.Empty(t, onlyBookConcepts(chunks, codeanswers.SessionBook{Name: "Дао.pdf"}))
-}
-
 // "А какво още има в нея?" in a pinned conversation goes on in the book of the earlier answer, which
 // the person may have named instead of the pinned one; the passages already used are left out.
 func TestAskingForMoreInAPinnedConversationGoesOnInTheBookOfTheAnswer(t *testing.T) {
@@ -365,7 +352,7 @@ func TestAskingForMoreInAPinnedConversationGoesOnInTheBookOfTheAnswer(t *testing
 	aurelius := e.book(t, "Марк Аврелий - Към себе си.pdf", 6)
 	seneca := codeanswers.SessionBook{ID: e.fileIDOf(t, "Сенека - Писма.pdf"), Name: "Сенека - Писма.pdf"}
 
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	turn.setPinnedBook(seneca, true)
 	turn.setEarlierAnswer(codeanswers.EarlierAnswer{Question: "Какво пише Марк Аврелий за смъртта?", ChunkIDs: aurelius[:2]})
 	res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, "А какво още има в нея?"), searchDocumentsTool, map[string]interface{}{"query": "още"})
@@ -378,30 +365,15 @@ func TestAskingForMoreInAPinnedConversationGoesOnInTheBookOfTheAnswer(t *testing
 	}
 }
 
-// The summaries of the concepts in the prompt of a pinned conversation are only the book's.
-func TestThePromptOfAPinnedConversationHasOnlyTheConceptsOfTheBook(t *testing.T) {
+// The prompt of a pinned conversation names the book.
+func TestThePromptOfAPinnedConversationKnowsTheBook(t *testing.T) {
 	e := newContextEnv(t)
-	e.summaries(t, map[string]float64{"Summary of the book": 0.12})
-	book := e.fileID
-	e.fileID = func() uuid.UUID {
-		f, err := e.d.Queries.CreateIngestedFile(context.Background(), db.CreateIngestedFileParams{
-			UserID: e.userID, FileName: "other.txt", FileHash: "hash-" + uuid.NewString(),
-			MimeType: "text/plain", FileSize: 1, Status: "completed", LocalPath: "storage/none",
-		})
-		require.NoError(t, err)
-		return f.ID
-	}()
-	e.summaries(t, map[string]float64{"Summary of another book": 0.11})
-
 	chatCtx, _ := e.load(t)
-	assert.ElementsMatch(t, []string{"Summary of another book", "Summary of the book"}, chatCtx.Chunks, "no pin: both")
+	assert.False(t, chatCtx.HasBook, "nothing pinned")
 
-	_, err := e.d.Queries.PinSessionBook(context.Background(), db.PinSessionBookParams{SessionID: "session", FileID: book, UserID: e.userID})
+	_, err := e.d.Queries.PinSessionBook(context.Background(), db.PinSessionBookParams{SessionID: "session", FileID: e.fileID, UserID: e.userID})
 	require.NoError(t, err)
 	chatCtx, _ = e.load(t)
-	assert.Equal(t, []string{"Summary of the book"}, chatCtx.Chunks)
-	require.Len(t, chatCtx.Sources, 1)
-	assert.Equal(t, "book.txt", chatCtx.Sources[0].FileName)
 	assert.True(t, chatCtx.HasBook)
 	assert.Equal(t, "book.txt", chatCtx.Book.Name)
 }

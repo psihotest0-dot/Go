@@ -66,7 +66,6 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	way.count(stepRules, len(chatCtx.Rules)+len(chatCtx.StyleNotes))
 	way.count(stepProfile, len(chatCtx.TopMemories))
 	way.count(stepMemories, len(chatCtx.Memories))
-	way.count(stepBookSummaries, len(chatCtx.Chunks))
 	way.count(stepDiary, len(chatCtx.Diary))
 
 	// The dose of questions (P49): a note next to the message, in the copy the model reads.
@@ -98,7 +97,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 
 	// The tools of this turn share its state: what untrusted text it has read and
 	// which proposals it made (see turnState).
-	ctx, turn := withTurn(ctx, req.SessionID, len(chatCtx.Chunks) > 0)
+	ctx, turn := withTurn(ctx, req.SessionID)
 	turn.setEarlierAnswer(chatCtx.EarlierAnswer)
 	turn.setPinnedBook(chatCtx.Book, chatCtx.HasBook)
 	var hidden, attached []string

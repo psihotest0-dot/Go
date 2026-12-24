@@ -158,7 +158,7 @@ func TestOnlyTheWordsAfterTheLastToolsAreChecked(t *testing.T) {
 			{textChunk(last)},
 		}}
 		o := newGroupOrchestrator(mock, &fakeToolRegistry{result: "[]"})
-		ctx, _ := withTurn(t.Context(), "bg-last", false)
+		ctx, _ := withTurn(t.Context(), "bg-last")
 		content, _, err := o.generateResponse(ctx,
 			[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Здравей"}}, o.turnTools(), nil)
 		require.NoError(t, err)

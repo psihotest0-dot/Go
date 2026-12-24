@@ -44,7 +44,7 @@ func TestThinkAheadCandidates(t *testing.T) {
 func TestThinkAheadTurnLeavesOtherRoadsAlone(t *testing.T) {
 	o := &Orchestrator{thinkAhead: true}
 	tools := o.turnTools()
-	_, turn := withTurn(context.Background(), "s", false)
+	_, turn := withTurn(context.Background(), "s")
 	plan := "Сложих пилето във фурната и отивам да се изкъпя"
 
 	assert.True(t, o.thinkAheadTurn(plan, tools, false, false, false, turn))
@@ -55,10 +55,10 @@ func TestThinkAheadTurnLeavesOtherRoadsAlone(t *testing.T) {
 	assert.False(t, o.thinkAheadTurn(plan, tools, false, false, true, turn), "a book of the conversation")
 	assert.False(t, o.thinkAheadTurn("Запомни, че утре ще ходя на зъболекар", tools, false, false, false, turn), "a forced tool")
 
-	_, explaining := withTurn(context.Background(), "s", false)
+	_, explaining := withTurn(context.Background(), "s")
 	explaining.setExplain("стоицизъм")
 	assert.False(t, o.thinkAheadTurn(plan, tools, false, false, false, explaining), "an explanation")
-	_, more := withTurn(context.Background(), "s", false)
+	_, more := withTurn(context.Background(), "s")
 	more.setMore(moreNext)
 	assert.False(t, o.thinkAheadTurn(plan, tools, false, false, false, more), "more of a book")
 }

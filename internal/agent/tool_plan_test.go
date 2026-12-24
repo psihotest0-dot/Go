@@ -96,7 +96,7 @@ func TestEveryStepToolLeavesEvidenceAndIsATool(t *testing.T) {
 
 func TestWithoutPlansTheToolsAreUnknown(t *testing.T) {
 	e := newToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	for _, name := range []string{planStubTool, planSetTool, planUpdateTool} {
 		_, err := e.reg.ExecuteTool(ctx, name, map[string]interface{}{})
@@ -107,7 +107,7 @@ func TestWithoutPlansTheToolsAreUnknown(t *testing.T) {
 
 func TestPlanSetMakesThePlanAndTellsWhatToDoFirst(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 
 	res, err := e.reg.ExecuteTool(ctx, planSetTool, map[string]interface{}{
 		"goal": "свали източниците",
@@ -131,7 +131,7 @@ func TestPlanSetMakesThePlanAndTellsWhatToDoFirst(t *testing.T) {
 
 func TestPlanSetUnderstandsStepsWrittenAsPlainText(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	_, err := e.reg.ExecuteTool(ctx, planSetTool, map[string]interface{}{
 		"goal": "цел", "steps": []interface{}{"първа стъпка", "втора стъпка"},
@@ -146,7 +146,7 @@ func TestPlanSetUnderstandsStepsWrittenAsPlainText(t *testing.T) {
 
 func TestPlanSetRefusalsAreCallsTheModelCanFix(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	for name, args := range map[string]map[string]interface{}{
 		"no goal":        {"steps": []interface{}{"а"}},
 		"no steps":       {"goal": "цел"},
@@ -167,7 +167,7 @@ func TestPlanSetRefusalsAreCallsTheModelCanFix(t *testing.T) {
 // A step whose text the model put under another key is understood, not refused.
 func TestPlanSetUnderstandsAStepUnderAnotherKey(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	_, err := e.reg.ExecuteTool(ctx, planSetTool, map[string]interface{}{
 		"goal": "цел",
@@ -192,7 +192,7 @@ func TestPlanSetUnderstandsAStepUnderAnotherKey(t *testing.T) {
 // to mend it with: it now names the keys the step had and shows the shape to call with.
 func TestPlanSetRefusalOfAStepNamesItsKeysAndTheShape(t *testing.T) {
 	e, _ := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	_, err := e.reg.ExecuteTool(ctx, planSetTool, map[string]interface{}{
 		"goal": "цел", "steps": []interface{}{"първа", map[string]interface{}{"tool": "web_fetch", "id": 2}},
@@ -212,7 +212,7 @@ func TestPlanSetRefusalOfAStepNamesItsKeysAndTheShape(t *testing.T) {
 // for the work (before: four rounds of refusals and an answer with no tool at all).
 func TestThreeRefusedPlanCallsWithdrawThePlanTools(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	before := counterValue(t, metrics.TaskPlanEvents.WithLabelValues("withdrawn"))
 	bad := `{"goal":"анализ","steps":[{"tool":"none"}]}`
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
@@ -244,7 +244,7 @@ func TestThreeRefusedPlanCallsWithdrawThePlanTools(t *testing.T) {
 
 // Only a refusal counts: a plan made after two refusals keeps its tools.
 func TestTwoRefusedPlanCallsKeepThePlanTools(t *testing.T) {
-	ctx, _ := withTurn(context.Background(), "s", false)
+	ctx, _ := withTurn(context.Background(), "s")
 	refused := &toolArgumentError{tool: planSetTool, reason: "step 1 is empty"}
 
 	assert.Equal(t, refused, refusedPlanCall(ctx, refused))
@@ -258,7 +258,7 @@ func TestTwoRefusedPlanCallsKeepThePlanTools(t *testing.T) {
 
 func TestPlanUpdateAcceptsDoneOnlyAfterTheToolSucceeded(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	_, err := store.Set(ctx, e.userID, "s", "цел", []taskplan.StepInput{{Text: "свали", Tool: "add_to_library"}})
 	require.NoError(t, err)
 
@@ -279,7 +279,7 @@ func TestPlanUpdateAcceptsDoneOnlyAfterTheToolSucceeded(t *testing.T) {
 
 func TestPlanUpdateNeedsAStepAndAStatus(t *testing.T) {
 	e, _ := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	_, err := e.reg.ExecuteTool(ctx, planUpdateTool, map[string]interface{}{"status": "done"})
 	require.Error(t, err)
@@ -332,7 +332,7 @@ func TestWhatATurnReadsOrWritesIsEvidenceOnlyWhenItWorked(t *testing.T) {
 // the ledger and takes it as the evidence of the step.
 func TestAStepIsDoneOnWhatTheToolDid(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "c1", planStubTool, `{}`)},
 		{toolCallChunk(0, "c2", planSetTool, `{"goal":"прочети статията","steps":[{"text":"отвори страницата","tool":"web_fetch"},{"text":"обобщи","tool":"none"}]}`)},
@@ -363,7 +363,7 @@ func TestAStepIsDoneOnWhatTheToolDid(t *testing.T) {
 // is done when the tool has worked. The turn has the rounds this takes.
 func TestAStepClaimedDoneBeforeTheToolRanIsRefused(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "c1", planStubTool, `{}`)},
 		{toolCallChunk(0, "c2", planSetTool, `{"goal":"прочети","steps":[{"text":"отвори страницата","tool":"web_fetch"}]}`)},
@@ -393,7 +393,7 @@ func TestAStepClaimedDoneBeforeTheToolRanIsRefused(t *testing.T) {
 
 func TestAToolOfAConversationWithoutAPlanLeavesNothing(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "c1", "web_fetch", `{"url":"https://example.com/paper"}`)},
 		{textChunk("Отворих я.")},
@@ -483,7 +483,7 @@ func TestWithoutThePlanFeatureATurnIsAsItWas(t *testing.T) {
 func TestTheRoundsOfAPlanReplaceTheRoundsOfTheGroups(t *testing.T) {
 	// Seven tools in a row, then the answer: more than the 4 rounds a group gives, fewer than the 6 of a plan.
 	e, store := planEnv(t)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	turn.markPlanActive()
 	script := [][]openai.ChatCompletionStreamResponse{}
 	for i := 0; i < 5; i++ {
@@ -535,7 +535,7 @@ func TestWorkOnEveryItemForcesThePlan(t *testing.T) {
 // nobody, and the model went on in words with no plan made.
 func TestAfterTheForcedStubThePlanToolsAreOffered(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "c1", planStubTool, `{}`)},
 		{toolCallChunk(0, "c2", planSetTool, `{"goal":"файл за всеки източник","steps":[{"text":"направи файла за първия"},{"text":"направи файла за втория"}]}`)},
@@ -566,7 +566,7 @@ func TestAfterTheForcedStubThePlanToolsAreOffered(t *testing.T) {
 // refusals), and the answer to the model says what was mended.
 func TestPlanSetMendsAPlanAndTellsWhatItMended(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	long := strings.Repeat("д", taskplan.MaxStepRunes+100)
 
 	res, err := e.reg.ExecuteTool(ctx, planSetTool, map[string]interface{}{
@@ -606,7 +606,7 @@ func TestTheLibraryListIsEvidenceWhenItHasFiles(t *testing.T) {
 // turn are not added to them (that would be 8).
 func TestAPlanTurnHasSixRoundsForToolsWhateverWasUnlocked(t *testing.T) {
 	e, store := planEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	script := [][]openai.ChatCompletionStreamResponse{
 		{toolCallChunk(0, "c1", planStubTool, `{}`)},
 		{toolCallChunk(0, "c2", planSetTool, `{"goal":"цел","steps":[{"text":"отвори","tool":"web_fetch"}]}`)},

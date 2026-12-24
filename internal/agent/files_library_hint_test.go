@@ -29,7 +29,7 @@ func addLibraryDocs(t *testing.T, e *toolEnv, status string, names ...string) {
 // of the folder now point to the library.
 func TestTheFileToolsPointToTheLibrary(t *testing.T) {
 	e, _ := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	addLibraryDocs(t, e, "completed", "Стоицизъм - бележки.txt", "Епикурейство - бележки.txt")
 	addLibraryDocs(t, e, "processing", "Скептицизъм - бележки.txt")
 
@@ -62,7 +62,7 @@ func TestTheFileToolsPointToTheLibrary(t *testing.T) {
 
 func TestAHintNamesAFewDocumentsAtMost(t *testing.T) {
 	e, _ := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	for i := range maxLibraryHintNames + 1 {
 		addLibraryDocs(t, e, "completed", fmt.Sprintf("Бележки %d.txt", i))
 	}
@@ -76,7 +76,7 @@ func TestAHintNamesAFewDocumentsAtMost(t *testing.T) {
 // Without documents in the library nothing is added.
 func TestNoHintWithoutALibrary(t *testing.T) {
 	e, _ := newFilesToolEnv(t)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	list, err := e.callFile(t, ctx, listFilesTool, nil)
 	require.NoError(t, err)

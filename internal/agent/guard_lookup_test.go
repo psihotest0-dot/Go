@@ -94,7 +94,7 @@ func TestAsksToSearchWeb(t *testing.T) {
 func lookupTurn(t *testing.T, mock *llm.MockLLM, reg ToolRegistry, tools func(*Orchestrator) []openai.Tool, message string) (string, []openai.ToolCall, string) {
 	t.Helper()
 	o := newGroupOrchestrator(mock, reg)
-	ctx, _ := withTurn(t.Context(), "s", false)
+	ctx, _ := withTurn(t.Context(), "s")
 	var streamed strings.Builder
 	content, executed, err := o.generateResponse(ctx,
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, tools(o),
@@ -142,7 +142,7 @@ func TestAClaimedLookInTheFolderIsAskedAgainWithTheFileTools(t *testing.T) {
 	}}
 	e, _ := newFilesToolEnv(t)
 	o := newGroupOrchestrator(mock, e.reg)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	content, executed, err := o.generateResponse(ctx,
 		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: c.message}}, o.turnTools(), nil)
@@ -173,7 +173,7 @@ func TestAClaimedLookInTheNotesIsAskedAgainWithTheFileTools(t *testing.T) {
 		}}
 		o := newGenerateOrchestrator(model, registry)
 		o.WithFileTools()
-		ctx, _ := withTurn(context.Background(), "s", false)
+		ctx, _ := withTurn(context.Background(), "s")
 
 		answer, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, o.turnTools(), nil)
 

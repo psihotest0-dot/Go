@@ -41,7 +41,7 @@ func localWebEnv(t *testing.T, pages *fakePages) (*DefaultToolRegistry, *fakeWeb
 	t.Setenv("DEEPSEEK_API_KEY", "test-key")
 	r := &DefaultToolRegistry{httpClient: web.server.Client(), webBaseURL: web.server.URL}
 	r.WithLocalWebFetch(pages)
-	ctx, turn := withTurn(context.Background(), "s", false)
+	ctx, turn := withTurn(context.Background(), "s")
 	return r, web, ctx, turn
 }
 

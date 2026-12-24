@@ -160,7 +160,7 @@ func TestAListSaidToBeAddedToIsAskedAgain(t *testing.T) {
 	require.NoError(t, err)
 	made := chatLine(openai.ChatMessageRoleAssistant, "Създадох файла."+codeanswers.HistoryToolNote(`write_file "покупки.txt": saved`))
 	run := func(before openai.ChatCompletionMessage) (string, *llm.MockLLM) {
-		ctx, _ := e.turn("s", false)
+		ctx, _ := e.turn("s")
 		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 			{textChunk("Включих и маслото в списъка.")},
 			{toolCallChunk(0, "call_1", appendFileTool, `{"name":"покупки.txt","content":"масло"}`)},

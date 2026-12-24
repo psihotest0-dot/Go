@@ -173,7 +173,7 @@ func TestTheTurnKnowsItWasAnsweredAgain(t *testing.T) {
 			mock, text = museumTurn(museumInvented), "Erwachsene 12,00 EUR"
 		}
 		o := newGroupOrchestrator(mock, &fakeToolRegistry{result: webResult(text)})
-		ctx, turn := withTurn(t.Context(), "s", false)
+		ctx, turn := withTurn(t.Context(), "s")
 		ctx, way := withWay(ctx)
 
 		_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: museumQuestion}}, o.turnTools(), nil)
@@ -198,7 +198,7 @@ func TestTheResultsOfASearchEndWithTheirNote(t *testing.T) {
 	read := mock.Requests[1].Messages
 	assert.True(t, strings.HasSuffix(read[len(read)-1].Content, toolNoteSeparator+webSearchNote))
 
-	ctx, turn := withTurn(t.Context(), "s", false)
+	ctx, turn := withTurn(t.Context(), "s")
 	assert.Empty(t, toolResultNote(ctx, "web_fetch"))
 	assert.Empty(t, toolResultNote(ctx, listDocumentsTool))
 	turn.markBooksAndWeb()

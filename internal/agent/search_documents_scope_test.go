@@ -62,7 +62,7 @@ func TestSearchDocumentsStaysInsideTheFileTheQuestionNames(t *testing.T) {
 	e := newToolEnv(t)
 	const question = "какво пише във файла CLBSV2"
 	scopeLibrary(t, e, question)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	ctx = WithCurrentQuery(ctx, question)
 
 	res, err := e.reg.ExecuteTool(ctx, "search_documents", map[string]interface{}{"query": question})
@@ -87,7 +87,7 @@ func TestSearchDocumentsSearchesEveryFileTheMessageNames(t *testing.T) {
 	e := newToolEnv(t)
 	const question = "сравни файловете CLBSV2.pdf и freud.txt"
 	scopeLibrary(t, e, question)
-	ctx, turn := e.turn("s", false)
+	ctx, turn := e.turn("s")
 	ctx = WithCurrentQuery(ctx, question)
 
 	for _, args := range []map[string]interface{}{
@@ -136,7 +136,7 @@ func TestSearchDocumentsSearchesTheWholeLibraryWhenNoFileIsNamed(t *testing.T) {
 	e := newToolEnv(t)
 	const question = "какво пише в книгите за фазите на пазара"
 	scopeLibrary(t, e, question)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	ctx = WithCurrentQuery(ctx, question)
 
 	res, err := e.reg.ExecuteTool(ctx, "search_documents", map[string]interface{}{"query": question})
@@ -152,7 +152,7 @@ func TestSearchDocumentsReadsTheFileNameFromTheModelsQueryToo(t *testing.T) {
 	e := newToolEnv(t)
 	const question = "какво пише в него"
 	scopeLibrary(t, e, question)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	ctx = WithCurrentQuery(ctx, question)
 
 	res, err := e.reg.ExecuteTool(ctx, "search_documents", map[string]interface{}{"query": "CLBSV2.pdf съдържание"})
@@ -172,7 +172,7 @@ func TestSearchDocumentsSearchesTheEnglishQueryInsideTheFileToo(t *testing.T) {
 	reg := NewDefaultToolRegistry(retrieval.NewRetrievalService(e.db, log), e.db, e.svc)
 	const question, english = "какво пише във файла CLBSV2", "what is in the file CLBSV2"
 	scopeLibrary(t, e, question)
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	ctx = WithCurrentQuery(ctx, question)
 
 	res, err := reg.ExecuteTool(ctx, "search_documents", map[string]interface{}{"query": question, "query_en": english})
@@ -190,7 +190,7 @@ func TestSearchDocumentsReadsTheFileNameFromTheUsersMessageToo(t *testing.T) {
 	e := newToolEnv(t)
 	const question = "какво пише във файла CLBSV2"
 	scopeLibrary(t, e, "фази на пазара")
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	ctx = WithCurrentQuery(ctx, question)
 
 	res, err := e.reg.ExecuteTool(ctx, "search_documents", map[string]interface{}{"query": "фази на пазара"})
@@ -207,7 +207,7 @@ func TestSearchDocumentsReadsTheFileNameFromTheUsersMessageToo(t *testing.T) {
 func TestSearchDocumentsDoesNotSkipAShortQueryThatIsTheNameOfTheNamedFile(t *testing.T) {
 	e := newToolEnv(t)
 	scopeLibrary(t, e, "фази на пазара")
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 
 	short, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, "какво пише във файла CLBSV2"), "search_documents",
 		map[string]interface{}{"query": "CLBSV2", "query_en": "CLBSV2"})
@@ -240,7 +240,7 @@ func TestSearchDocumentsStaysInTheBookOfTheAuthorTheQuestionNames(t *testing.T) 
 		}
 	}
 
-	ctx, _ := e.turn("s", false)
+	ctx, _ := e.turn("s")
 	res, err := e.reg.ExecuteTool(WithCurrentQuery(ctx, question), "search_documents", map[string]interface{}{"query": "гняв"})
 	require.NoError(t, err)
 	assert.Equal(t, "Неврозите — Зигмунд Фройд", resultMap(t, res)["searched_only_in_file"], "the model is told whose book it reads")
@@ -250,7 +250,7 @@ func TestSearchDocumentsStaysInTheBookOfTheAuthorTheQuestionNames(t *testing.T) 
 	assert.NotContains(t, resultMap(t, res), namedInQuestion)
 
 	// Whether there is one: the whole library is searched, and the model is told that the book is there.
-	ctx, _ = e.turn("s", false)
+	ctx, _ = e.turn("s")
 	res, err = e.reg.ExecuteTool(WithCurrentQuery(ctx, "Имаш ли нещо от Фройд?"), "search_documents", map[string]interface{}{"query": "гняв"})
 	require.NoError(t, err)
 	assert.NotContains(t, resultMap(t, res), "searched_only_in_file")
