@@ -125,6 +125,17 @@ var reminds = regexp.MustCompile(`(?i)(?:^|\P{L})(?:напомн|remind)`)
 var asksOrPoints = regexp.MustCompile(`(?i)\?|(?:^|\P{L})(?:какво|кой|коя|кое|кои|кога|къде|колко|как|защо|дали|има\s+ли|преведи|обобщи|прочети|обясни|виж|погледни|провери|` +
 	`кажи|сметни|извади|разбирам|снимк\p{L}*|документ\p{L}*|писмо\p{L}*|текст\p{L}*|това|тук|what|who|when|where|how|why|which|translate|read|summari[sz]e|explain|check|this)(?:\P{L}|$)`)
 
+// asksUnder is asksOrPoints without the words that only point at the thing ("Виж това" may be a bill to keep).
+var asksUnder = regexp.MustCompile(`(?i)\?|(?:^|\P{L})(?:какво|кой|коя|кое|кои|кога|къде|колко|как|защо|дали|има\s+ли|преведи|обобщи|прочети|обясни|` +
+	`сметни|извади|what|who|when|where|how|why|which|translate|read|summari[sz]e|explain)(?:\P{L}|$)`)
+
+// AsksUnderUpload tells whether the words written under a document or a photo in Telegram ask something of
+// it: then it is read for the question at once, and is not asked whether it is a bill (the owner,
+// 2026-12-24: with a question under it there is nothing else he could want).
+func AsksUnderUpload(caption string) bool {
+	return mayBeAboutJustAttached(caption) && asksUnder.MatchString(caption) && !reminds.MatchString(caption)
+}
+
 // MayBeAboutUpload tells whether a message typed while a document or a photo waits in Telegram for its
 // button may be about it: "Кога е концертът?" under the photo of a poster went to the internet, and "Какво
 // пише на снимката?" was told that there is none (P190).

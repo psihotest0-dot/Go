@@ -120,6 +120,16 @@ func TestAPhotoOfTelegramIsJustAttached(t *testing.T) {
 	assert.Len(t, justAttached(files, talk[:3], times[:3]), 1)
 }
 
+func TestWordsUnderAnUploadThatAskOfIt(t *testing.T) {
+	for _, yes := range []string{"Кога е концертът?", "Какво пише на снимката", "преведи го", "Можеш ли да го прочетеш?", "translate it"} {
+		assert.True(t, AsksUnderUpload(yes), yes)
+	}
+	for _, no := range []string{"", "Виж това", "за тока", "от днес", "Напомни ми кога е това", "Remind me when this is", "Здравей, как си?",
+		"Какво казват книгите за отлагането?"} {
+		assert.False(t, AsksUnderUpload(no), no)
+	}
+}
+
 func TestAMessageThatMayBeAboutAWaitingPhoto(t *testing.T) {
 	for _, yes := range []string{"Кога е концертът?", "Какво пише на снимката?", "преведи го", "Не разбирам нищо", "Това е от днес", "Мога ли да отида в събота?", "What does it say", "Има ли нещо за паркинг"} {
 		assert.True(t, MayBeAboutUpload(yes), yes)

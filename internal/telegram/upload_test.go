@@ -218,6 +218,62 @@ func photoMessage(id int, caption string) *tgbotapi.Message {
 	return msg
 }
 
+// A question or a request under a photo says what it is: it is read and answered, with no buttons (the owner,
+// 2026-12-24). The names of the buttons under it are the press.
+func TestWordsUnderAPhotoChooseForHim(t *testing.T) {
+	for caption, want := range map[string]string{
+		"Кога е прегледът?": "asked", "преведи го": "asked", "What does it say?": "asked", "Колко е за плащане?": "asked",
+		"документ": "doc", "Сметка": "bill", "това е фактура": "bill",
+		"": "buttons", "Виж това": "buttons", "за тока": "buttons", "Напомни ми за това в петък": "buttons",
+	} {
+		u := newUploadFixture(true)
+
+		u.bot.handleMessage(context.Background(), photoMessage(20, caption))
+		u.bot.waitForTurns()
+
+		sent := u.sender.sentMessages()
+		require.NotEmpty(t, sent, caption)
+		buttons := strings.Contains(sent[0].Text, "сметка ли е, или документ")
+		assert.Equal(t, want == "buttons", buttons, caption)
+		_, waits := u.bot.takeUpload(42, 20)
+		assert.Equal(t, want == "buttons", waits, caption)
+		assert.Len(t, u.bills.names, map[bool]int{true: 1}[want == "bill"], caption)
+		assert.Len(t, u.docs.documents, map[bool]int{true: 1}[want == "doc" || want == "asked"], caption)
+		if want != "asked" {
+			assert.Empty(t, u.processor.reqs, caption)
+			continue
+		}
+		require.Len(t, u.processor.reqs, 1, caption)
+		assert.Equal(t, caption, u.processor.reqs[0].Content)
+		assert.True(t, u.processor.reqs[0].AfterUpload, caption)
+	}
+}
+
+// After "документ" under it the next message is about the file, as after the button.
+func TestTheNextMessageAfterADocumentByItsCaption(t *testing.T) {
+	u := newUploadFixture(true)
+	u.bot.handleMessage(context.Background(), photoMessage(20, "документ"))
+	u.bot.handleMessage(context.Background(), privateMessage(42, "обобщи го"))
+	require.Len(t, u.processor.reqs, 1)
+	assert.True(t, u.processor.reqs[0].AfterUpload)
+}
+
+// Only the first picture of an album has the words: all of them keep the buttons, and the question typed
+// after them is answered from all.
+func TestAnAlbumWithAQuestionKeepsTheButtons(t *testing.T) {
+	u := newUploadFixture(true)
+	for id, caption := range map[int]string{20: "Кога е прегледът?", 21: ""} {
+		msg := photoMessage(id, caption)
+		msg.MediaGroupID = "album"
+		u.bot.handleMessage(context.Background(), msg)
+	}
+	assert.Empty(t, u.downloads)
+	for _, id := range []int{20, 21} {
+		_, waits := u.bot.takeUpload(42, id)
+		assert.True(t, waits)
+	}
+}
+
 // "Кога е концертът?" typed under the photo of a poster, before the press: it went to the internet (P190).
 func TestAQuestionBeforeThePressHasThePhotoReadFirst(t *testing.T) {
 	u := newUploadFixture(true)
@@ -251,7 +307,7 @@ func TestAQuestionBeforeThePressHasThePhotoReadFirst(t *testing.T) {
 func TestTheButtonOfAnUploadMayBeTyped(t *testing.T) {
 	for text, want := range map[string]string{"сметка": "bill", "Сметка е.": "bill", "това е фактура": "bill", "документ": "doc", "Това е документ!": "doc"} {
 		u := newUploadFixture(true)
-		u.bot.handleMessage(context.Background(), photoMessage(20, "преведи го"))
+		u.bot.handleMessage(context.Background(), photoMessage(20, "писмото от лекаря"))
 		u.bot.handleMessage(context.Background(), photoMessage(21, ""))
 		u.bot.handleMessage(context.Background(), privateMessage(42, text))
 		if want == "bill" {
@@ -263,7 +319,7 @@ func TestTheButtonOfAnUploadMayBeTyped(t *testing.T) {
 		}
 		assert.Len(t, u.docs.documents, 2, text)
 		require.Len(t, u.processor.reqs, 1, text)
-		assert.Equal(t, "преведи го", u.processor.reqs[0].Content, "its caption is answered")
+		assert.Equal(t, "писмото от лекаря", u.processor.reqs[0].Content, "its caption is answered")
 		_, waits := u.bot.takeUpload(42, 20)
 		assert.False(t, waits, text)
 	}

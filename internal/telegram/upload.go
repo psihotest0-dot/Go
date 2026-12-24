@@ -33,7 +33,8 @@ import (
 // Сметка" and "📄 Документ" (the owner chose this, (в)). A bill goes the road it went (bill.go); a
 // document goes the road of the paperclip in Flet: its text is read (PDF, DOCX, EPUB, a picture by
 // OCR, a text file) and attached to the conversation, where the model shows it or reads it with
-// read_attachment. With only one of the two on, there is no question. The caption of a document is
+// read_attachment. With only one of the two on, there is no question, nor when the words under the upload
+// have answered it (captionSays). The caption of a document is
 // the message about it; without one the next message is ("обобщи го": ChatRequest.AfterUpload). A question
 // typed while the upload still waits for its button is the choice "Документ" (answerForUploads, P190).
 
@@ -101,12 +102,30 @@ type pendingUpload struct {
 // callbackUpload is the data of the buttons: "upload:bill:<message id>", "upload:doc:<message id>".
 var callbackUpload = regexp.MustCompile(`^upload:(bill|doc):([1-9][0-9]{0,11})$`)
 
-// handleUpload serves a document or a picture: the question, or the only road that is on.
-func (b *Bot) handleUpload(ctx context.Context, chatID int64, userID uuid.UUID, msg *tgbotapi.Message) {
+// captionSays is the road the words under an upload name: "сметка" and "документ" are the buttons, and a
+// question or a request ("Кога е прегледът?", "преведи го") is about its text; "" for none. An album is a
+// message each and only the first has the words, so it keeps the buttons.
+func captionSays(msg *tgbotapi.Message) string {
+	caption := strings.TrimSpace(msg.Caption)
 	switch {
-	case b.bills != nil && b.docs != nil:
+	case caption == "" || msg.MediaGroupID != "":
+		return ""
+	case saysBill.MatchString(caption):
+		return uploadBill
+	case saysDocument.MatchString(caption) || agent.AsksUnderUpload(caption):
+		return uploadDoc
+	}
+	return ""
+}
+
+// handleUpload serves a document or a picture: the road its caption names, the question, or the only road
+// that is on.
+func (b *Bot) handleUpload(ctx context.Context, chatID int64, userID uuid.UUID, msg *tgbotapi.Message) {
+	says := captionSays(msg)
+	switch {
+	case b.bills != nil && b.docs != nil && says == "":
 		b.askUploadKind(chatID, msg)
-	case b.bills != nil:
+	case b.bills != nil && (b.docs == nil || says == uploadBill):
 		metrics.TelegramUploads.WithLabelValues("bill").Inc()
 		b.handleBill(ctx, chatID, userID, msg)
 	default:
@@ -353,6 +372,9 @@ func documentName(name, mime string) string {
 // caption, the caption is then answered as the message about it.
 func (b *Bot) handleDocument(ctx context.Context, chatID int64, userID uuid.UUID, msg *tgbotapi.Message) {
 	caption := strings.TrimSpace(msg.Caption)
+	if saysDocument.MatchString(caption) {
+		caption = "" // the name of the button, not a message about it
+	}
 	f, notice, ok := b.attachUpload(ctx, chatID, userID, msg, caption)
 	if !ok {
 		return
