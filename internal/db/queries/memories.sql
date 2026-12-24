@@ -125,9 +125,8 @@ FROM (
 ) v
 WHERE memories.id = v.id;
 
--- The stored vectors and fact keys of some of the person's memories, for the plan of an answer
--- (П55): the search returns their text and score, the plan compares the vectors itself. A memory
--- without a vector is left out.
+-- The stored vectors and fact keys of some of the person's memories (codeanswers/whence.go): the
+-- search returns their text and score. A memory without a vector is left out.
 -- name: GetMemoryVectors :many
 SELECT id, content, embedding, COALESCE(metadata->>'fact_key', '')::text AS fact_key
 FROM memories

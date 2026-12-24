@@ -12,7 +12,6 @@ import (
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/codeanswers"
-	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 	"go-monolith/internal/reminders"
 )
@@ -85,19 +84,12 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	chatCtx = o.withClosingNote(ctx, userID, req.SessionID, chatCtx, len(plan.files) > 0 || taskPlan != nil)
 	// "Опитай отново": what the reply it replaces said (note_again.go).
 	chatCtx = withAgainNote(chatCtx, req.Replaced)
-	// A personal message may get the plan of its answer (П55): its note takes the place of the
-	// closing note, and it ends the reply the way that note said.
-	var answerPlan *answerplan.Plan
-	if o.answerPlanner != nil {
-		chatCtx, answerPlan = o.withAnswerPlan(ctx, userID, req.SessionID, chatCtx,
-			o.planSignals(ctx, req.Content, len(plan.files) > 0, taskPlan != nil))
-	}
 
 	// The notes above are seen in the request to the model (turnWay.notes); without one the step had
 	// nothing to do.
 	for _, s := range waySteps {
 		switch s.id {
-		case stepTimeGap, stepFutureAsk, stepTaskPlan, stepClosing, stepAnswerPlan:
+		case stepTimeGap, stepFutureAsk, stepTaskPlan, stepClosing:
 			if s.on == nil || s.on(o) {
 				way.no(s.id, time.Time{})
 			}
@@ -130,12 +122,12 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	}
 	turn.setHiddenAttachments(hidden, afterUpload)
 	turn.setCodeLanguage(attachedCodeLanguage(attached))
-	turn.setAnswerPlan(answerPlan)
-	turn.setPlanEvents(req.PlanEvents)
 	// An explanation from the library (step 2.8): its search is forced, gathered by the code, and
 	// answered by the model EXPLAIN_LLM names. In a mode only the books may explain.
 	if req.Mode == "" || req.Mode == ModeBooks {
-		turn.setExplain(o.explainSubjectFor(req.Content))
+		subject := o.explainSubjectFor(req.Content)
+		turn.setExplain(subject)
+		turn.setExplainHealth(o.aboutHealth(ctx, userID, subject))
 	}
 	// "Успя ли?" about work on the files or a plan: the code answers from the folder and the plan
 	// (the model's plan, else the one the server walks: codeanswers/task_run.go).
@@ -433,9 +425,9 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			}
 		}
 		// Her last two replies had no question: this one ends with one (note_curious.go, P173). Not
-		// next to a note that has its own ending: an event she asks about, a plan of the answer, a
+		// next to a note that has its own ending: an event she asks about, a
 		// reproach; nor when he asked for a fact or a day, which needs an answer and no question.
-		if askAbout == nil && answerPlan == nil && !reproach && past == "" &&
+		if askAbout == nil && !reproach && past == "" &&
 			chatTurn(req.Content, chatCtx.History, tools, ofFile, statusPlan != nil, chatCtx.HasBook, turn) {
 			if o.curiousReplies {
 				way.no(stepCurious, time.Time{})

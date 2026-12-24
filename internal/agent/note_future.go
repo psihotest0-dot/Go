@@ -113,15 +113,6 @@ func futureNoteSpan(content string) (from, to int, ok bool) {
 	return i, i + end + 1, true
 }
 
-// futureNoteIn is the note about a past event in content, "" when it has none: the plan of an
-// answer keeps it when it builds the message again (answer_plan.go).
-func futureNoteIn(content string) string {
-	if from, to, ok := futureNoteSpan(content); ok {
-		return content[from:to]
-	}
-	return ""
-}
-
 // withoutFutureNote is content without the note about a past event.
 func withoutFutureNote(content string) string {
 	if from, to, ok := futureNoteSpan(content); ok {

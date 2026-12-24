@@ -71,7 +71,7 @@ var noteOpening = regexp.MustCompile(`^\s*\[(?:Note for|For the|Plan of)[^\]]{10
 func TestEveryNoteForTheModelHasItsStep(t *testing.T) {
 	seen := map[string]bool{}
 	notes := 0
-	for _, dir := range []string{".", "codeanswers", "../answerplan", "../taskplan"} {
+	for _, dir := range []string{".", "codeanswers", "../taskplan"} {
 		for name, f := range sourceFiles(t, dir) {
 			if name == "turn_way.go" {
 				continue
@@ -107,7 +107,6 @@ func TestEveryNoteForTheModelHasItsStep(t *testing.T) {
 // featureSteps ties every feature of the Orchestrator (a method With…) to the steps it adds. "" says
 // that it adds none.
 var featureSteps = map[string]wayStepID{
-	"WithAnswerPlanner":      stepAnswerPlan,
 	"WithAttachments":        stepFiles,
 	"WithBills":              stepCodeAnswer,
 	"WithBooksLift":          stepBooksLift,
@@ -117,6 +116,7 @@ var featureSteps = map[string]wayStepID{
 	"WithDiary":              stepDiary,
 	"WithDistillationStatus": stepCodeAnswer,
 	"WithExplainCloud":       stepPaidModel,
+	"WithExplainHealth":      stepPaidModel,
 	"WithFileTools":          stepTools,
 	"WithFuture":             stepFutureAsk,
 	"WithMemoryRaise":        stepRaise,

@@ -23,7 +23,6 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 
 	"go-monolith/internal/agent"
-	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/background"
@@ -471,19 +470,6 @@ func run() error {
 		}
 	}
 
-	// The plan of an answer to a personal message (П55, internal/answerplan): off unless
-	// ANSWER_PLAN_ENABLED. It needs the embedder for its examples; without it the chat goes on
-	// as before, so a failure is logged and does not stop the start.
-	if cfg.AnswerPlanEnabled {
-		planner, err := answerplan.NewPlanner(ctx, embedder)
-		if err != nil {
-			logger.Error("the plan of an answer stays off", "err", err)
-		} else {
-			orchestrator.WithAnswerPlanner(planner)
-			logger.Info("the plan of an answer is on")
-		}
-	}
-
 	if cfg.TelegramBotToken != "" {
 		// telegram.Run returns after the turns it started have ended (waitForTurns): waiting for it
 		// is waiting for them.
@@ -541,8 +527,9 @@ func run() error {
 	// The explanation from the library (step 2.8): EXPLAIN_LLM says whether the local model or
 	// the paid one writes it.
 	explainCloud := cfg.ExplainLLM == "deepseek" && paid != nil
-	orchestrator.WithExplainCloud(explainCloud)
-	logger.Info("the explanation from the library", slog.Bool("written_by_the_paid_model", explainCloud))
+	explainHealth := cfg.ExplainLLM == "health" && paid != nil
+	orchestrator.WithExplainCloud(explainCloud).WithExplainHealth(explainHealth)
+	logger.Info("the explanation from the library", slog.Bool("written_by_the_paid_model", explainCloud), slog.Bool("about_health_by_the_paid_model", explainHealth))
 	oracleModel := llm.OracleClient(cfg, llmClient, paid, logger)
 	oracleService := oracle.NewService(oracleModel, oracleStore)
 	// The rows of the answers served from memory are written in the background; the shutdown

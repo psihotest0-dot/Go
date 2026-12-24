@@ -15,7 +15,6 @@ import (
 
 	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/agent/places"
-	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/bills"
@@ -91,11 +90,11 @@ type Orchestrator struct {
 	paid        llm.LLMClient
 	paidName    string
 	libraryPaid bool
-	// answerPlanner makes the plan of an answer to a personal message; nil: off (answer_plan.go).
-	answerPlanner *answerplan.Planner
 	// explainCloud is EXPLAIN_LLM=deepseek: an explanation from the library (explain.go) goes to
 	// the paid model.
 	explainCloud bool
+	// explainHealth is EXPLAIN_LLM=health: only the explanations about health go there (explain_health.go).
+	explainHealth bool
 	// distillation reads how far the distillation of the files is (codeanswers/distillation.go); nil: the
 	// model answers.
 	distillation codeanswers.DistillationReader
@@ -293,9 +292,6 @@ type RegenerateRequest struct {
 	UsePaid *bool `json:"use_paid,omitempty"`
 	// QueueEvents is the same as in ChatRequest.
 	QueueEvents bool `json:"queue_events,omitempty"`
-	// PlanEvents is the same as in ChatRequest (P69: the client sent it and the contract
-	// promised it, but the regeneration dropped it).
-	PlanEvents bool `json:"plan_events,omitempty"`
 	// NotedEvents is taken as in ChatRequest; a regeneration keeps no new event (P154), so it
 	// sends no "event: noted".
 	NotedEvents bool `json:"noted_events,omitempty"`
@@ -418,12 +414,11 @@ func (o *Orchestrator) HandleRegenerate(w http.ResponseWriter, r *http.Request) 
 		lastUserMode = ""
 	}
 	req := ChatRequest{
-		SessionID:  regenReq.SessionID,
-		Content:    lastUserContent,
-		UsePaid:    regenReq.UsePaid,
-		Mode:       lastUserMode,
-		PlanEvents: regenReq.PlanEvents,
-		Replaced:   lastAnswer,
+		SessionID: regenReq.SessionID,
+		Content:   lastUserContent,
+		UsePaid:   regenReq.UsePaid,
+		Mode:      lastUserMode,
+		Replaced:  lastAnswer,
 	}
 
 	// The new answer takes the place of the old ones only when it is complete; a failed one
@@ -450,8 +445,6 @@ type ChatTurn struct {
 	// Proposals are the writes the model asked for in this turn that wait for the
 	// user's confirmation.
 	Proposals []proposals.Proposal
-	// Remembered are the memories a planned answer used (П55, step 2.5); nil for most turns.
-	Remembered []string
 	// Books are the books the answer rested on, the titles as "откъде знаеш?" gives them; nil for
 	// none. The answer names no book (P159) and Telegram shows no sources, so it shows these.
 	Books []string
@@ -494,5 +487,5 @@ func (o *Orchestrator) ProcessChatTurn(ctx context.Context, userID uuid.UUID, re
 		}
 		return ChatTurn{}, err
 	}
-	return ChatTurn{Answer: res.reply, Proposals: res.turn.madeProposals(), Remembered: res.turn.remembered(), Books: res.books, Noted: res.noted}, nil
+	return ChatTurn{Answer: res.reply, Proposals: res.turn.madeProposals(), Books: res.books, Noted: res.noted}, nil
 }

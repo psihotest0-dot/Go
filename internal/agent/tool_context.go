@@ -8,11 +8,9 @@ import (
 	"time"
 
 	openai "github.com/sashabaranov/go-openai"
-	"github.com/sqlc-dev/pqtype"
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/codeanswers"
-	"go-monolith/internal/answerplan"
 	"go-monolith/internal/api"
 	"go-monolith/internal/proposals"
 )
@@ -122,12 +120,6 @@ type turnState struct {
 	writesProposed int
 	// by is the model that gave the answer, when the paid model is configured (see model_routing.go).
 	by answeredBy
-	// plan is the plan of the answer to a personal message, nil for most turns (answer_plan.go).
-	plan *answerplan.Plan
-	// storedPlan is the plan as planReply stored it (with the marks of the answer), and
-	// planEvents says that the client asked for the frame "event: plan" (ChatRequest.PlanEvents).
-	storedPlan pqtype.NullRawMessage
-	planEvents bool
 	// notedEvents: the client asked for the frame "event: noted" (ChatRequest.NotedEvents); noted
 	// is its line, "" while no event was kept (P154).
 	notedEvents bool
@@ -195,9 +187,10 @@ type turnState struct {
 	// more: the turn asks for more of the book of the earlier answer (books_more.go).
 	more moreKind
 	// explain is the subject of an explanation from the library, "" for most turns; explainDone:
-	// the dossier was given (explain.go).
-	explain     string
-	explainDone bool
+	// the dossier was given (explain.go). explainHealth: it is about health (explain_health.go).
+	explain       string
+	explainDone   bool
+	explainHealth bool
 	// statusText is the answer of the code to a question about the work, "" for most turns
 	// (codeanswers/status.go): the model is not asked.
 	statusText string

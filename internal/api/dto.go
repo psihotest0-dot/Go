@@ -132,9 +132,6 @@ type MessageDTO struct {
 	Content   string       `json:"content"`
 	CreatedAt *time.Time   `json:"created_at"`
 	Sources   []SourceInfo `json:"sources,omitempty"`
-	// Remembered are the memories a planned answer used (RememberedMemories), for the line
-	// "Лили си спомни: …" under it; absent for every other message.
-	Remembered []string `json:"remembered,omitempty"`
 	// Rating is the 👍 (1) or 👎 (-1) the answer was given (P167); absent for none.
 	Rating int `json:"rating,omitempty"`
 	// Noted is the line "📅 Запомних …" under the answer to a message that told an event of the
@@ -144,12 +141,11 @@ type MessageDTO struct {
 
 func toMessageDTO(m db.Message) MessageDTO {
 	dto := MessageDTO{
-		ID:         m.ID,
-		UserID:     m.UserID,
-		SessionID:  m.SessionID,
-		Role:       m.Role,
-		Content:    m.Content,
-		Remembered: RememberedMemories(m.AnswerPlan),
+		ID:        m.ID,
+		UserID:    m.UserID,
+		SessionID: m.SessionID,
+		Role:      m.Role,
+		Content:   m.Content,
 	}
 	if m.CreatedAt.Valid {
 		dto.CreatedAt = &m.CreatedAt.Time

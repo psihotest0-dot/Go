@@ -119,14 +119,6 @@ func withoutTimeGapNote(content string) string {
 	return content
 }
 
-// timeGapNoteIn is the note timeGapNote added to content, "" when it has none.
-func timeGapNoteIn(content string) string {
-	if from, to, ok := timeGapNoteSpan(content); ok {
-		return content[from:to]
-	}
-	return ""
-}
-
 // withTimeGapNote puts the note next to the last message of the history when it is the person's
 // and came timeGapNoteAfter or more after the message before it. A regeneration gets the same
 // note as the answer it replaces, with the time of now.

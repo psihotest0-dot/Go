@@ -37,9 +37,9 @@ import (
 //   - prepareTurn asks explainSubject for the message; a turn with a subject is an explanation;
 //   - the first round must search the library (it is forced, as a question to the books is);
 //   - the first search_documents of the turn returns the dossier with the recipe as its note;
-//   - the model of the turn is EXPLAIN_LLM's: the local one unless it says deepseek (the
-//     owner's button of a conversation - cloud or home - still decides first, model_routing.go);
-//   - an explanation gets no plan of an answer (answer_plan.go): the two notes would compete.
+//   - the model of the turn is EXPLAIN_LLM's: the local one unless it says deepseek, or health and the
+//     subject is one of health (explain_health.go). The owner's button of a conversation - cloud or
+//     home - still decides first (model_routing.go).
 //
 // Always on since P129 (2026-12-11): the dossier won 131 to 123 points with a judge and 8 of 8
 // in the owner's blind choice.

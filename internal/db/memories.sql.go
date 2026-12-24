@@ -499,9 +499,8 @@ type GetMemoryVectorsRow struct {
 	FactKey   string          `json:"fact_key"`
 }
 
-// The stored vectors and fact keys of some of the person's memories, for the plan of an answer
-// (П55): the search returns their text and score, the plan compares the vectors itself. A memory
-// without a vector is left out.
+// The stored vectors and fact keys of some of the person's memories (codeanswers/whence.go): the
+// search returns their text and score. A memory without a vector is left out.
 func (q *Queries) GetMemoryVectors(ctx context.Context, arg GetMemoryVectorsParams) ([]GetMemoryVectorsRow, error) {
 	rows, err := q.db.QueryContext(ctx, getMemoryVectors, arg.UserID, pq.Array(arg.Ids))
 	if err != nil {

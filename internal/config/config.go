@@ -176,10 +176,6 @@ type Config struct {
 	// bills (a photo sent to Telegram is read as a bill first), attachments (the paperclip, a document
 	// or picture sent to Telegram). Empty is all three.
 	DeepSeekOCRPlaces []string
-	// AnswerPlanEnabled (ANSWER_PLAN_ENABLED) turns on the plan of an answer to a personal
-	// message (П55 phase 1, internal/answerplan): the code picks the person's memories for the
-	// reply and the model writes it from them. Off by default: without it nothing changes.
-	AnswerPlanEnabled bool
 	// DiaryEnabled (DIARY_ENABLED) turns on the job of Lili's diary (P112, jobs.DiaryWorker): in a
 	// quiet conversation the local model finds the person's praise and corrections of her work and
 	// writes what she learns about herself; the entries go into her prompt. Off by default: without
@@ -245,7 +241,9 @@ type Config struct {
 	CuriousRepliesEnabled bool
 	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
 	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
-	// even though it is a library question; "deepseek" - the paid one (it needs PAID_LLM_ENABLED). The button of a conversation in the client still decides first.
+	// even though it is a library question; "health" - the paid one for the subjects of health only
+	// (internal/agent/explain_health.go); "deepseek" - the paid one for all of them. Both need
+	// PAID_LLM_ENABLED. The button of a conversation in the client still decides first.
 	ExplainLLM string
 	// OracleToken is the bearer token the trading bot presents to POST
 	// /oracle/evaluate (ORACLE_TOKEN). Empty, or shorter than internal/oracle
@@ -293,8 +291,11 @@ func (c *Config) Validate() (warnings []string, err error) {
 	for _, setting := range []struct{ name, value string }{
 		{"ORACLE_LLM", c.OracleLLM}, {"LIBRARY_LLM", c.LibraryLLM}, {"EXPLAIN_LLM", c.ExplainLLM},
 	} {
-		switch setting.value {
-		case "", "local", "deepseek":
+		switch {
+		case setting.value == "", setting.value == "local", setting.value == "deepseek":
+		case setting.name == "EXPLAIN_LLM" && setting.value == "health":
+		case setting.name == "EXPLAIN_LLM":
+			problems = append(problems, fmt.Errorf("%s=%q is not known: use local, health or deepseek", setting.name, setting.value))
 		default:
 			problems = append(problems, fmt.Errorf("%s=%q is not known: use local or deepseek", setting.name, setting.value))
 		}
@@ -500,7 +501,6 @@ func Load() *Config {
 		PhotoOCREnabled:       boolEnv("PHOTO_OCR_ENABLED", false),
 		DeepSeekOCREnabled:    boolEnv("DEEPSEEK_OCR_ENABLED", false),
 		DeepSeekOCRPlaces:     ocrPlaces(os.Getenv("DEEPSEEK_OCR_PLACES")),
-		AnswerPlanEnabled:     boolEnv("ANSWER_PLAN_ENABLED", false),
 		DiaryEnabled:          boolEnv("DIARY_ENABLED", false),
 		FutureEventsEnabled:   boolEnv("FUTURE_EVENTS_ENABLED", false),
 		BooksLiftEnabled:      boolEnv("BOOKS_LIFT_ENABLED", false),

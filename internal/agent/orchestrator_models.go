@@ -3,7 +3,6 @@ package agent
 import (
 	"time"
 
-	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/codeanswers"
@@ -37,10 +36,6 @@ type ChatRequest struct {
 	// reply and this turn has to wait. A client that does not know the frame must not ask for
 	// it: it would take the frame for text.
 	QueueEvents bool `json:"queue_events,omitempty"`
-	// PlanEvents asks for the frame "event: plan" (data: {"remembered": [...]}) after the text of
-	// an answer that used the person's memories (П55, step 2.5), for the line "Лили си спомни".
-	// A client that does not know the frame must not ask for it.
-	PlanEvents bool `json:"plan_events,omitempty"`
 	// NotedEvents asks for the frame "event: noted" (data: {"noted": "📅 Запомних: …"}) after the
 	// text of an answer whose message told an event of the future that was kept (P154). A client
 	// that does not know the frame must not ask for it.
@@ -73,13 +68,9 @@ type ChatRequest struct {
 
 type chatContext struct {
 	Memories []string
-	// MemoryHits are the memories the search found for the message, the ones of the profile
-	// (TopMemories) too: the plan of an answer (answer_plan.go) chooses among them, and the
-	// memory that fits "уморен съм" best may well be one the prompt already holds as a profile.
-	MemoryHits []uuid.UUID
-	Chunks     []string
-	Sources    []api.SourceInfo
-	Rules      []string
+	Chunks   []string
+	Sources  []api.SourceInfo
+	Rules    []string
 	// StyleNotes are the confirmed notes on how the user likes to be talked to.
 	StyleNotes []string
 	// Diary are the newest entries of Lili's diary (P112, diaryPromptItems): what she learned

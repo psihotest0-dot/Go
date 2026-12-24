@@ -30,6 +30,20 @@ func TestEveryKnownModelNameIsValid(t *testing.T) {
 	}
 }
 
+// "health" sends only the explanations about health to the paid model: a word of EXPLAIN_LLM alone.
+func TestHealthIsAWordOfTheExplanationsOnly(t *testing.T) {
+	c := valid()
+	c.ExplainLLM, c.PaidLLMEnabled, c.DeepSeekAPIKey = "health", true, "key"
+	if _, err := c.Validate(); err != nil {
+		t.Errorf("EXPLAIN_LLM=health: %v", err)
+	}
+	c.LibraryLLM, c.OracleLLM = "health", "health"
+	_, err := c.Validate()
+	if err == nil || !strings.Contains(err.Error(), `LIBRARY_LLM="health"`) || !strings.Contains(err.Error(), `ORACLE_LLM="health"`) {
+		t.Errorf("Validate() = %v, want the two problems", err)
+	}
+}
+
 // P98: a typo must not choose a model, and every problem is said at once, not one per start.
 func TestEveryProblemStopsTheStartAtOnce(t *testing.T) {
 	c := valid()

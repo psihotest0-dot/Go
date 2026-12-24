@@ -722,7 +722,7 @@ func (b *Bot) answerTurn(ctx context.Context, chatID int64, userID uuid.UUID, co
 	}
 
 	if strings.TrimSpace(answer) != "" {
-		text := withNoted(withBooks(withRemembered(answer, turn.Remembered), turn.Books), turn.Noted)
+		text := withNoted(withBooks(answer, turn.Books), turn.Noted)
 		markup := yesNoMarkup(text)
 		if markup == nil {
 			// The answer of this turn is the newest answer of the conversation that was not there
@@ -1167,16 +1167,6 @@ func (b *Bot) sendWith(chatID int64, text string, markup any) {
 		return
 	}
 	b.noteSent(chatID, sent, markup)
-}
-
-// withRemembered adds under a planned answer the line "Лили си спомни: …" in italics (П55, step
-// 2.5) with the memories the answer used. The memories are text of the model: their Markdown
-// marks are made literal, so that a star in a memory cannot open a tag.
-func withRemembered(answer string, remembered []string) string {
-	if len(remembered) == 0 {
-		return answer
-	}
-	return strings.TrimRight(answer, " \n\t") + "\n\n_Лили си спомни: " + strings.Join(literalMarks(remembered), "; ") + "_"
 }
 
 // withBooks adds under an answer the line "📚 …" in italics with the books it rested on: the

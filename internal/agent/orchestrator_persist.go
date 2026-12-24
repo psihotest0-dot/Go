@@ -49,10 +49,9 @@ func (o *Orchestrator) skipForMemory(ctx context.Context, userID, msgID uuid.UUI
 
 // persistAssistantMessage writes the answer through q, which is the orchestrator's
 // own queries or those of a transaction. toolLog is what the tools of the turn did
-// (turnState.storedToolLog; "" when none was called), shown to the model in the history;
-// answerPlan is the plan of the answer (turnState.planReply; not Valid without one). It returns the
+// (turnState.storedToolLog; "" when none was called), shown to the model in the history. It returns the
 // id of the stored answer, uuid.Nil when there was nothing to store.
-func (o *Orchestrator) persistAssistantMessage(ctx context.Context, q *db.Queries, userID uuid.UUID, sessionID string, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string, answerPlan pqtype.NullRawMessage) (uuid.UUID, error) {
+func (o *Orchestrator) persistAssistantMessage(ctx context.Context, q *db.Queries, userID uuid.UUID, sessionID string, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string) (uuid.UUID, error) {
 	// Raw model output can carry <think> blocks and tool markup that the live
 	// stream hides; they must not end up in the history either.
 	contentToSave := sanitizeAssistantText(content)
@@ -85,8 +84,7 @@ func (o *Orchestrator) persistAssistantMessage(ctx context.Context, q *db.Querie
 			RawMessage: dbSourcesBytes,
 			Valid:      true,
 		},
-		ToolLog:    sql.NullString{String: toolLog, Valid: true},
-		AnswerPlan: answerPlan,
+		ToolLog: sql.NullString{String: toolLog, Valid: true},
 	})
 	return msg.ID, err
 }
@@ -128,8 +126,8 @@ func answerBooks(sources []api.SourceInfo, names retrieval.BookNames) []string {
 // screen, so a failure is not returned, but it must not pass silently: the
 // answer is then missing from the history and from every later context. It returns
 // the id of the stored answer, uuid.Nil for none.
-func (o *Orchestrator) storeAnswer(ctx context.Context, userID uuid.UUID, sessionID string, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string, answerPlan pqtype.NullRawMessage) uuid.UUID {
-	id, err := o.persistAssistantMessage(ctx, o.db.Queries, userID, sessionID, content, toolCalls, sources, toolLog, answerPlan)
+func (o *Orchestrator) storeAnswer(ctx context.Context, userID uuid.UUID, sessionID string, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string) uuid.UUID {
+	id, err := o.persistAssistantMessage(ctx, o.db.Queries, userID, sessionID, content, toolCalls, sources, toolLog)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to store the assistant answer", "err", err, "session_id", sessionID)
 		return uuid.Nil
@@ -148,7 +146,7 @@ var errAnswerAlreadyReplaced = errors.New("the answer was already replaced")
 // session" deleted that one. With no replaced answer (the turn had failed) the new one is
 // only added. When one of them is gone already, nothing is written, so the turn does not
 // end up with two answers. It returns the id of the new answer.
-func (o *Orchestrator) replaceAnswer(ctx context.Context, userID uuid.UUID, sessionID string, replaced []uuid.UUID, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string, answerPlan pqtype.NullRawMessage) (uuid.UUID, error) {
+func (o *Orchestrator) replaceAnswer(ctx context.Context, userID uuid.UUID, sessionID string, replaced []uuid.UUID, content string, toolCalls []openai.ToolCall, sources []api.SourceInfo, toolLog string) (uuid.UUID, error) {
 	tx, err := o.db.SqlDB.BeginTx(ctx, nil)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("begin: %w", err)
@@ -170,7 +168,7 @@ func (o *Orchestrator) replaceAnswer(ctx context.Context, userID uuid.UUID, sess
 			return uuid.Nil, errAnswerAlreadyReplaced
 		}
 	}
-	id, err := o.persistAssistantMessage(ctx, q, userID, sessionID, content, toolCalls, sources, toolLog, answerPlan)
+	id, err := o.persistAssistantMessage(ctx, q, userID, sessionID, content, toolCalls, sources, toolLog)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("store the new answer: %w", err)
 	}

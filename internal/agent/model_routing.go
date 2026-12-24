@@ -87,6 +87,9 @@ func (o *Orchestrator) routeToPaid(ctx context.Context, messages []openai.ChatCo
 		if o.explainCloud {
 			return true, "explain"
 		}
+		if o.explainHealth && turnFrom(ctx).explainsHealth() {
+			return true, "explain_health"
+		}
 		return false, "explain_local"
 	}
 	// The books and the internet together stay at home unless the button sent the turn to the cloud

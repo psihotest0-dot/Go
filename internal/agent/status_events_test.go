@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"go-monolith/internal/answerplan"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/webfetch"
 )
@@ -472,13 +471,11 @@ func TestTheStoredAnswerIsGivenOnlyToAClientThatAsked(t *testing.T) {
 	assert.Equal(t, "event: replace\ndata: {\"content\":\"Чист „отговор“.\\nВтори ред.\"}\n\ndata: [DONE]\n\n", rec.Body.String())
 }
 
-// The frame carries the answer as the history keeps it: without the thinking of the model and
-// without the marks of a plan.
+// The frame carries the answer as the history keeps it: without the thinking of the model.
 func TestTheStoredAnswerIsSentAsTheHistoryKeepsIt(t *testing.T) {
-	mock := &llm.MockLLM{StreamChunks: []openai.ChatCompletionStreamResponse{textChunk("<think>да видим</think>Помня, че обичаш чай [1].")}}
+	mock := &llm.MockLLM{StreamChunks: []openai.ChatCompletionStreamResponse{textChunk("<think>да видим</think>Помня, че обичаш чай.")}}
 	o := newGenerateOrchestrator(mock, nil)
 	ctx, turn := withTurn(context.Background(), "s", false)
-	turn.setAnswerPlan(&answerplan.Plan{Memories: []answerplan.Memory{{ID: uuid.New(), Content: "Обича чай."}}})
 	turn.markAskedAgain()
 	rec := httptest.NewRecorder()
 	ctx = withStreamOut(ctx, newStreamOut(rec, streamAsks{replace: true}))

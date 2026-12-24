@@ -24,7 +24,7 @@ func TestTheNotedLineComesUnderTheAnswer(t *testing.T) {
 	assert.Less(t, strings.Index(sent, "📚"), strings.Index(sent, "📅"), "the line of the event comes last")
 }
 
-// The books of an answer come under it in italics, after the remembered line; a title's Markdown
+// The books of an answer come under it in italics; a title's Markdown
 // marks stay text.
 func TestTheBooksLineIsItalicAndItsTitlesStayText(t *testing.T) {
 	assert.Equal(t, "Почини си.", withBooks("Почини си.", nil), "no book, nothing added")
@@ -37,17 +37,12 @@ func TestTheBooksLineIsItalicAndItsTitlesStayText(t *testing.T) {
 func TestAnAnswerFromTheBooksIsSentWithTheBooksLine(t *testing.T) {
 	f := newFixture(42)
 	f.processor.answer = "Разходките помагат."
-	f.processor.remembered = []string{"обича да ходи"}
 	f.processor.books = []string{"Откриване на психологията"}
 
 	f.bot.handleMessage(context.Background(), privateMessage(42, "какво бори депресията"))
 
 	require.Len(t, f.sender.messages, 1)
-	sent := f.sender.messages[0].Text
-	assert.Contains(t, sent, "📚 <i>Откриване на психологията</i>")
-	remembered, books := strings.Index(sent, "Лили си спомни"), strings.Index(sent, "📚")
-	require.True(t, remembered >= 0 && books >= 0)
-	assert.Less(t, remembered, books, "the books come last")
+	assert.Contains(t, f.sender.messages[0].Text, "📚 <i>Откриване на психологията</i>")
 
 	g := newFixture(42)
 	g.processor.answer = "Добър вечер!"

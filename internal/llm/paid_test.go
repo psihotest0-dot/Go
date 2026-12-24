@@ -115,6 +115,19 @@ func TestThePaidProviderNeedsTheKey(t *testing.T) {
 	assert.Contains(t, err.Error(), "DEEPSEEK_API_KEY")
 }
 
+func TestTheExplanationsAboutHealthNeedThePaidModel(t *testing.T) {
+	logger, logs := capturedLogger()
+
+	paid, err := NewPaid(&config.Config{ExplainLLM: "health"}, logger)
+	require.NoError(t, err)
+	assert.Nil(t, paid)
+	assert.Contains(t, logs.String(), "is ignored", "said in the log: everything stays on the local model")
+
+	paid, err = NewPaid(&config.Config{PaidLLMEnabled: true, ExplainLLM: "health", DeepSeekAPIKey: "k"}, logger)
+	require.NoError(t, err)
+	assert.NotNil(t, paid)
+}
+
 func TestAnUnknownSettingStopsTheStartEvenWhileOff(t *testing.T) {
 	logger, _ := capturedLogger()
 
@@ -123,6 +136,7 @@ func TestAnUnknownSettingStopsTheStartEvenWhileOff(t *testing.T) {
 			{PaidLLMEnabled: enabled, OracleLLM: "depseek", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, LibraryLLM: "cloud", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, ExplainLLM: "cloud", DeepSeekAPIKey: "k"},
+			{PaidLLMEnabled: enabled, LibraryLLM: "health", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, TelegramLLM: "lokal", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, TelegramLLM: "deepseek", DeepSeekAPIKey: "k"},
 		} {

@@ -171,6 +171,4 @@ func TestTheNoteIsNotThePersonsWords(t *testing.T) {
 	note := timeGapNote("колко дължа за ток?", gapAt(13, 21, 20), gapAt(14, 10, 5), gapAt(14, 10, 5))
 	assert.Equal(t, "колко дължа за ток?", withoutClosingNote("колко дължа за ток?"+note+closingNoteStatement))
 	assert.Equal(t, "колко дължа за ток?", withoutClosingNote("колко дължа за ток?"+note))
-	assert.Equal(t, note, timeGapNoteIn("колко дължа за ток?"+note+closingNoteStatement))
-	assert.Equal(t, "", timeGapNoteIn("колко дължа за ток?"))
 }

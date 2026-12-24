@@ -18,7 +18,7 @@ var (
 
 // pinnedBookTurn tells whether the first round of a turn in a conversation pinned to a book must
 // search it: the message is a question or a request (not filler, not a short yes, no or stop to a
-// proposal, not a greeting, not a write into a file, not a personal talk with a plan of its answer).
+// proposal, not a greeting, not a write into a file).
 // The roads the person asked for by name (the internet, a page, a link, a plan, a file read) are
 // forced before this and win.
 func pinnedBookTurn(turn *turnState, tools []openai.Tool, message string) bool {
@@ -26,7 +26,7 @@ func pinnedBookTurn(turn *turnState, tools []openai.Tool, message string) bool {
 		return false
 	}
 	if shouldSkipRetrieval(message) || asks.IsYes(message) || asks.IsNo(message) || asks.IsStop(message) ||
-		pinnedSmallTalk.MatchString(message) || asks.ToWrite(message) || turn.answerPlan() != nil {
+		pinnedSmallTalk.MatchString(message) || asks.ToWrite(message) {
 		return false
 	}
 	return true

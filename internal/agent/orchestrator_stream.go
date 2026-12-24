@@ -277,18 +277,6 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 	}
 
 	filter := &streamFilter{}
-	// A planned answer (answer_plan.go) marks the memories it uses with [1], [2]...; the
-	// person does not see them.
-	var marks *planMarkFilter
-	if turnFrom(r.Context()).answerPlan() != nil {
-		marks = &planMarkFilter{}
-	}
-	shown := func(s string) string {
-		if marks == nil {
-			return s
-		}
-		return marks.Process(s)
-	}
 
 	// A panic must be reported as an error instead of a nil one, otherwise the
 	// caller treats the truncated answer as a success. The filter is released
@@ -344,7 +332,7 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 		}
 
 		if content != "" {
-			filteredContent := shown(filter.Process(content))
+			filteredContent := filter.Process(content)
 			if filteredContent != "" {
 				out.sendData(map[string]string{"content": filteredContent})
 			}
@@ -367,10 +355,7 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 		return assistantContent, err
 	}
 
-	flushed := shown(filter.Flush())
-	if marks != nil {
-		flushed += marks.Flush()
-	}
+	flushed := filter.Flush()
 	if flushed != "" {
 		out.sendData(map[string]string{"content": flushed})
 	}
@@ -397,21 +382,17 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 	// A turn asked again showed the person its first answer, a line under it and the second; the
 	// history keeps the second. A client that asked is given that text, as the history will give
 	// it, to show in place of the three (P101).
-	if turn := turnFrom(r.Context()); turn.wasAskedAgain() {
-		out.replaceWith(sanitizeAssistantText(turn.withoutPlanMarksIfPlanned(assistantContent)))
+	if turnFrom(r.Context()).wasAskedAgain() {
+		out.replaceWith(sanitizeAssistantText(assistantContent))
 	}
 
-	// The memories the answer used (after beforeDone: it stores the plan with its marks).
-	if frame := turnFrom(r.Context()).planFrame(); frame != "" {
-		out.send(frame)
-	}
 	// The event of the future the message told and that was kept (after beforeDone: it keeps it).
 	if frame := turnFrom(r.Context()).notedFrame(); frame != "" {
 		out.send(frame)
 	}
 
 	// An answer that waits for "да" or "не", for the buttons of the client (P137).
-	out.sayAwaitsYes(sanitizeAssistantText(turnFrom(r.Context()).withoutPlanMarksIfPlanned(assistantContent)))
+	out.sayAwaitsYes(sanitizeAssistantText(assistantContent))
 
 	out.done()
 

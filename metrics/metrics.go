@@ -207,7 +207,7 @@ var (
 
 	// ChatRoutes counts the turns of the chat by the model that answered: "paid" (the reason
 	// is "library" for a question to the library, "chosen" for a conversation the owner sent to
-	// the cloud), "local" ("default", "chosen_local", or "fallback" after the paid model failed
+	// the cloud, "explain" or "explain_health" for an explanation: EXPLAIN_LLM), "local" ("default", "chosen_local", or "fallback" after the paid model failed
 	// before it did anything) and "paid_failed" (it failed after it had begun). Counted only
 	// while the paid provider is configured.
 	ChatRoutes = promauto.NewCounterVec(prometheus.CounterOpts{
@@ -308,12 +308,6 @@ var (
 		Help: "Facts of the memory analysis dropped because they do not stand on the person's words, by reason.",
 	}, []string{"reason"})
 
-	// AnswerPlans counts the turns the plan of an answer to a personal message (П55,
-	// internal/answerplan) looked at, by result: "planned", or "skipped_<reason>" - the
-	// reasons are answerplan's Skip... values (not_personal, not_due, no_memories, cloud,
-	// forced_tool, greeting...). Only while ANSWER_PLAN_ENABLED is on. AnswerPlanMarks counts
-	// the memory marks ([1], [2]...) of the planned answers: "used" for a mark of a given
-	// memory, "unknown" for a number the plan did not give.
 	// HelpAnswers counts the answers of the code to "какво можеш / какви инструменти имаш"
 	// (internal/agent/codeanswers/help.go).
 	HelpAnswers = promauto.NewCounter(prometheus.CounterOpts{
@@ -350,14 +344,6 @@ var (
 		Name: "session_book_searches_total",
 		Help: "Turns of a conversation pinned to a book whose first round searched the book.",
 	})
-	AnswerPlans = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "answer_plan_total",
-		Help: "Turns the plan of an answer to a personal message looked at, by result.",
-	}, []string{"result"})
-	AnswerPlanMarks = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "answer_plan_marks_total",
-		Help: "Memory marks in planned answers, by kind (used, unknown).",
-	}, []string{"kind"})
 
 	// MemoryThemes counts the memories the theme job (step 2.12, jobs.MemoryThemesWorker) looked
 	// at, by result: themed (themes stored, the vector made from them), empty (the model gave

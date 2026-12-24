@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
-	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -70,7 +69,7 @@ func TestStoreAnswerLogsADatabaseFailure(t *testing.T) {
 	o := &Orchestrator{db: unreachableDB(t)}
 	ctx := context.WithValue(context.Background(), api.RequestIDKey, "req-7")
 
-	o.storeAnswer(ctx, uuid.New(), "session-1", "Отговор, който не се записа", nil, nil, "", pqtype.NullRawMessage{})
+	o.storeAnswer(ctx, uuid.New(), "session-1", "Отговор, който не се записа", nil, nil, "")
 
 	line := findLogLine(t, lines(), "failed to store the assistant answer")
 	assert.Equal(t, "ERROR", line["level"])
@@ -97,7 +96,7 @@ func TestStoreAnswerDoesNotReportAnErrorForAnEmptyAnswer(t *testing.T) {
 	lines := jsonLogs(t)
 	o := &Orchestrator{db: unreachableDB(t)}
 
-	o.storeAnswer(context.Background(), uuid.New(), "session-3", "<think>само мисли</think>", nil, nil, "", pqtype.NullRawMessage{})
+	o.storeAnswer(context.Background(), uuid.New(), "session-3", "<think>само мисли</think>", nil, nil, "")
 
 	for _, l := range lines() {
 		assert.NotEqual(t, "failed to store the assistant answer", l["msg"])

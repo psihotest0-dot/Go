@@ -102,12 +102,10 @@ func TestPickDossierKeepsTwoPassagesOfABookAndEightInAll(t *testing.T) {
 	assert.InDelta(t, merged[1].Score, pickDossier(merged)[0].Score, 0, "a table of contents explains nothing")
 }
 
-func TestAnExplanationGetsItsSubjectAndNoPlan(t *testing.T) {
+func TestAnExplanationGetsItsSubject(t *testing.T) {
 	const message = "не разбирам какво са горутините в Go"
 	o := &Orchestrator{}
 	assert.Equal(t, "горутините в Go", o.explainSubjectFor(message+"\n\n"+closingNoteQuestion), "the closing note is not part of the subject")
-	assert.True(t, o.planSignals(context.Background(), message, false, false).ForcedTool,
-		"an explanation gets no plan of an answer")
 }
 
 func TestAnExplanationSearchesTheLibraryFirst(t *testing.T) {
