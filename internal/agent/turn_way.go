@@ -89,6 +89,7 @@ const (
 	stepForcedTool     wayStepID = "forced_tool"
 	stepTools          wayStepID = "tools"
 	stepBooksMiss      wayStepID = "books_miss"
+	stepWebParts       wayStepID = "web_parts"
 	stepRescue         wayStepID = "rescue"
 	stepRoundsOver     wayStepID = "rounds_over"
 	stepRetryFiles     wayStepID = "retry_files"
@@ -185,6 +186,7 @@ var waySteps = []wayStep{
 	{id: stepTools, part: partModel, title: "Инструменти"},
 	{id: stepLibraryRerank, part: partModel, title: "Подреждане на откъсите от библиотеката"},
 	{id: stepBooksMiss, part: partModel, title: "В книгите няма нищо по темата"},
+	{id: stepWebParts, part: partModel, title: "Кои части от въпроса интернет не отговори"},
 	{id: stepRescue, part: partModel, title: "Спасяване на заседнал отговор"},
 	{id: stepRoundsOver, part: partModel, title: "Край на стъпките с инструменти"},
 	{id: stepCopied, part: partGuard, title: "Преписани изречения от стар отговор – махнати"},

@@ -169,6 +169,7 @@ var questionSteps = map[string]wayStepID{
 	"route_by_model.go":           stepRoute,
 	"think_ahead.go":              stepThinkAhead,
 	"tone_note.go":                stepToneWish,
+	"web_parts.go":                stepWebParts,
 	"summary.go":                  stepSummary, // written after the answer, read by the next
 	"codeanswers/research.go":     "",          // a task of the server, outside a turn
 	"codeanswers/sources.go":      "",          // the same

@@ -553,6 +553,10 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 
 		contents[i] = content
 	}
+	// Which parts of the question the searches of this round did not answer (web_parts.go).
+	if last := o.noteWebTexts(ctx, calls, results); last >= 0 {
+		notes[last] += o.silentPartsNote(ctx, turnFrom(ctx).webFound())
+	}
 
 	sizes := make([]int, len(contents))
 	for i, content := range contents {

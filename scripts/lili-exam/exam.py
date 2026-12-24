@@ -244,7 +244,7 @@ NOTES = [
     ("of the file", "his message is about the document he attached to this conversation"), ("just attached", "right before this message he attached"),
 ]
 # The short calls of the local model, by the fields of their schema.
-HELPERS = {"plan": "ahead?", "fits": "raise?", "road": "road?", "route": "road?", "books": "books?", "how_to_talk": "tone?", "about": "file?"}
+HELPERS = {"plan": "ahead?", "fits": "raise?", "road": "road?", "route": "road?", "books": "books?", "how_to_talk": "tone?", "about": "file?", "parts": "parts?"}
 
 
 def notes_of(text):

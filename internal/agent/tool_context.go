@@ -82,6 +82,8 @@ type turnState struct {
 	// the turn, as the model got them (guard_numbers.go, P179).
 	read      []openai.ChatCompletionMessage
 	toolTexts []string
+	// webTexts are the texts of the searches of the internet of the turn (web_parts.go, P189).
+	webTexts []string
 	// routed is the first tool the local model chose for the message (route_by_model.go, P171);
 	// routedSet says that it chose at all - without it the words of forcedFirstTool decide.
 	routed    string

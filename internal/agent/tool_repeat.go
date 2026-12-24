@@ -92,5 +92,6 @@ func (t *turnState) forgetCalls() {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.webTexts = nil // web_parts.go
 	t.calls = nil
 }
