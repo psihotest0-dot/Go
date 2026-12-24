@@ -481,6 +481,13 @@ var (
 		Help: "Sentences of an earlier answer taken out of a new one.",
 	})
 
+	// WornOpenings counts the answers that began as two of her last five did (worn_opening.go): "asked_again"
+	// each of them, "same_again" the ones whose second answer begins with a worn beginning too.
+	WornOpenings = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "worn_openings_total",
+		Help: "Answers cut off because they began as too many before them, by outcome.",
+	}, []string{"outcome"}) // outcome: asked_again, same_again
+
 	// BooksLift counts the messages the local model read for the books of the conversation (P153) by
 	// the result: added (passages next to the message), no (the books have no place), empty (nothing
 	// of the sections was found), error.

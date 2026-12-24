@@ -239,6 +239,10 @@ type Config struct {
 	// after two replies without one, and a history without her stock phrases for the model.
 	// CHAT_QUESTION_EVERY does nothing while it is on. Off by default.
 	CuriousRepliesEnabled bool
+	// VariedOpeningsEnabled (VARIED_OPENINGS_ENABLED): an answer that begins as two of her last five did is
+	// cut before anything of it is shown and asked for once more (internal/agent/worn_opening.go). Off by
+	// default.
+	VariedOpeningsEnabled bool
 	// ExplainLLM (EXPLAIN_LLM) says which model writes an explanation from the library ("не разбирам
 	// какво е X", internal/agent/explain.go): "local" or empty (the default) - the local model,
 	// even though it is a library question; "health" - the paid one for the subjects of health only
@@ -520,6 +524,7 @@ func Load() *Config {
 		MemoryRaiseEnabled: boolEnv("MEMORY_EMOTION_ENABLED", false) &&
 			boolEnv("MEMORY_RAISE_ENABLED", false),
 		CuriousRepliesEnabled: boolEnv("CURIOUS_REPLIES_ENABLED", false),
+		VariedOpeningsEnabled: boolEnv("VARIED_OPENINGS_ENABLED", false),
 		ExplainLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 		GuideLLM:              strings.ToLower(strings.TrimSpace(os.Getenv("GUIDE_LLM"))),
 

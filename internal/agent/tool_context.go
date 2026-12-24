@@ -111,6 +111,8 @@ type turnState struct {
 	// ownSentences are the sentences of her earlier replies that the answer must not copy
 	// (copied_sentences.go, P179); nil in a turn that is no talk.
 	ownSentences []string
+	// worn are the beginnings the answer must not have (worn_opening.go); nil when none is worn.
+	worn *wornOpenings
 	// linkCommand is the tool for what the message wants done with a link (linkCommand, P176).
 	linkCommand string
 	// listsAgenda: what is noted ahead stands next to the message (note_agenda.go), so "ще ти

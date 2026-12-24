@@ -366,6 +366,10 @@ func run() error {
 		orchestrator.WithCuriousReplies()
 		logger.Info("livelier replies: something of her own instead of a wish, and a question after two replies without one (P173)")
 	}
+	if cfg.VariedOpeningsEnabled {
+		orchestrator.WithVariedOpenings()
+		logger.Info("the same beginning for the third time in five answers is asked for again")
+	}
 	if cfg.DiaryEnabled {
 		orchestrator.WithDiary()
 		logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")

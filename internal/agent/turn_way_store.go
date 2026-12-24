@@ -147,6 +147,9 @@ func (s *streamSeen) done(result streamResult, err error) {
 		s.round.End = "runaway"
 	case errors.Is(err, errLoopedAnswer):
 		s.round.End = "looped"
+	case errors.Is(err, errWornOpening):
+		s.round.End = "opening"
+		s.firstText = time.Time{} // nothing of it was shown
 	case err != nil:
 		s.round.End = "error"
 	}

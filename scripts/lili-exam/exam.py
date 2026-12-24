@@ -234,6 +234,7 @@ def wait_quiet(timeout=180):
 
 # The notes next to the message, by how they begin. The order is the order they are looked for in.
 NOTES = [
+    ("other opening", "your last replies began with "),
     ("books", "below are passages from his own books"), ("book ideas", "below are ideas from his own books"),
     ("gap", "time has passed"), ("now", "it is now "), ("event passed", "something the person told you of earlier has passed"),
     ("raise", "one of his things that you remember"), ("ahead", "picture him a little later"), ("thoughts", "your own private thoughts about him"), ("level", "how close the two of you are now"),

@@ -125,6 +125,11 @@ var turnRoads = []turnRoad{
 		p.way.no(stepCopied, time.Time{})
 		p.turn.setOwnSentences(ownSentences(p.req.Content, p.chat.History))
 	}},
+	// Nor begin as two of her last five answers did (worn_opening.go).
+	{"a worn beginning", func(p *turnPrep) bool { return p.o.variedOpenings && p.nothingFound() && p.justTalk() }, func(p *turnPrep) {
+		p.way.no(stepOpening, time.Time{})
+		p.turn.setWornOpenings(wornIn(p.chat.History))
+	}},
 }
 
 // takeRoads leads a plain message - no button, no answer of the code - along the roads.

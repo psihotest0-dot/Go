@@ -183,6 +183,8 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 	defer func() { seen.done(result, err) }()
 	// The sentences she copies from an old answer are taken out (copied_sentences.go).
 	copied := newCopyFilter(turnFrom(ctx).oldSentences())
+	// The beginning too many of them had is not shown (worn_opening.go).
+	opening := newOpeningGate(ctx, req)
 
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -234,7 +236,11 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 		resp, recvErr := stream.Recv()
 		if errors.Is(recvErr, io.EOF) {
 			o.logUsage(ctx, req, usage, finishReason)
-			if rest := copied.finish(); rest != "" {
+			rest, worn := opening.push(copied.finish())
+			if worn {
+				return streamResult{content: opening.held.String()}, errWornOpening
+			}
+			if rest += opening.finish(); rest != "" {
 				content.WriteString(rest)
 				if onDelta != nil {
 					if cbErr := onDelta(rest, ""); cbErr != nil {
@@ -276,7 +282,11 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 			return snapshot(), errRunawayCall
 		}
 
-		chunk := copied.push(delta.Content)
+		chunk, worn := opening.push(copied.push(delta.Content))
+		if worn {
+			// Closing the stream stops the generation in llama-server.
+			return streamResult{content: opening.held.String()}, errWornOpening
+		}
 		if chunk != "" {
 			content.WriteString(chunk)
 			// "полноценна полноценна полноценна …" until the token limit (looped_answer.go).

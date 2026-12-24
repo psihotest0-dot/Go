@@ -60,6 +60,7 @@ const (
 	stepMemoryMore     wayStepID = "memory_more"
 	stepAboutHim       wayStepID = "about_him"
 	stepCopied         wayStepID = "copied_sentences"
+	stepOpening        wayStepID = "worn_opening"
 	stepBooksLift      wayStepID = "books_lift"
 	stepBooksRerank    wayStepID = "books_rerank"
 	stepLibraryRerank  wayStepID = "library_rerank"
@@ -188,6 +189,7 @@ var waySteps = []wayStep{
 	{id: stepRescue, part: partModel, title: "Спасяване на заседнал отговор"},
 	{id: stepRoundsOver, part: partModel, title: "Край на стъпките с инструменти"},
 	{id: stepCopied, part: partGuard, title: "Преписани изречения от стар отговор – махнати"},
+	{id: stepOpening, part: partGuard, title: "Трето еднакво начало – започва по друг начин", on: func(o *Orchestrator) bool { return o.variedOpenings }},
 	{id: stepRetryFiles, part: partGuard, title: "Каза, че е записала, а не е – пита се пак"},
 	{id: stepRetryLookup, part: partGuard, title: "Каза, че е търсила, а не е – пита се пак"},
 	{id: stepRetryMemory, part: partGuard, title: "Каза, че е запомнила, а не е – пита се пак"},
@@ -245,6 +247,7 @@ var wayNotes = []wayNote{
 	{"there is no such list or note", stepNothingToAdd, "list"},
 	{"nothing was written in this conversation before this message", stepNothingToAdd, "keep"},
 	{"this text is made up for a reader who knows neither of you", stepMadeUp, ""},
+	{"your last replies began with ", stepOpening, ""},
 	{"said that a file was written", stepRetryFiles, "claim"},
 	{"promised to do the work later", stepRetryFiles, "stall"},
 	{"said that you had looked, or would look, in ", stepRetryLookup, "place"},
@@ -314,7 +317,7 @@ type wayRound struct {
 	// TokensIn are the tokens of the prompt, TokensOut those of the answer.
 	TokensIn  int `json:"tokens_in,omitempty"`
 	TokensOut int `json:"tokens_out,omitempty"`
-	// End is why it ended: the reason of the server, or "silent", "runaway", "looped", "error".
+	// End is why it ended: the reason of the server, or "silent", "runaway", "looped", "opening", "error".
 	End string `json:"end,omitempty"`
 }
 

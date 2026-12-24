@@ -106,10 +106,14 @@ func beforeLoop(text string) string {
 }
 
 // streamWithRescue streams one completion past what can go wrong with it: a silent model, a broken stream, a
-// runaway call (streamPastSilence) and an answer that repeats itself. After loopTries more tries that loop too, what stood
+// runaway call (streamPastSilence), a worn beginning (worn_opening.go) and an answer that repeats itself. After loopTries more tries that loop too, what stood
 // before the loop is the answer, or the error when nothing did.
 func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatCompletionRequest, onDelta deltaFunc) (streamResult, error) {
 	result, err := o.streamPastSilence(ctx, req, onDelta)
+	if errors.Is(err, errWornOpening) && ctx.Err() == nil {
+		// The third answer with the same beginning (worn_opening.go).
+		result, err = o.askOtherOpening(ctx, req, result.content, onDelta)
+	}
 	for try := 1; errors.Is(err, errLoopedAnswer) && ctx.Err() == nil; try++ {
 		wayFrom(ctx).used(stepRescue, "looped")
 		result.toolCalls = nil

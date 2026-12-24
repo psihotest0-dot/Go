@@ -131,6 +131,7 @@ var featureSteps = map[string]wayStepID{
 	"WithTaskRun":            stepCodeAnswer,
 	"WithThinkAhead":         stepThinkAhead,
 	"WithToneNotes":          stepToneWish,
+	"WithVariedOpenings":     stepOpening,
 }
 
 func TestEveryFeatureHasItsStep(t *testing.T) {
