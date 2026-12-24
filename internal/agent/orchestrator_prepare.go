@@ -287,6 +287,13 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 					chatCtx.History = withNoteOnLastUser(chatCtx.History, nothingToAddTo)
 					turn.setRouted("")
 				}
+				// "Напиши разказ за фар и го запази" (made_up_file.go).
+				if turn.appendTo() == "" {
+					turn.setMadeUp(madeUpFor(req.Content, lastUserContent(chatCtx.History)))
+					if turn.madeUpAsked() == asks.MadeUpOfThing {
+						chatCtx.History = withNoteOnLastUser(chatCtx.History, madeUpNote)
+					}
+				}
 			}
 			if turn.givenTool() == "" {
 				turn.setLinkCommand(linkCommand(tools, strings.TrimSpace(withoutClosingNote(req.Content)), chatCtx.History))
@@ -317,7 +324,8 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 			turn.setRouted("")
 		}
 		// The road is chosen already: nothing more is asked about the message.
-		chosen := turn.givenTool() != "" || turn.linkTool() != "" || turn.wantsToneNote() || turn.appendTo() != "" || turn.followedMemory() != nil
+		chosen := turn.givenTool() != "" || turn.linkTool() != "" || turn.wantsToneNote() || turn.appendTo() != "" || turn.followedMemory() != nil ||
+			turn.madeUpAsked() != asks.NoMadeUp
 		agenda := ""
 		if !ofFile && statusPlan == nil && !chosen {
 			if o.reminders != nil {

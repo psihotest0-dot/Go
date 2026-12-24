@@ -765,6 +765,9 @@ func (o *Orchestrator) runRounds(
 				// Behind the stub of its group: offered on its own, the group stays locked.
 				req.Tools = onlyTool(fileToolDefinitions(), forced)
 			}
+			if forced == writeFileTool {
+				req.Tools = madeUpTool(turnFrom(ctx).madeUpAsked(), question)
+			}
 			req.ToolChoice = "required"
 		case len(asked) > 0:
 			req.Tools = asked

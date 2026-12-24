@@ -71,6 +71,8 @@ func withoutClosingNote(content string) string {
 	// Nor the one about a list that is not there (append_force.go).
 	content = strings.Replace(content, "\n\n"+nothingToAddTo, "", 1)
 	content = strings.Replace(content, "\n\n"+nothingToKeep, "", 1)
+	// Nor the one about a made-up text (made_up_file.go).
+	content = strings.Replace(content, "\n\n"+madeUpNote, "", 1)
 	// Nor the one about a file of a kind that is not written here (file_kind_note.go).
 	content = withoutOtherKindNote(content)
 	// Nor the one about a document attached right before the message (attachment_just.go).

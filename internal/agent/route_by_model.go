@@ -297,6 +297,9 @@ func firstToolOf(turn *turnState, tools []openai.Tool, message string) string {
 	if appendsToNamedFile(turn, tools, message) {
 		return appendFileTool
 	}
+	if writesMadeUp(turn, tools) {
+		return writeFileTool
+	}
 	routed, chosen := turn.routedTool()
 	if !chosen {
 		first := forcedFirstTool(tools, message)

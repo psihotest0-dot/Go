@@ -57,6 +57,19 @@ func FileNames(message string) []string {
 	return out
 }
 
+// fileToMake is the name a file is to have: what it is kept as stands right before it. A name with spaces has
+// a word of its own there.
+var fileToMake = regexp.MustCompile(`(?i)(?:^|\P{L})(?:като|в|във|файла?|име(?:то)?|as|in|into|to|file|named|called)\s+["„“'` + "`" + `]?([\p{L}\p{N}_][\p{L}\p{N}_.()-]*\.(?:md|txt|csv|json|ya?ml|log))(?:[^\p{L}\p{N}]|$)`)
+
+// FileToMake is the one file a message names for what she is to write ("запази го като разказ.md"), "" for none,
+// more than one, or a name that may have more words before it.
+func FileToMake(message string) string {
+	if m := fileToMake.FindStringSubmatch(message); m != nil && len(FileNames(message)) == 1 {
+		return m[1]
+	}
+	return ""
+}
+
 // MentionsFileName tells whether a message names a file with an extension of the file tools.
 func MentionsFileName(message string) bool { return len(FileNames(message)) > 0 }
 

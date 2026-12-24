@@ -147,6 +147,8 @@ type turnState struct {
 	fileByModel bool
 	// appendFile is the file of the folder the message adds to without its name (append_force.go).
 	appendFile string
+	// madeUp: the message asks for a story, a poem or an essay in a file (made_up_file.go).
+	madeUp asks.MadeUp
 	// attachmentReads are the lines of the attached files read_attachment returned in this turn, and
 	// wholeFile is the attached file the note of the turn carries in parts (attachment_whole.go).
 	attachmentReads map[string]*attachmentRead

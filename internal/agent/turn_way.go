@@ -66,6 +66,7 @@ const (
 	stepLibraryRerank  wayStepID = "library_rerank"
 	stepPlaces         wayStepID = "places"
 	stepNothingToAdd   wayStepID = "nothing_to_add"
+	stepMadeUp         wayStepID = "made_up"
 	stepThinkAhead     wayStepID = "think_ahead"
 	stepToneWish       wayStepID = "tone_wish"
 	stepRaise          wayStepID = "raise"
@@ -179,6 +180,7 @@ var waySteps = []wayStep{
 	{id: stepWaitingBill, part: partModel, title: "Въпрос за сметка, която чака „да“"},
 	{id: stepOffReminder, part: partModel, title: "Отменено нещо, което има напомняне"},
 	{id: stepNothingToAdd, part: partModel, title: "Няма такъв списък или бележка"},
+	{id: stepMadeUp, part: partModel, title: "Измислен текст за файл – само по темата"},
 	{id: stepForcedTool, part: partModel, title: "Кодът задължава инструмент"},
 	{id: stepTools, part: partModel, title: "Инструменти"},
 	{id: stepLibraryRerank, part: partModel, title: "Подреждане на откъсите от библиотеката"},
@@ -241,6 +243,7 @@ var wayNotes = []wayNote{
 	{"what he says was called off or moved has a reminder", stepOffReminder, ""},
 	{"there is no such list or note", stepNothingToAdd, "list"},
 	{"nothing was written in this conversation before this message", stepNothingToAdd, "keep"},
+	{"this text is made up for a reader who knows neither of you", stepMadeUp, ""},
 	{"said that a file was written", stepRetryFiles, "claim"},
 	{"promised to do the work later", stepRetryFiles, "stall"},
 	{"said that you had looked, or would look, in ", stepRetryLookup, "place"},
