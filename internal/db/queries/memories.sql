@@ -95,12 +95,14 @@ WHERE user_id = sqlc.arg('user_id')
 ORDER BY created_at DESC;
 
 -- The memories in force closest in meaning to a statement: what a new fact is compared with, next
--- to the ones of its fact_key (P179, package G). A person has hundreds of memories at most.
+-- to the ones of its fact_key (P179, package G). A person has hundreds of memories at most, so all of them
+-- are measured: "+ 0" keeps the vector index out. It gives the 40 nearest rows of the table, whoever they are
+-- of and also deleted ones, and the person is looked for among them only after that: none may be left.
 -- name: GetNearestLiveMemories :many
 SELECT * FROM memories
 WHERE user_id = sqlc.arg('user_id')
   AND status IN ('active', 'candidate')
-ORDER BY embedding <=> sqlc.arg('embedding')::vector
+ORDER BY (embedding <=> sqlc.arg('embedding')::vector) + 0
 LIMIT sqlc.arg('max_rows');
 
 -- name: GetAllMemoriesForReembedding :many

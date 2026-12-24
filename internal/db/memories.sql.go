@@ -533,7 +533,7 @@ const getNearestLiveMemories = `-- name: GetNearestLiveMemories :many
 SELECT id, user_id, content, status, embedding, embedding_model, source_message_id, importance, metadata, content_hash, created_at, updated_at, last_used_at, emotion_weight, emotion_tone, emotion_hash, raised_at, raise_open FROM memories
 WHERE user_id = $1
   AND status IN ('active', 'candidate')
-ORDER BY embedding <=> $2::vector
+ORDER BY (embedding <=> $2::vector) + 0
 LIMIT $3
 `
 
@@ -544,7 +544,9 @@ type GetNearestLiveMemoriesParams struct {
 }
 
 // The memories in force closest in meaning to a statement: what a new fact is compared with, next
-// to the ones of its fact_key (P179, package G). A person has hundreds of memories at most.
+// to the ones of its fact_key (P179, package G). A person has hundreds of memories at most, so all of them
+// are measured: "+ 0" keeps the vector index out. It gives the 40 nearest rows of the table, whoever they are
+// of and also deleted ones, and the person is looked for among them only after that: none may be left.
 func (q *Queries) GetNearestLiveMemories(ctx context.Context, arg GetNearestLiveMemoriesParams) ([]Memory, error) {
 	rows, err := q.db.QueryContext(ctx, getNearestLiveMemories, arg.UserID, arg.Embedding, arg.MaxRows)
 	if err != nil {

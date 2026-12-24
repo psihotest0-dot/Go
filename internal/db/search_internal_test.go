@@ -189,6 +189,50 @@ func TestSearchesSeeTheirOwnChunkTypeBehindManyOfTheOther(t *testing.T) {
 	}))
 }
 
+// The vector index gives the 40 nearest rows of the whole table, and the person is looked for among them only
+// after that. With 200 nearer memories of somebody else nothing was left, so a fact was saved again as if
+// nothing like it was known: TestAFactIsSavedWithoutTheModel failed in the CI now and then (2026-12-24).
+func TestTheNearestMemoriesAreThePersonsOwn(t *testing.T) {
+	connString := dbtest.ConnString(t)
+	t.Chdir("../..")
+	require.NoError(t, RunMigrations(connString))
+	ctx := context.Background()
+	d, err := Connect(ctx, connString)
+	require.NoError(t, err)
+	defer d.Close()
+
+	person, err := d.Queries.CreateUser(ctx)
+	require.NoError(t, err)
+	defer dbtest.DeleteUser(t, d.Pool, person.ID)
+	other, err := d.Queries.CreateUser(ctx)
+	require.NoError(t, err)
+	defer dbtest.DeleteUser(t, d.Pool, other.ID)
+	insert := func(userID uuid.UUID, text string, n int, v pgvector.Vector) {
+		_, err := d.SqlDB.ExecContext(ctx,
+			`INSERT INTO memories (user_id, content, status, embedding, embedding_model, importance, content_hash)
+			 SELECT $1, $2 || g, 'active', $3, 'm', 5, $2 || g FROM generate_series(1, $4) g`, userID, text, v, n)
+		require.NoError(t, err)
+	}
+	query := vec(map[int]float32{50: 1})
+	insert(other.ID, "чужд ", 200, query)
+	insert(person.ID, "по-далечен ", 1, vec(map[int]float32{50: 1, 51: 1}))
+	insert(person.ID, "свой ", 1, vec(map[int]float32{50: 2, 51: 1}))
+
+	require.NoError(t, d.inSearchTx(ctx, func(tx *sql.Tx) error {
+		// A large table forces the index; here these settings do. The default of pgvector is in force, as in the callers.
+		for _, setting := range []string{"enable_seqscan = off", "enable_bitmapscan = off", "enable_sort = off", "hnsw.ef_search = 40"} {
+			_, err := tx.ExecContext(ctx, "SET LOCAL "+setting)
+			require.NoError(t, err)
+		}
+		near, err := d.Queries.WithTx(tx).GetNearestLiveMemories(ctx, GetNearestLiveMemoriesParams{UserID: person.ID, Embedding: query, MaxRows: 4})
+		require.NoError(t, err)
+		require.Len(t, near, 2)
+		assert.Equal(t, "свой 1", near[0].Content, "the nearest one first")
+		assert.Equal(t, "по-далечен 1", near[1].Content)
+		return nil
+	}))
+}
+
 // The vector candidates come from the Cyrillic chunks and the others separately.
 // From one pool, a Bulgarian question near hundreds of Bulgarian passages had no
 // room left for an English book that was a little farther (the usual distance
