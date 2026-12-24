@@ -1,8 +1,6 @@
 package agent
 
 import (
-	"context"
-	"log/slog"
 	"regexp"
 	"slices"
 
@@ -10,7 +8,6 @@ import (
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
-	"go-monolith/metrics"
 )
 
 // "Запомних тези детайли" with no create_memory called (the live check of the short-term memory,
@@ -51,36 +48,22 @@ func unbackedMemoryClaim(answer, message string, executed []openai.ToolCall) boo
 // createMemoryTool is the name of the tool that saves a memory.
 const createMemoryTool = "create_memory"
 
-// retryUnbackedMemory asks the turn once more when its answer says it remembered something and
-// create_memory was not called (see the top of this file): create_memory is offered alone and the
-// first round must call it. The client has seen the first answer: a line under it says nothing was
-// saved and the second answer follows. What is returned, and stored, is the second answer. A turn
-// that was asked again already, or that does not offer create_memory, is returned as it is (the
-// check of the answer then puts its line under it).
-func (o *Orchestrator) retryUnbackedMemory(
-	ctx context.Context,
-	messages []openai.ChatCompletionMessage,
-	tools []openai.Tool,
-	content string,
-	executed []openai.ToolCall,
-	onDelta deltaFunc,
-) (string, []openai.ToolCall, error) {
-	turn := turnFrom(ctx)
-	if turn.wasAskedAgain() || len(turn.madeProposals()) > 0 || !unbackedMemoryClaim(content, lastUserContent(messages), executed) {
-		return content, executed, nil
+// memoryNotSaved: the answer says it remembered something and create_memory was not called (see the top
+// of this file); the turn is asked again and the first round must call it, offered alone. Not for a turn
+// that was asked again already.
+func (o *Orchestrator) memoryNotSaved(a givenAnswer) *secondTry {
+	if a.turn.wasAskedAgain() || len(a.turn.madeProposals()) > 0 || !unbackedMemoryClaim(a.content, lastUserContent(a.messages), a.executed) {
+		return nil
 	}
-	required := onlyTool(tools, createMemoryTool)
+	required := onlyTool(a.tools, createMemoryTool)
 	if required == nil {
-		return content, executed, nil
+		return nil
 	}
-	slog.WarnContext(ctx, "the answer says it remembered something and create_memory was not called; the turn is asked again with it")
-	metrics.UserFileOps.WithLabelValues("memory_claim", "retried").Inc()
-	turn.markAskedAgain()
-	if onDelta != nil {
-		if err := onDelta(memoryClaimNotice, ""); err != nil {
-			return content, executed, err
-		}
+	return &secondTry{
+		op:       "memory_claim",
+		logMsg:   "the answer says it remembered something and create_memory was not called; the turn is asked again with it",
+		notice:   memoryClaimNotice,
+		messages: withNoteOnLastUser(a.messages, memoryClaimNote),
+		open:     a.tools, required: required,
 	}
-	retried, calls, err := o.runRounds(ctx, withNoteOnLastUser(messages, memoryClaimNote), tools, onDelta, required)
-	return retried, append(executed, calls...), err
 }

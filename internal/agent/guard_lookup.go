@@ -1,18 +1,14 @@
 package agent
 
 import (
-	"context"
 	"fmt"
-	"log/slog"
 	"regexp"
-	"slices"
 	"strings"
 
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
-	"go-monolith/metrics"
 )
 
 // The model says it looked when it did not.
@@ -50,7 +46,7 @@ import (
 // asks for another place to get something, or to look on the internet (asksForElsewhere): a claim
 // of a look in the library is asked again with the tools of the internet, and a turn that searched
 // only the library and answers that it has no other source, no access or found nothing is asked
-// again once with a call of web_search or web_fetch required (retryLibraryOnly).
+// again once with a call of web_search or web_fetch required (onlyLibrarySearched).
 
 const (
 	// lookupNote is added to the message of the user, for the model only, when the turn is asked
@@ -148,92 +144,65 @@ func asksToSearchWeb(message string) bool {
 	return webAskVerb.MatchString(message) && asks.WebPlace.MatchString(message)
 }
 
-// retryUnbackedLookup asks the turn once more when its answer says it looked somewhere and no
-// tool was called (see the top of this file): the tools of that place are offered and the first
-// round must call one. The client has seen the first answer: a line under it says it did not look
-// and the second answer follows. What is returned, and stored, is the second answer. Where the
-// turn called a tool, the answer says nothing that needs this, or the tools are not on offer, the
-// answer is returned as it is.
-func (o *Orchestrator) retryUnbackedLookup(
-	ctx context.Context,
-	messages []openai.ChatCompletionMessage,
-	tools []openai.Tool,
-	content string,
-	executed []openai.ToolCall,
-	onDelta deltaFunc,
-) (string, []openai.ToolCall, error) {
-	if len(executed) > 0 {
-		return o.retryLibraryOnly(ctx, messages, tools, content, executed, onDelta)
+// placeNotLookedAt: the answer says it looked somewhere and no tool was called (see the top of this
+// file); the turn is asked again with the tools of that place offered, and the first round must call one.
+func (o *Orchestrator) placeNotLookedAt(a givenAnswer) *secondTry {
+	if len(a.executed) > 0 {
+		return o.onlyLibrarySearched(a)
 	}
-	message := lastUserContent(messages)
-	place := lookupClaim(content, message)
-	if place == "" && len(turnFrom(ctx).externalSources()) == 0 && claims.TheTexts(content) {
+	message := lastUserContent(a.messages)
+	place := lookupClaim(a.content, message)
+	if place == "" && len(a.turn.externalSources()) == 0 && claims.TheTexts(a.content) {
 		// "В документите има…" and the turn read no text at all (2026-11-30).
 		place = claims.InLibrary
 	}
-	if place == "" && asks.SpeaksOfWritten(withoutClosingNote(message)) && claims.InNotes(content) {
+	if place == "" && asks.SpeaksOfWritten(withoutClosingNote(message)) && claims.InNotes(a.content) {
 		// "Погледни си бележките…" - "Проверих записите", with nothing opened (P176).
 		place = claims.InFolder
 	}
 	if place == "" {
-		return content, executed, nil
+		return nil
 	}
 	if place == claims.InLibrary && asksForElsewhere(message) {
 		// Another place was asked for: the library is not it (P61).
-		if _, web := o.modeTools(tools, ModeWeb, turnFrom(ctx)); len(web) > 0 {
+		if _, web := o.modeTools(a.tools, ModeWeb, a.turn); len(web) > 0 {
 			place = claims.OnWeb
 		}
 	}
 	how := lookupPlaces[place]
-	open, required := o.modeTools(tools, how.mode, turnFrom(ctx))
+	open, required := o.modeTools(a.tools, how.mode, a.turn)
 	if len(required) == 0 {
-		return content, executed, nil
-	}
-	slog.WarnContext(ctx, "the answer says it looked somewhere and no tool was called; the turn is asked again with the tools of that place",
-		"place", string(place))
-	metrics.UserFileOps.WithLabelValues("lookup_"+string(place), "retried").Inc()
-	turnFrom(ctx).markAskedAgain()
-	if onDelta != nil {
-		if err := onDelta(how.notice, ""); err != nil {
-			return content, executed, err
-		}
+		return nil
 	}
 	note := fmt.Sprintf(lookupNote, how.forModel)
 	if place == claims.IntoLibrary {
 		note = addNote
 	}
-	return o.runRounds(ctx, withNoteOnLastUser(messages, note), open, onDelta, required)
+	return &secondTry{
+		op:     "lookup_" + string(place),
+		logMsg: "the answer says it looked somewhere and no tool was called; the turn is asked again with the tools of that place", logArgs: []any{"place", string(place)},
+		notice:   how.notice,
+		messages: withNoteOnLastUser(a.messages, note),
+		open:     open, required: required,
+	}
 }
 
-// retryLibraryOnly asks the turn once more, with a call of the tools of the internet required,
-// when the message asked for another place to get something (asksForElsewhere), the turn searched
-// only the library and the answer says there is no other place (see the top of this file). The
-// first answer stays on the screen with a line under it; what is returned, and stored, is the
-// second, with the calls of both runs. Otherwise, or where the tools of the internet are not on
-// offer, the answer is returned as it is.
-func (o *Orchestrator) retryLibraryOnly(
-	ctx context.Context,
-	messages []openai.ChatCompletionMessage,
-	tools []openai.Tool,
-	content string,
-	executed []openai.ToolCall,
-	onDelta deltaFunc,
-) (string, []openai.ToolCall, error) {
-	if !onlyLibraryCalls(executed) || !asksForElsewhere(lastUserContent(messages)) || !claims.NoOtherSource(content) {
-		return content, executed, nil
+// onlyLibrarySearched: the message asked for another place to get something (asksForElsewhere), the
+// turn searched only the library and the answer says there is no other place (see the top of this
+// file); the turn is asked again with a call of the tools of the internet required.
+func (o *Orchestrator) onlyLibrarySearched(a givenAnswer) *secondTry {
+	if !onlyLibraryCalls(a.executed) || !asksForElsewhere(lastUserContent(a.messages)) || !claims.NoOtherSource(a.content) {
+		return nil
 	}
-	open, required := o.modeTools(tools, ModeWeb, turnFrom(ctx))
+	open, required := o.modeTools(a.tools, ModeWeb, a.turn)
 	if len(required) == 0 {
-		return content, executed, nil
+		return nil
 	}
-	slog.WarnContext(ctx, "another place was asked for and only the library was searched; the turn is asked again with the tools of the internet")
-	metrics.UserFileOps.WithLabelValues("lookup_elsewhere", "retried").Inc()
-	turnFrom(ctx).markAskedAgain()
-	if onDelta != nil {
-		if err := onDelta(elsewhereNotice, ""); err != nil {
-			return content, executed, err
-		}
+	return &secondTry{
+		op:       "lookup_elsewhere",
+		logMsg:   "another place was asked for and only the library was searched; the turn is asked again with the tools of the internet",
+		notice:   elsewhereNotice,
+		messages: withNoteOnLastUser(a.messages, elsewhereNote),
+		open:     open, required: required,
 	}
-	again, calls, err := o.runRounds(ctx, withNoteOnLastUser(messages, elsewhereNote), open, onDelta, required)
-	return again, append(slices.Clone(executed), calls...), err
 }

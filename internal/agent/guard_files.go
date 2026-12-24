@@ -2,11 +2,9 @@ package agent
 
 import (
 	"context"
-	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	openai "github.com/sashabaranov/go-openai"
 
@@ -28,7 +26,7 @@ import (
 // The first is told to the model, when the message asks for it (a note on that one request,
 // not in every prompt). The second cannot be prevented by a prompt, so it is checked in
 // code: an answer that claims a write no file tool made is asked again once, with the file
-// tools open (retryUnbacked), and an answer that still claims a write or a removal
+// tools open (fileNotWritten), and an answer that still claims a write or a removal
 // that did not happen gets a correction under it.
 
 const (
@@ -38,7 +36,7 @@ const (
 		"Say so plainly, in the user's language, and do not claim you did it. The user can delete the notes you saved in the tab «Файлове на Лили» (the bin icon) and the books in the tab «Файлове».]"
 
 	// retryNote is added to the message of the user, for the model only, when its answer
-	// claimed a write that no tool made and the turn is asked again (retryUnbacked).
+	// claimed a write that no tool made and the turn is asked again (answer_retries.go).
 	retryNote = "[Note for the assistant, not written by the user: your first answer to this message said that a file was written, " +
 		"but no file tool was called and nothing was written. Do what the user asked now with the file tools " +
 		"(append_file adds to a file that exists, write_file makes a new one; list_files shows what is there), " +
@@ -85,7 +83,7 @@ func answerBefore(messages []openai.ChatCompletionMessage) string {
 	return ""
 }
 
-// generateGuarded runs the rounds (generateRounds, with the retries of generateChecked), puts
+// generateGuarded runs the rounds (generateRounds), asks again for an answer that says what no tool did (retryAnswer), puts
 // under the answer the line of the first check that finds it wrong (answerChecks) and, when links
 // were not added to the library in the turn, tells the person which. Which model runs them is
 // decided by generateResponse (model_routing.go), which calls this.
@@ -103,50 +101,38 @@ func (o *Orchestrator) generateGuarded(
 	if asksToRemoveIt(lastUserContent(finalMessages)) {
 		finalMessages = withNoteOnLastUser(finalMessages, removeNothingNote)
 	}
-	content, executed, err := o.generateChecked(ctx, finalMessages, tools, onDelta)
+	turn, way := turnFrom(ctx), wayFrom(ctx)
+	asked := o.withRemovalNote(finalMessages)
+	content, executed, err := o.generateRounds(ctx, asked, tools, onDelta)
 	if err != nil {
 		return content, executed, err
 	}
-	// The retries are seen by their notes (turnWay.notes); a checked answer without one was fine.
-	way := wayFrom(ctx)
-	way.no(stepRetryFiles, time.Time{})
-	// "Търсих в библиотеката…" and no tool called: asked again with the tools of that place (guard_lookup.go).
-	content, executed, err = o.retryUnbackedLookup(ctx, finalMessages, tools, content, executed, onDelta)
+	// An answer that says what no tool did is asked for again (answer_retries.go).
+	content, executed, err = o.retryAnswer(ctx, givenAnswer{
+		content: content, executed: executed, messages: finalMessages, asked: asked, tools: tools, turn: turn,
+	}, onDelta)
 	if err != nil {
 		return content, executed, err
 	}
-	way.no(stepRetryLookup, time.Time{})
-	// "Запомних го" and create_memory not called: asked again with it (claim_memory.go).
-	content, executed, err = o.retryUnbackedMemory(ctx, finalMessages, tools, content, executed, onDelta)
-	if err != nil {
-		return content, executed, err
-	}
-	way.no(stepRetryMemory, time.Time{})
-	// "Билетът е около 12 евро" and no price in the results: answered again from them (guard_numbers.go).
-	content, err = o.retryUnfoundedNumbers(ctx, content, executed, onDelta)
-	if err != nil {
-		return content, executed, err
-	}
-	way.no(stepRetryNumbers, time.Time{})
 	// Only the code asks for a yes: a line of the model's own (a page can tell it to write one) would
 	// give the next "да" to a proposal he was not shown.
 	content = codeanswers.WithoutConfirmLine(content)
 	userMessage := lastUserContent(finalMessages)
 	note := o.checkAnswer(ctx, answerFacts{
-		content: content, executed: executed, turn: turnFrom(ctx),
+		content: content, executed: executed, turn: turn,
 		userMessage: userMessage, userNamedFile: claims.MentionsFile(userMessage), before: answerBefore(finalMessages),
 	})
 	// The model was told which links were refused, and in the real runs it wrote that all of
 	// them were added over a link it had changed (plan item P53): the line is not left to it.
-	report := turnFrom(ctx).libraryReport()
+	report := turn.libraryReport()
 	// A page read from its copy in the Wayback Machine: the model was told to say so, and on
 	// 2026-11-26 it did not (web_wayback.go).
-	copies := turnFrom(ctx).archiveReport()
+	copies := turn.archiveReport()
 	// An attached file the turn wanted to read on and did not read to the end (attachment_whole.go):
 	// on 2026-11-29 the answer analysed lines 1-327 of 501 as the file.
-	unread := turnFrom(ctx).attachmentReport()
-	inFolder := folderNotLibrary(userMessage, turnFrom(ctx))
-	gone := turnFrom(ctx).goneMemoriesReport()
+	unread := turn.attachmentReport()
+	inFolder := folderNotLibrary(userMessage, turn)
+	gone := turn.goneMemoriesReport()
 	reports := 0
 	for _, line := range []string{report, copies, unread, inFolder, gone} {
 		if line != "" {
@@ -155,8 +141,8 @@ func (o *Orchestrator) generateGuarded(
 	}
 	way.count(stepReports, reports)
 	// What waits for his yes, last: the next "да" is for it (codeanswers/proposal_yes.go, P176).
-	confirm := codeanswers.ConfirmLine(turnFrom(ctx).madeProposals())
-	for _, line := range []string{note, report, copies, unread, inFolder, gone, confirm, turnFrom(ctx).billWaitsLine()} {
+	confirm := codeanswers.ConfirmLine(turn.madeProposals())
+	for _, line := range []string{note, report, copies, unread, inFolder, gone, confirm, turn.billWaitsLine()} {
 		if line == "" {
 			continue
 		}
@@ -188,35 +174,32 @@ func folderNotLibrary(message string, t *turnState) string {
 	return folderNotLibraryLine
 }
 
-// generateChecked runs the rounds and, when the answer claims a write or promises work that no
-// tool did, asks the turn once more with the file tools open (see the comment at the top of this
-// file). The checks of the answer that is kept are in answerChecks.
-func (o *Orchestrator) generateChecked(
-	ctx context.Context,
-	finalMessages []openai.ChatCompletionMessage,
-	tools []openai.Tool,
-	onDelta deltaFunc,
-) (string, []openai.ToolCall, error) {
-	if !o.hasFileGroup() {
-		return o.generateRounds(ctx, finalMessages, tools, onDelta)
+// withRemovalNote tells the model, for a message that asks to delete, rename or move a file, that no tool
+// of its does that.
+func (o *Orchestrator) withRemovalNote(messages []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
+	if !o.hasFileGroup() || !asks.ToRemoveFile(lastUserContent(messages)) {
+		return messages
 	}
+	metrics.UserFileOps.WithLabelValues("removal", "note").Inc()
+	return withNoteOnLastUser(messages, removalNote)
+}
 
-	messages := finalMessages
-	if asks.ToRemoveFile(lastUserContent(finalMessages)) {
-		metrics.UserFileOps.WithLabelValues("removal", "note").Inc()
-		messages = withNoteOnLastUser(finalMessages, removalNote)
+// fileNotWritten: the answer claims a write or promises work that no tool did; the turn is asked again
+// with the file group open, and the first round must call one of its tools (plan items P52 and P53).
+//
+// Why: in a conversation where a file was made, the history keeps only the answer's
+// words ("Създадох файла test_file.txt…"), not the tool call, and the group is locked
+// again in the next turn. The model copied its own words: "допиши във същия файл" got
+// "Добавих…" with no call in 12 of 12 replays of the real Telegram context (2026-11-16);
+// a correction under the answer told the user, but every false "Добавих" made the next
+// turn worse.
+func (o *Orchestrator) fileNotWritten(a givenAnswer) *secondTry {
+	// Where nothing is there to be written (append_force.go): asked again with write_file required she would make it up.
+	if !o.hasFileGroup() || strings.Contains(a.messages[len(a.messages)-1].Content, nothingToKeep) {
+		return nil
 	}
-
-	content, executed, err := o.generateRounds(ctx, messages, tools, onDelta)
-	if err != nil {
-		return content, executed, err
-	}
-	// Nothing is there to be written (append_force.go): asked again with write_file required she would make it up.
-	if strings.Contains(finalMessages[len(finalMessages)-1].Content, nothingToKeep) {
-		return content, executed, nil
-	}
-	turn := turnFrom(ctx)
-	userMessage := lastUserContent(finalMessages)
+	turn, content, executed := a.turn, a.content, a.executed
+	userMessage := lastUserContent(a.messages)
 	userNamedFile := claims.MentionsFile(userMessage)
 	// The reading of a page or a file by the code (given_calls.go) is no work on the file he asked for.
 	own := executed
@@ -233,7 +216,7 @@ func (o *Orchestrator) generateChecked(
 	switch {
 	case claims.FileChange(content, turn.writeBacked(), userNamedFile && len(own) == 0) == claims.WriteCorrection && !usedFileTools(own),
 		// "Добавих масло към списъка ти", of the file the answer before wrote.
-		len(own) == 0 && claims.AddedToList(content) && fileJustWritten(finalMessages) != "",
+		len(own) == 0 && claims.AddedToList(content) && fileJustWritten(a.messages) != "",
 		// "Запазих го в твоите бележки" of a list. What he asks to remember is a memory (claim_memory.go).
 		len(own) == 0 && claims.SavedToNotes(content) && !asksToRemember(userMessage),
 		fileLeftOut(userMessage, content, own, turn):
@@ -243,11 +226,11 @@ func (o *Orchestrator) generateChecked(
 		retry = &stallRetry
 	}
 	if retry == nil {
-		return content, executed, nil
+		return nil
 	}
-	open, required := o.retryFileTools(tools, turn)
+	open, required := o.retryFileTools(a.tools, turn)
 	if len(required) == 0 {
-		return content, executed, nil
+		return nil
 	}
 	// "Add to the file" after a history in which the model said it had deleted it: left a
 	// choice the model took write_file (a replacement, which waits for the user's
@@ -258,8 +241,13 @@ func (o *Orchestrator) generateChecked(
 	}
 	// The retry is for the text the answer said it wrote: saving a page is not what it claimed.
 	required = withoutTools(required, savePageTool)
-	retried, retriedCalls, err := o.retryUnbacked(ctx, messages, open, required, *retry, onDelta)
-	return retried, append(executed, retriedCalls...), err
+	return &secondTry{
+		op:     retry.op,
+		logMsg: "the answer claims or promises a file change that no tool made; the turn is asked again with the file tools", logArgs: []any{"reason", retry.op},
+		notice:   retry.notice,
+		messages: withNoteOnLastUser(a.asked, retry.note),
+		open:     open, required: required,
+	}
 }
 
 // fileLeftOut tells whether a turn of a few steps did the others and left the file out: "намери в
@@ -319,41 +307,6 @@ func (o *Orchestrator) retryFileTools(tools []openai.Tool, turn *turnState) (ope
 		open = withoutTools(open, readFileTool)
 	}
 	return open, addedTools(tools, open)
-}
-
-// retryUnbacked asks the model again, when its answer claimed a file was written and
-// no file tool was called: the file group is open and the first round must call one of
-// its tools (plan item P52).
-//
-// Why: in a conversation where a file was made, the history keeps only the answer's
-// words ("Създадох файла test_file.txt…"), not the tool call, and the group is locked
-// again in the next turn. The model copied its own words: "допиши във същия файл" got
-// "Добавих…" with no call in 12 of 12 replays of the real Telegram context (2026-11-16);
-// a correction under the answer told the user, but every false "Добавих" made the next
-// turn worse.
-//
-// The client has already seen the first answer as it streamed: a line under it says it
-// was not written and the second answer follows. What is returned, and stored, is the
-// second answer alone, so that the history does not keep the false claim.
-//
-// The same is done for an answer that promised the work for later (fileRetry, P53).
-func (o *Orchestrator) retryUnbacked(
-	ctx context.Context,
-	messages []openai.ChatCompletionMessage,
-	open, required []openai.Tool,
-	why fileRetry,
-	onDelta deltaFunc,
-) (string, []openai.ToolCall, error) {
-	slog.WarnContext(ctx, "the answer claims or promises a file change that no tool made; the turn is asked again with the file tools",
-		"reason", why.op)
-	metrics.UserFileOps.WithLabelValues(why.op, "retried").Inc()
-	turnFrom(ctx).markAskedAgain()
-	if onDelta != nil {
-		if err := onDelta(why.notice, ""); err != nil {
-			return "", nil, err
-		}
-	}
-	return o.runRounds(ctx, withNoteOnLastUser(messages, why.note), open, onDelta, required)
 }
 
 // asksToConfirm: the answer asks the person to confirm a write, or says it waits for them.

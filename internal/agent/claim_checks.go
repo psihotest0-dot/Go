@@ -21,8 +21,8 @@ import (
 // asked, so an answer gets at most one "⚠️", the one that matters most coming first. A check is
 // added, measured or taken out on its own.
 //
-// Before the checks the turn may have been asked again (generateChecked: an answer that claimed a
-// write or promised work, with no tool called, is retried with the file tools open); the checks
+// Before the checks the turn may have been asked again (answer_retries.go: an answer that claimed a
+// write, a look or a memory, with no tool called, is retried with the tools for it); the checks
 // see the answer that is kept. After them comes the list of the links that were not added to the
 // library (libraryReport), which is a report, not a correction, and is there whatever they say.
 

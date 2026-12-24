@@ -1,16 +1,13 @@
 package agent
 
 import (
-	"context"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/claims"
-	"go-monolith/metrics"
 )
 
 // A number from the internet that the internet did not give (P179, package Б, 2026-12-22).
@@ -114,32 +111,17 @@ func named(texts []string) string {
 	return "„" + strings.Join(texts[:min(len(texts), maxNamedNumbers)], "“, „") + "“"
 }
 
-// retryUnfoundedNumbers asks for the answer once more when it gives a number the internet did not (see
-// the top of this file). Nothing is searched again: the results are in the messages. An answer whose
-// last request had no such results before it (the turn was asked again for another reason) is left as it is,
-// and so is one whose second try came out empty; the check then puts its line under it.
-func (o *Orchestrator) retryUnfoundedNumbers(
-	ctx context.Context,
-	content string,
-	executed []openai.ToolCall,
-	onDelta deltaFunc,
-) (string, error) {
-	turn := turnFrom(ctx)
-	numbers := numbersOfTheWeb(turn, content, executed)
+// numbersNotFound: the answer gives a number the internet did not (see the top of this file). Nothing is
+// searched again: the results are in the messages. An answer whose last request had no such results before
+// it (the turn was asked again for another reason) is left as it is.
+func (o *Orchestrator) numbersNotFound(a givenAnswer) *secondTry {
+	numbers := numbersOfTheWeb(a.turn, a.content, a.executed)
 	if len(numbers.Unfounded) == 0 {
-		return content, nil
+		return nil
 	}
-	messages, _ := turn.whatWasRead()
+	messages, _ := a.turn.whatWasRead()
 	if !slices.ContainsFunc(messages, func(m openai.ChatCompletionMessage) bool { return readTheWeb(m.ToolCalls) }) {
-		return content, nil
-	}
-	slog.WarnContext(ctx, "the answer gives a number the results from the internet do not hold; it is asked for again")
-	metrics.UserFileOps.WithLabelValues("numbers", "retried").Inc()
-	turn.markAskedAgain()
-	if onDelta != nil {
-		if err := onDelta(fmt.Sprintf(numbersNotice, named(numbers.Unfounded)), ""); err != nil {
-			return content, err
-		}
+		return nil
 	}
 	there := numbersNone
 	if len(numbers.Others) > 0 {
@@ -148,14 +130,11 @@ func (o *Orchestrator) retryUnfoundedNumbers(
 	if len(numbers.Held) > 0 {
 		there = fmt.Sprintf(numbersHeld, named(numbers.Held)) + there
 	}
-	again := append(slices.Clone(messages), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf(numbersNote, named(numbers.Unfounded), there)})
-	result, err := o.streamWithRescue(ctx, o.chatRequest(again, nil), onDelta)
-	if err != nil {
-		return content, err
+	return &secondTry{
+		op:       "numbers",
+		logMsg:   "the answer gives a number the results from the internet do not hold; it is asked for again",
+		notice:   fmt.Sprintf(numbersNotice, named(numbers.Unfounded)),
+		messages: append(slices.Clone(messages), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf(numbersNote, named(numbers.Unfounded), there)}),
+		noTools:  true,
 	}
-	if sanitizeAssistantText(result.content) == "" {
-		return content, nil
-	}
-	turn.noteLastWords(result.content)
-	return result.content, nil
 }
