@@ -298,7 +298,7 @@ func (a *Answers) whenceSourcesOf(ctx context.Context, userID uuid.UUID, ids []u
 	summaryBooks = kept
 	for i, name := range passageBooks {
 		if len(places[name]) > 0 {
-			passageBooks[i] = name + " (" + placesText(places[name]) + ")"
+			passageBooks[i] = name + " (" + PlacesText(places[name]) + ")"
 		}
 	}
 	if len(rest) > 0 {
@@ -311,8 +311,8 @@ func (a *Answers) whenceSourcesOf(ctx context.Context, userID uuid.UUID, ids []u
 	return passageBooks, summaryBooks, memories
 }
 
-// placesText are the places of one book: a chapter is named once, with all its pages.
-func placesText(places []ingest.Place) string {
+// PlacesText are the places of one book: a chapter is named once, with all its pages.
+func PlacesText(places []ingest.Place) string {
 	var chapters []string
 	pages := map[string][]string{}
 	for _, p := range places {

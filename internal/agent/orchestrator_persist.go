@@ -14,9 +14,12 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/sqlc-dev/pqtype"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/retrieval"
+	"go-monolith/internal/textutil"
 )
 
 // saveUserMessage writes the person's message with the button of the turn (mode, "" for none),
@@ -97,29 +100,55 @@ func answerSources(turn *turnState, promptSources []api.SourceInfo) []api.Source
 	return append(slices.Clone(promptSources), withoutKnownSources(promptSources, turn.foundSources())...)
 }
 
-// answerBookMax bounds the books under an answer in Telegram.
-const answerBookMax = 3
+const (
+	// answerBookMax bounds the books under an answer in Telegram, answerPlaceMax the places of each.
+	answerBookMax, answerPlaceMax = 3, 2
+	// answerChapterRunes cuts the name of a chapter there.
+	answerChapterRunes = 70
+)
 
 // answerBooks are the books of an answer's sources (passages and summaries, not memories), each
-// once, in the order of the sources, at most answerBookMax.
+// once, in the order of the sources, at most answerBookMax, with the places of its first passages:
+// "Към себе си — Марк Аврелий (Книга втора, стр. 48)".
 func answerBooks(sources []api.SourceInfo, names retrieval.BookNames) []string {
 	var books []string
-	seen := map[string]bool{}
+	places := map[string][]ingest.Place{}
 	for _, s := range sources {
 		if s.SourceType == "memory" || strings.TrimSpace(s.FileName) == "" {
 			continue
 		}
 		title := names.ForPerson(s.FileName)
-		if seen[title] {
-			continue
+		if !slices.Contains(books, title) {
+			if len(books) == answerBookMax {
+				continue
+			}
+			books = append(books, title)
 		}
-		seen[title] = true
-		books = append(books, title)
-		if len(books) == answerBookMax {
-			break
+		where := ingest.Place{Chapter: shortChapter(s.Chapter)}
+		if s.PageNumber != nil {
+			where.Page = *s.PageNumber
+		}
+		if where != (ingest.Place{}) && len(places[title]) < answerPlaceMax && !slices.Contains(places[title], where) {
+			places[title] = append(places[title], where)
+		}
+	}
+	for i, title := range books {
+		if len(places[title]) > 0 {
+			books[i] = title + " (" + codeanswers.PlacesText(places[title]) + ")"
 		}
 	}
 	return books
+}
+
+// shortChapter is the name of a chapter for one line under an answer: of "Глава 1. Числата › 1.4 Дроби" the
+// last part, of a passage in two chapters the one of each.
+func shortChapter(chapter string) string {
+	parts := strings.Split(chapter, " / ")
+	for i, p := range parts {
+		levels := strings.Split(p, "›")
+		parts[i] = strings.TrimSpace(levels[len(levels)-1])
+	}
+	return textutil.Cut(strings.Join(parts, " / "), answerChapterRunes, "…")
 }
 
 // storeAnswer saves the finished answer. The user already has the text on

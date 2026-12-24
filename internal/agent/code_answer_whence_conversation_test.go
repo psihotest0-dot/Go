@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,4 +96,18 @@ func TestAnswerBooks(t *testing.T) {
 	books = answerBooks([]api.SourceInfo{{FileName: "Bjagashtata_s_vyltsi_-_8877-b.pdf", SourceType: "text"}, {FileName: "Трета.pdf", SourceType: "text"}},
 		retrieval.BookNames{"Bjagashtata_s_vyltsi_-_8877-b.pdf": "Бягащата с вълци — Клариса Пинкола Естес"})
 	assert.Equal(t, []string{"Бягащата с вълци — Клариса Пинкола Естес", "Трета"}, books, "by the card of the book")
+}
+
+// The places under an answer in Telegram: of each book the first two, a chapter by its last part.
+func TestAnswerBooksHavePlaces(t *testing.T) {
+	page := func(n int) *int { return &n }
+	at := func(file, chapter string, p *int) api.SourceInfo {
+		return api.SourceInfo{FileName: file, SourceType: "text", Chapter: chapter, PageNumber: p}
+	}
+	assert.Equal(t, []string{"Едно (1.4 Дроби, стр. 48, 51)", "Друго (стр. 7)", "Трето (Атал / Мелеагър; Орфей)"}, answerBooks([]api.SourceInfo{
+		at("Едно.pdf", "Глава 1. Числата › 1.4 Дроби", page(48)), at("Друго.pdf", "", page(7)),
+		at("Едно.pdf", "Глава 1. Числата › 1.4 Дроби", page(48)), at("Едно.pdf", "Глава 1. Числата › 1.4 Дроби", page(51)),
+		at("Едно.pdf", "Глава 9", page(200)), at("Трето.epub", "Митове › Атал / Митове › Мелеагър", nil), at("Четвърто.pdf", "Глава 3", nil), at("Трето.epub", "Орфей", nil),
+	}, nil))
+	assert.Equal(t, []string{"Едно (" + strings.Repeat("я", answerChapterRunes) + "…)"}, answerBooks([]api.SourceInfo{at("Едно.pdf", strings.Repeat("я", 90), nil)}, nil))
 }

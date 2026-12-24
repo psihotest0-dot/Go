@@ -1169,14 +1169,14 @@ func (b *Bot) sendWith(chatID int64, text string, markup any) {
 	b.noteSent(chatID, sent, markup)
 }
 
-// withBooks adds under an answer the line "📚 …" in italics with the books it rested on: the
-// answer names no book (P159) and Telegram, unlike Flet, shows no sources. A title is a file name:
-// its Markdown marks are made literal.
+// withBooks adds under an answer a line "📚 …" in italics for each book it rested on, with the chapter and
+// the page: the answer names no book (P159) and Telegram, unlike Flet, shows no sources. A title is a file
+// name: its Markdown marks are made literal.
 func withBooks(answer string, books []string) string {
 	if len(books) == 0 {
 		return answer
 	}
-	return strings.TrimRight(answer, " \n\t") + "\n\n📚 _" + strings.Join(literalMarks(books), " · ") + "_"
+	return strings.TrimRight(answer, " \n\t") + "\n\n📚 _" + strings.Join(literalMarks(books), "_\n📚 _") + "_"
 }
 
 // withNoted adds under an answer the line "📅 Запомних: …" in italics when the message told an

@@ -29,8 +29,8 @@ func TestTheNotedLineComesUnderTheAnswer(t *testing.T) {
 func TestTheBooksLineIsItalicAndItsTitlesStayText(t *testing.T) {
 	assert.Equal(t, "Почини си.", withBooks("Почини си.", nil), "no book, nothing added")
 
-	text := withBooks("Почини си.\n", []string{"Откриване на психологията", "C_PLUS *основи*"})
-	assert.Equal(t, "Почини си.\n\n📚 <i>Откриване на психологията · C_PLUS *основи*</i>", markdownToHTML(text))
+	text := withBooks("Почини си.\n", []string{"Откриване на психологията (Глава 2, стр. 48)", "C_PLUS *основи* (1.4 int_main)"})
+	assert.Equal(t, "Почини си.\n\n📚 <i>Откриване на психологията (Глава 2, стр. 48)</i>\n📚 <i>C_PLUS *основи* (1.4 int_main)</i>", markdownToHTML(text))
 }
 
 // The bot sends the line with the answer; with no book it sends the answer alone.

@@ -55,9 +55,9 @@ func TestAsksWhence(t *testing.T) {
 }
 
 func TestThePlacesOfABook(t *testing.T) {
-	assert.Equal(t, "Писмо I, стр. 5, 7–8; Писмо II; стр. 90", placesText([]ingest.Place{
+	assert.Equal(t, "Писмо I, стр. 5, 7–8; Писмо II; стр. 90", PlacesText([]ingest.Place{
 		{Chapter: "Писмо I", Page: 5}, {Chapter: "Писмо II"}, {Chapter: "Писмо I", Page: 7, PageTo: 8}, {Page: 90}}))
-	assert.Equal(t, "Писмо I", placesText([]ingest.Place{{Chapter: "Писмо I"}}))
+	assert.Equal(t, "Писмо I", PlacesText([]ingest.Place{{Chapter: "Писмо I"}}))
 }
 
 func storedAnswer(content string, toolLog *string) *db.Message {
