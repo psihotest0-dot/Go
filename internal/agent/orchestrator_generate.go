@@ -221,6 +221,7 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 	var toolCalls []openai.ToolCall
 	var usage *openai.Usage
 	var finishReason openai.FinishReason
+	mayRepeat := repetitionWanted.MatchString(withoutClosingNote(lastUserContent(req.Messages)))
 
 	snapshot := func() streamResult {
 		return streamResult{
@@ -278,6 +279,10 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 		chunk := copied.push(delta.Content)
 		if chunk != "" {
 			content.WriteString(chunk)
+			// "полноценна полноценна полноценна …" until the token limit (looped_answer.go).
+			if !mayRepeat && loopAtEnd(content.String()) > 0 {
+				return snapshot(), errLoopedAnswer
+			}
 		}
 
 		if onDelta != nil && (chunk != "" || delta.ReasoningContent != "") {
@@ -290,7 +295,7 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 	return snapshot(), nil
 }
 
-// streamWithRescue runs streamOnce and handles a stream that went silent:
+// streamPastSilence runs streamOnce and handles a stream that went silent:
 //   - text was already shown: it is kept as the answer and the turn ends there
 //     (a half-made tool call is dropped, never executed);
 //   - nothing was shown and thinking was off: the same request is sent once more as it was, and
@@ -303,7 +308,7 @@ func (o *Orchestrator) streamOnce(ctx context.Context, req openai.ChatCompletion
 // A stream that sent a line that is not a chunk (llm.ErrBrokenChunk) is sent once more when
 // nothing of it was shown; when something was, the error stays (a second answer would follow
 // the first half, and the missing piece cannot be told).
-func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatCompletionRequest, onDelta deltaFunc) (streamResult, error) {
+func (o *Orchestrator) streamPastSilence(ctx context.Context, req openai.ChatCompletionRequest, onDelta deltaFunc) (streamResult, error) {
 	shown := false
 	tracked := onDelta
 	if onDelta != nil {

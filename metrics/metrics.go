@@ -64,6 +64,13 @@ var (
 		Help: "Chat completions cut off because the arguments of a query tool ran away, by outcome.",
 	}, []string{"outcome"}) // outcome: retried, thinking_on
 
+	// LLMLoopedAnswers counts answers cut off because their text repeated itself (P192). "retried" means the
+	// request was sent again with a penalty for repetition, "cut" that what stood before the loop was kept.
+	LLMLoopedAnswers = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "llm_looped_answers_total",
+		Help: "Answers cut off because their text repeated itself, by outcome.",
+	}, []string{"outcome"}) // outcome: retried, cut
+
 	// Proposals counts the writes the model asked for that wait for the user.
 	// MemorySecretRejected counts the memories refused because their text holds a secret (P123):
 	// path is where the memory came from ("tool" for create_memory of the chat, "api" for the HTTP

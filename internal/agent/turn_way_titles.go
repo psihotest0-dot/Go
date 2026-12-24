@@ -103,6 +103,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	// The rescue of a stream (orchestrator_generate.go).
 	"broken":       "потокът се счупи",
 	"runaway":      "зациклено търсене",
+	"looped":       "повтаряше едно и също",
 	"silent":       "моделът замълча",
 	"kept_partial": "замълча по средата, запазено е написаното",
 

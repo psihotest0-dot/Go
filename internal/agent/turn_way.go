@@ -315,7 +315,7 @@ type wayRound struct {
 	// TokensIn are the tokens of the prompt, TokensOut those of the answer.
 	TokensIn  int `json:"tokens_in,omitempty"`
 	TokensOut int `json:"tokens_out,omitempty"`
-	// End is why it ended: the reason of the server, or "silent", "runaway", "error".
+	// End is why it ended: the reason of the server, or "silent", "runaway", "looped", "error".
 	End string `json:"end,omitempty"`
 }
 

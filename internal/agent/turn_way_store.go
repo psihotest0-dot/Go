@@ -145,6 +145,8 @@ func (s *streamSeen) done(result streamResult, err error) {
 		s.round.End = "silent"
 	case errors.Is(err, errRunawayCall):
 		s.round.End = "runaway"
+	case errors.Is(err, errLoopedAnswer):
+		s.round.End = "looped"
 	case err != nil:
 		s.round.End = "error"
 	}
