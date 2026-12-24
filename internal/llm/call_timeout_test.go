@@ -55,7 +55,7 @@ func TestTheBoundOfACallStartsWithItsSlot(t *testing.T) {
 	c := newTestClient(t, Options{Model: "m", Slots: 1, BackgroundSlots: 1}, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, `{"choices":[{"message":{"role":"assistant","content":"{}"}}]}`)
 	})
-	held, err := c.limiter.acquire(context.Background(), false)
+	_, held, err := c.limiter.acquire(context.Background(), false, false)
 	require.NoError(t, err)
 	go func() {
 		time.Sleep(400 * time.Millisecond)

@@ -81,7 +81,9 @@ func IsBackground(ctx context.Context) bool {
 
 type slotWaiter struct {
 	background bool
+	talk       bool
 	granted    bool
+	place      int // the slot it was given, once granted
 	ready      chan struct{}
 }
 
@@ -89,12 +91,16 @@ type slotWaiter struct {
 // take any slot; background requests at most backgroundMax of them and only when
 // no interactive request is waiting, so one slot stays free for a user. Waiters
 // of the same kind are served in arrival order.
+//
+// It also says which slot a request takes (P186, 2026-12-24; places.go): the talk keeps the first, so that
+// what the server remembers of it is still there at his next message.
 type slotLimiter struct {
 	mu            sync.Mutex
 	total         int
 	backgroundMax int
 	active        int
 	activeBG      int
+	taken         []bool // by the number of the slot
 	interactiveQ  []*slotWaiter
 	backgroundQ   []*slotWaiter
 }
@@ -112,14 +118,14 @@ func newSlotLimiter(total, backgroundMax int) *slotLimiter {
 	if backgroundMax > total {
 		backgroundMax = total
 	}
-	return &slotLimiter{total: total, backgroundMax: backgroundMax}
+	return &slotLimiter{total: total, backgroundMax: backgroundMax, taken: make([]bool, total)}
 }
 
-// acquire blocks until a slot is free or ctx is done. The returned function
-// gives the slot back and is safe to call more than once.
-func (l *slotLimiter) acquire(ctx context.Context, background bool) (func(), error) {
+// acquire blocks until a slot is free or ctx is done; talk is an answer of the chat. It returns the number
+// of the slot and the function that gives it back, which is safe to call more than once.
+func (l *slotLimiter) acquire(ctx context.Context, background, talk bool) (int, func(), error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return noPlace, nil, err
 	}
 
 	priority := priorityInteractive
@@ -128,7 +134,7 @@ func (l *slotLimiter) acquire(ctx context.Context, background bool) (func(), err
 	}
 
 	start := time.Now()
-	w := &slotWaiter{background: background, ready: make(chan struct{})}
+	w := &slotWaiter{background: background, talk: talk, place: noPlace, ready: make(chan struct{})}
 
 	l.mu.Lock()
 	if background {
@@ -161,13 +167,13 @@ wait:
 			if w.granted {
 				// The slot was handed over in the same instant ctx ended: give it
 				// back, otherwise it would be lost for good.
-				l.releaseLocked(w.background)
+				l.releaseLocked(w)
 				l.dispatchLocked()
 			} else {
 				l.removeLocked(w)
 			}
 			l.mu.Unlock()
-			return nil, ctx.Err()
+			return noPlace, nil, ctx.Err()
 		}
 	}
 
@@ -178,19 +184,20 @@ wait:
 	}
 
 	var once sync.Once
-	return func() {
+	return w.place, func() {
 		once.Do(func() {
 			l.mu.Lock()
-			l.releaseLocked(background)
+			l.releaseLocked(w)
 			l.dispatchLocked()
 			l.mu.Unlock()
 		})
 	}, nil
 }
 
-func (l *slotLimiter) releaseLocked(background bool) {
+func (l *slotLimiter) releaseLocked(w *slotWaiter) {
 	l.active--
-	if background {
+	l.taken[w.place] = false
+	if w.background {
 		l.activeBG--
 	}
 }
@@ -218,6 +225,8 @@ func (l *slotLimiter) grantLocked(w *slotWaiter) {
 	if w.background {
 		l.activeBG++
 	}
+	w.place = placeFor(l.taken, w.talk)
+	l.taken[w.place] = true
 	w.granted = true
 	close(w.ready)
 }

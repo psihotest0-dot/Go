@@ -21,7 +21,7 @@ type slotResult struct {
 func acquireAsync(ctx context.Context, l *slotLimiter, background bool) <-chan slotResult {
 	out := make(chan slotResult, 1)
 	go func() {
-		release, err := l.acquire(ctx, background)
+		_, release, err := l.acquire(ctx, background, false)
 		out <- slotResult{release: release, err: err}
 	}()
 	return out
@@ -232,7 +232,7 @@ func TestSlotLimiterGivesBackSlotGrantedAsContextEnds(t *testing.T) {
 
 	granted, cancelled := 0, 0
 	for i := 0; i < 200; i++ {
-		release, err := l.acquire(newLateCancelCtx(), i%2 == 0)
+		_, release, err := l.acquire(newLateCancelCtx(), i%2 == 0, false)
 		if err == nil {
 			granted++
 			release()
@@ -254,7 +254,7 @@ func TestSlotLimiterRefusesAlreadyCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := l.acquire(ctx, false)
+	_, _, err := l.acquire(ctx, false, false)
 	assert.ErrorIs(t, err, context.Canceled)
 
 	active, _, waitingInteractive, _ := l.snapshot()
@@ -308,7 +308,7 @@ func TestSlotLimiterDoesNotTellAWaitThatDidNotLast(t *testing.T) {
 	ctx := WithSlotWaitNotice(context.Background(), func() { told.Add(1) })
 
 	l := newSlotLimiter(2, 1)
-	release, err := l.acquire(ctx, false)
+	_, release, err := l.acquire(ctx, false, false)
 	require.NoError(t, err)
 	time.Sleep(100 * time.Millisecond)
 	release()
@@ -360,7 +360,7 @@ func TestSlotLimiterNeverExceedsLimits(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			release, err := l.acquire(context.Background(), background)
+			_, release, err := l.acquire(context.Background(), background, i%3 == 0)
 			if err != nil {
 				t.Error(err)
 				return

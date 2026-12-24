@@ -186,7 +186,7 @@ Since 2026-12-11 (P129) these are always on and have no switch any more: the lea
 | `LLM_BASE_URL` | – | OpenAI-compatible URL of the model server (Lemonade), e.g. `http://localhost:13305/v1`. |
 | `LLM_MODEL` | empty | Pins the model name sent to the server. Empty: ask the server which model it serves. |
 | `LLM_PROVIDER` | empty | `lemonade` makes the client replace any model name chosen elsewhere with the pinned (`LLM_MODEL`) or discovered one. |
-| `LLM_SLOTS` | `2` | Parallel completions the model server runs. |
+| `LLM_SLOTS` | `2` | Parallel completions the model server runs. The answers of the chat keep slot 0 and everything else takes the last one (`id_slot` of llama-server), so the server still remembers the conversation at the next message. |
 | `LLM_BACKGROUND_SLOTS` | `1` | How many of those slots background work (summaries, consolidation, distillation) may use. |
 | `LLM_CONTEXT_TOKENS` | `0` (unknown) | Context window of **one request** = server context / slots (`32768 / 2 = 16384`). While it is unknown the agent keeps conservative budgets sized for ~8k; set it and every budget below is derived from it. |
 | `LLM_ANSWER_TOKENS`, `LLM_PROMPT_CONTEXT_TOKENS`, `LLM_HISTORY_TOKENS`, `LLM_HISTORY_MESSAGES`, `LLM_TOOL_RESULT_TOKENS` | `0` (derive) | Override a single budget: the answer reserve, the dynamic part of the system prompt, the replayed history (tokens / messages) and all tool results of a round. |

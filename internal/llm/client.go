@@ -132,7 +132,7 @@ func NewLemonadeClientWithOptions(opts Options) *LemonadeClient {
 		httpClient.Transport = newDeepSeekTransport(opts.Spend)
 		apiKey = opts.APIKey
 	} else {
-		httpClient.Transport = newLocalTransport()
+		httpClient.Transport = placeTransport{base: newLocalTransport()}
 	}
 
 	clientConfig := openai.DefaultConfig(apiKey)
@@ -237,12 +237,12 @@ func (c *LemonadeClient) Chat(ctx context.Context, req openai.ChatCompletionRequ
 	c.setModel(ctx, &req)
 
 	err = retry(ctx, "chat", c.retryBaseDelay, func() error {
-		release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx))
+		place, release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx), false)
 		if acquireErr != nil {
 			return acquireErr
 		}
 		defer release()
-		callCtx, cancel := callContext(ctx)
+		callCtx, cancel := callContext(withPlace(ctx, place))
 		defer cancel()
 
 		var callErr error
@@ -308,12 +308,12 @@ func (c *LemonadeClient) ChatStream(ctx context.Context, req openai.ChatCompleti
 
 	var leased *leasedStream
 	err := retry(ctx, "stream", c.retryBaseDelay, func() error {
-		release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx))
+		place, release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx), true)
 		if acquireErr != nil {
 			return acquireErr
 		}
 
-		stream, callErr := c.client.CreateChatCompletionStream(ctx, req)
+		stream, callErr := c.client.CreateChatCompletionStream(withPlace(ctx, place), req)
 		if callErr != nil {
 			release()
 			return callErr
@@ -424,12 +424,12 @@ func (c *LemonadeClient) ChatWithJSONSchema(ctx context.Context, req openai.Chat
 	}
 
 	err = retry(ctx, "json schema", c.retryBaseDelay, func() error {
-		release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx))
+		place, release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx), false)
 		if acquireErr != nil {
 			return acquireErr
 		}
 		defer release()
-		callCtx, cancel := callContext(ctx)
+		callCtx, cancel := callContext(withPlace(ctx, place))
 		defer cancel()
 
 		var callErr error

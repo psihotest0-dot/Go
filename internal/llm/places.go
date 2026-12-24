@@ -1,0 +1,75 @@
+package llm
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"strconv"
+)
+
+// The talk keeps its slot of the model (P186, 2026-12-24).
+//
+// llama-server remembers in every slot the last prompt it read, and reads anew only what follows. It gives a
+// request that is like nothing it remembers the slot used longest ago. After an answer the background work took
+// one slot, and at his next message the small question of the code ("do the books fit?") took the other: the
+// one with the talk. So nearly every answer began with reading the whole talk again, 6000-7000 tokens, 3.1-3.8 s
+// (his talks of 21 and 22 December). Asking the small questions side by side, as P186 was first written, would
+// have taken both slots every time.
+//
+// Now the code, which knows what a request is, names the slot: an answer of the chat takes the first, all the
+// rest the other one. Only when the slot of a request is taken does it go to the one that is free, as before.
+// A server with fewer slots than LLM_SLOTS chooses by itself for a number it does not have (tried).
+
+// noPlace: the server chooses.
+const noPlace = -1
+
+// placeFor is the slot a request takes, one of which is free: the answers of the chat the first free one,
+// the others the last.
+func placeFor(taken []bool, talk bool) int {
+	if talk {
+		for i, t := range taken {
+			if !t {
+				return i
+			}
+		}
+		return noPlace
+	}
+	for i := len(taken) - 1; i >= 0; i-- {
+		if !taken[i] {
+			return i
+		}
+	}
+	return noPlace
+}
+
+type placeKey struct{}
+
+// withPlace has the requests made with ctx name the slot of the server they go to.
+func withPlace(ctx context.Context, place int) context.Context {
+	return context.WithValue(ctx, placeKey{}, place)
+}
+
+// placeTransport writes the slot of withPlace into the body of a request, as "id_slot" of llama-server. It is
+// here, and not in the requests, because go-openai has no such field. For the local server only.
+type placeTransport struct{ base http.RoundTripper }
+
+func (t placeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	place, ok := req.Context().Value(placeKey{}).(int)
+	if !ok || place == noPlace || req.Body == nil || req.Method != http.MethodPost {
+		return t.base.RoundTrip(req)
+	}
+	body, err := io.ReadAll(req.Body)
+	_ = req.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	if rest, isObject := bytes.CutPrefix(body, []byte(`{"`)); isObject {
+		body = append([]byte(`{"id_slot":`+strconv.Itoa(place)+`,"`), rest...)
+	}
+	req = req.Clone(req.Context())
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
+	req.ContentLength = int64(len(body))
+	return t.base.RoundTrip(req)
+}
