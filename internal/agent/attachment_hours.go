@@ -24,6 +24,8 @@ const (
 	timetableLeast, timetableMost = 6, 80
 	// hoursLabelRunes cuts the line the hours belong to.
 	hoursLabelRunes = 60
+	// noon is where the afternoon begins, in minutes of the day.
+	noon = 12 * 60
 )
 
 // anHour is an hour with the two words after it.
@@ -35,6 +37,10 @@ var (
 	afterHour = regexp.MustCompile(`(?i)(?:^|\P{L})(?:след|after)\s+` + anHour)
 	// thenAfter: "свършвам в 17 часа, кой е първият след това".
 	thenAfter = regexp.MustCompile(`(?i)(?:^|\P{L})(?:в|от|at|from)\s+` + anHour + `.{0,80}?\P{L}(?:след\s+това|след\s+него|нататък|after\s+that)(?:\P{L}|$)`)
+	// afternoon: "имам ли автобус в събота след обяд" was given hours of the working days too, 2 of 4 (№9,
+	// 2026-12-24). The hour before it is an hour of its own ("в 5 следобед", "до 5 следобед").
+	afternoon   = regexp.MustCompile(`(?i)(?:^|\P{L})(?:следобед\p{L}*|след\s+об[яе]д|afternoon|after\s+(?:lunch|noon))(?:\P{L}|$)`)
+	hourJustNow = regexp.MustCompile(`(?i)\d\s*(?:(?:ч|час|часа)\.?)?$`)
 	// notAnHour are the words after the number of something else.
 	notAnHour = regexp.MustCompile(`(?i)^(?:дни|ден|дена|дн|мин\p{L}*|секунд\p{L}*|месец\p{L}*|годин\p{L}*|седмиц\p{L}*|евро|лв|лева|стотинки|км|метра|процент\p{L}*|пъти|човека|души|` +
 		`януари|февруари|март|април|май|юни|юли|август|септември|октомври|ноември|декември|days?|min\p{L}*|months?|years?|weeks?|euros?|km|percent|times|` +
@@ -52,7 +58,11 @@ func hourAfter(message string) (int, bool) {
 	if m == nil {
 		m = thenAfter.FindStringSubmatch(message)
 	}
-	if m == nil || notAnHour.MatchString(m[3]) {
+	if m == nil {
+		at := afternoon.FindStringIndex(message)
+		return noon, at != nil && !hourJustNow.MatchString(strings.TrimSpace(message[:at[0]]))
+	}
+	if notAnHour.MatchString(m[3]) {
 		return 0, false
 	}
 	hour, _ := strconv.Atoi(m[1])
