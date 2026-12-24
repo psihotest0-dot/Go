@@ -43,7 +43,7 @@ SECTIONS = [
     ("ЗАДЪЛЖИТЕЛНИ ГЛОБАЛНИ ПРАВИЛА", "глобалните правила", True),
 ]
 SECTION = re.compile("(?m)^(?=" + "|".join(re.escape(start) for start, _, _ in SECTIONS) + ")")
-NOTE = re.compile(r"(?:\n\n|^)(?=\[(?:Note for the |Plan of the task))")
+NOTE = re.compile(r"(?:\n\n|^)(?=\[(?:Note for the |For the assistant, |Plan of the task))")
 
 # Where a part stands in the request, in the order of the request.
 SYSTEM, HISTORY, CONTEXT, MESSAGE, TAIL, REQUEST = range(6)

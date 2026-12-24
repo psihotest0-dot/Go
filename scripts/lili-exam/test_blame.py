@@ -72,10 +72,11 @@ class Parts(unittest.TestCase):
         self.assertEqual(sum(q.name == "характерът (промпт)" for q in p), 1)
 
     def test_every_section_of_the_prompts_is_known(self):
-        for name in ("chat_system.tmpl", "chat_turn_context.tmpl"):
+        # Beside the message stand only the memories, since the summaries went out of the prompt (P185).
+        for name, least in (("chat_system.tmpl", 8), ("chat_turn_context.tmpl", 1)):
             raw = (exam.REPO / "internal" / "prompts" / name).read_text(encoding="utf-8")
             heads = re.findall(r"(?m)^(?:\{\{[^}]*\}\})*(### .*|[A-ZА-Я][A-ZА-Я &]{6,}.*|Current date.*)$", raw)
-            self.assertGreater(len(heads), 1, name)
+            self.assertGreaterEqual(len(heads), least, name)
             for head in heads:
                 self.assertTrue(blame.SECTION.match(head), f"{name}: „{head}“ needs a line in blame.SECTIONS")
 
@@ -84,7 +85,9 @@ class Parts(unittest.TestCase):
         for f in (exam.REPO / "internal" / "agent").glob("*.go"):
             if f.name.endswith("_test.go") or f.name.startswith("turn_way"):
                 continue
-            for start in re.findall(r'"(?:\\n)*(\[(?:Note|Plan of|[A-Z][a-z]+ note)[^"]*)', f.read_text(encoding="utf-8")):
+            for start in re.findall(r'"(?:\\n)*(\[(?:Note|For the assistant|Plan of|[A-Z][a-z]+ note)[^"]*)', f.read_text(encoding="utf-8")):
+                if start == "[Note for":  # no note: what the server takes out of the text of a file
+                    continue
                 found += 1
                 self.assertTrue(blame.NOTE.search("Ехо\n\n" + start), start)
         self.assertGreater(found, 15)

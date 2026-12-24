@@ -237,7 +237,7 @@ NOTES = [
     ("books", "below are passages from his own books"), ("book ideas", "below are ideas from his own books"),
     ("gap", "time has passed"), ("now", "it is now "), ("event passed", "something the person told you of earlier has passed"),
     ("raise", "one of his things that you remember"), ("ahead", "picture him a little later"), ("thoughts", "your own private thoughts about him"), ("level", "how close the two of you are now"),
-    ("reproach", "he hurt you "), ("question", "end this reply with ONE short question"), ("light question", "you may end with ONE short question back"),
+    ("reproach", "he hurt you "), ("nothing removed", "you have no tool that deletes or removes"), ("question", "end this reply with ONE short question"), ("light question", "you may end with ONE short question back"),
     ("light", "this is light talk."), ("statement", "end this reply with a statement"), ("plan of the answer", "telling you something personal"),
     ("archive", "asks about an earlier conversation"), ("agenda", "all that is noted ahead for him"), ("whole file", "the attached file"), ("pictures", "you do not see pictures"),
     ("link left", "the link in this message was NOT opened"), ("numbers", "gave a number that is nowhere in what the tools returned"),
@@ -249,7 +249,7 @@ HELPERS = {"plan": "ahead?", "fits": "raise?", "road": "road?", "route": "road?"
 
 def notes_of(text):
     out = []
-    for note in re.findall(r"\[(?:Note|[A-Z][a-z]+ note)[^\[]*", text):
+    for note in re.findall(r"\[(?:Note|For the assistant|[A-Z][a-z]+ note)[^\[]*", text):
         name = next((n for n, sign in NOTES if sign in note), None)
         out.append(name or "? " + re.sub(r"^\[Note for the \w+(?:, not [^:]*)?: ", "", note)[:60].strip())
     return out
