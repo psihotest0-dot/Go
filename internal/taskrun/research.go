@@ -91,7 +91,7 @@ func (r *Runner) advanceResearch(ctx context.Context, p taskplan.RunPlan, step *
 	if !r.save(ctx, p) {
 		return false
 	}
-	stepCtx, cancel := context.WithTimeout(ctx, stepTimeout)
+	stepCtx, cancel := context.WithTimeout(asGuide(ctx), stepTimeout)
 	evidence, empty, err := r.researchPage(stepCtx, p, step)
 	cancel()
 	if ctx.Err() != nil {

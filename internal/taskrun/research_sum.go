@@ -71,7 +71,7 @@ func (r *Runner) sumUpResearch(ctx context.Context, p taskplan.RunPlan) {
 	if len(sections) < 2 || strings.Contains(head, sumHeading) {
 		return
 	}
-	stepCtx, cancel := context.WithTimeout(ctx, stepTimeout)
+	stepCtx, cancel := context.WithTimeout(asGuide(ctx), stepTimeout)
 	defer cancel()
 	answer, err := r.askAt(stepCtx, []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: fmt.Sprintf(sumInstructions, last.About, len(sections))},

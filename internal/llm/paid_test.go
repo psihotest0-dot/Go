@@ -3,6 +3,7 @@ package llm
 import (
 	"bytes"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -128,6 +129,23 @@ func TestTheExplanationsAboutHealthNeedThePaidModel(t *testing.T) {
 	assert.NotNil(t, paid)
 }
 
+// GUIDE_LLM: the local model writes the guides unless the owner has turned the paid one on.
+func TestTheGuidesArePaidOnlyWhenTheirSwitchSaysSo(t *testing.T) {
+	for setting, on := range map[string]bool{"": false, "local": false, "deepseek": true} {
+		logger, logs := capturedLogger()
+		cfg := &config.Config{PaidLLMEnabled: true, DeepSeekAPIKey: "k", GuideLLM: setting}
+		paid, err := NewPaid(cfg, logger)
+		require.NoError(t, err)
+		assert.Equal(t, on, GuideClient(cfg, paid, logger) != nil, setting)
+		assert.Equal(t, on, strings.Contains(logs.String(), "the guides from the internet"), setting)
+		assert.Nil(t, GuideClient(cfg, nil, logger), "there is no paid model")
+	}
+	logger, logs := capturedLogger()
+	_, err := NewPaid(&config.Config{GuideLLM: "deepseek"}, logger)
+	require.NoError(t, err)
+	assert.Contains(t, logs.String(), "is ignored")
+}
+
 func TestAnUnknownSettingStopsTheStartEvenWhileOff(t *testing.T) {
 	logger, _ := capturedLogger()
 
@@ -137,6 +155,7 @@ func TestAnUnknownSettingStopsTheStartEvenWhileOff(t *testing.T) {
 			{PaidLLMEnabled: enabled, LibraryLLM: "cloud", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, ExplainLLM: "cloud", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, LibraryLLM: "health", DeepSeekAPIKey: "k"},
+			{PaidLLMEnabled: enabled, GuideLLM: "health", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, TelegramLLM: "lokal", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, TelegramLLM: "deepseek", DeepSeekAPIKey: "k"},
 		} {

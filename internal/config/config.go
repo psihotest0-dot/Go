@@ -245,6 +245,10 @@ type Config struct {
 	// (internal/agent/explain_health.go); "deepseek" - the paid one for all of them. Both need
 	// PAID_LLM_ENABLED. The button of a conversation in the client still decides first.
 	ExplainLLM string
+	// GuideLLM (GUIDE_LLM) says which model writes a guide from pages of the internet ("направи ми
+	// справочник за …", internal/taskrun/guide_model.go): "local" or empty (the default) - the local
+	// model; "deepseek" - the paid one (it needs PAID_LLM_ENABLED).
+	GuideLLM string
 	// OracleToken is the bearer token the trading bot presents to POST
 	// /oracle/evaluate (ORACLE_TOKEN). Empty, or shorter than internal/oracle
 	// accepts, means the Oracle routes are not served at all.
@@ -289,7 +293,7 @@ type Config struct {
 func (c *Config) Validate() (warnings []string, err error) {
 	var problems []error
 	for _, setting := range []struct{ name, value string }{
-		{"ORACLE_LLM", c.OracleLLM}, {"LIBRARY_LLM", c.LibraryLLM}, {"EXPLAIN_LLM", c.ExplainLLM},
+		{"ORACLE_LLM", c.OracleLLM}, {"LIBRARY_LLM", c.LibraryLLM}, {"EXPLAIN_LLM", c.ExplainLLM}, {"GUIDE_LLM", c.GuideLLM},
 	} {
 		switch {
 		case setting.value == "", setting.value == "local", setting.value == "deepseek":
@@ -517,6 +521,7 @@ func Load() *Config {
 			boolEnv("MEMORY_RAISE_ENABLED", false),
 		CuriousRepliesEnabled: boolEnv("CURIOUS_REPLIES_ENABLED", false),
 		ExplainLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
+		GuideLLM:              strings.ToLower(strings.TrimSpace(os.Getenv("GUIDE_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),

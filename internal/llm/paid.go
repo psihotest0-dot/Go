@@ -24,7 +24,7 @@ func NewPaid(cfg *config.Config, logger *slog.Logger) (*Paid, error) {
 	if explain == "health" { // the paid model for some of the explanations (internal/agent/explain_health.go)
 		explain = "deepseek"
 	}
-	for name, value := range map[string]string{"ORACLE_LLM": cfg.OracleLLM, "LIBRARY_LLM": cfg.LibraryLLM, "EXPLAIN_LLM": explain} {
+	for name, value := range map[string]string{"ORACLE_LLM": cfg.OracleLLM, "LIBRARY_LLM": cfg.LibraryLLM, "EXPLAIN_LLM": explain, "GUIDE_LLM": cfg.GuideLLM} {
 		switch value {
 		case "", "local", "deepseek":
 		default:
@@ -39,8 +39,8 @@ func NewPaid(cfg *config.Config, logger *slog.Logger) (*Paid, error) {
 	}
 
 	if !cfg.PaidLLMEnabled {
-		if cfg.OracleLLM == "deepseek" || cfg.LibraryLLM == "deepseek" || explain == "deepseek" {
-			logger.Warn("ORACLE_LLM / LIBRARY_LLM / EXPLAIN_LLM = deepseek (or health) is ignored: PAID_LLM_ENABLED is not true, everything stays on the local model")
+		if cfg.OracleLLM == "deepseek" || cfg.LibraryLLM == "deepseek" || explain == "deepseek" || cfg.GuideLLM == "deepseek" {
+			logger.Warn("ORACLE_LLM / LIBRARY_LLM / GUIDE_LLM / EXPLAIN_LLM = deepseek (or health) is ignored: PAID_LLM_ENABLED is not true, everything stays on the local model")
 		}
 		return nil, nil
 	}
@@ -82,6 +82,16 @@ func OracleClient(cfg *config.Config, local LLMClient, paid *Paid, logger *slog.
 	logger.Warn("the Oracle asks the paid DeepSeek API, not the local model",
 		slog.String("model", model), slog.Float64("daily_limit_usd", cfg.PaidLLMDailyUSD))
 	return paid.Client(model)
+}
+
+// GuideClient is the client that writes the guides from pages of the internet (GUIDE_LLM=deepseek), or nil:
+// then the local model writes them, as it does by default.
+func GuideClient(cfg *config.Config, paid *Paid, logger *slog.Logger) LLMClient {
+	if paid == nil || cfg.GuideLLM != "deepseek" {
+		return nil
+	}
+	logger.Warn("the guides from the internet are written by the paid DeepSeek API")
+	return paid.Client(cfg.PaidLLMModel)
 }
 
 // ChatClient is the client the chat uses when it goes to the cloud (the questions to the

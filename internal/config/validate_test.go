@@ -37,10 +37,10 @@ func TestHealthIsAWordOfTheExplanationsOnly(t *testing.T) {
 	if _, err := c.Validate(); err != nil {
 		t.Errorf("EXPLAIN_LLM=health: %v", err)
 	}
-	c.LibraryLLM, c.OracleLLM = "health", "health"
+	c.LibraryLLM, c.OracleLLM, c.GuideLLM = "health", "health", "health"
 	_, err := c.Validate()
-	if err == nil || !strings.Contains(err.Error(), `LIBRARY_LLM="health"`) || !strings.Contains(err.Error(), `ORACLE_LLM="health"`) {
-		t.Errorf("Validate() = %v, want the two problems", err)
+	if err == nil || !strings.Contains(err.Error(), `GUIDE_LLM="health"`) || !strings.Contains(err.Error(), `LIBRARY_LLM="health"`) || !strings.Contains(err.Error(), `ORACLE_LLM="health"`) {
+		t.Errorf("Validate() = %v, want the three problems", err)
 	}
 }
 

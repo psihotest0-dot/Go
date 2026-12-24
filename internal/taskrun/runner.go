@@ -103,6 +103,7 @@ type Runner struct {
 	plans  *taskplan.Store
 	search Searcher
 	llm    llm.LLMClient
+	guide  llm.LLMClient // the paid model of the guides, nil for none (guide_model.go)
 	files  Files
 	links  LinkAdder
 	pages  PageReader
@@ -424,7 +425,7 @@ func (r *Runner) askWith(ctx context.Context, messages []openai.ChatCompletionMe
 }
 
 func (r *Runner) askAt(ctx context.Context, messages []openai.ChatCompletionMessage, maxTokens int, temperature float32) (string, error) {
-	resp, err := r.llm.Chat(llm.WithBackground(ctx), openai.ChatCompletionRequest{
+	resp, err := r.chat(ctx, openai.ChatCompletionRequest{
 		Messages: messages,
 		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
 		MaxTokens: maxTokens,

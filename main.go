@@ -398,7 +398,7 @@ func run() error {
 		// A task over the links of a conversation puts each link into the library first.
 		runner.WithLinks(toolRegistry)
 		// A research on the internet reads the pages the search found, from this machine.
-		runner.WithPages(toolRegistry)
+		runner.WithPages(toolRegistry).WithGuideModel(llm.GuideClient(cfg, paid, logger))
 		loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)
 		orchestrator.WithTaskRun(runPlans, runner)
 		logger.Info("the server walks tasks over many documents itself")

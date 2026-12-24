@@ -1,0 +1,44 @@
+package taskrun
+
+import (
+	"context"
+	"log/slog"
+
+	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/llm"
+)
+
+// GUIDE_LLM=deepseek: a guide from pages of the internet (KindResearch) is written by the paid model. The
+// local one mixes up words when it translates a foreign page ("лайка" became "мащерка"). Off by default: the
+// project is for a local model, and the owner turns the paid roads on by their switches (2026-12-24). Every
+// other task, over the person's own documents and books, stays with the local model whatever the switch says.
+
+type guideKey struct{}
+
+// WithGuideModel lets paid write the guides; nil: the model of the other tasks does.
+func (r *Runner) WithGuideModel(paid llm.LLMClient) *Runner {
+	r.guide = paid
+	return r
+}
+
+// asGuide marks the requests of ctx as those of a guide.
+func asGuide(ctx context.Context) context.Context {
+	return context.WithValue(ctx, guideKey{}, true)
+}
+
+// chat sends one request to the model of the task. When the paid one does not answer (no money left for the
+// day, no network) the local one does, so that a guide is never left half written.
+func (r *Runner) chat(ctx context.Context, req openai.ChatCompletionRequest) (openai.ChatCompletionResponse, error) {
+	if guide, _ := ctx.Value(guideKey{}).(bool); guide && r.guide != nil {
+		resp, err := r.guide.Chat(ctx, req)
+		if err == nil && len(resp.Choices) > 0 && cleanAnswer(resp.Choices[0].Message.Content) != "" {
+			return resp, nil
+		}
+		if ctx.Err() != nil {
+			return resp, ctx.Err()
+		}
+		slog.Warn("the paid model did not write a step of a guide, the local one does", "error", err)
+	}
+	return r.llm.Chat(llm.WithBackground(ctx), req)
+}
