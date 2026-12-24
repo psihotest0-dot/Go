@@ -493,6 +493,9 @@ func (o *Orchestrator) executeToolCalls(ctx context.Context, calls []openai.Tool
 				}
 			}
 
+			if parseErr == nil {
+				correctSearchYears(ctx, tc.Function.Name, args)
+			}
 			if parseErr != nil {
 				// A half parsed map would make the tool look for arguments that
 				// are not there and report a misleading error, so the model is
