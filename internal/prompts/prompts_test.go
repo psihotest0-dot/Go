@@ -173,11 +173,16 @@ func TestChatPromptIsARomanticFriendWithItsBoundaries(t *testing.T) {
 // reply rule, with a sample sentence; the sample matters: without it the answer offered to
 // check the books in 9 of 15 instead of 14 of 15 and 2 of 15 still claimed a library. The
 // sample is copied word for word in most answers; the question is rare and the sentence is true.
+//
+// "Only when" is of 2026-12-25 (P196): with "If you are asked where…" the sample also began the answer to "колко дадох за
+// мехлема?", which he had never told, in 4 of 5 answers, with "Only when" in none, and the three real questions of this kind
+// were answered as before (14 of 15). A sentence more, that a thing about him is not such a question, made it worse: the
+// sample then began the answers to two other questions too.
 func TestChatPromptTellsHonestlyWhereItsKnowledgeCameFrom(t *testing.T) {
 	chat := chatPrompt(t)
 
 	for name, want := range map[string]string{
-		"asked where it knows from, with no lookup in the turn":     "asked where you know something from and you made no lookup in this very turn",
+		"asked where it knows from, with no lookup in the turn":     "Only when he asks where you know from something that you told him („откъде го знаеш?“), and you made no lookup in this very turn",
 		"says it came from the training of the language model":      "the language model's own knowledge, learned in training",
 		"never calls its memory a library it searches or reads":     "never describe your memory as a library that you search or read",
 		"offers to check the books or the web":                      "Offer to check the books or the web now",
@@ -188,7 +193,7 @@ func TestChatPromptTellsHonestlyWhereItsKnowledgeCameFrom(t *testing.T) {
 
 	// The rule is the last reply rule: put among the tool lines it changed nothing.
 	reply := chat[strings.Index(chat, "REPLY RULES"):]
-	assert.Contains(t, reply, "where you know something from", "it is a reply rule, not a tool line")
+	assert.Contains(t, reply, "where you know from something", "it is a reply rule, not a tool line")
 }
 
 // Facts of the world that the library does not answer go to the web, not to the
