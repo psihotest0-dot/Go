@@ -67,6 +67,7 @@ const programInstructions = `Пишеш малки програми на Python 
 - При грешен вход програмата казва с думи какво не е наред и не гърми. Число с десетична запетая („45,60“) е вярно число, както и с точка.
 - Парите са в евро (€), освен ако човекът е казал друго.
 - Уеб страница слуша само на 127.0.0.1, а чуждият текст в нея се показва като текст.
+- Прозорец с бутони прави само ако човекът го иска, с tkinter и ttk. Прозорецът е клас App(root) в main.py, който слага всичко в подадения root и не наследява tk.Tk, а сметките и файловете са отделно от него; накрая main.py прави само root = tkinter.Tk(), App(root) и root.mainloop(). Съобщенията и грешките се показват в самия прозорец, не в messagebox. Проверките на прозорец не пускат програмата отвън: влизат в нова временна папка с os.chdir, правят root = tkinter.Tk() и app = main.App(root), пълнят полетата, натискат бутоните с .invoke(), викат root.update(), гледат какво пише в прозореца и накрая root.destroy(). Че python main.py отваря прозореца, се проверява отделно, не го пиши.
 - Програмата не трие, не мести и не променя чужди файлове, освен ако човекът точно това е поискал.
 Отговори само с файловете, всеки така, без нищо друго преди, между или след тях:
 === име.py ===
@@ -100,6 +101,9 @@ type programFolder interface {
 	ProgramFolders(userID uuid.UUID) ([]string, error)
 	ReadProgram(userID uuid.UUID, folder string, data []program.File) ([]program.File, error)
 	ChangeProgram(userID uuid.UUID, folder string, was, files []program.File) (path, version string, left []string, err error)
+	RestoreProgram(userID uuid.UUID, folder string) (path, version, aside string, err error)
+	UndoneVersions(userID uuid.UUID, folder string) ([]string, error)
+	ProgramsPath(userID uuid.UUID) string
 }
 
 // WithPrograms lets the runner write programs: box is where they are tried, paid writes them (nil: the local
@@ -353,7 +357,7 @@ func (r *Runner) keepProgram(p taskplan.RunPlan, step *taskplan.Step, part *prog
 		return "", false, errors.New("файловете на програмата не се записаха")
 	}
 	part.Folder = path
-	file, err := r.newFile(p.UserID, name, programSuffix, programPage(part, r.files))
+	file, err := r.newFile(p.UserID, name, programSuffix, programPage(part, howItWent(part), r.files))
 	if err != nil {
 		// The program is kept; only the page that shows it is not.
 		slog.Warn("the page of a program was not written", "plan_id", p.ID, "error", err)
@@ -365,10 +369,11 @@ func (r *Runner) keepProgram(p taskplan.RunPlan, step *taskplan.Step, part *prog
 // programPageHead begins the page of a program.
 const programPageHead = "# Програма: "
 
-// programPage is the file that shows a program in the client: what it does, how it is started, its code.
-func programPage(part *program.Part, files Files) string {
+// programPage is the file that shows a program in the client: what it does, how it is started, its code. went
+// says how far it can be trusted.
+func programPage(part *program.Part, went string, files Files) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, programPageHead+"%s\n\n%s\n\nПапката: %s\n\n%s\n\n%s\n", part.Order.Name, part.Order.What, part.Folder, howItWent(part), startLines(part))
+	fmt.Fprintf(&b, programPageHead+"%s\n\n%s\n\nПапката: %s\n\n%s\n\n%s\n", part.Order.Name, part.Order.What, part.Folder, went, startLines(part))
 	head := b.Len()
 	for _, f := range part.Files {
 		if f.Name != program.ReadmeFile {
@@ -386,13 +391,16 @@ func programPage(part *program.Part, files Files) string {
 func startLines(part *program.Part) string {
 	readme := strings.TrimSpace(program.Text(part.Files, program.ReadmeFile))
 	if readme == "" {
-		return "Пуска се от папката с: python main.py"
+		return byStarter + " или от нея с: python main.py"
 	}
 	if r := []rune(readme); len(r) > maxReadmeRunes {
 		readme = strings.TrimSpace(string(r[:maxReadmeRunes])) + "… (останалото е в README.txt)"
 	}
-	return readme
+	return byStarter + ".\n\n" + readme
 }
+
+// byStarter: every folder of a program has a file that starts it.
+const byStarter = "Пуска се с двоен клик на файла „Пусни“ в папката ѝ"
 
 // howItWent says how far the program can be trusted.
 func howItWent(part *program.Part) string {

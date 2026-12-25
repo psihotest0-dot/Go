@@ -100,7 +100,8 @@ func TestAProgramIsChangedInItsFolder(t *testing.T) {
 	assert.Equal(t, OldVersionsDir, filepath.Dir(version))
 	old, err := os.ReadDir(filepath.Join(dir, version))
 	require.NoError(t, err)
-	require.Len(t, old, 1, "only what was replaced")
+	require.Len(t, old, 2, "only what was replaced, and what is new")
+	assert.Equal(t, "otstapki.py\r\n", got(t, dir, version, addedFile))
 	assert.Equal(t, "старо\n", got(t, dir, version, "main.py"))
 
 	// Once more, as after a restart in the middle.
@@ -109,7 +110,7 @@ func TestAProgramIsChangedInItsFolder(t *testing.T) {
 	assert.Empty(t, again)
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
-	assert.Len(t, entries, 7, "six files and the old versions; nothing is left aside")
+	assert.Len(t, entries, 8, "six files, the starter and the old versions; nothing is left aside")
 
 	_, second, _, err := s.ChangeProgram(user, "Склад", files, []program.File{{Name: "main.py", Text: "трето\n"}})
 	require.NoError(t, err)
@@ -139,7 +140,7 @@ func TestAProgramIsNeverHalfChanged(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(dir, "fresh.py"))
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
-	assert.Len(t, entries, len(was)+2, "the files, their data and the folder; nothing is left aside")
+	assert.Len(t, entries, len(was)+3, "the files, their data, the starter and the folder; nothing is left aside")
 }
 
 func TestTheProgramsAreListedTheLastUsedFirst(t *testing.T) {
@@ -161,4 +162,73 @@ func TestTheProgramsAreListedTheLastUsedFirst(t *testing.T) {
 	require.NoError(t, os.Chtimes(filepath.Join(parent, "Кредит"), now, now.Add(time.Hour)))
 	names, _ = s.ProgramFolders(user)
 	assert.Equal(t, "Кредит", names[0])
+}
+
+func TestTheVersionBeforeTheLastChangeComesBack(t *testing.T) {
+	s, user, dir := programStore(t)
+	_, _, _, err := s.RestoreProgram(user, "Склад")
+	assert.ErrorIs(t, err, ErrNoOldVersion, "it was never changed")
+	put(t, dir, "stoki.json", "моите стоки")
+	change := func(files ...program.File) string {
+		t.Helper()
+		was, err := s.ReadProgram(user, "Склад", nil)
+		require.NoError(t, err)
+		_, version, _, err := s.ChangeProgram(user, "Склад", was, program.Merge(was, files))
+		require.NoError(t, err)
+		return version
+	}
+	first := change(program.File{Name: "main.py", Text: "второ\n"})
+	second := change(program.File{Name: "main.py", Text: "трето\n"}, program.File{Name: "extra.py", Text: "import tkinter\n"}, program.File{Name: "new.json", Text: "{}"})
+	put(t, dir, "new.json", "писано от човека")
+	put(t, dir, "main.py", "трето, пипнато от човека\n")
+	assert.NotContains(t, got(t, dir, program.StartFile), "type README.txt", "a program with a window")
+
+	path, version, aside, err := s.RestoreProgram(user, "Склад")
+	require.NoError(t, err)
+	assert.Equal(t, dir, path)
+	assert.Equal(t, second, version)
+	assert.Equal(t, "второ\n", got(t, dir, "main.py"))
+	assert.NoFileExists(t, filepath.Join(dir, "extra.py"), "it came with the change")
+	assert.Equal(t, "писано от човека", got(t, dir, "new.json"), "the data of the person stay")
+	assert.Equal(t, "моите стоки", got(t, dir, "stoki.json"))
+	assert.Equal(t, "трето, пипнато от човека\n", got(t, dir, aside, "main.py"), "nothing is lost")
+	assert.Equal(t, "import tkinter\n", got(t, dir, aside, "extra.py"))
+	assert.Contains(t, got(t, dir, program.StartFile), "type README.txt", "no window any more")
+	undone, err := s.UndoneVersions(user, "Склад")
+	require.NoError(t, err)
+	assert.Equal(t, []string{second}, undone)
+
+	_, version, _, err = s.RestoreProgram(user, "Склад")
+	require.NoError(t, err)
+	assert.Equal(t, first, version, "one change further back, and not the one that was put aside")
+	assert.Equal(t, "старо\n", got(t, dir, "main.py"))
+	_, _, _, err = s.RestoreProgram(user, "Склад")
+	assert.ErrorIs(t, err, ErrNoOldVersion)
+
+	third := change(program.File{Name: "main.py", Text: "пак ново\n"})
+	undone, err = s.UndoneVersions(user, "Склад")
+	require.NoError(t, err)
+	assert.NotContains(t, undone, third, "a change after them is a new one")
+	_, _, _, err = s.RestoreProgram(user, "Склад")
+	require.NoError(t, err)
+	assert.Equal(t, "старо\n", got(t, dir, "main.py"))
+	for _, folder := range []string{"", "..", "няма"} {
+		_, _, _, err = s.RestoreProgram(user, folder)
+		assert.ErrorIs(t, err, ErrNotFound, folder)
+	}
+}
+
+func TestTheStarterOfThePersonIsNotWrittenOver(t *testing.T) {
+	s, user, dir := programStore(t)
+	assert.True(t, program.OurStart(got(t, dir, program.StartFile)))
+	put(t, dir, program.StartFile, "мой файл")
+	was, err := s.ReadProgram(user, "Склад", nil)
+	require.NoError(t, err)
+	_, _, _, err = s.ChangeProgram(user, "Склад", was, program.Merge(was, []program.File{{Name: "main.py", Text: "2\n"}}))
+	require.NoError(t, err)
+	assert.Equal(t, "мой файл", got(t, dir, program.StartFile))
+	require.NoError(t, os.Remove(filepath.Join(dir, program.StartFile)))
+	_, _, _, err = s.RestoreProgram(user, "Склад")
+	require.NoError(t, err)
+	assert.True(t, program.OurStart(got(t, dir, program.StartFile)), "one that is missing is written")
 }

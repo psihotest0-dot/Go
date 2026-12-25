@@ -87,6 +87,10 @@ func (s *Store) SaveProgram(userID uuid.UUID, name string, files []program.File)
 		return "", "", err
 	}
 	base := ProgramFolder(name)
+	if err := root.WriteFile(filepath.Join(aside, program.StartFile), []byte(program.Starter(base, files)), 0o600); err != nil {
+		_ = root.RemoveAll(aside)
+		return "", "", fmt.Errorf("userfiles: failed to write the starter of a program: %w", err)
+	}
 	for n := 1; n <= MaxPrograms; n++ {
 		folder = base
 		if n > 1 {

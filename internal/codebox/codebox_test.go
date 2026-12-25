@@ -25,6 +25,13 @@ func TestTheContainerIsClosed(t *testing.T) {
 		assert.Equal(t, pair[1], args[at+1])
 		assert.Less(t, at, slices.Index(args, Image), "%s is for docker, not for the command", pair[0])
 	}
+	var folders []string
+	for i, a := range args {
+		if a == "--tmpfs" {
+			folders = append(folders, args[i+1])
+		}
+	}
+	assert.Equal(t, []string{"/work:rw,noexec,nosuid,size=32m,mode=1777", "/tmp:rw,noexec,nosuid,size=8m,mode=1777"}, folders, "all that can be written in")
 	for _, flag := range []string{"--rm", "--read-only"} {
 		assert.Contains(t, args, flag)
 	}
@@ -107,4 +114,57 @@ class T(unittest.TestCase):
 	c, said = try("raise KeyError('Б')\n")
 	assert.Zero(t, c.Passed)
 	assert.Contains(t, said, "KeyError: 'Б'")
+}
+
+// A program with a window: the screen nobody sees, the check that it opens, and what nobody would see.
+func TestAProgramWithAWindowIsTried(t *testing.T) {
+	box, ctx := Box{}, context.Background()
+	if !box.Ready(ctx) {
+		t.Skip("no Docker or no image " + Image)
+	}
+	const app = `import tkinter as tk
+from tkinter import messagebox, ttk
+class App:
+    def __init__(self, root):
+        self.said = ttk.Label(root, text="")
+        self.add = ttk.Button(root, text="Добави", command=lambda: self.said.config(text="Добавено"))
+        self.bad = ttk.Button(root, text="Счупено", command=lambda: 1 / 0)
+        self.ask = ttk.Button(root, text="Пита", command=lambda: messagebox.showinfo("а", "б"))
+        for w in (self.said, self.add, self.bad, self.ask): w.pack()
+def main():
+    root = tk.Tk()
+    App(root)
+`
+	const checks = `import tkinter, unittest, main
+class T(unittest.TestCase):
+    def setUp(self):
+        self.root = tkinter.Tk()
+        self.app = main.App(self.root)
+    def tearDown(self): self.root.destroy()
+    def test_add(self):
+        self.app.add.invoke()
+        self.assertEqual(self.app.said["text"], "Добавено")
+`
+	try := func(main, more string) (program.Checks, string) {
+		out, err := box.Run(ctx, program.ForChecks([]program.File{{Name: program.MainFile, Text: main}, {Name: program.CheckFile, Text: checks + more}}), program.CheckCommand, 30*time.Second)
+		require.NoError(t, err)
+		return program.ReadChecks(out)
+	}
+	c, said := try(app+"    root.mainloop()\nif __name__ == '__main__': main()\n", "")
+	assert.Equal(t, program.Checks{Passed: 2, All: 2, Green: true}, c, said)
+
+	c, said = try(app+"if __name__ == '__main__': main()\n", "    def test_bad(self): self.app.bad.invoke()\n    def test_ask(self): self.app.ask.invoke()\n")
+	assert.ElementsMatch(t, []string{"test_window_opens", "test_bad", "test_ask"}, c.Red, "the window closes at once, a button breaks, a dialog waits")
+	assert.Equal(t, 1, c.Passed)
+	assert.Contains(t, said, "ZeroDivisionError")
+	assert.Contains(t, said, "чака човек да натисне нещо")
+	assert.Contains(t, said, "да го държи отворен")
+
+	// What the local model wrote (2026-12-25): the checks give it a root, the person does not.
+	c, said = try(strings.Replace(app, "        self.said", "        if root.title() != 'x' and __name__ == '__main__': return\n        self.said", 1)+"    root.mainloop()\nif __name__ == '__main__': main()\n", "")
+	assert.Equal(t, []string{"test_window_opens"}, c.Red, said)
+	assert.Contains(t, said, "отваря празен прозорец")
+	c, said = try("import sys\nsys.exit('няма екран')\nimport tkinter\n", "")
+	assert.Zero(t, c.Passed)
+	assert.Contains(t, said, "няма екран")
 }

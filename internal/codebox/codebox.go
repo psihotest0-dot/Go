@@ -1,6 +1,6 @@
 // Package codebox is the closed place the programs Lili writes are tried in (P194, 2026-12-25): a new
 // container for every run, without network, without any folder of this computer, not root, read only but for
-// a small temporary folder, with little memory and time. The files go in as an archive on its input and only
+// two small temporary folders, with little memory and time. The files go in as an archive on its input and only
 // its output comes out.
 //
 // Code a model wrote is never run outside of it: when it cannot be started, the program is not tried, and the
@@ -24,8 +24,9 @@ import (
 )
 
 const (
-	// Image is on the computer already and is never downloaded by a run (--pull never).
-	Image = "python:3.15-slim"
+	// Image is built from services/programs: Python with tkinter and a screen nobody sees. A run neither
+	// builds nor downloads it (--pull never).
+	Image = "lili-programs:1"
 	// maxOutput is how much of the end of the output comes back.
 	maxOutput = 16000
 	// startRoom is the time the container itself may take, over the time of the command.
@@ -82,6 +83,7 @@ func arguments(name, command string, limit time.Duration) []string {
 	return []string{"run", "--rm", "-i", "--pull", "never", "--name", name,
 		"--network", "none",
 		"--read-only", "--tmpfs", "/work:rw,noexec,nosuid,size=32m,mode=1777",
+		"--tmpfs", "/tmp:rw,noexec,nosuid,size=8m,mode=1777", // for the screen
 		"--user", id + ":" + id, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--memory", "256m", "--memory-swap", "256m", "--cpus", "1", "--pids-limit", "64",
 		"--workdir", "/work", "-e", "HOME=/work", "-e", "TMPDIR=/work", "-e", "PYTHONDONTWRITEBYTECODE=1",

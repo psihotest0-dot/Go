@@ -58,13 +58,17 @@ For anything but a change or a fault leave the list empty.
 
 const (
 	firstChangeIs = `"change" when the program itself is to do something new, something else or no more; a polite "can you add …?" is a change too. "fault" when the program gives an error, does not start or does something wrong. "question" when they ask how it is used, what it does or how it works. "new_program" when they order another program. "other" for everything else: a talk about something that is not one of the programs, a thing the person will write in the program themselves, work for the assistant in this conversation ("add milk to my list", "change the file").`
-	laterChangeIs = `"answers" when it adds to the list, corrects it, says more of what goes wrong or asks to go on with it; then wants has the entries of the shown list that still hold and the new ones. "new_program" when it orders another program instead. "other" when it is about something else.`
+	laterChangeIs = `"answers" when it adds to the list, corrects it, says more of what goes wrong or asks to go on with it; then wants has the entries of the shown list that still hold and the new ones. "question" when they ask how the program is used, what it does or how it works now. "new_program" when it orders another program instead. "other" when it is about something else.`
 )
 
-// programChanger is a runner that changes the programs it has written (taskrun.Runner).
+// programChanger is a runner that knows the programs it has written and changes them (taskrun.Runner).
 type programChanger interface {
 	programMaker
 	ProgramFolders(userID uuid.UUID) ([]string, error)
+	ProgramsPath(userID uuid.UUID) string
+	ReadyPrograms(ctx context.Context, userID uuid.UUID, folders []string) (map[string]taskrun.Ready, error)
+	ProgramCode(userID uuid.UUID, folder string) ([]program.File, error)
+	RestoreProgram(ctx context.Context, userID uuid.UUID, folder string) (path, version, aside string, err error)
 }
 
 func changeSchema(folders []string, kinds ...string) []byte {
@@ -76,8 +80,8 @@ func changeSchema(folders []string, kinds ...string) []byte {
 // readyPrograms are the programs a message may be about, the last used first.
 type readyPrograms struct {
 	folders []string
-	// what says what a program is, for those whose order is kept.
-	what map[string]string
+	// known is what was ordered of them.
+	known map[string]taskrun.Ready
 	// last is the one the talk was about, or the last used.
 	last string
 }
@@ -87,7 +91,7 @@ func (r *readyPrograms) lines() string {
 	var b strings.Builder
 	for _, f := range r.folders {
 		fmt.Fprintf(&b, "  * %q", f)
-		if what := r.what[f]; what != "" && what != f {
+		if what := r.known[f].Order.What; what != "" && what != f {
 			b.WriteString(": " + what)
 		}
 		b.WriteString("\n")
@@ -99,68 +103,78 @@ func (r *readyPrograms) lines() string {
 }
 
 // ready are the programs of the person; last is the one the talk was about, "" when it was about none.
-func (a *Answers) ready(ctx context.Context, userID uuid.UUID, folders []string, last string) *readyPrograms {
-	r := &readyPrograms{folders: folders[:min(len(folders), maxProgramNames)], what: map[string]string{}, last: last}
+func (a *Answers) ready(ctx context.Context, maker programChanger, userID uuid.UUID, folders []string, last string) *readyPrograms {
+	r := &readyPrograms{folders: folders[:min(len(folders), maxProgramNames)], last: last}
 	if r.last == "" {
 		r.last = r.folders[0]
 	}
-	plans, err := a.RunPlans.DoneRuns(ctx, userID, taskrun.KindProgram)
-	if err != nil {
+	var err error
+	if r.known, err = maker.ReadyPrograms(ctx, userID, r.folders); err != nil {
 		slog.WarnContext(ctx, "the orders of the programs were not read; their names are used", "err", err)
-		return r
-	}
-	for _, f := range r.folders {
-		order, _ := taskrun.ReadyProgram(plans, f)
-		r.what[f] = order.What
 	}
 	return r
 }
 
-// changeAnswer is the answer to a message about a program that is ready: the proposal to change it. other:
-// the message is none of that, and may still order a new program.
+// changeOf is the order of a program with a change in it.
+func (r *readyPrograms) changeOf(change *program.Change) *program.Order {
+	order := r.known[change.Folder].Order
+	order.Name, change.Data = change.Folder, r.known[change.Folder].Data
+	return order.Changed(change)
+}
+
+// changeAnswer is the answer to a message about a program that is ready: the proposal to change it, or how it
+// is used. other: the message is none of that, and may still order a new program.
 func (a *Answers) changeAnswer(ctx context.Context, in Input) (text string, other bool) {
 	maker, ok := a.Runner.(programChanger)
 	message := strings.TrimSpace(in.Message)
-	if !ok || !changeWords.MatchString(message) && !pythonError.MatchString(message) {
+	if !ok || !changeWords.MatchString(message) && !pythonError.MatchString(message) && !usageWords.MatchString(message) {
 		return "", true
 	}
-	folders, err := maker.ProgramFolders(in.UserID)
-	if err != nil {
-		slog.WarnContext(ctx, "the programs could not be listed; the model answers", "err", err)
-		return "", true
-	}
-	writing := a.programInWork(ctx, in)
-	if writing != nil && !slices.Contains(folders, writing.Name) {
-		folders = append([]string{writing.Name}, folders...)
-	}
-	last := lastProgram(in.History, folders)
+	folders, last, writing := a.programsOf(ctx, maker, in)
 	if len(folders) == 0 || !aboutReady(message, folders, last) {
 		return "", true
 	}
-	a.say(ctx, "Чета какво да се смени…")
-	kind, change, err := a.readChange(ctx, a.ready(ctx, in.UserID, folders, last), nil, message)
+	a.say(ctx, "Чета какво питаш за програмата…")
+	programs := a.ready(ctx, maker, in.UserID, folders, last)
+	kind, change, err := a.readChange(ctx, programs, nil, message)
 	if err != nil {
 		slog.WarnContext(ctx, "a message about a ready program could not be read; the model answers", "err", err)
 		return "", false
 	}
+	if kind == aQuestion {
+		return a.programHelp(ctx, maker, in.UserID, change.Folder, message), false
+	}
 	if change == nil {
 		slog.InfoContext(ctx, "the words of a change, but no program is to be changed", "kind", kind)
-		return "", kind == newProgram || kind == somethingElse
+		return "", true
 	}
 	if writing != nil && writing.Name == change.Folder {
-		return fmt.Sprintf("Още работя по „%s“ и не мога да я сменям насред работа. Щом ти пратя какво е станало, кажи ми го пак и ще го направя.", change.Folder), false
+		return stillWriting(change.Folder), false
 	}
 	ready, paid := maker.Programs(ctx)
 	if !ready {
 		slog.WarnContext(ctx, "a program is to be changed and the closed place is not ready")
 		return fmt.Sprintf("Сега не мога да сменя „%s“: затвореното място, в което пробвам програмите, не е пуснато, а непробвана не искам да ти я давам. Пусни Docker и ми кажи пак.", change.Folder), false
 	}
-	order, err := a.changeOf(ctx, in.UserID, change)
+	return a.proposeProgram(ctx, in, programs.changeOf(change), paid), false
+}
+
+// programsOf are the programs of the person, with the one that is being written now; last is the one the talk
+// was about.
+func (a *Answers) programsOf(ctx context.Context, maker programChanger, in Input) (folders []string, last string, writing *program.Order) {
+	folders, err := maker.ProgramFolders(in.UserID)
 	if err != nil {
-		slog.WarnContext(ctx, "the order of a ready program was not read; the model answers", "err", err)
-		return "", false
+		slog.WarnContext(ctx, "the programs could not be listed; the model answers", "err", err)
+		return nil, "", nil
 	}
-	return a.proposeProgram(ctx, in, order, paid), false
+	if writing = a.programInWork(ctx, in); writing != nil && !slices.Contains(folders, writing.Name) {
+		folders = append([]string{writing.Name}, folders...)
+	}
+	return folders, lastProgram(in.History, folders), writing
+}
+
+func stillWriting(folder string) string {
+	return fmt.Sprintf("Още работя по „%s“ и не мога да я сменям насред работа. Щом ти пратя какво е станало, кажи ми го пак и ще го направя.", folder)
 }
 
 // programInWork is the order of the program that is being written in the conversation, nil for none.
@@ -170,17 +184,6 @@ func (a *Answers) programInWork(ctx context.Context, in Input) *program.Order {
 		slog.WarnContext(ctx, "could not read the running task", "err", err)
 	}
 	return taskrun.ProgramOrder(running)
-}
-
-// changeOf is the order of the program with the change in it.
-func (a *Answers) changeOf(ctx context.Context, userID uuid.UUID, change *program.Change) (*program.Order, error) {
-	plans, err := a.RunPlans.DoneRuns(ctx, userID, taskrun.KindProgram)
-	if err != nil {
-		return nil, err
-	}
-	order, data := taskrun.ReadyProgram(plans, change.Folder)
-	change.Data = data
-	return order.Changed(change), nil
 }
 
 // aboutReady tells whether a message may be about a program that is there: it is named, or the talk was
@@ -238,13 +241,13 @@ func namedProgram(message string, folders []string) string {
 	return found
 }
 
-// readChange reads what is to be changed, and in which program; nil when the message asks for no change.
-// before is the change that waits, nil for the first message.
+// readChange reads what is to be changed, and in which program; nil when the message is about none of them. Of
+// a question only the program is read. before is the change that waits, nil for the first message.
 func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, before *program.Change, message string) (kind string, change *program.Change, err error) {
 	said, user := []string{cleanWords(message)}, ""
 	what, kinds := firstChangeIs, []string{aChange, aFault, aQuestion, newProgram, somethingElse}
 	if before != nil {
-		what, kinds = laterChangeIs, []string{aboutProgram, newProgram, somethingElse}
+		what, kinds = laterChangeIs, []string{aboutProgram, aQuestion, newProgram, somethingElse}
 		said = append(slices.Clone(before.Said), said...)
 		user = "EARLIER WORDS OF THE PERSON:\n" + strings.Join(before.Said, "\n") + "\n\n"
 		if len(before.Wants) > 0 {
@@ -260,7 +263,7 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 	if err := a.askJSON(ctx, fmt.Sprintf(changeReadPrompt, what, programs.lines()), user+"NEWEST MESSAGE:\n"+said[len(said)-1], changeSchema(programs.folders, kinds...), 1200, &f); err != nil {
 		return "", nil, err
 	}
-	if f.Message != aChange && f.Message != aFault && f.Message != aboutProgram {
+	if f.Message == newProgram || f.Message == somethingElse {
 		return f.Message, nil, nil
 	}
 	change = &program.Change{Folder: f.Program, Fault: f.Message == aFault || pythonError.MatchString(message), Said: said}
@@ -275,6 +278,9 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 	if !slices.Contains(programs.folders, change.Folder) {
 		change.Folder = programs.last
 	}
+	if f.Message == aQuestion {
+		return f.Message, change, nil
+	}
 	change.Wants = orderOf("", "", f.Wants, said).Wants
 	if line := errorLine.FindAllString(message, -1); len(change.Wants) == 0 && line != nil {
 		change.Wants = []string{textutil.Fit(oneLine(line[len(line)-1]), maxProgramWant)}
@@ -282,25 +288,29 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 	return f.Message, change, nil
 }
 
-// readChangeAgain reads a message after the proposal of a change.
-func (a *Answers) readChangeAgain(ctx context.Context, in Input, order *program.Order) (kind string, again *program.Order, err error) {
+// readChangeAgain reads a message after the proposal of a change; help is the answer to a question about the
+// program.
+func (a *Answers) readChangeAgain(ctx context.Context, in Input, order *program.Order) (kind string, again *program.Order, help string, err error) {
 	maker, ok := a.Runner.(programChanger)
 	if !ok {
-		return somethingElse, nil, nil
+		return somethingElse, nil, "", nil
 	}
 	folders, err := maker.ProgramFolders(in.UserID)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	if len(folders) == 0 {
-		return somethingElse, nil, nil // deleted meanwhile
+		return somethingElse, nil, "", nil // deleted meanwhile
 	}
-	kind, change, err := a.readChange(ctx, a.ready(ctx, in.UserID, folders, order.Change.Folder), order.Change, in.Message)
-	if err != nil || change == nil {
-		return kind, nil, err
+	programs := a.ready(ctx, maker, in.UserID, folders, order.Change.Folder)
+	kind, change, err := a.readChange(ctx, programs, order.Change, in.Message)
+	switch {
+	case err != nil || change == nil:
+		return kind, nil, "", err
+	case kind == aQuestion:
+		return kind, nil, a.programHelp(ctx, maker, in.UserID, change.Folder, in.Message), nil
 	}
-	again, err = a.changeOf(ctx, in.UserID, change)
-	return kind, again, err
+	return kind, programs.changeOf(change), "", nil
 }
 
 // cleanWords is a message as it is kept and sent: without the folders of the person's computer, and with

@@ -21,12 +21,23 @@ import (
 // has written in it is there. So of the folder only the code is read, a file the change did not begin from is
 // never written over, and what is replaced is put aside first.
 
-// OldVersionsDir holds, in the folder of a program, the files its changes have replaced: a folder for each change.
-const OldVersionsDir = "стари версии"
+const (
+	// OldVersionsDir holds, in the folder of a program, the files its changes have replaced: a folder for each
+	// change, named by its time.
+	OldVersionsDir = "стари версии"
+	// addedFile lists, in the folder of a change, the files that were new with it. A file of a program cannot
+	// have this name (program.GoodName).
+	addedFile = "нови файлове.txt"
+	// versionBack is at the end of the name of a version that was put back, versionLeft of the files that were
+	// there until then: neither is put back again.
+	versionBack, versionLeft = " (върната)", " (отменена)"
+)
 
 var (
 	// ErrProgramTooBig: the folder of the program holds more code than can be changed.
 	ErrProgramTooBig = errors.New("the program is too big to be changed")
+	// ErrNoOldVersion: the program was not changed, or all its old versions were put back.
+	ErrNoOldVersion = errors.New("the program has no older version")
 	// ErrNoMainFile: the folder holds no program that can be started.
 	ErrNoMainFile = errors.New("the program has no main file")
 )
@@ -90,6 +101,11 @@ func (s *Store) ReadProgram(userID uuid.UUID, folder string, data []program.File
 		return nil, err
 	}
 	defer root.Close()
+	return readCode(root, data)
+}
+
+// readCode is ReadProgram in the open folder of the program.
+func readCode(root *os.Root, data []program.File) ([]program.File, error) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil, fmt.Errorf("userfiles: failed to read the folder of a program: %w", err)
@@ -155,13 +171,14 @@ func (s *Store) ChangeProgram(userID uuid.UUID, folder string, was, files []prog
 	path = filepath.Join(s.base.Name(), userID.String(), ProgramsDir, folder)
 
 	var fresh []program.File
+	var added []string
 	old := map[string][]byte{}
 	for _, f := range files {
 		began := slices.ContainsFunc(was, func(w program.File) bool { return strings.EqualFold(w.Name, f.Name) })
 		raw, err := readBounded(root, f.Name, program.MaxFileBytes)
 		switch {
 		case errors.Is(err, ErrNotFound):
-			fresh = append(fresh, f)
+			fresh, added = append(fresh, f), append(added, f.Name)
 		case err != nil && began:
 			return "", "", nil, err
 		case err != nil, !began && !program.SameText(string(raw), f.Text):
@@ -170,19 +187,35 @@ func (s *Store) ChangeProgram(userID uuid.UUID, folder string, was, files []prog
 			fresh, old[f.Name] = append(fresh, f), raw
 		}
 	}
-	if len(old) > 0 {
-		if version, err = putAside(root, old); err != nil {
+	if len(fresh) > 0 {
+		if version, err = putAside(root, old, added, ""); err != nil {
 			return "", "", nil, err
 		}
 	}
 	if err := replaceAll(root, fresh, old); err != nil {
 		return "", "", nil, err
 	}
+	writeStarter(root, folder, files)
 	return path, version, left, nil
 }
 
-// putAside keeps the old files in a new folder of OldVersionsDir, named by the time, and returns its name.
-func putAside(root *os.Root, old map[string][]byte) (string, error) {
+// writeStarter writes the file that starts the program, unless the person has put another in its place. The
+// program works without it, so a failure is only logged.
+func writeStarter(root *os.Root, folder string, files []program.File) {
+	was, err := readBounded(root, program.StartFile, program.MaxFileBytes)
+	if err != nil && !errors.Is(err, ErrNotFound) || err == nil && !program.OurStart(string(was)) {
+		return
+	}
+	if text := program.Starter(ProgramFolder(folder), files); text != string(was) {
+		if err := root.WriteFile(program.StartFile, []byte(text), 0o600); err != nil {
+			slog.Warn("the starter of a program was not written", "error", err)
+		}
+	}
+}
+
+// putAside keeps the old files in a new folder of OldVersionsDir, named by the time and mark, and returns its
+// name. added are the names of the files that were not there before.
+func putAside(root *os.Root, old map[string][]byte, added []string, mark string) (string, error) {
 	if err := root.Mkdir(OldVersionsDir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", fmt.Errorf("userfiles: failed to make the folder of the old versions: %w", err)
 	}
@@ -192,7 +225,13 @@ func putAside(root *os.Root, old map[string][]byte) (string, error) {
 		if n > 1 {
 			name = fmt.Sprintf("%s (%d)", at, n)
 		}
-		version := filepath.Join(OldVersionsDir, name)
+		if slices.ContainsFunc([]string{"", versionBack, versionLeft}, func(m string) bool {
+			_, err := root.Lstat(filepath.Join(OldVersionsDir, name+m))
+			return err == nil
+		}) {
+			continue // the name of a version stays its own, however it is marked
+		}
+		version := filepath.Join(OldVersionsDir, name+mark)
 		err := root.Mkdir(version, 0o700)
 		if errors.Is(err, fs.ErrExist) {
 			continue
@@ -203,6 +242,11 @@ func putAside(root *os.Root, old map[string][]byte) (string, error) {
 		for file, raw := range old {
 			if err := root.WriteFile(filepath.Join(version, file), raw, 0o600); err != nil {
 				return "", fmt.Errorf("userfiles: failed to put %s aside: %w", file, err)
+			}
+		}
+		if len(added) > 0 {
+			if err := root.WriteFile(filepath.Join(version, addedFile), []byte(strings.Join(added, "\r\n")+"\r\n"), 0o600); err != nil {
+				return "", fmt.Errorf("userfiles: failed to list the new files: %w", err)
 			}
 		}
 		return version, nil
@@ -242,4 +286,147 @@ func replaceAll(root *os.Root, files []program.File, old map[string][]byte) erro
 		return fmt.Errorf("userfiles: failed to replace %s: %w", f.Name, err)
 	}
 	return nil
+}
+
+// versions are the folders of OldVersionsDir, the newest first; back are the names of those put back.
+func versions(root *os.Root) (left, back []string, err error) {
+	entries, err := fs.ReadDir(root.FS(), OldVersionsDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("userfiles: failed to read the old versions: %w", err)
+	}
+	for _, e := range slices.Backward(entries) { // ReadDir sorts them, and the names are times
+		name, wasBack := strings.CutSuffix(e.Name(), versionBack)
+		switch {
+		case !e.IsDir() || strings.HasSuffix(name, versionLeft):
+		case wasBack:
+			back = append(back, name)
+		default:
+			left = append(left, name)
+		}
+	}
+	return left, back, nil
+}
+
+// UndoneVersions are the versions of ChangeProgram that were put back: the changes that made them are no more
+// in the program.
+func (s *Store) UndoneVersions(userID uuid.UUID, folder string) ([]string, error) {
+	root, err := s.programRoot(userID, folder)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	_, back, err := versions(root)
+	for i := range back {
+		back[i] = filepath.Join(OldVersionsDir, back[i])
+	}
+	return back, err
+}
+
+// RestoreProgram puts back the files the last change of the program has replaced, and takes out the code that
+// was new with it. version is the folder they came from; what was there until now is put aside too, in the
+// folder aside. A second call goes one change further back. The data of the person are not touched.
+func (s *Store) RestoreProgram(userID uuid.UUID, folder string) (path, version, aside string, err error) {
+	unlock := s.lock(userID)
+	defer unlock()
+	root, err := s.programRoot(userID, folder)
+	if err != nil {
+		return "", "", "", err
+	}
+	defer root.Close()
+	sweep(root)
+	left, _, err := versions(root)
+	if err != nil {
+		return "", "", "", err
+	}
+	if len(left) == 0 {
+		return "", "", "", ErrNoOldVersion
+	}
+	version = filepath.Join(OldVersionsDir, left[0])
+	files, added, err := readVersion(root, version)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	now := map[string][]byte{}
+	keep := func(name string) error {
+		raw, err := readBounded(root, name, program.MaxFileBytes)
+		if err == nil {
+			now[name] = raw
+		} else if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		return nil
+	}
+	for _, f := range files {
+		if err := keep(f.Name); err != nil {
+			return "", "", "", err
+		}
+	}
+	var out []string
+	for _, name := range added {
+		if !program.HoldsCode(name) {
+			continue // the person may have written in it
+		}
+		if err := keep(name); err != nil {
+			return "", "", "", err
+		}
+		if now[name] != nil {
+			out = append(out, name)
+		}
+	}
+	if len(now) > 0 {
+		if aside, err = putAside(root, now, nil, versionLeft); err != nil {
+			return "", "", "", err
+		}
+	}
+	if err := replaceAll(root, files, now); err != nil {
+		return "", "", "", err
+	}
+	for _, name := range out {
+		if err := root.Remove(name); err != nil {
+			slog.Warn("a new file of a change that was undone stays", "error", err)
+		}
+	}
+	if err := root.Rename(version, version+versionBack); err != nil {
+		return "", "", "", fmt.Errorf("userfiles: failed to mark the version that was put back: %w", err)
+	}
+	if code, err := readCode(root, nil); err == nil {
+		writeStarter(root, folder, code)
+	}
+	return filepath.Join(s.base.Name(), userID.String(), ProgramsDir, folder), version, aside, nil
+}
+
+// readVersion reads the files of an old version as they are, and the names of those that were new after it.
+func readVersion(root *os.Root, version string) (files []program.File, added []string, err error) {
+	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(version))
+	if err != nil {
+		return nil, nil, fmt.Errorf("userfiles: failed to read an old version: %w", err)
+	}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || e.Name() != addedFile && !program.GoodName(e.Name()) {
+			continue
+		}
+		raw, err := readBounded(root, filepath.Join(version, e.Name()), program.MaxFileBytes)
+		if err != nil {
+			return nil, nil, err
+		}
+		if e.Name() != addedFile {
+			files = append(files, program.File{Name: e.Name(), Text: string(raw)})
+			continue
+		}
+		for _, name := range strings.Fields(string(raw)) {
+			if program.GoodName(name) {
+				added = append(added, name)
+			}
+		}
+	}
+	return files, added, nil
+}
+
+// ProgramsPath is the folder of the programs of the person on this computer.
+func (s *Store) ProgramsPath(userID uuid.UUID) string {
+	return filepath.Join(s.base.Name(), userID.String(), ProgramsDir)
 }

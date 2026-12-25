@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"testing"
 
 	"github.com/google/uuid"
@@ -8,17 +9,42 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/program"
-	"go-monolith/internal/taskplan"
 	"go-monolith/internal/taskrun"
+	"go-monolith/internal/userfiles"
 )
 
 // programChanger is a runner that also knows the programs of the person.
 type programChanger struct {
 	programMaker
 	folders []string
+	known   map[string]taskrun.Ready
+	code    []program.File
+	// back are the programs an old version was put back in, noBack what is said instead.
+	back   []string
+	noBack error
 }
 
 func (m *programChanger) ProgramFolders(uuid.UUID) ([]string, error) { return m.folders, nil }
+func (m *programChanger) ProgramsPath(uuid.UUID) string              { return `C:\Lili\Програми` }
+
+func (m *programChanger) ReadyPrograms(context.Context, uuid.UUID, []string) (map[string]taskrun.Ready, error) {
+	return m.known, nil
+}
+
+func (m *programChanger) ProgramCode(uuid.UUID, string) ([]program.File, error) {
+	if m.code == nil {
+		return nil, userfiles.ErrNotFound
+	}
+	return m.code, nil
+}
+
+func (m *programChanger) RestoreProgram(_ context.Context, _ uuid.UUID, folder string) (path, version, aside string, err error) {
+	if m.noBack != nil {
+		return "", "", "", m.noBack
+	}
+	m.back = append(m.back, folder)
+	return `C:\Lili\Програми\` + folder, `стари версии\2026-12-25 14.05`, `стари версии\2026-12-25 15.00 (отменена)`, nil
+}
 
 const traceback = `бесеницата си е добре, но другата ми дава тази грешка:
 PS C:\Users\ivan\Lili-files\10bb\Програми\Склад> python main.py sell хляб 2,50
@@ -105,7 +131,7 @@ func TestAChangeIsCorrectedAndLeft(t *testing.T) {
 }
 
 func TestWhatIsNoChangeOfAProgramIsTheModels(t *testing.T) {
-	e, reader, maker := changeTalk(t, []string{"Склад"}, changeReadAs("question", "Склад", ``))
+	e, reader, maker := changeTalk(t, []string{"Склад"}, changeReadAs("other", "Склад", ``))
 	for _, m := range []string{
 		"добави мляко в списъка", "искам да поговорим", "как си", "не работи телевизорът ми", // no program is named
 		"File \"C:\\Flet\\app.py\", line 3\nValueError: x", // the program of somebody else
@@ -114,7 +140,7 @@ func TestWhatIsNoChangeOfAProgramIsTheModels(t *testing.T) {
 	}
 	assert.Empty(t, reader.read, "these are not even read")
 	streamed := len(e.model.Requests)
-	e.say(t, "s", "не разбирам как се пуска програмата")
+	e.say(t, "s", "не разбирам програмата по математика")
 	assert.Len(t, reader.read, 1)
 	assert.Greater(t, len(e.model.Requests), streamed)
 	assert.Nil(t, e.waitingOrder(t))
@@ -157,21 +183,99 @@ func TestANewProgramIsStillOrderedByWhoHasOne(t *testing.T) {
 	assert.Len(t, reader.read, 2)
 }
 
-func TestAChangeKnowsWhatWasOrderedInAnotherConversation(t *testing.T) {
-	e, _, _ := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", `"отстъпка"`))
-	old := program.Order{Name: "Склад", What: "програма за магазин", Wants: []string{"нищо да не трие"}, Said: []string{"направи ми"}}
-	steps := taskrun.ProgramSteps(&old)
-	p, err := e.plans.Propose(t.Context(), e.userID, "друг", taskrun.KindProgram, "програма", steps)
-	require.NoError(t, err)
-	p, err = e.plans.Start(t.Context(), e.userID, p.ID)
-	require.NoError(t, err)
-	p.Steps[0].Program.Folder, p.Steps[0].Program.Files = "C:/x/Програми/Склад", []program.File{{Name: "main.py", Text: "1"}, {Name: "dumi.txt", Text: "думи"}}
-	p.Status = taskplan.PlanDone
-	_, err = e.plans.SaveRun(t.Context(), e.userID, p)
-	require.NoError(t, err)
-
+func TestAChangeKnowsWhatWasOrdered(t *testing.T) {
+	e, _, maker := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", `"отстъпка"`))
+	data := []program.File{{Name: "dumi.txt", Text: "думи"}}
+	maker.known = map[string]taskrun.Ready{"Склад": {Order: program.Order{Name: "Склад", What: "програма за магазин", Wants: []string{"нищо да не трие"}}, Data: data}}
 	e.say(t, "s", "добави отстъпка в програмата")
 	order := e.waitingOrder(t)
 	assert.Equal(t, []string{"нищо да не трие"}, order.Wants)
-	assert.Equal(t, []program.File{{Name: "dumi.txt", Text: "думи"}}, order.Change.Data)
+	assert.Equal(t, data, order.Change.Data)
+}
+
+var storeCode = []program.File{
+	{Name: "main.py", Text: "sub.add_parser('add')\nsub.add_parser('low')\n"}, {Name: "test_main.py", Text: "ПРОВЕРКИ"},
+	{Name: "README.txt", Text: "Програма за склад.\nДобавяне: python main.py add хляб 10\n"},
+}
+
+func TestAQuestionAboutAProgramIsAnsweredFromItsFiles(t *testing.T) {
+	e, reader, maker := changeTalk(t, []string{"Склад", "Бесеница"}, changeReadAs("question", "Склад", ``),
+		`{"answer": "Пишеш името и броя.", "commands": ["python main.py add хляб 10", "python main.py delete хляб", "rm -rf /"]}`)
+	maker.code, maker.ready = storeCode, false
+	streamed := len(e.model.Requests)
+	out := streamedText(t, e.say(t, "s", "как виждах кое свършва в програмата за склада?"))
+	assert.Equal(t, "Пишеш името и броя.\n\n```\npython main.py add хляб 10\n```", out, "a command the program does not have is not said")
+	assert.Equal(t, streamed, len(e.model.Requests))
+	require.Len(t, reader.read, 2)
+	assert.Contains(t, reader.read[1], "sub.add_parser('low')")
+	assert.Contains(t, reader.read[1], "как виждах кое свършва")
+	assert.NotContains(t, reader.read[1], "ПРОВЕРКИ")
+	assert.Nil(t, e.waitingOrder(t))
+}
+
+func TestAnAnswerWithAMadeUpCommandIsNotGiven(t *testing.T) {
+	e, _, maker := changeTalk(t, []string{"Склад"}, changeReadAs("question", "Склад", ``), `{"answer": "Пиши python main.py iztrii хляб.", "commands": []}`)
+	maker.code = storeCode
+	out := streamedText(t, e.say(t, "s", "как да махна стока от програмата?"))
+	assert.Contains(t, out, "Ето какво пише в обяснението на „Склад“:\n\nПрограма за склад.")
+	assert.NotContains(t, out, "iztrii")
+}
+
+func TestAQuestionWhileAChangeWaitsLeavesItWaiting(t *testing.T) {
+	e, _, maker := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", `"отстъпка"`), changeReadAs("question", "Склад", ``), `{"answer": "С python main.py low.", "commands": []}`)
+	maker.code = storeCode
+	e.say(t, "s", "добави отстъпка в програмата")
+	assert.Equal(t, "С python main.py low.", streamedText(t, e.say(t, "s", "а как виждах кое свършва?")))
+	require.NotNil(t, e.waitingOrder(t))
+	assert.Equal(t, 1, e.waitingOrder(t).Others)
+	e.say(t, "s", "да")
+	assert.Nil(t, e.runningPlan(t), "this yes is for the answer before it")
+}
+
+func TestTheProgramsAreListed(t *testing.T) {
+	e, reader, maker := changeTalk(t, []string{"Склад", "Бесеница", "Моя"})
+	maker.known = map[string]taskrun.Ready{"Бесеница": {Order: program.Order{Name: "Бесеница", What: "игра на думи."}}}
+	maker.code = storeCode
+	for _, m := range []string{"какви програми имам?", "Кои програми си ми направила досега", "покажи ми програмите ми", "изброй програмите"} {
+		out := streamedText(t, e.say(t, "s", m))
+		assert.Contains(t, out, "Програмите ти са в C:\\Lili\\Програми:\n\n• Склад: Програма за склад\n• Бесеница: игра на думи\n• Моя", m)
+	}
+	maker.folders = nil
+	assert.Contains(t, streamedText(t, e.say(t, "s", "какви програми имам")), "Още нямаш програми от мен.")
+	assert.Empty(t, reader.read)
+	streamed := len(e.model.Requests)
+	e.say(t, "s", "какви програми има по телевизията?")
+	e.say(t, "s", "какви програми за снимки препоръчваш?")
+	assert.NotContains(t, streamedText(t, e.say(t, "s", "какви програми?")), "Още нямаш")
+	assert.Greater(t, len(e.model.Requests), streamed)
+}
+
+func TestAnOldVersionIsPutBackByWords(t *testing.T) {
+	e, reader, maker := changeTalk(t, []string{"Склад", "Бесеница"})
+	streamed := len(e.model.Requests)
+	assert.Contains(t, streamedText(t, e.say(t, "s", "върни старата версия на програмата")), "Коя програма да върна: „Склад“, „Бесеница“?")
+	assert.Empty(t, maker.back)
+	out := streamedText(t, e.say(t, "s", "върни старата версия на бесеницата"))
+	assert.Equal(t, []string{"Бесеница"}, maker.back)
+	assert.Contains(t, out, "Върнах „Бесеница“ каквато беше преди промяната на 25.12 в 14:05.\n\nПапката: C:\\Lili\\Програми\\Бесеница")
+	assert.Contains(t, out, "са в подпапката ѝ „стари версии\\2026-12-25 15.00 (отменена)“")
+	for _, m := range []string{"върни я както беше", "отмени последната промяна", "върни предишната версия"} {
+		e.say(t, "s", m)
+	}
+	assert.Equal(t, []string{"Бесеница", "Бесеница", "Бесеница", "Бесеница"}, maker.back, "the one the talk was about")
+	maker.noBack = userfiles.ErrNoOldVersion
+	assert.Contains(t, streamedText(t, e.say(t, "s", "върни старата версия на склада")), "„Склад“ няма по-стара версия")
+	assert.Empty(t, reader.read)
+	assert.Equal(t, streamed, len(e.model.Requests))
+}
+
+func TestWhatIsNoOldVersionOfAProgramIsNotPutBack(t *testing.T) {
+	e, _, maker := changeTalk(t, []string{"Склад"}, changeReadAs("other", "Склад", ``))
+	for _, m := range []string{"върни старата музика", "върни ми парите назад", "искам да върна старата версия на телефона си"} {
+		e.say(t, "s", m)
+	}
+	e.say(t, "s", "върни старата версия на програмата, но с отстъпките")
+	assert.Empty(t, maker.back)
+	e.say(t, "s", storeAsk)
+	assert.Empty(t, maker.back)
 }

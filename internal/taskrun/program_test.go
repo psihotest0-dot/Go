@@ -77,6 +77,8 @@ func (e *env) programFiles(t *testing.T) map[string]string {
 		require.NoError(t, err)
 		out[f.Name()] = string(raw)
 	}
+	require.True(t, program.OurStart(out[program.StartFile]), "every program has its starter")
+	delete(out, program.StartFile)
 	return out
 }
 
@@ -109,7 +111,7 @@ func TestAProgramIsWrittenTriedAndKept(t *testing.T) {
 	assert.Contains(t, report[0], "Готово: програма „Склад“. Проверена: 2 проверки минаха")
 	assert.Contains(t, report[0], "Папката: "+filepath.Join(e.dir, userfiles.ProgramsDir, storeFolder))
 	assert.Contains(t, report[0], "във файла: Склад - програма.md")
-	assert.Contains(t, report[0], "Пуска се с: python main.py list")
+	assert.Contains(t, report[0], "Пуска се с двоен клик на файла „Пусни“ в папката ѝ.\n\nПуска се с: python main.py list")
 	assert.Contains(t, report[0], "Знай, преди да я пуснеш: тя трие файлове.")
 	assert.NotContains(t, report[0], "местният")
 }
@@ -250,7 +252,7 @@ func TestAProgramTooBigForItsPageIsKeptAll(t *testing.T) {
 	e.walk(t)
 	assert.Contains(t, e.read(t, "Склад - програма.md"), "Кодът е голям за тази страница")
 	assert.Len(t, e.programFiles(t), 3)
-	assert.Contains(t, e.assistantMessages(t, "s")[0], "Пуска се от папката с: python main.py", "there is no README")
+	assert.Contains(t, e.assistantMessages(t, "s")[0], "в папката ѝ или от нея с: python main.py", "there is no README")
 }
 
 func TestProgramsNeedAPlaceToBeTriedIn(t *testing.T) {

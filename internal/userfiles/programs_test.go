@@ -28,6 +28,9 @@ func TestAProgramHasAFolderOfItsOwn(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(path, "main.py"))
 	require.NoError(t, err)
 	assert.Equal(t, "print('здравей')\n", string(raw))
+	raw, err = os.ReadFile(filepath.Join(path, program.StartFile))
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "title Склад малък\r\n")
 
 	again, other, err := s.SaveProgram(user, "Склад малък", []program.File{{Name: "main.py", Text: "2"}})
 	require.NoError(t, err)

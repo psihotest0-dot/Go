@@ -62,12 +62,39 @@ func (r *Runner) ProgramFolders(userID uuid.UUID) ([]string, error) {
 	return folder.ProgramFolders(userID)
 }
 
+// ReadyPrograms is what is known of the programs in folders.
+func (r *Runner) ReadyPrograms(ctx context.Context, userID uuid.UUID, folders []string) (map[string]Ready, error) {
+	plans, err := r.plans.DoneRuns(ctx, userID, KindProgram)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Ready, len(folders))
+	for _, name := range folders {
+		var undone []string
+		if folder, ok := r.files.(programFolder); ok {
+			if undone, err = folder.UndoneVersions(userID, name); err != nil {
+				slog.Warn("the old versions of a program were not read", "error", err)
+			}
+		}
+		order, data := ReadyProgram(plans, name, undone)
+		out[name] = Ready{Order: order, Data: data}
+	}
+	return out, nil
+}
+
+// Ready is what was ordered of a program that is ready, and its files that hold no code.
+type Ready struct {
+	Order program.Order
+	Data  []program.File
+}
+
 // ReadyProgram is what was ordered of the program in folder and its files that hold no code, from the newest
-// of plans that kept it; an order with the name alone when none of them did.
-func ReadyProgram(plans []*taskplan.Plan, folder string) (order program.Order, data []program.File) {
+// of plans that kept it; an order with the name alone when none of them did. undone are the versions that
+// were put back: what the changes that made them brought is not there any more.
+func ReadyProgram(plans []*taskplan.Plan, folder string, undone []string) (order program.Order, data []program.File) {
 	for _, p := range plans {
 		part := programOf(p)
-		if part == nil || part.Folder == "" || filepath.Base(part.Folder) != folder {
+		if part == nil || part.Folder == "" || filepath.Base(part.Folder) != folder || part.Tried != nil && slices.Contains(undone, part.Tried.Version) {
 			continue
 		}
 		for _, f := range part.Files {
@@ -121,7 +148,7 @@ func (r *Runner) writeChange(ctx context.Context, p taskplan.RunPlan, part *prog
 	}
 	change.Was, part.Files = was, was
 	if part.Order.What == "" {
-		part.Order.What = whatItIs(was, part.Order.Name)
+		part.Order.What = WhatItIs(was, part.Order.Name)
 	}
 	checks, say := newChecks, sayChange
 	if change.Fault {
@@ -139,8 +166,8 @@ func (r *Runner) writeChange(ctx context.Context, p taskplan.RunPlan, part *prog
 	return "сменени: " + strings.Join(changed, ", "), false, nil
 }
 
-// whatItIs is the first line of the README of a program nothing else is known of.
-func whatItIs(files []program.File, name string) string {
+// WhatItIs is the first line of the README of a program nothing else is known of.
+func WhatItIs(files []program.File, name string) string {
 	first, _, _ := strings.Cut(strings.TrimSpace(program.Text(files, program.ReadmeFile)), "\n")
 	if first = strings.TrimSpace(first); first == "" {
 		return name
@@ -287,23 +314,71 @@ func (r *Runner) keepChange(p taskplan.RunPlan, step *taskplan.Step, part *progr
 		return "", false, errors.New("новите файлове не се записаха в папката")
 	}
 	part.Folder, part.Tried.Version, part.Tried.Left = path, version, left
-	step.File = r.changePage(p, part)
+	step.File = r.changePage(p.UserID, part, howItWent(part))
 	return path, false, nil
 }
 
 // changePage writes the page of the program anew: over the one it had, or as a new file.
-func (r *Runner) changePage(p taskplan.RunPlan, part *program.Part) string {
-	page, name := programPage(part, r.files), FileName(part.Order.Change.Folder, programSuffix, 0)
-	if there, _, err := r.files.Text(p.UserID, name); err == nil && strings.HasPrefix(there, programPageHead) {
-		if _, err := r.files.Replace(p.UserID, name, page); err == nil {
+func (r *Runner) changePage(userID uuid.UUID, part *program.Part, went string) string {
+	folder := filepath.Base(part.Folder)
+	page, name := programPage(part, went, r.files), FileName(folder, programSuffix, 0)
+	if there, _, err := r.files.Text(userID, name); err == nil && strings.HasPrefix(there, programPageHead) {
+		if _, err := r.files.Replace(userID, name, page); err == nil {
 			return name
 		}
 	}
-	name, err := r.newFile(p.UserID, part.Order.Change.Folder, programSuffix, page)
+	name, err := r.newFile(userID, folder, programSuffix, page)
 	if err != nil {
-		slog.Warn("the page of a changed program was not written", "plan_id", p.ID, "error", err)
+		slog.Warn("the page of a changed program was not written", "error", err)
 	}
 	return name
+}
+
+// ProgramsPath is the folder of the programs of the person on this computer.
+func (r *Runner) ProgramsPath(userID uuid.UUID) string {
+	if folder, ok := r.files.(programFolder); ok {
+		return folder.ProgramsPath(userID)
+	}
+	return ""
+}
+
+// ProgramCode is the code of a program that is ready and its README, as they are in its folder now.
+func (r *Runner) ProgramCode(userID uuid.UUID, folder string) ([]program.File, error) {
+	files, ok := r.files.(programFolder)
+	if !ok {
+		return nil, userfiles.ErrNotFound
+	}
+	return files.ReadProgram(userID, folder, nil)
+}
+
+// RestoreProgram puts back the version before the last change of a program and writes its page anew; the
+// folders are those of userfiles.RestoreProgram.
+func (r *Runner) RestoreProgram(ctx context.Context, userID uuid.UUID, folder string) (path, version, aside string, err error) {
+	files, ok := r.files.(programFolder)
+	if !ok {
+		return "", "", "", userfiles.ErrNotFound
+	}
+	path, version, aside, err = files.RestoreProgram(userID, folder)
+	if err != nil {
+		return "", "", "", err
+	}
+	slog.InfoContext(ctx, "an old version of a program was put back", "version", filepath.Base(version))
+	code, err := files.ReadProgram(userID, folder, nil)
+	if err != nil {
+		slog.WarnContext(ctx, "the page of a program was not written after its old version was put back", "err", err)
+		return path, version, aside, nil
+	}
+	ready, err := r.ReadyPrograms(ctx, userID, []string{folder})
+	if err != nil {
+		slog.WarnContext(ctx, "the order of a program was not read", "err", err)
+	}
+	order := ready[folder].Order
+	order.Name = folder
+	if order.What == "" {
+		order.What = WhatItIs(code, folder)
+	}
+	r.changePage(userID, &program.Part{Order: &order, Files: code, Folder: path}, "Върната е по-стара версия: тази отпреди промяната на "+filepath.Base(version)+".")
+	return path, version, aside, nil
 }
 
 // changeReport is the report of a change of a program that ended, in the person's words.
@@ -336,7 +411,7 @@ func changeReport(p *taskplan.Plan, part *program.Part) string {
 	}
 	fmt.Fprintf(&b, "\n\nПапката е същата: %s", part.Folder)
 	if part.Tried.Version != "" {
-		fmt.Fprintf(&b, "\nСменените файлове, каквито бяха, са в подпапката ѝ „%s“; ако новото не ти хареса, копирай ги обратно.", part.Tried.Version)
+		fmt.Fprintf(&b, "\nСменените файлове, каквито бяха, са в подпапката ѝ „%s“; ако новото не ти хареса, кажи „върни старата версия“.", part.Tried.Version)
 	}
 	if len(part.Tried.Left) > 0 {
 		fmt.Fprintf(&b, "\nНе съм записала %s: при теб вече има такъв файл с друго вътре и той е твой.", strings.Join(part.Tried.Left, ", "))

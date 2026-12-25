@@ -48,7 +48,9 @@ var (
 	// aProgramOfDays with no softwareWords: "програма за тренировки" is a schedule; the model took it for
 	// software even when it was told of it.
 	aProgramOfDays = regexp.MustCompile(`(?i)програм\p{L}*\s+(?:за|на|с)\s+(?:\p{L}+\s+){0,2}(?:трениров|упражнен|фитнес|бягане|хранене|диет|отслабване|учене|обучен|пътуван|почивк|екскурзи|рожден|парти|празни|ваканци|уикенд)`)
-	softwareWords  = regexp.MustCompile(`(?i)скрипт|python|компютър|файл|терминал|приложени|страниц|\.(?:csv|json|txt|db|py)(?:\P{L}|$)`)
+	softwareWords  = regexp.MustCompile(`(?i)скрипт|python|компютър|файл|терминал|приложени|страниц|прозорец|бутон|\.(?:csv|json|txt|db|py)(?:\P{L}|$)`)
+	// saysHowItLooks: the person has said whether it has a window, a page or commands.
+	saysHowItLooks = regexp.MustCompile(`(?i)прозор|бутон|страниц|страничк|сайт|уеб|html|интерфейс|терминал|команд|tkinter|\b(?:window|gui|page|site|command|terminal)`)
 	// onlyTheCode: the code is wanted here, in the conversation.
 	onlyTheCode = regexp.MustCompile(`(?i)^\P{L}*(?:не\s*[,.;]\s*)?(?:искам\s+|дай(?:\s+ми)?\s+|покажи(?:\s+ми)?\s+|напиши(?:\s+ми)?\s+)?само\s+(?:кода|код|скрипта)(?:\P{L}|$)`)
 )
@@ -168,7 +170,11 @@ func (a *Answers) programAnswer(ctx context.Context, in Input) string {
 		slog.WarnContext(ctx, "could not read the proposed task; the model answers", "err", err)
 		return ""
 	}
-	if order := taskrun.ProgramOrder(proposed); order != nil {
+	order := taskrun.ProgramOrder(proposed)
+	if text := a.ownPrograms(ctx, in, order); text != "" {
+		return text
+	}
+	if order != nil {
 		return a.programReply(ctx, in, proposed, order)
 	}
 	if text, other := a.changeAnswer(ctx, in); text != "" || !other {
@@ -229,11 +235,14 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 		return "" // for a question that was asked since
 	}
 	a.say(ctx, "Чета поръчката…")
-	read := func() (string, *program.Order, error) { return a.readOrder(ctx, order, message) }
+	var kind, help string
+	var again *program.Order
+	var err error
 	if order.Change != nil {
-		read = func() (string, *program.Order, error) { return a.readChangeAgain(ctx, in, order) }
+		kind, again, help, err = a.readChangeAgain(ctx, in, order)
+	} else {
+		kind, again, err = a.readOrder(ctx, order, message)
 	}
-	kind, again, err := read()
 	if err == nil && kind == newProgram {
 		if kind, again, err = a.readOrder(ctx, nil, message); err == nil && kind != wantsProgram {
 			again = nil
@@ -250,7 +259,7 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 		} else if err := a.keepProgramOrder(ctx, in.UserID, in.SessionID, order); err != nil {
 			slog.WarnContext(ctx, "the order of a program was not kept", "err", err)
 		}
-		return ""
+		return help
 	}
 	maker, ok := a.Runner.(programMaker)
 	if !ok {
@@ -295,6 +304,9 @@ func programProposalText(order *program.Order, paid bool) string {
 	fmt.Fprintf(&b, "Ето как разбрах „%s“: %s.", order.Name, order.What)
 	if len(order.Wants) > 0 {
 		b.WriteString("\n\nЩе прави това:\n• " + strings.Join(order.Wants, "\n• "))
+	}
+	if !saysHowItLooks.MatchString(strings.Join(order.Said, " ")) {
+		b.WriteString("\n\nЩе се ползва с писане на команди. Ако я искаш с прозорец и бутони или като страница, кажи го.")
 	}
 	if len(order.Wants) < 2 {
 		b.WriteString("\n\nЗнам малко за нея. Кажи какво да записва, какво да показва и какво да не прави; каквото остане неказано, ще го реша по най-простия начин.")

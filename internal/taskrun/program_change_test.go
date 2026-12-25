@@ -107,7 +107,7 @@ func TestAReadyProgramIsChangedInItsFolder(t *testing.T) {
 
 	report := e.onlyReport(t)
 	assert.Contains(t, report, "Готово: промяна на „Склад“. Проверена: 2 проверки минаха в затворено място без интернет. Със старата версия 1 проверка не минава: те гледат точно новото. Предишните проверки също минават.")
-	assert.Contains(t, report, "са в подпапката ѝ „"+version+"“")
+	assert.Contains(t, report, "са в подпапката ѝ „"+version+"“; ако новото не ти хареса, кажи „върни старата версия“.")
 	assert.Contains(t, report, "Пуска се както досега.")
 	assert.NotContains(t, report, "Причината")
 	assert.NotContains(t, report, "Знай")
@@ -220,10 +220,12 @@ func TestAProgramIsKnownByThePlanThatKeptIt(t *testing.T) {
 	part := programOf(plans[0])
 	part.Files = append(part.Files, program.File{Name: "vaprosi.json", Text: "[1]"})
 
-	order, data := ReadyProgram(plans, storeFolder)
+	order, _ := ReadyProgram(plans, storeFolder, []string{part.Tried.Version})
+	assert.Equal(t, program.Order{Name: storeFolder}, order, "a change that was undone tells nothing")
+	order, data := ReadyProgram(plans, storeFolder, nil)
 	assert.Equal(t, []program.File{{Name: "vaprosi.json", Text: "[1]"}}, data)
 	assert.Equal(t, []string{"добавя стока", "отстъпка"}, order.Changed(&program.Change{}).Wants)
-	order, data = ReadyProgram(plans, "Склад 2")
+	order, data = ReadyProgram(plans, "Склад 2", nil)
 	assert.Equal(t, program.Order{Name: "Склад 2"}, order)
 	assert.Empty(t, data)
 
@@ -237,4 +239,42 @@ func TestAProgramIsKnownByThePlanThatKeptIt(t *testing.T) {
 	assert.True(t, strings.HasPrefix(last[1].Content, "Програмата „Склад 2“ е готова; какво прави, пише в README.txt.\n\nСега"))
 	assert.Equal(t, "Склад за малък магазин", programOf(e.plan(t, "s")).Order.What)
 	assert.Equal(t, taskplan.PlanDone, e.plan(t, "s").Status)
+}
+
+func TestAnOldVersionIsPutBackWithItsPage(t *testing.T) {
+	first := &fakeBox{outputs: []string{greenRun}}
+	e := programEnv(t, first, &scriptedLLM{answers: []string{wholeAnswer}})
+	e.walk(t)
+	e.runner.WithPrograms(&fakeBox{outputs: []string{greenRun, redRun, greenRun}}, &scriptedLLM{answers: []string{changedStore}})
+	ready, err := e.runner.ReadyPrograms(e.ctx, e.user, []string{storeFolder})
+	require.NoError(t, err)
+	order := ready[storeFolder].Order
+	e.beginChange(t, order.Changed(&program.Change{Folder: storeFolder, Wants: []string{"отстъпка"}, Said: []string{"добави отстъпка"}}))
+	for e.runner.pass(e.ctx) {
+	}
+	ready, err = e.runner.ReadyPrograms(e.ctx, e.user, []string{storeFolder})
+	require.NoError(t, err)
+	order = ready[storeFolder].Order
+	assert.Contains(t, order.Changed(nil).Wants, "отстъпка")
+	assert.Contains(t, e.read(t, "Склад - програма.md"), "имаме отстъпки")
+
+	path, version, aside, err := e.runner.RestoreProgram(e.ctx, e.user, storeFolder)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(e.runner.ProgramsPath(e.user), storeFolder), path)
+	assert.Equal(t, "имаме отстъпки\n", e.programFile(t, aside, "main.py"))
+	code, err := e.runner.ProgramCode(e.user, storeFolder)
+	require.NoError(t, err)
+	assert.Equal(t, "import os\nos.remove('x')\n", program.Text(code, "main.py"))
+	page := e.read(t, "Склад - програма.md")
+	assert.Contains(t, page, "os.remove")
+	assert.NotContains(t, page, "имаме отстъпки")
+	assert.Contains(t, page, "Върната е по-стара версия: тази отпреди промяната на "+filepath.Base(version)+".")
+
+	ready, err = e.runner.ReadyPrograms(e.ctx, e.user, []string{storeFolder})
+	require.NoError(t, err)
+	order = ready[storeFolder].Order
+	assert.NotContains(t, order.Changed(nil).Wants, "отстъпка", "it is not in the program any more")
+	assert.Contains(t, order.Wants, "добавя стока")
+	_, _, _, err = e.runner.RestoreProgram(e.ctx, e.user, storeFolder)
+	assert.ErrorIs(t, err, userfiles.ErrNoOldVersion)
 }
