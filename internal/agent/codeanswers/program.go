@@ -41,7 +41,8 @@ var (
 		`(?:скрипт|програм[аку](?:\P{L}|$)|програмк|приложени[ея]|калкулатор|игра(?:\P{L}|$)|игричк|уеб\s*страниц|уебстраниц|страничк|уеб\s*сайт|уебсайт|сайт(?:\P{L}|$|че)|бесениц|инструментч)|` +
 		`\b(?:write|make|build|create|need|want)\b.{0,80}?\b(?:script|program|app|tool|game|website|web\s*page|calculator)\b`)
 	// notPython: the program is wanted in a language that is not tried here; the model answers in the chat.
-	notPython = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:на|в|за|in|with|using)\s+(?:powershell|bash|shell|batch|bat|go|golang|java|javascript|js|typescript|node|c|c\+\+|c#|csharp|\.net|php|ruby|rust|kotlin|swift|vba|excel|sql|lua|perl|matlab|autohotkey|flutter|react|wordpress)(?:[^\p{L}+#]|$)|\b(?:powershell|autohotkey|vba)\b`)
+	// "в Excel" is one only right after the program: "прави таблица за Excel" is what a program does.
+	notPython = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:на|в|за|in|with|using)\s+(?:powershell|bash|shell|batch|bat|go|golang|java|javascript|js|typescript|node|c|c\+\+|c#|csharp|\.net|php|ruby|rust|kotlin|swift|vba|sql|lua|perl|matlab|autohotkey|flutter|react|wordpress)(?:[^\p{L}+#]|$)|\b(?:powershell|autohotkey|vba)\b|(?:програм|приложени|калкулатор|скрипт|инструмент|program|app|calculator|script|tool)\p{L}*\s+(?:на|в|с|in|with)\s+(?:excel|ексел)`)
 	// aProgramOfDays with no softwareWords: "програма за тренировки" is a schedule; the model took it for
 	// software even when it was told of it.
 	aProgramOfDays = regexp.MustCompile(`(?i)програм\p{L}*\s+(?:за|на|с)\s+(?:\p{L}+\s+){0,2}(?:трениров|упражнен|фитнес|бягане|хранене|диет|отслабване|учене|обучен|пътуван|почивк|екскурзи|рожден|парти|празни|ваканци|уикенд)`)
