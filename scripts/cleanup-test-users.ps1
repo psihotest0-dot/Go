@@ -92,8 +92,22 @@ function Test-Link {
     return ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
 }
 
-# Test-FilesFolder: the folder holds only files and at most a ".previous" folder of files
-# (internal/userfiles), and nothing in it is a link. Anything else: it is not deleted.
+# The folder of the programs (userfiles.ProgramsDir), by its letters: this file has no Cyrillic in it.
+$programsDir = -join [char[]](0x41F, 0x440, 0x43E, 0x433, 0x440, 0x430, 0x43C, 0x438)
+
+# Test-PlainFiles: the folder holds only files, and none of them is a link.
+function Test-PlainFiles {
+    param([string]$Path)
+
+    foreach ($inner in @(Get-ChildItem -LiteralPath $Path -Force)) {
+        if ($inner.PSIsContainer -or (Test-Link $inner)) { return $false }
+    }
+    return $true
+}
+
+# Test-FilesFolder: the folder holds only files, at most a ".previous" folder of files and a folder
+# of programs with a folder of files for each (internal/userfiles), and nothing in it is a link.
+# Anything else: it is not deleted.
 function Test-FilesFolder {
     param([IO.DirectoryInfo]$Dir)
 
@@ -101,9 +115,12 @@ function Test-FilesFolder {
     foreach ($item in @(Get-ChildItem -LiteralPath $Dir.FullName -Force)) {
         if (Test-Link $item) { return $false }
         if ($item.PSIsContainer) {
-            if ($item.Name -cne '.previous') { return $false }
-            foreach ($inner in @(Get-ChildItem -LiteralPath $item.FullName -Force)) {
-                if ($inner.PSIsContainer -or (Test-Link $inner)) { return $false }
+            if ($item.Name -ceq $programsDir) {
+                foreach ($program in @(Get-ChildItem -LiteralPath $item.FullName -Force)) {
+                    if (-not $program.PSIsContainer -or (Test-Link $program) -or -not (Test-PlainFiles $program.FullName)) { return $false }
+                }
+            } elseif ($item.Name -cne '.previous' -or -not (Test-PlainFiles $item.FullName)) {
+                return $false
             }
         }
     }
@@ -115,13 +132,18 @@ function Test-FilesFolder {
 function Remove-FilesFolder {
     param([IO.DirectoryInfo]$Dir)
 
-    $previous = Join-Path $Dir.FullName '.previous'
-    if (Test-Path -LiteralPath $previous -PathType Container) {
-        Get-ChildItem -LiteralPath $previous -Force -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -Confirm:$false }
-        Remove-Item -LiteralPath $previous -Force -Confirm:$false
+    $programs = Join-Path $Dir.FullName $programsDir
+    $folders = @()
+    if (Test-Path -LiteralPath $programs -PathType Container) {
+        $folders += @(Get-ChildItem -LiteralPath $programs -Force -Directory | ForEach-Object { $_.FullName })
+        $folders += $programs
     }
-    Get-ChildItem -LiteralPath $Dir.FullName -Force -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -Confirm:$false }
-    Remove-Item -LiteralPath $Dir.FullName -Force -Confirm:$false
+    $previous = Join-Path $Dir.FullName '.previous'
+    if (Test-Path -LiteralPath $previous -PathType Container) { $folders += $previous }
+    foreach ($folder in $folders + $Dir.FullName) {
+        Get-ChildItem -LiteralPath $folder -Force -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -Confirm:$false }
+        Remove-Item -LiteralPath $folder -Force -Confirm:$false
+    }
 }
 
 $url = Get-DatabaseUrl -RepoRoot $repoRoot

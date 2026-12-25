@@ -1,0 +1,375 @@
+package taskrun
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/llm"
+	"go-monolith/internal/program"
+	"go-monolith/internal/taskplan"
+	"go-monolith/internal/userfiles"
+	"go-monolith/metrics"
+)
+
+// A small program the person ordered (P194, 2026-12-25; the talk before it is codeanswers/program.go): the
+// model writes the program and its checks in one answer, the checks run in the closed place (package codebox),
+// what they said goes back to the model three times at the most, and the files are kept in a folder of their
+// own, with a file that shows them in the client.
+//
+// PROGRAM_LLM=deepseek: the paid model writes. The trial (go-monolith-backups\measurements\p194_code_2026-12-25):
+// the local one made 5 of 5 small exactly described programs right and none of 4 bigger ones, the paid one
+// all five it was given, 0.6 cents each. Checks that import the functions of the program were green over
+// programs that did not start, so the checks start the program the way the person will.
+//
+// Every request and every run is a pass of its own, saved in the plan: a stop or a restart comes between two.
+
+// KindProgram is a small program in a folder of its own.
+const KindProgram = "program"
+
+const (
+	programSuffix = "програма"
+	// maxFixes is how many times what the checks said goes back, maxMore how many times an answer that broke
+	// off is asked to go on.
+	maxFixes = 3
+	maxMore  = 2
+	// programTokens bounds an answer: the biggest program of the trial broke off at 5000.
+	programTokens      = 8000
+	programTemperature = 0.2
+	// checksLimit is the time the checks of a program have in the closed place.
+	checksLimit = 30 * time.Second
+	// ProgramSeconds is the time of a whole program, for the estimate.
+	ProgramSeconds = 90
+	// ProgramDollars is what a program costs at the most.
+	ProgramDollars = 0.05
+	maxReadmeRunes = 1200
+)
+
+const programInstructions = `Пишеш малки програми на Python за човек, който не е програмист. Само стандартната библиотека на Python.
+Правила:
+- Програмата се пуска с main.py. До 4 файла, всеки до 200 реда; раздели я на файлове само ако така е по-ясна.
+- Прави всичко, което човекът е поискал, с неговите думи, команди и имена на файлове. Каквото не е казал, реши го просто.
+- Напиши и test_main.py с unittest: по една проверка за всяко нещо, което човекът е поискал, и за грешните случаи. Проверките пускат програмата отвън, както ще я пуска човекът (subprocess със sys.executable и пълния път до main.py, cwd = нова временна папка, encoding="utf-8", timeout), с неговите команди, и гледат какво е излязло на екрана и във файловете. Уеб страница: пусни я, изчакай порта, говори с нея с urllib, накрая я спри. Игра или въпроси: подай отговорите с input=. Проверките нямат интернет и свършват за 20 секунди.
+- Напиши и README.txt, до 12 реда: какво прави програмата, как се пуска с примери (python main.py …) и къде пази данните.
+- Съобщенията на програмата са на български. Файловете се четат и пишат с encoding="utf-8"; таблица за Excel се пише с encoding="utf-8-sig" и разделител точка и запетая.
+- При грешен вход програмата казва с думи какво не е наред и не гърми.
+- Уеб страница слуша само на 127.0.0.1, а чуждият текст в нея се показва като текст.
+- Програмата не трие, не мести и не променя чужди файлове, освен ако човекът точно това е поискал.
+Отговори само с файловете, всеки така, без нищо друго преди, между или след тях:
+=== име.py ===
+` + "```python\nсъдържанието\n```"
+
+const programFix = `Пуснах проверките. Излезе това:
+%s
+
+Намери причината. Ако програмата греши, поправи нея; ако проверката иска друго от поисканото, поправи проверката. Не махай проверки. Върни само файловете, които променяш, целите, в същия вид (=== име.py ===).`
+
+const programGoOn = `Отговорът ти прекъсна. Готовите файлове са горе. Напиши само тези, които липсват: %s. Целите, в същия вид (=== име.py ===).`
+
+func init() {
+	recipes[KindProgram] = recipe{fileSuffix: programSuffix, title: "Програма", noun: "малка програма"}
+	Kinds = append(Kinds, KindProgram)
+}
+
+// Box is the closed place programs are tried in (codebox.Box).
+type Box interface {
+	Ready(ctx context.Context) bool
+	Run(ctx context.Context, files []program.File, command string, limit time.Duration) (string, error)
+}
+
+// programFolder keeps the files of a program (userfiles.Store).
+type programFolder interface {
+	SaveProgram(userID uuid.UUID, name string, files []program.File) (folder, path string, err error)
+}
+
+// WithPrograms lets the runner write programs: box is where they are tried, paid writes them (nil: the local
+// model does).
+func (r *Runner) WithPrograms(box Box, paid llm.LLMClient) *Runner {
+	r.box, r.program = box, paid
+	return r
+}
+
+// Programs tells whether a program can be written and tried now, and whether the paid model writes it.
+func (r *Runner) Programs(ctx context.Context) (ready, paid bool) {
+	if _, ok := r.files.(programFolder); !ok || r.box == nil {
+		return false, false
+	}
+	return r.box.Ready(ctx), r.program != nil
+}
+
+// ProgramSteps are the steps of the program of order.
+func ProgramSteps(order *program.Order) []taskplan.Step {
+	step := func(id int, text string, part program.Part) taskplan.Step {
+		return taskplan.Step{ID: id, Text: text, Status: taskplan.StepPending, Program: &part}
+	}
+	return []taskplan.Step{
+		step(1, "пиша програмата и проверките ѝ", program.Part{Role: program.RoleWrite, Order: order}),
+		step(2, "пробвам я в затвореното място и поправям", program.Part{Role: program.RoleCheck}),
+		step(3, "записвам я в папка", program.Part{Role: program.RoleKeep}),
+	}
+}
+
+// programOf is what is known of the program of a plan (its first step), nil for any other plan.
+func programOf(p *taskplan.Plan) *program.Part {
+	if p == nil || p.Kind != KindProgram || len(p.Steps) == 0 || p.Steps[0].Program == nil || p.Steps[0].Program.Order == nil {
+		return nil
+	}
+	return p.Steps[0].Program
+}
+
+// ProgramOrder is what the person ordered in a plan of a program, nil for any other plan.
+func ProgramOrder(p *taskplan.Plan) *program.Order {
+	if part := programOf(p); part != nil {
+		return part.Order
+	}
+	return nil
+}
+
+// advanceProgram does one piece of the work on a program and saves it.
+func (r *Runner) advanceProgram(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step) bool {
+	step.Status = taskplan.StepDoing
+	if !r.save(ctx, p) {
+		return false
+	}
+	started := r.now()
+	stepCtx, cancel := context.WithTimeout(ctx, stepTimeout)
+	evidence, more, err := r.programStep(stepCtx, p, step)
+	cancel()
+	if ctx.Err() != nil {
+		return false // the backend stops; the piece is done again after the restart
+	}
+	seconds := int(r.now().Sub(started).Seconds())
+	switch {
+	case err != nil:
+		step.Status, step.Note = taskplan.StepFailed, err.Error()
+		metrics.TaskRunSteps.WithLabelValues(p.Kind, resultFailed).Inc()
+		slog.Warn("a step of a program failed", "plan_id", p.ID, "step", step.ID, "reason", err.Error(), "seconds", seconds)
+	case more:
+		slog.Info("a program goes back to the model", "plan_id", p.ID, "seconds", seconds)
+	default:
+		step.Status, step.Evidence = taskplan.StepDone, evidence
+		metrics.TaskRunSteps.WithLabelValues(p.Kind, resultDone).Inc()
+		slog.Info("a step of a program is done", "plan_id", p.ID, "step", step.ID, "seconds", seconds)
+	}
+	return r.save(ctx, p)
+}
+
+// programStep does one piece of a step; more: the step is not over.
+func (r *Runner) programStep(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step) (evidence string, more bool, err error) {
+	part := programOf(p.Plan)
+	if part == nil || step.Program == nil {
+		return "", false, errors.New("поръчката я няма")
+	}
+	switch step.Program.Role {
+	case program.RoleWrite:
+		if err := r.writeProgram(ctx, part, ""); err != nil {
+			return "", false, err
+		}
+		if len(part.Files) == 0 {
+			return "", false, errors.New("моделът не върна файлове")
+		}
+		return fmt.Sprintf("%d %s, %d реда", len(part.Files), plural(len(part.Files), "файл", "файла"), program.Lines(part.Files)), false, nil
+	case program.RoleCheck:
+		return r.checkProgram(ctx, p, part)
+	}
+	return r.keepProgram(p, step, part)
+}
+
+// writeProgram asks the model for the program, or, with a remark, for what is to be changed in the files
+// that are there, and takes the files of its answer.
+func (r *Runner) writeProgram(ctx context.Context, part *program.Part, remark string) error {
+	messages := []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleSystem, Content: programInstructions},
+		{Role: openai.ChatMessageRoleUser, Content: orderText(part.Order)},
+	}
+	if remark != "" {
+		// The talk stays short: the order, the files as they are now, what is wrong with them.
+		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: program.Render(part.Files)},
+			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: remark})
+	}
+	pen := &projectPen{paid: r.program}
+	answer, err := r.askWhole(context.WithValue(ctx, projectKey{}, pen), messages, programTokens, programTemperature)
+	if err != nil {
+		return err
+	}
+	part.Local = part.Local || r.program != nil && pen.local > 0
+	files, cut := program.Parse(answer)
+	part.Files, part.Cut = program.Merge(part.Files, files), cut
+	return nil
+}
+
+// orderText is the order as the model reads it: the person's words, and the list they said yes to.
+func orderText(o *program.Order) string {
+	text := strings.Join(o.Said, "\n")
+	if len(o.Wants) > 0 {
+		text += "\n\nПотвърденият списък какво прави програмата:\n- " + strings.Join(o.Wants, "\n- ")
+	}
+	return text
+}
+
+// checkProgram runs the checks once, or has the program mended after a run that was not green.
+func (r *Runner) checkProgram(ctx context.Context, p taskplan.RunPlan, part *program.Part) (evidence string, more bool, err error) {
+	if missing := program.Missing(part.Files); part.Cut != "" || len(missing) > 0 {
+		if part.More >= maxMore {
+			return "", false, fmt.Errorf("програмата не е дописана (липсва %s), затова не е пробвана", strings.Join(append(missing, part.Cut), ", "))
+		}
+		part.More++
+		if part.Cut != "" && !strings.Contains(strings.Join(missing, " "), part.Cut) {
+			missing = append(missing, part.Cut)
+		}
+		return "", true, r.writeProgram(ctx, part, fmt.Sprintf(programGoOn, strings.Join(missing, ", ")))
+	}
+	output, err := r.box.Run(ctx, part.Files, program.CheckCommand, checksLimit)
+	if err != nil {
+		slog.Error("the closed place for programs did not run", "plan_id", p.ID, "error", err)
+		return "", false, errors.New("затвореното място не тръгна, затова програмата не е пробвана")
+	}
+	checks, said := program.ReadChecks(output)
+	part.Checks = &checks
+	slog.Info("the checks of a program ran", "plan_id", p.ID, "passed", checks.Passed, "all", checks.All, "green", checks.Green, "fixes", part.Fixes)
+	if checks.Green {
+		evidence = checksLine(&checks)
+		if part.Fixes > 0 {
+			evidence += fmt.Sprintf(", след %d %s", part.Fixes, plural(part.Fixes, "поправка", "поправки"))
+		}
+		return evidence, false, nil
+	}
+	if part.Fixes >= maxFixes {
+		return "", false, errors.New(redLine(&checks) + fmt.Sprintf(" след %d поправки", part.Fixes))
+	}
+	part.Fixes++
+	metrics.TaskRunRetries.WithLabelValues(p.Kind).Inc()
+	return "", true, r.writeProgram(ctx, part, fmt.Sprintf(programFix, said))
+}
+
+func checksLine(c *program.Checks) string {
+	if c.Passed == 1 {
+		return "1 проверка мина"
+	}
+	return fmt.Sprintf("%d проверки минаха", c.Passed)
+}
+
+func redLine(c *program.Checks) string {
+	if c.All == 0 {
+		return "проверките не тръгнаха"
+	}
+	line := fmt.Sprintf("%d от %d проверки не минават", c.All-c.Passed, c.All)
+	if len(c.Red) > 0 {
+		line += " (" + strings.Join(c.Red[:min(len(c.Red), 5)], ", ") + ")"
+	}
+	return line
+}
+
+// keepProgram puts the files in a folder of their own, and all of them in one file the client can show.
+func (r *Runner) keepProgram(p taskplan.RunPlan, step *taskplan.Step, part *program.Part) (evidence string, more bool, err error) {
+	folder, ok := r.files.(programFolder)
+	if !ok {
+		return "", false, errors.New("няма папка за програми")
+	}
+	name, path, err := folder.SaveProgram(p.UserID, part.Order.Name, part.Files)
+	if err != nil {
+		slog.Warn("a program was not kept", "plan_id", p.ID, "error", err)
+		if errors.Is(err, userfiles.ErrTooManyPrograms) {
+			return "", false, fmt.Errorf("папката с програмите е пълна (%d)", userfiles.MaxPrograms)
+		}
+		return "", false, errors.New("файловете на програмата не се записаха")
+	}
+	part.Folder = path
+	file, err := r.newFile(p.UserID, name, programSuffix, programPage(part, r.files))
+	if err != nil {
+		// The program is kept; only the page that shows it is not.
+		slog.Warn("the page of a program was not written", "plan_id", p.ID, "error", err)
+	}
+	step.File = file
+	return path, false, nil
+}
+
+// programPage is the file that shows a program in the client: what it does, how it is started, its code.
+func programPage(part *program.Part, files Files) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Програма: %s\n\n%s\n\nПапката: %s\n\n%s\n\n%s\n", part.Order.Name, part.Order.What, part.Folder, howItWent(part), startLines(part))
+	head := b.Len()
+	for _, f := range part.Files {
+		if f.Name != program.ReadmeFile {
+			// Four backticks: a file may have three of its own.
+			fmt.Fprintf(&b, "\n## %s\n\n````\n%s\n````\n", f.Name, strings.TrimRight(f.Text, "\n"))
+		}
+	}
+	if checker, ok := files.(interface{ CheckContent(string) error }); ok && checker.CheckContent(b.String()) != nil {
+		return b.String()[:head] + "\nКодът е голям за тази страница; целият е в папката.\n"
+	}
+	return b.String()
+}
+
+// startLines say how the program is started: its own README, or the bare command.
+func startLines(part *program.Part) string {
+	readme := strings.TrimSpace(program.Text(part.Files, program.ReadmeFile))
+	if readme == "" {
+		return "Пуска се от папката с: python main.py"
+	}
+	if r := []rune(readme); len(r) > maxReadmeRunes {
+		readme = strings.TrimSpace(string(r[:maxReadmeRunes])) + "… (останалото е в README.txt)"
+	}
+	return readme
+}
+
+// howItWent says how far the program can be trusted.
+func howItWent(part *program.Part) string {
+	switch c := part.Checks; {
+	case c == nil:
+		return "НЕ е пробвана: не ѝ вярвай, преди да я провериш."
+	case c.Green:
+		return "Проверена: " + checksLine(c) + " в затворено място без интернет."
+	default:
+		return "НЕ работи докрай: " + redLine(c) + "."
+	}
+}
+
+// programReport is the report of a program that ended, in the person's words.
+func programReport(p *taskplan.Plan) string {
+	part := programOf(p)
+	if part == nil || part.Folder == "" {
+		why := "програмата не се написа"
+		for _, s := range p.Steps {
+			if s.Status == taskplan.StepFailed && s.Note != "" {
+				why = s.Note
+				break
+			}
+		}
+		return fmt.Sprintf("Не стана: %s — %s. Нищо не е записано.", p.Goal, why)
+	}
+	var b strings.Builder
+	ready := part.Checks != nil && part.Checks.Green
+	if ready {
+		fmt.Fprintf(&b, "Готово: %s.", p.Goal)
+	} else {
+		fmt.Fprintf(&b, "Не стана докрай: %s.", p.Goal)
+	}
+	fmt.Fprintf(&b, " %s", howItWent(part))
+	if !ready {
+		for _, s := range p.Steps {
+			if s.Status == taskplan.StepFailed && part.Checks == nil {
+				b.WriteString(" Причината: " + s.Note + ".")
+			}
+		}
+	}
+	fmt.Fprintf(&b, "\n\nПапката: %s", part.Folder)
+	if file := ResearchFile(p); file != "" {
+		fmt.Fprintf(&b, "\nКодът се вижда и тук, във файла: %s", file)
+	}
+	b.WriteString("\n\n" + startLines(part))
+	if touched := program.Touches(part.Files); len(touched) > 0 {
+		b.WriteString("\n\nЗнай, преди да я пуснеш: тя " + strings.Join(touched, "; ") + ".")
+	}
+	b.WriteString("\n\nПри теб не съм пускала нищо; пробвай я първо върху копие на истинските си файлове.")
+	if part.Local {
+		b.WriteString(" Платеният модел не отговори докрай, затова е писал и местният.")
+	}
+	return b.String()
+}

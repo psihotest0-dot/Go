@@ -175,7 +175,7 @@ var questionSteps = map[string]wayStepID{
 	"codeanswers/research.go":     "",          // a task of the server, outside a turn
 	"codeanswers/sources.go":      "",          // the same
 	"codeanswers/library_save.go": "",          // the answer of the code is the step
-	"codeanswers/project.go":      "",          // the same
+	"codeanswers/project.go":      "",          // the same; codeanswers/program.go asks through its askJSON
 }
 
 func TestEveryQuestionToTheLocalModelHasItsStep(t *testing.T) {

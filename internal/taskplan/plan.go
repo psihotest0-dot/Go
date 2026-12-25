@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"go-monolith/internal/bizplan"
+	"go-monolith/internal/program"
 	"go-monolith/internal/textutil"
 )
 
@@ -127,6 +128,8 @@ type Step struct {
 	Also []string `json:"also,omitempty"`
 	// Project is what a step of a plan of a business holds (package taskrun, the kind "project").
 	Project *bizplan.Part `json:"project,omitempty"`
+	// Program is what a step of a program the person ordered holds (package taskrun, the kind "program").
+	Program *program.Part `json:"program,omitempty"`
 }
 
 // Evidence is an entry of the ledger: a successful call of a tool made after the plan.

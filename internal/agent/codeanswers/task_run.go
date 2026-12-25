@@ -128,8 +128,8 @@ func (a *Answers) taskRunAnswer(ctx context.Context, userID uuid.UUID, session, 
 		slog.WarnContext(ctx, "could not read the proposed task; the model answers", "err", err)
 		return ""
 	}
-	if taskrun.ProjectIdea(proposed) != nil {
-		proposed = nil // the talk about the plan of a business goes on in project.go
+	if taskrun.ProjectIdea(proposed) != nil || taskrun.ProgramOrder(proposed) != nil {
+		proposed = nil // the talk about the plan of a business goes on in project.go, of a program in program.go
 	}
 	if proposed != nil {
 		switch {
@@ -244,6 +244,9 @@ func (a *Answers) startProposed(ctx context.Context, userID uuid.UUID, proposed 
 	case taskrun.KindProject:
 		what = "първо книгите и интернет, после раздел по раздел в един файл"
 		took = EstimateSeconds(taskrun.ProjectSeconds)
+	case taskrun.KindProgram:
+		what = "първо програмата и проверките ѝ, после я пробвам в затвореното място"
+		took = EstimateSeconds(taskrun.ProgramSeconds)
 	case taskrun.KindBook:
 		what = "книгата част по част, после обобщението"
 		parts := 0

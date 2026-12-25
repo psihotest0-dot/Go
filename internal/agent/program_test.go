@@ -1,0 +1,161 @@
+package agent
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go-monolith/internal/llm"
+	"go-monolith/internal/program"
+	"go-monolith/internal/taskplan"
+	"go-monolith/internal/taskrun"
+)
+
+// programMaker is a runner that writes programs.
+type programMaker struct {
+	llm.MockLLM
+	n           int
+	ready, paid bool
+}
+
+func (m *programMaker) Wake()                                 { m.n++ }
+func (m *programMaker) Programs(context.Context) (bool, bool) { return m.ready, m.paid }
+
+const (
+	storeAsk  = "Направи ми програма за малкия ми магазин: добавям стока с цена и при продажба бройката намалява. Нищо да не трие"
+	storeRead = `{"message": "program", "name": "Склад", "what": "Програма за малък магазин.", "wants": ["добавя стока с цена", "при продажба бройката намалява", "нищо да не трие", "праща фактури по пощата"]}`
+	notOrder  = `{"message": "other", "name": "", "what": "", "wants": []}`
+)
+
+func programTalk(t *testing.T, maker *programMaker, answers ...string) (*taskRunEnv, *projectReader) {
+	t.Helper()
+	e := newTaskRunEnv(t)
+	reader := &projectReader{MockLLM: e.model, answers: answers}
+	e.o.llmClient = reader
+	if maker != nil {
+		e.o.WithTaskRun(e.plans, maker)
+	}
+	return e, reader
+}
+
+func (e *taskRunEnv) waitingOrder(t *testing.T) *program.Order {
+	t.Helper()
+	p, err := e.plans.Proposed(context.Background(), e.userID, "s")
+	require.NoError(t, err)
+	return taskrun.ProgramOrder(p)
+}
+
+func (e *taskRunEnv) runningPlan(t *testing.T) *taskplan.Plan {
+	t.Helper()
+	p, err := e.plans.Running(context.Background(), e.userID, "s")
+	require.NoError(t, err)
+	return p
+}
+
+func TestAProgramIsShownAsAListAndStartedByAYes(t *testing.T) {
+	maker := &programMaker{ready: true, paid: true}
+	e, _ := programTalk(t, maker, storeRead)
+	streamed := len(e.model.Requests)
+
+	out := streamedText(t, e.say(t, "s", storeAsk))
+	assert.Contains(t, out, "Ето как разбрах „Склад“: Програма за малък магазин.\n\nЩе прави това:\n• добавя стока с цена\n• при продажба бройката намалява\n• нищо да не трие\n\n", "the invoices nobody has asked for")
+	assert.Contains(t, out, `в отделна папка „Програми\Склад“`)
+	assert.Contains(t, out, "На компютъра ти не пускам нищо.")
+	assert.Contains(t, out, "Пише я DeepSeek (платеният модел): при него отива само тази поръчка")
+	assert.Contains(t, out, "най-много около 5")
+	assert.Contains(t, out, "Да започна ли?")
+	assert.NotContains(t, out, "Знам малко")
+	assert.Equal(t, streamed, len(e.model.Requests), "the code answers")
+	assert.Nil(t, e.runningPlan(t))
+	assert.Zero(t, maker.n)
+
+	out = streamedText(t, e.say(t, "s", "да"))
+	assert.Contains(t, out, "Започнах")
+	assert.Contains(t, out, "пробвам в затвореното място")
+	running := e.runningPlan(t)
+	require.NotNil(t, running)
+	assert.Equal(t, taskrun.KindProgram, running.Kind)
+	assert.Equal(t, []string{storeAsk}, taskrun.ProgramOrder(running).Said)
+	assert.Len(t, running.Steps, 3)
+	assert.Equal(t, 1, maker.n)
+}
+
+func TestAnOrderIsCorrectedByASentence(t *testing.T) {
+	e, reader := programTalk(t, &programMaker{ready: true}, storeRead,
+		`{"message": "answers", "name": "Склад", "what": "Програма за магазин", "wants": ["добавя стока с цена", "показва кое е под минимума"]}`,
+		`{"message": "answers", "name": "Склад", "what": "Програма за магазин", "wants": ["добавя стока с цена", "пише и датата"]}`)
+	assert.Contains(t, streamedText(t, e.say(t, "s", storeAsk)), "Пише я местният модел, безплатно")
+	out := streamedText(t, e.say(t, "s", "не, искам и да показва кое е под минимума"))
+	assert.Contains(t, out, "• показва кое е под минимума")
+	assert.Contains(t, out, "Да започна ли?")
+	assert.Contains(t, reader.read[1], "- добавя стока с цена")
+	assert.Equal(t, []string{storeAsk, "не, искам и да показва кое е под минимума"}, e.waitingOrder(t).Said)
+	assert.Contains(t, streamedText(t, e.say(t, "s", "не, нека пише и датата")), "• пише и датата", "a short correction begins with a no too")
+}
+
+func TestAProgramWaitsThroughOtherMessagesAndTheirYes(t *testing.T) {
+	e, _ := programTalk(t, &programMaker{ready: true}, storeRead, notOrder, notOrder, notOrder)
+	e.say(t, "s", storeAsk)
+	e.say(t, "s", "какво време ще е утре")
+	require.NotNil(t, e.waitingOrder(t))
+	assert.Equal(t, 1, e.waitingOrder(t).Others)
+	e.say(t, "s", "да")
+	assert.Nil(t, e.runningPlan(t), "the yes is for what was said since")
+	e.say(t, "s", "много съм уморен днес")
+	require.NotNil(t, e.waitingOrder(t))
+	e.say(t, "s", "разкажи ми нещо интересно")
+	assert.Nil(t, e.waitingOrder(t), "after the third it is over")
+}
+
+func TestAProgramIsLeftByANoOrWrittenInTheChat(t *testing.T) {
+	e, _ := programTalk(t, &programMaker{ready: true}, storeRead, storeRead)
+	e.say(t, "s", storeAsk)
+	assert.Contains(t, streamedText(t, e.say(t, "s", "не, откажи се")), "няма да правя програмата")
+	assert.Nil(t, e.waitingOrder(t))
+
+	e.say(t, "s", storeAsk)
+	require.NotNil(t, e.waitingOrder(t))
+	streamed := len(e.model.Requests)
+	e.say(t, "s", "дай ми само кода")
+	assert.Nil(t, e.waitingOrder(t))
+	assert.Greater(t, len(e.model.Requests), streamed, "the model writes it")
+}
+
+func TestAnotherProgramBeginsAnew(t *testing.T) {
+	e, _ := programTalk(t, &programMaker{ready: true}, storeRead, `{"message": "new_program", "name": "", "what": "", "wants": []}`,
+		`{"message": "program", "name": "Кредит", "what": "Калкулатор за кредит", "wants": ["калкулатор за кредит"]}`)
+	e.say(t, "s", storeAsk)
+	out := streamedText(t, e.say(t, "s", "по-добре ми направи калкулатор за кредит"))
+	assert.Contains(t, out, "Ето как разбрах „Кредит“")
+	assert.Contains(t, out, "Знам малко за нея", "one thing is said of it")
+	assert.Equal(t, []string{"по-добре ми направи калкулатор за кредит"}, e.waitingOrder(t).Said)
+}
+
+func TestWhatIsNoOrderIsTheModels(t *testing.T) {
+	e, reader := programTalk(t, &programMaker{ready: true}, notOrder)
+	e.say(t, "s", "искаш ли да играем една игра с думи")
+	assert.Len(t, reader.read, 1)
+	for _, m := range []string{"напиши ми скрипт на PowerShell, който чисти папката", "направи ми програма за тренировки за 3 дни", "какво е скрипт?"} {
+		e.say(t, "s", m)
+	}
+	assert.Len(t, reader.read, 1, "these are not even read")
+	assert.Nil(t, e.waitingOrder(t))
+	e.say(t, "s", storeAsk) // the reader is down
+	assert.Nil(t, e.waitingOrder(t))
+}
+
+func TestWithoutTheClosedPlaceNoProgramIsPromised(t *testing.T) {
+	e, _ := programTalk(t, &programMaker{}, storeRead)
+	streamed := len(e.model.Requests)
+	assert.NotContains(t, streamedText(t, e.say(t, "s", storeAsk)), "Да започна ли?")
+	assert.Nil(t, e.waitingOrder(t))
+	assert.Greater(t, len(e.model.Requests), streamed)
+}
+
+func TestARunnerThatWritesNoProgramsIsNotAskedForOne(t *testing.T) {
+	e, reader := programTalk(t, nil, storeRead)
+	e.say(t, "s", storeAsk)
+	assert.Empty(t, reader.read)
+}

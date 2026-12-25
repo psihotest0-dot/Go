@@ -29,8 +29,12 @@ func asGuide(ctx context.Context) context.Context {
 
 type projectKey struct{}
 
-// projectPen counts the answers the local model gave for a section of a plan of a business (project.go).
-type projectPen struct{ local int }
+// projectPen is who writes a section of a plan of a business (project.go) or a program (program.go): the paid
+// model, nil for none; local counts the answers the local one gave.
+type projectPen struct {
+	paid  llm.LLMClient
+	local int
+}
 
 // chat sends one request to the model of the task. When the paid one does not answer (no money left for the
 // day, no network) the local one does, so that a guide is never left half written.
@@ -39,8 +43,8 @@ func (r *Runner) chat(ctx context.Context, req openai.ChatCompletionRequest) (op
 	pen, _ := ctx.Value(projectKey{}).(*projectPen)
 	if guide, _ := ctx.Value(guideKey{}).(bool); guide && r.guide != nil {
 		paid = r.guide
-	} else if pen != nil && r.project != nil {
-		paid = r.project
+	} else if pen != nil && pen.paid != nil {
+		paid = pen.paid
 	}
 	if paid != nil {
 		resp, err := paid.Chat(ctx, req)

@@ -410,7 +410,7 @@ func (r *Runner) projectSection(ctx context.Context, p taskplan.RunPlan, step *t
 		{Role: openai.ChatMessageRoleSystem, Content: fmt.Sprintf(projectInstructions, section.words)},
 		{Role: openai.ChatMessageRoleUser, Content: user},
 	}
-	pen := &projectPen{}
+	pen := &projectPen{paid: r.project}
 	ctx = context.WithValue(ctx, projectKey{}, pen)
 	sources := len(projectFacts(p.Plan))
 	text, err := r.askAt(ctx, messages, sectionTokens, sectionTemperature)
@@ -449,7 +449,7 @@ func (r *Runner) projectReview(ctx context.Context, p taskplan.RunPlan, step *ta
 	if written == "" {
 		return "", errors.New("няма написани раздели за преглед")
 	}
-	pen := &projectPen{}
+	pen := &projectPen{paid: r.project}
 	answer, err := r.askAt(context.WithValue(ctx, projectKey{}, pen), []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: reviewInstructions},
 		{Role: openai.ChatMessageRoleUser, Content: projectPack(p.Plan, idea) + "\nПЛАНЪТ\n" + written},

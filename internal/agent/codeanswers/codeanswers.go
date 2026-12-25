@@ -126,6 +126,11 @@ var codeAnswers = []codeAnswer{
 	{"project", func(a *Answers, ctx context.Context, in Input) string {
 		return a.projectAnswer(ctx, in)
 	}},
+	// "Направи ми програма, която …": the list of what it will do and the proposal (program.go). After the plan
+	// of a business: "бизнес план за приложение" is that one.
+	{"program", func(a *Answers, ctx context.Context, in Input) string {
+		return a.programAnswer(ctx, in)
+	}},
 	// "До къде стигна дистилацията на файловете?": before "докъде стигна" of other work
 	// (distillation.go).
 	{"distillation", func(a *Answers, ctx context.Context, in Input) string {

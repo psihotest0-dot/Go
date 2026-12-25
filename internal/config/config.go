@@ -257,6 +257,10 @@ type Config struct {
 	// …", internal/taskrun/project.go): "local" or empty (the default) - the local model; "deepseek" - the
 	// paid one (it needs PAID_LLM_ENABLED).
 	ProjectLLM string
+	// ProgramLLM (PROGRAM_LLM) says which model writes a small program the person orders ("направи ми
+	// програма, която …", internal/taskrun/program.go): "local" or empty (the default) - the local model;
+	// "deepseek" - the paid one (it needs PAID_LLM_ENABLED).
+	ProgramLLM string
 	// OracleToken is the bearer token the trading bot presents to POST
 	// /oracle/evaluate (ORACLE_TOKEN). Empty, or shorter than internal/oracle
 	// accepts, means the Oracle routes are not served at all.
@@ -301,7 +305,7 @@ type Config struct {
 func (c *Config) Validate() (warnings []string, err error) {
 	var problems []error
 	for _, setting := range []struct{ name, value string }{
-		{"ORACLE_LLM", c.OracleLLM}, {"LIBRARY_LLM", c.LibraryLLM}, {"EXPLAIN_LLM", c.ExplainLLM}, {"GUIDE_LLM", c.GuideLLM}, {"PROJECT_LLM", c.ProjectLLM},
+		{"ORACLE_LLM", c.OracleLLM}, {"LIBRARY_LLM", c.LibraryLLM}, {"EXPLAIN_LLM", c.ExplainLLM}, {"GUIDE_LLM", c.GuideLLM}, {"PROJECT_LLM", c.ProjectLLM}, {"PROGRAM_LLM", c.ProgramLLM},
 	} {
 		switch {
 		case setting.value == "", setting.value == "local", setting.value == "deepseek":
@@ -532,6 +536,7 @@ func Load() *Config {
 		ExplainLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 		GuideLLM:              strings.ToLower(strings.TrimSpace(os.Getenv("GUIDE_LLM"))),
 		ProjectLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("PROJECT_LLM"))),
+		ProgramLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("PROGRAM_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),

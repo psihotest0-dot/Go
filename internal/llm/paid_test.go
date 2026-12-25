@@ -163,6 +163,23 @@ func TestThePlansOfABusinessArePaidOnlyWhenTheirSwitchSaysSo(t *testing.T) {
 	assert.Contains(t, logs.String(), "is ignored")
 }
 
+// PROGRAM_LLM: the same for the programs the person orders.
+func TestTheProgramsArePaidOnlyWhenTheirSwitchSaysSo(t *testing.T) {
+	for setting, on := range map[string]bool{"": false, "local": false, "deepseek": true} {
+		logger, _ := capturedLogger()
+		cfg := &config.Config{PaidLLMEnabled: true, DeepSeekAPIKey: "k", ProgramLLM: setting}
+		paid, err := NewPaid(cfg, logger)
+		require.NoError(t, err)
+		assert.Equal(t, on, ProgramClient(cfg, paid, logger) != nil, setting)
+		assert.Nil(t, ProgramClient(cfg, nil, logger), "there is no paid model")
+		assert.Nil(t, ProjectClient(cfg, paid, logger), "the plans have a switch of their own")
+	}
+	logger, logs := capturedLogger()
+	_, err := NewPaid(&config.Config{ProgramLLM: "deepseek"}, logger)
+	require.NoError(t, err)
+	assert.Contains(t, logs.String(), "is ignored")
+}
+
 func TestAnUnknownSettingStopsTheStartEvenWhileOff(t *testing.T) {
 	logger, _ := capturedLogger()
 
@@ -174,6 +191,7 @@ func TestAnUnknownSettingStopsTheStartEvenWhileOff(t *testing.T) {
 			{PaidLLMEnabled: enabled, LibraryLLM: "health", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, GuideLLM: "health", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, ProjectLLM: "health", DeepSeekAPIKey: "k"},
+			{PaidLLMEnabled: enabled, ProgramLLM: "health", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, TelegramLLM: "lokal", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, TelegramLLM: "deepseek", DeepSeekAPIKey: "k"},
 		} {

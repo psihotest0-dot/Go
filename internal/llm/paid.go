@@ -24,7 +24,7 @@ func NewPaid(cfg *config.Config, logger *slog.Logger) (*Paid, error) {
 	if explain == "health" { // the paid model for some of the explanations (internal/agent/explain_health.go)
 		explain = "deepseek"
 	}
-	for name, value := range map[string]string{"ORACLE_LLM": cfg.OracleLLM, "LIBRARY_LLM": cfg.LibraryLLM, "EXPLAIN_LLM": explain, "GUIDE_LLM": cfg.GuideLLM, "PROJECT_LLM": cfg.ProjectLLM} {
+	for name, value := range map[string]string{"ORACLE_LLM": cfg.OracleLLM, "LIBRARY_LLM": cfg.LibraryLLM, "EXPLAIN_LLM": explain, "GUIDE_LLM": cfg.GuideLLM, "PROJECT_LLM": cfg.ProjectLLM, "PROGRAM_LLM": cfg.ProgramLLM} {
 		switch value {
 		case "", "local", "deepseek":
 		default:
@@ -39,8 +39,8 @@ func NewPaid(cfg *config.Config, logger *slog.Logger) (*Paid, error) {
 	}
 
 	if !cfg.PaidLLMEnabled {
-		if cfg.OracleLLM == "deepseek" || cfg.LibraryLLM == "deepseek" || explain == "deepseek" || cfg.GuideLLM == "deepseek" || cfg.ProjectLLM == "deepseek" {
-			logger.Warn("ORACLE_LLM / LIBRARY_LLM / GUIDE_LLM / PROJECT_LLM / EXPLAIN_LLM = deepseek (or health) is ignored: PAID_LLM_ENABLED is not true, everything stays on the local model")
+		if cfg.OracleLLM == "deepseek" || cfg.LibraryLLM == "deepseek" || explain == "deepseek" || cfg.GuideLLM == "deepseek" || cfg.ProjectLLM == "deepseek" || cfg.ProgramLLM == "deepseek" {
+			logger.Warn("ORACLE_LLM / LIBRARY_LLM / GUIDE_LLM / PROJECT_LLM / PROGRAM_LLM / EXPLAIN_LLM = deepseek (or health) is ignored: PAID_LLM_ENABLED is not true, everything stays on the local model")
 		}
 		return nil, nil
 	}
@@ -101,6 +101,16 @@ func ProjectClient(cfg *config.Config, paid *Paid, logger *slog.Logger) LLMClien
 		return nil
 	}
 	logger.Warn("the plans of a business are written by the paid DeepSeek API")
+	return paid.Client(cfg.PaidLLMModel)
+}
+
+// ProgramClient is the client that writes the programs the person orders (PROGRAM_LLM=deepseek), or nil: then
+// the local model writes them, as it does by default.
+func ProgramClient(cfg *config.Config, paid *Paid, logger *slog.Logger) LLMClient {
+	if paid == nil || cfg.ProgramLLM != "deepseek" {
+		return nil
+	}
+	logger.Warn("the programs the person orders are written by the paid DeepSeek API")
 	return paid.Client(cfg.PaidLLMModel)
 }
 

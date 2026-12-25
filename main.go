@@ -27,6 +27,7 @@ import (
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/background"
 	"go-monolith/internal/bills"
+	"go-monolith/internal/codebox"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/digest"
@@ -406,6 +407,8 @@ func run() error {
 		// The plan of a business (P193): the searches are the tools', the sections are the paid model's when
 		// PROJECT_LLM says so.
 		runner.WithProjects(toolRegistry, llm.ProjectClient(cfg, paid, logger))
+		// The programs he orders (P194) are tried in a closed container; without Docker they are not offered.
+		runner.WithPrograms(codebox.Box{}, llm.ProgramClient(cfg, paid, logger))
 		loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)
 		orchestrator.WithTaskRun(runPlans, runner)
 		logger.Info("the server walks tasks over many documents itself")

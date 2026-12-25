@@ -32,6 +32,7 @@ func (c *Config) SwitchedOn() []string {
 		{"ExplainLLM", c.ExplainLLM},
 		{"GuideLLM", c.GuideLLM},
 		{"ProjectLLM", c.ProjectLLM},
+		{"ProgramLLM", c.ProgramLLM},
 		{"LibraryLLM", c.LibraryLLM},
 		{"TelegramLLM", c.TelegramLLM},
 	} {

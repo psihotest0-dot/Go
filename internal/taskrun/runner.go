@@ -111,6 +111,10 @@ type Runner struct {
 	// (project.go).
 	find    PageFinder
 	project llm.LLMClient
+	// box is the closed place programs are tried in and program the paid model that writes them, nil for none
+	// (program.go).
+	box     Box
+	program llm.LLMClient
 	notify  Notifier
 	wake    chan struct{}
 	now     func() time.Time
@@ -203,6 +207,9 @@ func (r *Runner) advance(ctx context.Context, p taskplan.RunPlan) bool {
 		}
 		if p.Kind == KindProject {
 			return r.advanceProject(ctx, p, step)
+		}
+		if p.Kind == KindProgram {
+			return r.advanceProgram(ctx, p, step)
 		}
 		if step.Ref == "" && step.Link != "" {
 			// A link not yet in the library: putting it there is the unit of work of this pass.
@@ -432,6 +439,15 @@ func (r *Runner) askWith(ctx context.Context, messages []openai.ChatCompletionMe
 }
 
 func (r *Runner) askAt(ctx context.Context, messages []openai.ChatCompletionMessage, maxTokens int, temperature float32) (string, error) {
+	answer, err := r.askWhole(ctx, messages, maxTokens, temperature)
+	if err != nil {
+		return "", err
+	}
+	return cleanAnswer(answer), nil
+}
+
+// askWhole is askAt with the answer as it came: the fences of the files of a program are a part of it.
+func (r *Runner) askWhole(ctx context.Context, messages []openai.ChatCompletionMessage, maxTokens int, temperature float32) (string, error) {
 	resp, err := r.chat(ctx, openai.ChatCompletionRequest{
 		Messages: messages,
 		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
@@ -450,8 +466,8 @@ func (r *Runner) askAt(ctx context.Context, messages []openai.ChatCompletionMess
 	if len(resp.Choices) == 0 {
 		return "", fmt.Errorf("моделът не отговори")
 	}
-	answer := cleanAnswer(resp.Choices[0].Message.Content)
-	if answer == "" {
+	answer := resp.Choices[0].Message.Content
+	if cleanAnswer(answer) == "" {
 		return "", fmt.Errorf("моделът върна празен отговор")
 	}
 	return answer, nil
@@ -568,6 +584,9 @@ func ReportText(p *taskplan.Plan) string {
 	if p.Kind == KindProject {
 		return projectReport(p)
 	}
+	if p.Kind == KindProgram {
+		return programReport(p)
+	}
 	var done, failed []taskplan.Step
 	for _, s := range p.Steps {
 		switch s.Status {
@@ -608,6 +627,9 @@ func reportLog(p *taskplan.Plan) string {
 	}
 	if p.Kind == KindProject {
 		return fmt.Sprintf("a business plan written by the server into the file %s", ResearchFile(p))
+	}
+	if part := programOf(p); part != nil {
+		return fmt.Sprintf("a program written by the server into the folder %s; tried in a closed container only, never on the person's computer", part.Folder)
 	}
 	return fmt.Sprintf("%d of %d files written by the server", done, len(p.Steps))
 }
