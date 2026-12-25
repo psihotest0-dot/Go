@@ -222,7 +222,7 @@ func TestAnExampleIsCorrectedByASentence(t *testing.T) {
 	e, reader := programTalk(t, &programMaker{ready: true, paid: true}, storeRead,
 		`{"message": "answers", "name": "Склад", "what": "Програма за магазин", "wants": ["добавя стока с цена"]}`, notOrder, `{"message": "new_program", "name": "", "what": "", "wants": []}`, storeRead)
 	reader.examples = []string{
-		`{"examples": [{"do": "Имаш 20 мляко и продаваш 3", "get": "остават [1]", "rule": "", "sums": ["20-3"]}, {"do": "Продаваш 5, а имаш 2", "get": "казва, че няма толкова", "sums": []}]}`,
+		`{"examples": [{"do": "Имаш 20 мляко и продаваш 3", "get": "остават [1]", "steps": "", "sums": ["20-3"]}, {"do": "Продаваш 5, а имаш 2", "get": "казва, че няма толкова", "sums": []}]}`,
 		`{"examples": [{"do": "Имаш 20 мляко и продаваш 3", "get": "остават 17 от 20", "sums": []}, {"do": "Продаваш 5, а имаш 2", "get": "продава 2 и казва, че още 3 липсват", "sums": []}]}`,
 	}
 	out := streamedText(t, e.say(t, "s", storeAsk))

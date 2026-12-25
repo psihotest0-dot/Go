@@ -13,13 +13,13 @@ func TestTheCodeCalculates(t *testing.T) {
 	for text, want := range map[string]float64{
 		"3*2.50*(1-10/100)": 6.75, "3 × 2,50 * (1 - 10%)": 6.75, "1000*(1+10/100)^2": 1210, "1000*(1+10/100)**2": 1210,
 		"-2^2": -4, "2^3^2": 512, "10-4-3": 3, "8/4/2": 1, "2*-3": -6, "((5))": 5, "1 000+1": 1001,
-		"min(13,5; 9)": 9, "2+max(1, 3*2, 4)": 8,
+		"min(13,5; 9)": 9, "2+max(1, 3*2, 4)": 8, "2*sqrt(9+16)": 10,
 	} {
 		got, _, err := calculate(text)
 		require.NoError(t, err, text)
 		assert.InDelta(t, want, got, 1e-9, text)
 	}
-	for _, text := range []string{"", "5/0", "max(2;3", "sum(2;3)", "(1+2", "1+2)", "2+", "A1+3", "1..2", "2 3 x"} {
+	for _, text := range []string{"", "5/0", "max(2;3", "sum(2;3)", "sqrt(0-4)", "sqrt 4", "(1+2", "1+2)", "2+", "A1+3", "1..2", "2 3 x"} {
 		_, _, err := calculate(text)
 		assert.Error(t, err, text)
 	}
@@ -75,6 +75,28 @@ func TestAnExampleThatIsNotSureIsNotShown(t *testing.T) {
 		assert.Empty(t, got, c.do)
 		assert.Equal(t, c.why, why, c.do)
 	}
+}
+
+func TestTheStepsAndTheExpressionsComeToTheSame(t *testing.T) {
+	for _, c := range []struct {
+		steps string
+		done  []float64
+		want  bool
+	}{
+		{"1 час безплатен, остават 4 часа; 4*1.5=6; 6 не е над 9; общо 6", []float64{9}, false},
+		{"3*20=60; 60 е над 50, значи доставка 0; общо 60", []float64{64}, false},
+		{"3*20=60; 60 е над 50, значи доставка 0; общо 60+0=60", []float64{60}, true},
+		{"60/12=5 литра; 5*8=40; общо 40", []float64{5, 40}, true},
+		{"200/1.2=166.67; общо 166.67", []float64{200 / 1.2}, true},
+		{"50-60, значи аз му дължа 10", []float64{-10}, true},
+		{"10*2=20; няма такса", []float64{25}, false},
+		{"от стария дълг се вади върнатото", []float64{60}, true},
+		{"над 5 е отказано", nil, true},
+		{"", []float64{3}, true},
+	} {
+		assert.Equal(t, c.want, agree(c.steps, c.done, c.done), c.steps)
+	}
+	assert.False(t, agree("50-20=30; 20*10%=2; общо отстъпка 2", []float64{30, 2}, []float64{30, 20, 10}), "the example shows another number")
 }
 
 func TestTheSchemaOfTheExamplesCanBeSent(t *testing.T) {

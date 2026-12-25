@@ -380,20 +380,37 @@ func TestAttachedCodeIsNotAReadyProgram(t *testing.T) {
 	assert.Equal(t, 2, programs(), "nothing is attached there")
 }
 
-const discountExamples = `{"examples": [{"do": "Продаваш 3 мляко по 2,50 € с 10% отстъпка.", "get": "общо [1] €", "rule": "", "sums": ["3*2.50*(1-10/100)"]},
-	{"do": "Продаваш 2 хляба по 1 € с 20% отстъпка", "get": "общо 1,70 €", "rule": "", "sums": ["2*1*(1-20/100)"]}]}`
+const discountExamples = `{"examples": [{"do": "Продаваш 3 мляко по 2,50 € с 10% отстъпка.", "get": "общо [1] €", "steps": "", "sums": ["3*2.50*(1-10/100)"]},
+	{"do": "Продаваш 2 хляба по 1 € с 20% отстъпка", "get": "общо 1,70 €", "steps": "", "sums": ["2*1*(1-20/100)"]}]}`
 
 func TestAChangeIsShownWithExamples(t *testing.T) {
 	e, reader, maker := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", `"отстъпка в проценти"`), changeReadAs("fault", "Склад", `"не тръгва, като напиша 5"`))
 	maker.known = map[string]taskrun.Ready{"Склад": {Order: program.Order{Name: "Склад", What: "програма за магазин", Said: []string{"направи ми програма за магазина"}, Shown: []program.Example{{Do: "старо", Get: "старо"}}}}}
+	maker.code = storeCode
 	reader.examples = []string{discountExamples}
 	out := streamedText(t, e.say(t, "s", "добави отстъпка в проценти в програмата"))
 	assert.Contains(t, out, "Всичко друго в нея остава както е.\n\nНапример:\n• Продаваш 3 мляко по 2,50 € с 10% отстъпка → общо 6,75 €\nАко не е така, кажи ми как трябва да е", "of the second the sum does not come out")
 	require.Len(t, reader.asked, 1)
-	assert.Contains(t, reader.asked[0], "THE PROGRAM THEY HAVE ALREADY:\nпрограма за магазин\nнаправи ми програма за магазина\n\nTHE CHANGE THEY ORDER NOW")
+	assert.Contains(t, reader.asked[0], "THE PROGRAM THEY HAVE ALREADY:\nпрограма за магазин\nнаправи ми програма за магазина\n\nITS README (")
+	assert.Contains(t, reader.asked[0], "Добавяне: python main.py add хляб 10\n\nTHE CHANGE THEY ORDER NOW")
+	assert.NotContains(t, reader.asked[0], "ПРОВЕРКИ")
 	assert.NotContains(t, reader.asked[0], "старо", "the examples of the first order are over")
 	assert.Equal(t, []program.Example{{Do: "Продаваш 3 мляко по 2,50 € с 10% отстъпка", Get: "общо 6,75 €"}}, e.waitingOrder(t).Change.Shown)
 
 	assert.NotContains(t, streamedText(t, e.say(t, "s2", "програмата не тръгва, като напиша 5")), "Например")
 	assert.Len(t, reader.asked, 1, "what goes wrong the person has said")
+}
+
+// Of a folder put there by hand only the files are known; asked about the change alone, the model gave the examples
+// of the sample order back (2026-12-25, the paid trial).
+func TestTheExamplesOfAnUnknownProgramAreFromItsFiles(t *testing.T) {
+	e, reader, maker := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", `"отстъпка в проценти"`))
+	maker.code = storeCode[:2]
+	reader.examples = []string{`{"examples": [{"do": "Вписваш 60 м², литър покрива 12 м², отстъпка 10%", "get": "трябват [1] л", "steps": "", "sums": ["60/12"]}]}`}
+	out := streamedText(t, e.say(t, "s", "добави отстъпка в проценти в програмата"))
+	require.Len(t, reader.asked, 1)
+	assert.Contains(t, reader.asked[0], "ITS CODE (")
+	assert.Contains(t, reader.asked[0], "sub.add_parser('low')")
+	assert.NotContains(t, out, "Например", "nobody has said anything of square metres")
+	assert.Contains(t, out, "Да започна ли?")
 }

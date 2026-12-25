@@ -311,7 +311,7 @@ func (a *Answers) keepProgramOrder(ctx context.Context, userID uuid.UUID, sessio
 
 func (a *Answers) proposeProgram(ctx context.Context, in Input, order *program.Order, paid bool) string {
 	order.Others, order.Paid = 0, paid
-	a.giveExamples(ctx, order)
+	a.giveExamples(ctx, order, a.readyFiles(ctx, in.UserID, order))
 	if err := a.keepProgramOrder(ctx, in.UserID, in.SessionID, order); err != nil {
 		slog.WarnContext(ctx, "could not store the order of a program; the model answers", "err", err)
 		return ""

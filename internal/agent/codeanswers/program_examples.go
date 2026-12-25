@@ -13,9 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/program"
+	"go-monolith/internal/textutil"
 )
 
 // Two or three examples of what the program will do stand in its proposal (P194, 2026-12-25): "Вписваш 1000 €,
@@ -25,19 +27,23 @@ import (
 //
 // The local model writes the words and says how a number comes out; the number itself the code calculates and puts in
 // its place ("общо [1] €", "3*2.50"). While the model wrote the numbers, before their sums or after them, it was wrong
-// in the most useful examples, those at a limit ("безплатно над 50"). An example with a number from nowhere is not
+// in the most useful examples, those at a limit ("безплатно над 50"); so it was also with an expression alone, until it
+// wrote the steps before it. An example with a number from nowhere, or whose steps come to something else, is not
 // shown. The trials are in measurements\p194_code_2026-12-25\examples.
 
 const (
 	maxExamples    = 3
 	maxExampleNums = 4
+	// What of a ready program is read for its examples, in characters.
+	maxExampleReadme = 3000
+	maxExampleCode   = 9000
 )
 
 const examplesPrompt = `A person, who is not a programmer, orders a small program. Before it is written you show them 2 or 3 examples of what it will do, so that they see whether you understood them. Each example becomes a check of the program, so a wrong one does harm. Answer with the JSON only, the texts in Bulgarian. Today is %s.
 - do: what the person does, said to them with "ти" ("Вписваш …", "Добавяш …"): short, without code. Every value the result needs is in it. Each example stands alone: the program is empty when it begins, and what was entered before is said in it too. So is a value you suppose, such as a usual rate. Few and round values.
 - get: what comes out of it, in a few words that name it. Each number that is not in "do" is written [1], [2]: never the number itself, the program puts it there.
-- rule: which of their words decide the result for these values, checked against them ("над 50 е безплатно: 60 е над 50, значи без доставка"). Short.
-- sums: how [1] comes out, then [2]: the expression alone, with the values of "do" and of their words, by the rule: digits, + - * / and brackets, min(a; b) and max(a; b); a percent is written (1+10/100).
+- steps: work it out in short steps, before the expressions: the amount, then every limit or condition of their words compared with it, and what follows ("2*30=60; 60 е над 50, значи доставка 0; общо 60").
+- sums: how [1] comes out, then [2]: the expression alone, as the steps say, with the values of "do" and of their words: digits, + - * / and brackets, min(a; b), max(a; b), sqrt(a); 10%% more is *(1+10/100), 10%% off is *(1-10/100).
 First the most ordinary use, with a calculation when the program calculates; then what is easiest to misunderstand in their words: a limit they named, a wrong entry, something they said it must not do. Each example shows another thing.
 Everything follows from their words. Never add a rule, a limit or a condition they did not say. Leave out what their words leave open: a value exactly at a limit, the exact text on the screen, how it is drawn, what is chosen by chance. Money is in € unless they said another. When their words leave nothing sure to show, give fewer examples or none.`
 
@@ -51,25 +57,55 @@ THEIR NEWEST MESSAGE:
 
 Give the examples anew, for all their words together, with their sums. An example the newest message touches, in a value, in a rule or in the result, is written with what it says now and with its new result; when they say a result themselves, it is theirs. One it does not touch stays word for word. One they do not want is gone.`
 
-var examplesSchema = json.RawMessage(fmt.Sprintf(`{"type": "object", "properties": {"examples": {"type": "array", "maxItems": %d, "items": {"type": "object", "properties": {"do": {"type": "string", "maxLength": 200}, "get": {"type": "string", "maxLength": 160}, "rule": {"type": "string", "maxLength": 200}, `+
+var examplesSchema = json.RawMessage(fmt.Sprintf(`{"type": "object", "properties": {"examples": {"type": "array", "maxItems": %d, "items": {"type": "object", "properties": {"do": {"type": "string", "maxLength": 200}, "get": {"type": "string", "maxLength": 160}, "steps": {"type": "string", "maxLength": 300}, `+
 	`"sums": {"type": "array", "maxItems": %d, "items": {"type": "string", "maxLength": 120}}}, `+
-	`"required": ["do", "get", "rule", "sums"], "additionalProperties": false}}}, "required": ["examples"], "additionalProperties": false}`, maxExamples, maxExampleNums))
+	`"required": ["do", "get", "steps", "sums"], "additionalProperties": false}}}, "required": ["examples"], "additionalProperties": false}`, maxExamples, maxExampleNums))
+
+// readyFiles are the files of the program that order changes; nil for a new one, and when they cannot be read.
+func (a *Answers) readyFiles(ctx context.Context, userID uuid.UUID, order *program.Order) []program.File {
+	maker, ok := a.Runner.(programChanger)
+	if !ok || order.Change == nil {
+		return nil
+	}
+	files, err := maker.ProgramCode(userID, order.Change.Folder)
+	if err != nil {
+		slog.WarnContext(ctx, "the files of a program were not read for its examples", "err", err)
+	}
+	return files
+}
+
+const itsFile = "\n\nITS %s (only to know what it does and what it keeps. In an example say in plain words what is done, not as a command, and say the values the result needs, such as a price: those here are not the person's):\n"
+
+// howItWorks is what the files of a program say of it: of a folder nobody ordered here nothing else is known, and
+// asked about "отстъпка" alone the model gave the examples of the paint.
+func howItWorks(files []program.File) string {
+	if readme := strings.TrimSpace(program.Text(files, program.ReadmeFile)); readme != "" {
+		return fmt.Sprintf(itsFile, "README") + textutil.Fit(readme, maxExampleReadme)
+	}
+	if code := strings.TrimSpace(program.Text(files, program.MainFile)); code != "" {
+		return fmt.Sprintf(itsFile, "CODE") + textutil.Fit(code, maxExampleCode)
+	}
+	return ""
+}
+
+// borrowed are words of the paint below; an example with them is of no other order.
+var borrowed = regexp.MustCompile(`(?i)м²|покрива`)
 
 // An order nobody makes, and its examples: with an example inside the prompt the model gave that one back.
 const (
-	paintOrder    = "THE ORDER:\nпрограма за боядисване: пиша квадратни метри и колко покрива един литър боя, казва ми колко литра трябват и колко струват. ако напиша 0 да не гърми"
-	paintExamples = `{"examples": [{"do": "Вписваш 60 м², литър покрива 12 м², литърът струва 8 €", "get": "трябват [1] л, общо [2] €", "rule": "литрите са метрите, делени на покритието; струват литрите по цената", "sums": ["60/12", "60/12*8"]}, {"do": "Вписваш, че литър покрива 0 м²", "get": "казва, че така не може да се сметне, и не гърми", "rule": "при 0 да не гърми", "sums": []}]}`
+	paintOrder    = "THE ORDER:\nпрограма за боядисване: пиша квадратни метри и колко покрива един литър боя, казва ми колко литра трябват и колко струват. над 100 евро има 10 процента отстъпка. ако напиша 0 да не гърми"
+	paintExamples = `{"examples": [{"do": "Вписваш 60 м², литър покрива 12 м², литърът струва 8 €", "get": "трябват [1] л, общо [2] €", "steps": "60/12=5 литра; 5*8=40; 40 не е над 100, значи без отстъпка; общо 40", "sums": ["60/12", "60/12*8"]}, {"do": "Вписваш 240 м², литър покрива 12 м², литърът струва 8 €", "get": "трябват [1] л, общо [2] €", "steps": "240/12=20 литра; 20*8=160; 160 е над 100, значи 10% отстъпка; общо 144", "sums": ["240/12", "240/12*8*(1-10/100)"]}, {"do": "Вписваш, че литър покрива 0 м²", "get": "казва, че така не може да се сметне, и не гърми", "steps": "при 0 да не гърми", "sums": []}]}`
 )
 
 // guess is an example as the model gives it: [1] in Get is what the first of Sums comes to.
 type guess struct {
-	Do, Get, Rule string
-	Sums          []string
+	Do, Get, Steps string
+	Sums           []string
 }
 
-// giveExamples puts in the order the examples to be shown with it; those that are in it already were shown before.
+// giveExamples puts in the order the examples to be shown with it; files are those of the program that is changed. Those that are in it already were shown before.
 // Without the model there are none, and the proposal is as it was.
-func (a *Answers) giveExamples(ctx context.Context, order *program.Order) {
+func (a *Answers) giveExamples(ctx context.Context, order *program.Order, files []program.File) {
 	change, before := order.Change, order.Examples()
 	if change != nil && (change.Fault || len(change.Wants) == 0) {
 		return
@@ -83,7 +119,7 @@ func (a *Answers) giveExamples(ctx context.Context, order *program.Order) {
 		}
 		words, shown = has+"\n", &change.Shown
 		said = change.Said
-		user = "THE PROGRAM THEY HAVE ALREADY:\n" + has + "\n\nTHE CHANGE THEY ORDER NOW (the examples are of it alone):\n" + strings.Join(said, "\n")
+		user = "THE PROGRAM THEY HAVE ALREADY:\n" + has + howItWorks(files) + "\n\nTHE CHANGE THEY ORDER NOW (the examples are of it alone):\n" + strings.Join(said, "\n")
 	}
 	words += strings.Join(said, "\n")
 	if len(before) > 0 {
@@ -107,6 +143,9 @@ func (a *Answers) giveExamples(ctx context.Context, order *program.Order) {
 	var left []string
 	for _, g := range f.Examples[:min(len(f.Examples), maxExamples)] {
 		get, why := g.result(words)
+		if borrowed.MatchString(g.Do+" "+g.Get) && !borrowed.MatchString(words) {
+			why = "it is of the paint"
+		}
 		if why != "" {
 			left = append(left, why)
 			continue
@@ -126,6 +165,7 @@ var (
 	perOne   = regexp.MustCompile(`(?:/|(?:^|\P{L})(?:на|за|per)\s)\s*(?:1|100|1000)(?:\s|\p{L}|$)`)
 	yearSaid = regexp.MustCompile(`(?:^|\D)(20\d{2})(?:\D|$)`)
 	letters  = regexp.MustCompile(`[^\p{L}\d€]+`)
+	totals   = regexp.MustCompile(`(?i)общо`)
 	sumPlace = regexp.MustCompile(`\[(\d+)\]`)
 	// shortMoney is "7,5 €".
 	shortMoney = regexp.MustCompile(`(,\d)(\s?(?:€|евро|лв))`)
@@ -195,12 +235,32 @@ func (g guess) result(words string) (get, why string) {
 		return "", "a number without a sum"
 	case len(program.Numbers(get)) > maxExampleNums:
 		return "", "too many numbers"
+	case !agree(g.Steps, done, program.Numbers(get)):
+		return "", "the steps come to something else"
 	case strings.Contains(get, "_"):
 		return "", "it draws"
 	case strings.Contains(plain(g.Do), plain(get)):
 		return "", "it says nothing new"
 	}
 	return get, ""
+}
+
+// agree tells whether the steps in words come to what the expressions give and the example shows. They were at odds where the expression was
+// wrong: "1 час безплатен, остават 4 часа; … общо 6", and max(0; (5-1)*1.50; 9).
+func agree(steps string, done, shown []float64) bool {
+	near := func(list []float64, n float64) bool {
+		return slices.ContainsFunc(list, func(k float64) bool { return math.Abs(math.Abs(k)-math.Abs(n)) < 0.011 })
+	}
+	if len(done) == 0 {
+		return true
+	}
+	if at := totals.FindAllStringIndex(steps, -1); at != nil {
+		if total := program.Numbers(steps[at[len(at)-1][1]:]); len(total) > 0 {
+			return near(shown, total[len(total)-1])
+		}
+	}
+	said := program.Numbers(steps)
+	return len(said) == 0 || slices.ContainsFunc(done, func(d float64) bool { return near(said, d) })
 }
 
 // amount is a number as the person reads it: 1210, 6,75, 33,33.
@@ -243,7 +303,7 @@ func shownBefore(examples []program.Example) string {
 
 var errNoSum = errors.New("not an expression")
 
-// calculate is the value of an expression of numbers, + - * / ^, brackets, min and max, and the numbers in it.
+// calculate is the value of an expression of numbers, + - * / ^, brackets, min, max and sqrt, and the numbers in it.
 func calculate(expression string) (value float64, used []float64, err error) {
 	s := sum{rest: strings.NewReplacer(", ", ";", " ", "", ",", ".", "×", "*", "·", "*", "÷", "/", ":", "/", "−", "-", "–", "-", "**", "^", "%", "/100").Replace(expression)}
 	value = s.added()
@@ -326,8 +386,15 @@ func (s *sum) single() float64 {
 			return v
 		}
 	}
+	root := strings.HasPrefix(s.rest, "sqrt(")
+	if root {
+		s.rest = strings.TrimPrefix(s.rest, "sqrt")
+	}
 	if s.next("(") != 0 {
 		v := s.added()
+		if root {
+			v = math.Sqrt(v)
+		}
 		s.bad = s.bad || s.next(")") == 0
 		return v
 	}
