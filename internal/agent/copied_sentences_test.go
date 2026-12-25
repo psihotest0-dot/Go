@@ -62,6 +62,27 @@ func TestTheSentencesOfAnOldAnswerAreTakenOut(t *testing.T) {
 	assert.Equal(t, oldAnswer, filtered(nil, oldAnswer, 5), "with nothing to compare, everything is written")
 }
 
+// A live talk of 2026-12-25: the function written again lost the line of its loop, because it stood in
+// the answer before.
+func TestTheLinesOfACodeAreNotCopiedSentences(t *testing.T) {
+	const prose = "Използвам корен квадратен, защото няма смисъл да проверяваш по-големите делители."
+	code := func(limit string) string {
+		return "```python\nimport math\n\ndef is_prime(n):\n    if n < " + limit + ":\n        return False\n    for i in range(2, int(math.sqrt(n)) + 1):\n        if n % i == 0:\n            return False\n    return True\n```"
+	}
+	for name, was := range map[string]string{
+		"a whole block":       prose + "\n\n" + code("1") + "\n\nКажи ми, ако искаш да я пробваме.",
+		"cut before its end":  prose + "\n\n" + strings.TrimSuffix(code("1"), "\n```"),
+		"two blocks of code":  code("0") + "\n\n" + prose + "\n\n" + code("1"),
+		"the words are after": code("1") + "\n" + prose,
+	} {
+		old := ownSentences("поправи я и я пусни", []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleAssistant, Content: was}})
+		for _, piece := range []int{1, 7, 1000} {
+			assert.Equal(t, "Готово.\n\n"+code("2"), filtered(old, "Готово.\n\n"+code("2"), piece), "%s, by %d", name, piece)
+			assert.Equal(t, "Готово. "+code("2"), filtered(old, "Готово. "+prose+" "+code("2"), piece), "%s, by %d: her words are still compared", name, piece)
+		}
+	}
+}
+
 func TestWhatIsWrittenIsNotHeldLong(t *testing.T) {
 	f := newCopyFilter([]string{copiedKey(oldAdvice)})
 	assert.Equal(t, "", f.push("И поне да "), "it goes on as the old one")

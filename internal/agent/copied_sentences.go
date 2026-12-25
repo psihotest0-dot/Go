@@ -24,6 +24,9 @@ import (
 // exactly as one of the old ones, and it is dropped when it is that whole sentence. Only in a talk
 // (chatTurn): a fact asked for again has the same answer. When the whole answer is a copy, it stays - a
 // repeated answer is better than none.
+//
+// Code is not compared: a corrected function has most of the lines it had before. Without them the code
+// of a live talk of 2026-12-25 lost its loop, and it was run like that.
 
 // copiedMinRunes: a shorter sentence is said again by anyone ("Лека нощ и сладки сънища!").
 const copiedMinRunes = 32
@@ -44,7 +47,7 @@ func ownSentences(message string, history []openai.ChatCompletionMessage) []stri
 		if m.Role != openai.ChatMessageRoleAssistant {
 			continue
 		}
-		for _, s := range sentencesOf(m.Content) {
+		for _, s := range sentencesOf(fence.ReplaceAllString(m.Content, "\n")) {
 			if key := copiedKey(s); !seen[key] && utf8.RuneCountInString(key) >= copiedMinRunes {
 				seen[key] = true
 				out = append(out, key)

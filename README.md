@@ -59,7 +59,7 @@ The dates, the days and the facts are found by the code and put next to the ques
 * **"Какво си говорихме вчера?"** (`internal/agent/past_day.go`, `internal/pastday`): yesterday, the day before, last night, a weekday, a date, "преди пет дни", last week, in Bulgarian and English. The note holds what the two said then (within 4 400 characters), or that they did not speak, with the last day before and the first after.
 * **A fact about himself** ("Как се казва братовчед ми?", "Къде живея?"; `internal/agent/about_him.go`): the memories, the closest first, and his own messages with the words of the question; when none answers, she says he has not told her.
 * **Right after "Запомни, че …"** (`internal/agent/memory_follow.go`): "И че мразя мляко в него" is saved too, and "Не, сбърках, без мед го пия" replaces the memory that was just saved. A question about the past saves nothing.
-* **Whole sentences of an old answer** are taken out of a new one while it is written (`internal/agent/copied_sentences.go`), only in a talk, never in an answer to a question; counter `copied_sentences_total`.
+* **Whole sentences of an old answer** are taken out of a new one while it is written (`internal/agent/copied_sentences.go`), only in a talk, never in an answer to a question, and never the lines of a code; counter `copied_sentences_total`.
 
 Measured on a copy of the database with 35 questions three times each (`measurements\p179_pkgG_2026-12-22`): 39 of 105 right before, 101 of 105 after; the two questions behind the last 4 misses, repaired, 6 of 6 (the day of a memory 8 → 24 of 24, yesterday and other days 9 → 30 of 30, what comes after "Запомни …" 6 → 23 of 24, facts about himself 16 → 21 of 24, copied sentences 0 → 3 of 3). Counter `archive_recall_total`.
 
