@@ -400,8 +400,31 @@ func (r *Runner) examples(ctx context.Context, files []program.File, main, words
 	for _, c := range append([]chosen{f.Usual}, f.Mistakes...) {
 		s.Runs = append(s.Runs, c.example())
 	}
+	// Told not to, the model still typed "пусни го с 5 6 4" into the program.
+	s.Runs = slices.DeleteFunc(s.Runs, func(e example) bool { return saysCommand(e.Args+"\n"+e.Typed, words) })
 	s.keepUseful(takesArgs.MatchString(code), takesTyped.MatchString(code))
 	return &s, nil
+}
+
+var aCommand = regexp.MustCompile(`(?i)(?:^|\P{L})(?:пусни|пускай|изпълни|изпълнявай|стартирай|(?:из)?пробвай|(?:из)?тествай|run|execute|try|test)(?:\P{L}|$)`)
+
+// saysCommand tells whether a line of an example is the command itself: it begins as a line of the person's words
+// does. Values that stand on a line of their own are no command.
+func saysCommand(typed, words string) bool {
+	begins := func(line string) string {
+		f := strings.Fields(strings.ToLower(line))
+		if len(f) < 2 {
+			return ""
+		}
+		return f[0] + " " + f[1]
+	}
+	for line := range strings.SplitSeq(typed, "\n") {
+		start := begins(strings.Trim(line, `"'`))
+		if start != "" && aCommand.MatchString(line) && slices.ContainsFunc(strings.Split(words, "\n"), func(w string) bool { return begins(w) == start }) {
+			return true
+		}
+	}
+	return false
 }
 
 // keepUseful drops the examples that repeat one another or the first run, and those over the limits. args and

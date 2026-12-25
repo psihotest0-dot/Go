@@ -208,6 +208,18 @@ func TestTheExamplesAreBounded(t *testing.T) {
 	assert.Contains(t, model.asked[0], "Other files next to it: данни.csv")
 }
 
+// The values he names are an example, the sentence they stand in is not.
+func TestTheCommandIsNotTyped(t *testing.T) {
+	box := &drawer{reports: []Report{{Runs: []Run{{Error: "EOFError: EOF when reading a line", Code: 1}}}, {}}}
+	model := &chooser{answer: `{"usual": {"args": "", "typed": ["5 6 4"]}, "mistakes": [{"args": "", "typed": ["Пусни го с 5 6 4"]}, {"args": "пусни го с 5", "typed": []}, {"args": "", "typed": ["пет"]}], "calls": []}`}
+	_, err := New(box, model).Try(context.Background(), []program.File{py("x.py", "import sys\nprint(sys.argv, input().split())\n")}, "x.py", "благодаря\nпусни го с 5 6 4", false, silent)
+	require.NoError(t, err)
+	require.Len(t, box.specs, 2)
+	assert.Equal(t, []example{{Typed: "5 6 4\n"}, {Typed: "пет\n"}}, box.specs[1].Runs)
+	assert.True(t, saysCommand(`"пусни го с 5"`, "пусни го с 5"), "nor given as an argument")
+	assert.False(t, saysCommand("5 6 4\n", "пусни го\n5 6 4"), "values on a line of their own")
+}
+
 func TestTheFileToStart(t *testing.T) {
 	files := []program.File{
 		py("bank.py", "import json\n"), py("utils.py", "from bank import pay\n"), py("main.py", "import os, utils\n"),
