@@ -16,6 +16,8 @@ type Change struct {
 	Wants []string `json:"wants,omitempty"`
 	// Said are the person's own words about it, the oldest first, without the folders of their computer.
 	Said []string `json:"said,omitempty"`
+	// Crash is the error the program stopped with on the person's computer, nil when none was kept (crash.go).
+	Crash *Crash `json:"crash,omitempty"`
 	// Data are the files of the program that hold no code, as they were written. One of them is read again only
 	// while it is still the same: after that it holds what the person has put in it.
 	Data []File `json:"data,omitempty"`

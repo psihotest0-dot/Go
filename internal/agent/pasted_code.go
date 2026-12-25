@@ -8,6 +8,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/coderun"
 )
 
@@ -261,15 +262,28 @@ func pastedToRun(message string, history []openai.ChatCompletionMessage, times [
 	}
 	command := commandsRun(message) && !wantsItRun(message) && (bareCommand.MatchString(message) ||
 		len(strings.Fields(message)) <= most && names(itWords, sheWords, attachedCodeWords, hersWords, hisWords) && !attachmentWords.MatchString(message))
+	near := pastedBack
+	if names(hersWords, hisWords) {
+		near = pastedTalk
+	}
+	code, at = newestCode(message, history, times, near)
+	switch {
+	case code == nil:
+		return nil, time.Time{}, false
+	case !command || code.own && hisWords.MatchString(message) && !hersWords.MatchString(message):
+		return nil, time.Time{}, attachedCodeWords.MatchString(message)
+	}
+	return code, at, true
+}
+
+// newestCode is the code a message without any is about: the newest of the talk before it, his or hers, nil for
+// none. near is how many of his messages back it may be.
+func newestCode(message string, history []openai.ChatCompletionMessage, times []time.Time, near int) (*pasted, time.Time) {
 	when := func(i int) time.Time {
 		if len(times) == len(history) {
 			return times[i]
 		}
 		return time.Time{}
-	}
-	near := pastedBack
-	if names(hersWords, hisWords) {
-		near = pastedTalk
 	}
 	var (
 		since    []string // the code of her answers so far
@@ -298,26 +312,20 @@ func pastedToRun(message string, history []openai.ChatCompletionMessage, times [
 		if back > near && !version || own.instead(p.code, message, answer, answered, version) {
 			break
 		}
-		if !command {
-			return nil, time.Time{}, attachedCodeWords.MatchString(message)
-		}
 		p.earlier, p.words, p.hers = true, message, since
-		return p, when(i), true
+		return p, when(i)
 	}
-	switch {
-	case !own.found():
-		return nil, time.Time{}, false
-	case !command || hisWords.MatchString(message) && !hersWords.MatchString(message):
-		return nil, time.Time{}, attachedCodeWords.MatchString(message)
+	if !own.found() {
+		return nil, time.Time{}
 	}
-	return &pasted{code: own.code, other: own.other, words: message, earlier: true, own: true, asked: own.asked, hers: own.blocks}, own.at, true
+	return &pasted{code: own.code, other: own.other, words: message, earlier: true, own: true, asked: own.asked, hers: own.blocks}, own.at
 }
 
 // findPasted looks for code in his messages before any other road is chosen: a message that commands to run
 // pasted code goes nowhere else.
 func (p *turnPrep) findPasted() {
-	if p.req.Mode != "" || p.o.codeRuns == nil {
-		return
+	if p.req.Mode != "" || p.o.codeRuns == nil || codeanswers.KeepsCode(p.req.Content) {
+		return // kept as a program, it is run too (keep_code.go)
 	}
 	code, at, seen := pastedToRun(p.req.Content, p.chat.History, p.chat.HistoryAt)
 	if code != nil && code.earlier && slices.ContainsFunc(p.attached, isCode) && p.fileInstead(code, at) {

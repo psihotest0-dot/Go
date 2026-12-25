@@ -206,11 +206,44 @@ func writeStarter(root *os.Root, folder string, files []program.File) {
 	if err != nil && !errors.Is(err, ErrNotFound) || err == nil && !program.OurStart(string(was)) {
 		return
 	}
-	if text := program.Starter(ProgramFolder(folder), files); text != string(was) {
-		if err := root.WriteFile(program.StartFile, []byte(text), 0o600); err != nil {
-			slog.Warn("the starter of a program was not written", "error", err)
+	if err := writeStart(root, ".", program.Starter(ProgramFolder(folder), files)); err != nil {
+		slog.Warn("the starter of a program was not written", "error", err)
+	}
+}
+
+// ProgramCrash is the last error the program in folder stopped with on this computer, nil for none and for one
+// from before its code was changed.
+func (s *Store) ProgramCrash(userID uuid.UUID, folder string) (*program.Crash, error) {
+	root, err := s.programRoot(userID, folder)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	kept, err := root.Stat(program.ErrorFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("userfiles: failed to look at the last error of a program: %w", err)
+	}
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return nil, fmt.Errorf("userfiles: failed to read the folder of a program: %w", err)
+	}
+	for _, e := range entries {
+		// Only .py: the others the program may write itself.
+		if !strings.HasSuffix(strings.ToLower(e.Name()), ".py") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().After(kept.ModTime()) {
+			return nil, nil
 		}
 	}
+	raw, err := readBounded(root, program.ErrorFile, program.MaxFileBytes)
+	if err != nil {
+		return nil, err
+	}
+	return program.ReadCrash(string(raw)), nil
 }
 
 // putAside keeps the old files in a new folder of OldVersionsDir, named by the time and mark, and returns its

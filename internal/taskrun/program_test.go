@@ -73,6 +73,9 @@ func (e *env) programFiles(t *testing.T) map[string]string {
 	require.NoError(t, err)
 	out := map[string]string{}
 	for _, f := range entries {
+		if f.Name() == program.HooksDir {
+			continue
+		}
 		raw, err := os.ReadFile(filepath.Join(dir, f.Name()))
 		require.NoError(t, err)
 		out[f.Name()] = string(raw)

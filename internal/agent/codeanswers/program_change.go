@@ -46,6 +46,8 @@ var (
 	errorLine   = regexp.MustCompile(`(?m)^.*\b[A-Z]\w*(?:Error|Exception): .*$`)
 	// pathOfError is a file with its folders in the text of an error.
 	pathOfError = regexp.MustCompile(`File "([^"\n]*[\\/][^"\n]*\.py)"`)
+	// brokeWords: the program stopped, or did not start; what it does wrong otherwise leaves no error behind.
+	brokeWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:не\s+(?:(?:ми|се|ще|иска\s+да|може\s+да)\s+)*(?:тръгва|тръгна|тръгне|стартира\p{L}*|пуска|пусна|отваря|отвори|зарежда|зареди|работи|проработи|върви)|гърми|гръмва|гръмна|изгърмя\p{L}*|срив\p{L}*|счупи\p{L}*|чупи|забива|заби|спира|спря|затваря|затвори|изключва\p{L}*|греш(?:ка|ки|ката)|ерор\p{L}*|crash\p{L}*|errors?|does\s*n[o'’]t\s+(?:start|run|work|open))(?:\P{L}|$)`)
 	// programPath is the folder of a program in a path or in a text of ours.
 	programPath = regexp.MustCompile(userfiles.ProgramsDir + `[\\/]+([^\\/"\r\n“]+)`)
 )
@@ -70,6 +72,7 @@ type programChanger interface {
 	ReadyPrograms(ctx context.Context, userID uuid.UUID, folders []string) (map[string]taskrun.Ready, error)
 	ProgramCode(userID uuid.UUID, folder string) ([]program.File, error)
 	RestoreProgram(ctx context.Context, userID uuid.UUID, folder string) (path, version, aside string, err error)
+	ProgramCrash(ctx context.Context, userID uuid.UUID, folder string) *program.Crash
 }
 
 func changeSchema(folders []string, kinds ...string) []byte {
@@ -157,7 +160,25 @@ func (a *Answers) changeAnswer(ctx context.Context, in Input) (text string, othe
 		slog.WarnContext(ctx, "a program is to be changed and the closed place is not ready")
 		return fmt.Sprintf("Сега не мога да сменя „%s“: затвореното място, в което пробвам програмите, не е пуснато, а непробвана не искам да ти я давам. Пусни Docker и ми кажи пак.", change.Folder), false
 	}
+	withCrash(ctx, maker, in.UserID, change, nil)
 	return a.proposeProgram(ctx, in, programs.changeOf(change), paid), false
+}
+
+// withCrash puts the error the program itself has kept to a fault nobody has copied an error of. before is the
+// change that waited, nil for the first message.
+func withCrash(ctx context.Context, maker programChanger, userID uuid.UUID, change, before *program.Change) {
+	if !change.Fault || slices.ContainsFunc(change.Said, pythonError.MatchString) {
+		return
+	}
+	if len(change.Wants) > 0 && !brokeWords.MatchString(change.Said[len(change.Said)-1]) {
+		if before != nil && before.Folder == change.Folder {
+			change.Crash = before.Crash
+		}
+		return
+	}
+	if change.Crash = maker.ProgramCrash(ctx, userID, change.Folder); change.Crash != nil && len(change.Wants) == 0 {
+		change.Wants = []string{textutil.Fit(change.Crash.Last(), maxProgramWant)}
+	}
 }
 
 // programsOf are the programs of the person, with the one that is being written now; last is the one the talk
@@ -328,6 +349,7 @@ func (a *Answers) readChangeAgain(ctx context.Context, in Input, order *program.
 	case kind == aQuestion:
 		return kind, nil, a.programHelp(ctx, maker, in.UserID, change.Folder, in.Message), nil
 	}
+	withCrash(ctx, maker, in.UserID, change, order.Change)
 	return kind, programs.changeOf(change), "", nil
 }
 
@@ -344,10 +366,13 @@ func cleanWords(message string) string {
 // tellMeWhat asks for what is to be done, when only "не работи" was said.
 func tellMeWhat(order *program.Order) string {
 	if order.Change.Fault {
-		return fmt.Sprintf("Ще погледна „%s“. Кажи ми какво пишеш, когато се случва, и какво излиза на екрана; ако има текст на грешка, копирай ми го целия. Без това мога само да гадая.", order.Name)
+		return fmt.Sprintf("Ще погледна „%s“. Кажи ми какво пишеш, когато се случва, и какво излиза на екрана; ако има текст на грешка, копирай ми го целия. Без това мога само да гадая. Записана грешка в папката ѝ не намерих: пусни я пак от „Пусни“ и ако спре с грешка, тя се записва сама, а ти ми кажи само „не тръгна“.", order.Name)
 	}
 	return fmt.Sprintf("Какво точно да сменя в „%s“?", order.Name)
 }
+
+// oneTick is a text that can stand between two "`".
+func oneTick(text string) string { return strings.ReplaceAll(text, "`", "'") }
 
 func changeProposalText(order *program.Order, paid bool) string {
 	change := order.Change
@@ -358,7 +383,9 @@ func changeProposalText(order *program.Order, paid bool) string {
 	list := strings.Join(change.Wants, "\n• ")
 	if change.Fault {
 		fmt.Fprintf(&b, "Ще търся какво не е наред в „%s“:\n• %s", order.Name, list)
-		if !slices.ContainsFunc(change.Said, pythonError.MatchString) {
+		if c := change.Crash; c != nil {
+			fmt.Fprintf(&b, "\n\nГрешката я намерих в папката ѝ, записана на %s след `%s`:\n`%s`", c.At.Format("02.01 в 15:04"), oneTick(c.Command), oneTick(c.Last()))
+		} else if !slices.ContainsFunc(change.Said, pythonError.MatchString) {
 			b.WriteString("\n\nАко на екрана излиза текст на грешка, копирай ми го: с него се намира много по-лесно.")
 		}
 	} else {
@@ -367,8 +394,12 @@ func changeProposalText(order *program.Order, paid bool) string {
 	fmt.Fprintf(&b, "\n\nПапката остава същата, „%s\\%s“. Файловете с данните ти нито ги чета, нито ги пипам. Пробвам новата версия в затворено място, и срещу старата; ако не работи, в папката ти не се сменя нищо. "+
 		"Старите файлове остават в подпапка „%s“.\n\n", userfiles.ProgramsDir, order.Name, userfiles.OldVersionsDir)
 	if paid {
-		fmt.Fprintf(&b, "Прави го DeepSeek (платеният модел): при него отиват кодът на програмата и тази поръчка, не и данните, разговорите и спомените ти. Обикновено струва под цент, най-много около %d, и отнема около %s, на заден план.",
-			programCents, programTime(order, paid))
+		goes := "кодът на програмата и тази поръчка"
+		if change.Crash != nil {
+			goes = "кодът на програмата, тази поръчка и записаната грешка"
+		}
+		fmt.Fprintf(&b, "Прави го DeepSeek (платеният модел): при него отиват %s, не и данните, разговорите и спомените ти. Обикновено струва под цент, най-много около %d, и отнема около %s, на заден план.",
+			goes, programCents, programTime(order, paid))
 	} else {
 		fmt.Fprintf(&b, "Прави го местният модел, безплатно, около %s, на заден план. Малки промени в малки програми му се получават; по-големите често не.", programTime(order, paid))
 	}

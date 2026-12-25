@@ -104,6 +104,7 @@ type programFolder interface {
 	ChangeProgram(userID uuid.UUID, folder string, was, files []program.File) (path, version string, left []string, err error)
 	RestoreProgram(userID uuid.UUID, folder string) (path, version, aside string, err error)
 	UndoneVersions(userID uuid.UUID, folder string) ([]string, error)
+	ProgramCrash(userID uuid.UUID, folder string) (*program.Crash, error)
 	ProgramsPath(userID uuid.UUID) string
 }
 

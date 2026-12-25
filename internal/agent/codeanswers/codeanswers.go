@@ -48,6 +48,8 @@ type Answers struct {
 	Say func(ctx context.Context, status string)
 	// BookSummary proposes the summary of a book ("обобщи книгата …"); it knows the attached files of the turn.
 	BookSummary func(ctx context.Context, in Input) string
+	// CodeOfTalk finds the code of the conversation a message is about and tries it, nil for none (program_keep.go).
+	CodeOfTalk func(ctx context.Context, message string) *TalkCode
 
 	// Files: the file tools are on.
 	Files bool

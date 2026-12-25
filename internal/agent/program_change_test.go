@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -24,6 +25,27 @@ type programChanger struct {
 	// back are the programs an old version was put back in, noBack what is said instead.
 	back   []string
 	noBack error
+	// crash is the error the program itself kept; kept are the programs made of code of the talk, noKeep is said
+	// instead.
+	crash  *program.Crash
+	kept   []keptProgram
+	noKeep error
+}
+
+type keptProgram struct {
+	order program.Order
+	files []program.File
+	went  string
+}
+
+func (m *programChanger) ProgramCrash(context.Context, uuid.UUID, string) *program.Crash { return m.crash }
+
+func (m *programChanger) KeepCode(_ context.Context, _ uuid.UUID, order *program.Order, files []program.File, went string) (folder, path, page string, err error) {
+	if m.noKeep != nil {
+		return "", "", "", m.noKeep
+	}
+	m.kept, m.folders = append(m.kept, keptProgram{*order, files, went}), append(m.folders, order.Name)
+	return order.Name, `C:\Lili\Програми\` + order.Name, order.Name + " - програма.md", nil
 }
 
 func (m *programChanger) ProgramFolders(uuid.UUID) ([]string, error) { return m.folders, nil }
@@ -102,10 +124,38 @@ func TestACopiedErrorIsAFaultWithoutTheFoldersOfTheComputer(t *testing.T) {
 	assert.NotContains(t, change.Said[0], "ivan", "the name of the person's computer goes nowhere")
 }
 
+// "Програмата не тръгна": the error stands in its folder, and nobody has to copy it.
+func TestTheErrorTheProgramKeptIsUsed(t *testing.T) {
+	crash := &program.Crash{At: time.Date(2026, 12, 25, 19, 40, 12, 0, time.Local), Command: "python main.py sell хляб 2,50",
+		Text: "Traceback (most recent call last):\n  File \"main.py\", line 12, in <module>\nValueError: could not convert string to float: '2,50'"}
+	e, _, maker := changeTalk(t, []string{"Склад"}, changeReadAs("fault", "Склад", ``), changeReadAs("answers", "Склад", `"не тръгва", "да приема и запетая"`),
+		changeReadAs("fault", "Склад", `"дава грешен остатък"`), changeReadAs("fault", "Склад", `"спря с грешка"`))
+	maker.crash = crash
+	out := streamedText(t, e.say(t, "s", "програмата не тръгна"))
+	assert.Contains(t, out, "Ще търся какво не е наред в „Склад“:\n• ValueError: could not convert string to float: '2,50'")
+	assert.Contains(t, out, "Грешката я намерих в папката ѝ, записана на 25.12 в 19:40 след `python main.py sell хляб 2,50`:\n`ValueError: could not convert string to float: '2,50'`")
+	assert.NotContains(t, out, "копирай ми го")
+	assert.Contains(t, out, "при него отиват кодът на програмата, тази поръчка и записаната грешка, не и данните")
+	assert.Contains(t, out, "Да започна ли?")
+	assert.Equal(t, crash.Text, e.waitingOrder(t).Change.Crash.Text)
+
+	e.say(t, "s", "и да приема числа със запетая")
+	require.NotNil(t, e.waitingOrder(t).Change.Crash, "it is not lost with a correction")
+
+	// A wrong result leaves no error behind: the one from before is about something else.
+	out = streamedText(t, e.say(t, "s2", "в програмата остатъкът излиза грешен"))
+	assert.Contains(t, out, "Ако на екрана излиза текст на грешка, копирай ми го")
+
+	maker.crash = nil
+	out = streamedText(t, e.say(t, "s3", "програмата спря с грешка"))
+	assert.Contains(t, out, "копирай ми го", "nothing is kept")
+}
+
 func TestAFaultWithNoWordsIsAskedAbout(t *testing.T) {
 	e, reader, _ := changeTalk(t, []string{"Склад"}, changeReadAs("fault", "Склад", ``), changeReadAs("answers", "Склад", `"при продажба изписва грешен остатък"`))
 	out := streamedText(t, e.say(t, "s", "програмата не работи"))
 	assert.Contains(t, out, "Кажи ми какво пишеш, когато се случва")
+	assert.Contains(t, out, "пусни я пак от „Пусни“ и ако спре с грешка, тя се записва сама")
 	assert.NotContains(t, out, "Да започна ли?")
 	assert.Contains(t, streamedText(t, e.say(t, "s", "да")), "Кажи ми какво пишеш")
 	assert.Nil(t, e.runningPlan(t), "there is nothing to begin with")

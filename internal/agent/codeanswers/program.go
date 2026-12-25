@@ -194,6 +194,9 @@ func (a *Answers) programAnswer(ctx context.Context, in Input) string {
 	if text := a.ownPrograms(ctx, in, order); text != "" {
 		return text
 	}
+	if text := a.keepCode(ctx, in, order); text != "" {
+		return text
+	}
 	if order != nil {
 		return a.programReply(ctx, in, proposed, order)
 	}

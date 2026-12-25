@@ -278,3 +278,29 @@ func TestAnOldVersionIsPutBackWithItsPage(t *testing.T) {
 	_, _, _, err = e.runner.RestoreProgram(e.ctx, e.user, storeFolder)
 	assert.ErrorIs(t, err, userfiles.ErrNoOldVersion)
 }
+
+// Code kept from a conversation has no order: what it is stands in its README, and it is changed as any other.
+func TestKeptCodeIsAProgramLikeTheOthers(t *testing.T) {
+	box, paid := &fakeBox{outputs: []string{greenRun, redRun}}, &scriptedLLM{answers: []string{changedStore}}
+	e := newEnv(t)
+	e.runner.WithPrograms(box, paid)
+	files := []program.File{{Name: "main.py", Text: "print(6)\n"}, {Name: "README.txt", Text: "Смята склада.\n\nПуска се\n"}}
+	folder, path, page, err := e.runner.KeepCode(e.ctx, e.user, &program.Order{Name: storeFolder, What: "Смята склада"}, files, "Пробвах я.")
+	require.NoError(t, err)
+	assert.Equal(t, storeFolder, folder)
+	assert.Equal(t, filepath.Join(e.dir, userfiles.ProgramsDir, storeFolder), path)
+	assert.Contains(t, e.read(t, page), "# Програма: Склад\n\nСмята склада\n\nПапката: "+path+"\n\nПробвах я.")
+
+	ready, err := e.runner.ReadyPrograms(e.ctx, e.user, []string{folder})
+	require.NoError(t, err)
+	assert.Equal(t, "Смята склада.", ready[folder].Order.What)
+	assert.Nil(t, e.runner.ProgramCrash(e.ctx, e.user, folder))
+
+	crash := &program.Crash{Command: "python main.py add", Text: "Traceback\nValueError: а"}
+	order := ready[folder].Order
+	e.beginChange(t, order.Changed(&program.Change{Folder: folder, Fault: true, Said: []string{"не тръгна"}, Crash: crash}))
+	e.walk(t)
+	assert.Contains(t, paid.requests[0].Messages[1].Content, "При него програмата е записала тази грешка, след командата `python main.py add` (какво е въвеждал после, не е записано):\nTraceback\nValueError: а")
+	assert.Contains(t, e.onlyReport(t), "Готово: поправка на „Склад“")
+	assert.NotEqual(t, "print(6)\n", e.programFile(t, "main.py"))
+}

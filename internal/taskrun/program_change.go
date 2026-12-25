@@ -77,6 +77,11 @@ func (r *Runner) ReadyPrograms(ctx context.Context, userID uuid.UUID, folders []
 			}
 		}
 		order, data := ReadyProgram(plans, name, undone)
+		if order.What == "" {
+			if code, err := r.ProgramCode(userID, name); err == nil {
+				order.What = WhatItIs(code, "") // kept from a conversation: no order is known of it
+			}
+		}
 		out[name] = Ready{Order: order, Data: data}
 	}
 	return out, nil
@@ -123,6 +128,9 @@ func changeText(o *program.Order, done string) string {
 	text := done + "\n\n" + what + " Неговите думи:\n" + strings.Join(o.Change.Said, "\n")
 	if len(o.Change.Wants) > 0 {
 		text += "\n\n" + list + ":\n- " + strings.Join(o.Change.Wants, "\n- ")
+	}
+	if c := o.Change.Crash; c != nil {
+		text += fmt.Sprintf("\n\nПри него програмата е записала тази грешка, след командата `%s` (какво е въвеждал после, не е записано):\n%s", c.Command, c.Text)
 	}
 	return text
 }
@@ -349,6 +357,38 @@ func (r *Runner) ProgramCode(userID uuid.UUID, folder string) ([]program.File, e
 		return nil, userfiles.ErrNotFound
 	}
 	return files.ReadProgram(userID, folder, nil)
+}
+
+// ProgramCrash is the last error a program stopped with on the computer of the person, nil for none.
+func (r *Runner) ProgramCrash(ctx context.Context, userID uuid.UUID, folder string) *program.Crash {
+	files, ok := r.files.(programFolder)
+	if !ok {
+		return nil
+	}
+	crash, err := files.ProgramCrash(userID, folder)
+	if err != nil {
+		slog.WarnContext(ctx, "the last error of a program was not read", "err", err)
+	}
+	return crash
+}
+
+// KeepCode keeps code of a conversation as a program with a folder of its own and writes its page. went says how
+// it was tried.
+func (r *Runner) KeepCode(ctx context.Context, userID uuid.UUID, order *program.Order, files []program.File, went string) (folder, path, page string, err error) {
+	store, ok := r.files.(programFolder)
+	if !ok {
+		return "", "", "", userfiles.ErrNotFound
+	}
+	folder, path, err = store.SaveProgram(userID, order.Name, files)
+	if err != nil {
+		return "", "", "", err
+	}
+	slog.InfoContext(ctx, "code of the conversation was kept as a program", "files", len(files))
+	page, err = r.newFile(userID, folder, programSuffix, programPage(&program.Part{Order: order, Files: files, Folder: path}, went, r.files))
+	if err != nil {
+		slog.WarnContext(ctx, "the page of a kept program was not written", "err", err)
+	}
+	return folder, path, page, nil
 }
 
 // RestoreProgram puts back the version before the last change of a program and writes its page anew; the

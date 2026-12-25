@@ -110,7 +110,7 @@ func TestAProgramIsChangedInItsFolder(t *testing.T) {
 	assert.Empty(t, again)
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
-	assert.Len(t, entries, 8, "six files, the starter and the old versions; nothing is left aside")
+	assert.Len(t, entries, 9, "six files, the starter, what keeps the errors and the old versions; nothing is left aside")
 
 	_, second, _, err := s.ChangeProgram(user, "Склад", files, []program.File{{Name: "main.py", Text: "трето\n"}})
 	require.NoError(t, err)
@@ -140,7 +140,44 @@ func TestAProgramIsNeverHalfChanged(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(dir, "fresh.py"))
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
-	assert.Len(t, entries, len(was)+3, "the files, their data, the starter and the folder; nothing is left aside")
+	assert.Len(t, entries, len(was)+4, "the files, their data, the starter, what keeps the errors and the folder; nothing is left aside")
+}
+
+// The error a program kept is of its code as it is now, and is none of its files.
+func TestTheLastErrorOfAProgramIsRead(t *testing.T) {
+	root := t.TempDir()
+	s, err := Open(root, Limits{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+	user := uuid.New()
+	was := []program.File{{Name: "main.py", Text: "int('а')\n"}}
+	_, dir, err := s.SaveProgram(user, "Склад", was)
+	require.NoError(t, err)
+	assert.Equal(t, program.HookText, got(t, dir, program.HooksDir, program.HookFile))
+	crash, err := s.ProgramCrash(user, "Склад")
+	require.NoError(t, err)
+	assert.Nil(t, crash)
+	_, err = s.ProgramCrash(user, "Няма")
+	assert.ErrorIs(t, err, ErrNotFound)
+
+	kept := filepath.Join(dir, program.ErrorFile)
+	later := time.Now().Add(time.Minute)
+	require.NoError(t, os.WriteFile(kept, []byte("x\r\nКога: 2026-12-25 19:40:12\r\nКоманда: python main.py\r\n\r\nTraceback (most recent call last):\r\n  File \"C:\\Users\\ivan\\main.py\", line 1\r\nValueError: а\r\n"), 0o600))
+	require.NoError(t, os.Chtimes(kept, later, later))
+	crash, err = s.ProgramCrash(user, "Склад")
+	require.NoError(t, err)
+	require.NotNil(t, crash)
+	assert.Equal(t, "ValueError: а", crash.Last())
+	assert.NotContains(t, crash.Text, "ivan")
+	files, err := s.ReadProgram(user, "Склад", nil)
+	require.NoError(t, err)
+	assert.Equal(t, was, files)
+
+	// The code was changed after it: the error is of the one before.
+	require.NoError(t, os.Chtimes(kept, later.Add(-time.Hour), later.Add(-time.Hour)))
+	crash, err = s.ProgramCrash(user, "Склад")
+	require.NoError(t, err)
+	assert.Nil(t, crash)
 }
 
 func TestTheProgramsAreListedTheLastUsedFirst(t *testing.T) {

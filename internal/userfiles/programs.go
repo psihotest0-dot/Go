@@ -87,9 +87,9 @@ func (s *Store) SaveProgram(userID uuid.UUID, name string, files []program.File)
 		return "", "", err
 	}
 	base := ProgramFolder(name)
-	if err := root.WriteFile(filepath.Join(aside, program.StartFile), []byte(program.Starter(base, files)), 0o600); err != nil {
+	if err := writeStart(root, aside, program.Starter(base, files)); err != nil {
 		_ = root.RemoveAll(aside)
-		return "", "", fmt.Errorf("userfiles: failed to write the starter of a program: %w", err)
+		return "", "", err
 	}
 	for n := 1; n <= MaxPrograms; n++ {
 		folder = base
@@ -107,6 +107,21 @@ func (s *Store) SaveProgram(userID uuid.UUID, name string, files []program.File)
 	}
 	_ = root.RemoveAll(aside)
 	return "", "", ErrTooManyPrograms
+}
+
+// writeStart writes, in the folder dir of root, the file that starts a program and the one that keeps its errors.
+func writeStart(root *os.Root, dir, starter string) error {
+	hooks := filepath.Join(dir, program.HooksDir)
+	if err := root.Mkdir(hooks, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("userfiles: failed to make the folder for the errors of a program: %w", err)
+	}
+	if err := root.WriteFile(filepath.Join(hooks, program.HookFile), []byte(program.HookText), 0o600); err != nil {
+		return fmt.Errorf("userfiles: failed to write what keeps the errors of a program: %w", err)
+	}
+	if err := root.WriteFile(filepath.Join(dir, program.StartFile), []byte(starter), 0o600); err != nil {
+		return fmt.Errorf("userfiles: failed to write the starter of a program: %w", err)
+	}
+	return nil
 }
 
 // canBeKept tells why the files cannot be the files of a program, nil when they can.

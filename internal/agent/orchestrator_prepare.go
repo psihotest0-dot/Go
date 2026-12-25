@@ -219,6 +219,7 @@ func (p *turnPrep) answerByCode() {
 		answers.BookSummary = func(ctx context.Context, in codeanswers.Input) string {
 			return p.o.bookSummaryByWords(ctx, in.UserID, in.SessionID, in.Message, p.files.files, p.turn)
 		}
+		answers.CodeOfTalk = p.codeToKeep
 		name, text := answers.First(p.ctx, codeanswers.Input{
 			UserID:    p.userID,
 			SessionID: p.req.SessionID,

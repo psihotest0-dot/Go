@@ -52,7 +52,8 @@ func Starter(name string, files []File) string {
 	if !window || len(touched) > 0 {
 		lines = append(lines, "echo Натисни клавиш и я пускам. За отказ затвори прозореца.", "pause >nul")
 	}
-	lines = append(lines, "python "+MainFile)
+	// HookFile keeps the errors, of the commands typed later in the window too. Each %…% is read with its line.
+	lines = append(lines, `set "LILI=%~dp0`+HooksDir+`"`, `if defined PYTHONPATH set "LILI=%LILI%;%PYTHONPATH%"`, `set "PYTHONPATH=%LILI%"`, "python "+MainFile)
 	if window {
 		lines = append(lines, "if errorlevel 1 pause")
 	} else {

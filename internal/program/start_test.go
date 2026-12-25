@@ -29,6 +29,9 @@ func TestTheStarterOfAProgram(t *testing.T) {
 	assert.NotContains(t, window, "cmd /k")
 	assert.NotContains(t, window, "pause >nul", "a window is just opened")
 	assert.Contains(t, window, "python main.py\r\nif errorlevel 1 pause")
+	for _, text := range []string{plain, window} {
+		assert.Less(t, strings.Index(text, `set "PYTHONPATH=%LILI%"`), strings.Index(text, "\r\npython main.py"), "its errors are kept")
+	}
 
 	touches := Starter("Чистач", []File{{MainFile, "import tkinter\nos.remove(p)"}})
 	assert.Contains(t, touches, "знай: програмата трие файлове.")
@@ -67,4 +70,22 @@ func TestTheStarterStartsTheProgram(t *testing.T) {
 	assert.Contains(t, said, "Натисни клавиш и я пускам.")
 	assert.Less(t, strings.Index(said, "Обяснение"), strings.Index(said, "ТРЪГНА"))
 	assert.NotContains(t, said, "is not recognized")
+	_, err = os.Stat(filepath.Join(dir, ErrorFile))
+	assert.ErrorIs(t, err, os.ErrNotExist, "nothing broke")
+
+	// An error of a command typed in the window is kept too, and what is on the path of the person stays there.
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, HooksDir), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, HooksDir, HookFile), []byte(HookText), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, MainFile), []byte("import os, sys\nprint('ПЪТ', os.environ['PYTHONPATH'])\nint(sys.argv[1]) if sys.argv[1:] else None\n"), 0o600))
+	cmd = exec.Command("cmd", "/c", filepath.Join(dir, StartFile))
+	cmd.Dir, cmd.Env = os.TempDir(), append(os.Environ(), "PYTHONIOENCODING=utf-8", `PYTHONPATH=C:\my (own) libs`)
+	cmd.Stdin = strings.NewReader("\r\npython main.py 5,5\r\nexit\r\n")
+	out, _ = cmd.CombinedOutput() // it ends with the code of the last command
+	assert.Contains(t, string(out), filepath.Join(dir, HooksDir)+`;C:\my (own) libs`)
+	raw, err := os.ReadFile(filepath.Join(dir, ErrorFile))
+	require.NoError(t, err, string(out))
+	crash := ReadCrash(string(raw))
+	require.NotNil(t, crash)
+	assert.Equal(t, "python main.py 5,5", crash.Command)
+	assert.Equal(t, "ValueError: invalid literal for int() with base 10: '5,5'", crash.Last())
 }
