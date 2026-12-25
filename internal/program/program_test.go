@@ -102,3 +102,13 @@ func TestWhatAProgramTouchesIsSaid(t *testing.T) {
 	}
 	assert.Nil(t, Touches([]File{{CheckFile, "import subprocess\nos.remove(p)"}, {ReadmeFile, "os.remove"}}), "the checks are not the program")
 }
+
+func TestTheRunnerOfTheChecksIsNoPartOfTheProgram(t *testing.T) {
+	files := []File{{MainFile, "1"}, {"Lili_checks.py", "theirs"}}
+	got := ForChecks(files)
+	assert.Equal(t, []string{MainFile, runnerFile}, []string{got[0].Name, got[1].Name})
+	assert.Contains(t, got[1].Text, "unittest.main(")
+	assert.Equal(t, "theirs", files[1].Text, "the files of the program stay as they were")
+	assert.True(t, GoodName(runnerFile))
+	assert.Contains(t, CheckCommand, runnerFile)
+}

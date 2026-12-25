@@ -94,6 +94,8 @@ func TestAProgramIsWrittenTriedAndKept(t *testing.T) {
 	assert.Equal(t, "направи ми програма за магазина\nи нищо да не трие\n\nПотвърденият списък какво прави програмата:\n- добавя стока\n- нищо да не трие", asked[1].Content)
 	require.Len(t, box.runs, 1)
 	assert.Equal(t, program.CheckCommand, box.command)
+	assert.Equal(t, "lili_checks.py", box.runs[0][len(box.runs[0])-1].Name, "the runner of the checks goes in with the files")
+	assert.NotContains(t, e.programFiles(t), "lili_checks.py", "and is not kept with them")
 	assert.Equal(t, checksLimit, box.limit)
 
 	assert.Equal(t, map[string]string{"main.py": "import os\nos.remove('x')\n", "test_main.py": "import unittest\n", "README.txt": "Пуска се с: python main.py list\n"}, e.programFiles(t))
@@ -121,6 +123,8 @@ func TestTheMistakesOfAProgramGoBackToTheModel(t *testing.T) {
 	require.Len(t, fix, 4)
 	assert.Contains(t, fix[2].Content, "=== main.py ===\n```python\nimport os")
 	assert.Contains(t, fix[3].Content, "AssertionError: няма 15")
+	assert.Contains(t, fix[3].Content, "Първо кажи")
+	assert.NotContains(t, fix[3].Content, "същите файлове")
 	files := e.programFiles(t)
 	assert.Equal(t, "print(15)\n", files["main.py"])
 	assert.Equal(t, "import unittest\n", files["test_main.py"], "what did not come back stays")
@@ -128,14 +132,35 @@ func TestTheMistakesOfAProgramGoBackToTheModel(t *testing.T) {
 	assert.NotContains(t, e.assistantMessages(t, "s")[0], "Знай, преди", "the mended one deletes nothing")
 }
 
+// The same request would bring the same answer again (P194, 2026-12-25: 11 of 11 with one model).
+func TestTheSameFilesBackAreNoMend(t *testing.T) {
+	box, paid := &fakeBox{outputs: []string{redRun, redRun, greenRun}}, &scriptedLLM{answers: []string{wholeAnswer, "Няма какво да се промени.\n" + wholeAnswer, mendedMain}}
+	e := programEnv(t, box, paid)
+	e.walk(t)
+	require.Len(t, paid.requests, 3)
+	assert.Contains(t, paid.requests[2].Messages[3].Content, "Веднъж вече върна същите файлове")
+	assert.Greater(t, paid.requests[2].Temperature, paid.requests[1].Temperature)
+	assert.Equal(t, "2 проверки минаха, след 1 поправка", e.plan(t, "s").Steps[1].Evidence, "only a change is a mend")
+}
+
+func TestAModelThatFindsNothingToMendIsNotAskedForEver(t *testing.T) {
+	box, paid := &fakeBox{outputs: []string{redRun}}, &scriptedLLM{answers: []string{wholeAnswer}}
+	e := programEnv(t, box, paid)
+	e.walk(t)
+	assert.Len(t, paid.requests, maxFixes+1)
+	assert.Equal(t, "1 от 2 проверки не минават (test_b), а моделът не намери какво да поправи", e.plan(t, "s").Steps[1].Note)
+}
+
 func TestAProgramThatDoesNotWorkIsSaidToBeSo(t *testing.T) {
-	box, paid := &fakeBox{outputs: []string{redRun}}, &scriptedLLM{answers: []string{wholeAnswer, mendedMain}}
+	second := "=== main.py ===\n```python\nprint(16)\n```\n"
+	box, paid := &fakeBox{outputs: []string{redRun}}, &scriptedLLM{answers: []string{wholeAnswer, mendedMain, second, mendedMain}}
 	e := programEnv(t, box, paid)
 	e.walk(t)
 	assert.Len(t, box.runs, maxFixes+1)
 	assert.Len(t, paid.requests, maxFixes+1)
 	report := e.assistantMessages(t, "s")[0]
 	assert.Contains(t, report, "Не стана докрай: програма „Склад“. НЕ работи докрай: 1 от 2 проверки не минават (test_b).")
+	assert.Contains(t, e.plan(t, "s").Steps[1].Note, "след 3 поправки")
 	assert.NotContains(t, report, "Готово")
 	assert.Contains(t, e.read(t, "Склад - програма.md"), "НЕ работи докрай")
 	assert.Contains(t, e.programFiles(t), "main.py", "it is kept, to be looked at")

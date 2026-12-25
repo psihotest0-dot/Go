@@ -6,6 +6,7 @@
 package program
 
 import (
+	_ "embed" // the runner of the checks
 	"fmt"
 	"regexp"
 	"strconv"
@@ -22,7 +23,7 @@ const (
 	MaxFiles     = 8
 	MaxFileBytes = 64 << 10
 	// maxSaid bounds what the model reads of a run that failed.
-	maxSaid = 3500
+	maxSaid = 5000
 )
 
 // The roles of the steps of a program (Part.Role).
@@ -58,8 +59,10 @@ type Part struct {
 	Files []File `json:"files,omitempty"`
 	// Cut is the file the last answer broke off in.
 	Cut string `json:"cut,omitempty"`
-	// Fixes is how many times the mistakes went back to the model, More how many times a cut answer went on.
+	// Fixes is how many times the model changed the program after red checks, Same how many times it gave the
+	// same files back, More how many times a cut answer went on.
 	Fixes int `json:"fixes,omitempty"`
+	Same  int `json:"same,omitempty"`
 	More  int `json:"more,omitempty"`
 	// Checks is the last run of the checks, nil before the first.
 	Checks *Checks `json:"checks,omitempty"`
@@ -197,8 +200,26 @@ func Lines(files []File) int {
 	return n
 }
 
-// CheckCommand compiles the files and runs their checks; its last line says how it ended.
-const CheckCommand = "python -m py_compile *.py && python -m unittest -v test_main; echo EXIT $?"
+// runnerFile runs the checks and writes under each red one what the program printed in it. Without it the
+// checks said "1 != 0" or "no such file", and both paid models gave the same files back word for word.
+const runnerFile = "lili_checks.py"
+
+//go:embed lili_checks.py
+var runnerText string
+
+// CheckCommand compiles the files of ForChecks and runs their checks; its last line says how it ended.
+const CheckCommand = "python -m py_compile *.py && python " + runnerFile + "; echo EXIT $?"
+
+// ForChecks are the files with the runner of their checks, which is not a part of the program.
+func ForChecks(files []File) []File {
+	out := make([]File, 0, len(files)+1)
+	for _, f := range files {
+		if !strings.EqualFold(f.Name, runnerFile) {
+			out = append(out, f)
+		}
+	}
+	return append(out, File{Name: runnerFile, Text: runnerText})
+}
 
 var (
 	ranChecks  = regexp.MustCompile(`(?m)^Ran (\d+) tests? in`)

@@ -26,7 +26,11 @@ import (
 // PROGRAM_LLM=deepseek: the paid model writes. The trial (go-monolith-backups\measurements\p194_code_2026-12-25):
 // the local one made 5 of 5 small exactly described programs right and none of 4 bigger ones, the paid one
 // all five it was given, 0.6 cents each. Checks that import the functions of the program were green over
-// programs that did not start, so the checks start the program the way the person will.
+// programs that did not start, so the checks start the program the way the person will. deepseek-v4-pro was
+// worse than deepseek-flash in 2 of 3 bigger ones, three times slower and dearer (pro_trial.py).
+//
+// A model mends only what it sees: with what the program printed under each red check 10 of 10 answers changed
+// it for the better or left it as good, without it the same files came back (mend2.py).
 //
 // Every request and every run is a pass of its own, saved in the plan: a stop or a restart comes between two.
 
@@ -42,6 +46,8 @@ const (
 	// programTokens bounds an answer: the biggest program of the trial broke off at 5000.
 	programTokens      = 8000
 	programTemperature = 0.2
+	// otherTemperature is for a model that gave the same files back.
+	otherTemperature = 0.7
 	// checksLimit is the time the checks of a program have in the closed place.
 	checksLimit = 30 * time.Second
 	// ProgramSeconds is the time of a whole program, for the estimate.
@@ -69,7 +75,11 @@ const programInstructions = `Пишеш малки програми на Python 
 const programFix = `Пуснах проверките. Излезе това:
 %s
 
-Намери причината. Ако програмата греши, поправи нея; ако проверката иска друго от поисканото, поправи проверката. Не махай проверки. Върни само файловете, които променяш, целите, в същия вид (=== име.py ===).`
+Първо кажи с едно-две изречения коя е причината и къде в кода е. После върни само файловете, които променяш, целите, в същия вид (=== име.py ===). Ако програмата греши, поправи нея; ако проверката иска друго от поисканото, поправи проверката. Не махай проверки.`
+
+const programSame = `
+
+Веднъж вече върна същите файлове, без нито една промяна, и грешката остана. Виж какво е изписала програмата и промени кода, който го изписва.`
 
 const programGoOn = `Отговорът ти прекъсна. Готовите файлове са горе. Напиши само тези, които липсват: %s. Целите, в същия вид (=== име.py ===).`
 
@@ -169,7 +179,7 @@ func (r *Runner) programStep(ctx context.Context, p taskplan.RunPlan, step *task
 	}
 	switch step.Program.Role {
 	case program.RoleWrite:
-		if err := r.writeProgram(ctx, part, ""); err != nil {
+		if err := r.writeProgram(ctx, part, "", programTemperature); err != nil {
 			return "", false, err
 		}
 		if len(part.Files) == 0 {
@@ -184,7 +194,7 @@ func (r *Runner) programStep(ctx context.Context, p taskplan.RunPlan, step *task
 
 // writeProgram asks the model for the program, or, with a remark, for what is to be changed in the files
 // that are there, and takes the files of its answer.
-func (r *Runner) writeProgram(ctx context.Context, part *program.Part, remark string) error {
+func (r *Runner) writeProgram(ctx context.Context, part *program.Part, remark string, temperature float32) error {
 	messages := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: programInstructions},
 		{Role: openai.ChatMessageRoleUser, Content: orderText(part.Order)},
@@ -195,7 +205,7 @@ func (r *Runner) writeProgram(ctx context.Context, part *program.Part, remark st
 			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: remark})
 	}
 	pen := &projectPen{paid: r.program}
-	answer, err := r.askWhole(context.WithValue(ctx, projectKey{}, pen), messages, programTokens, programTemperature)
+	answer, err := r.askWhole(context.WithValue(ctx, projectKey{}, pen), messages, programTokens, temperature)
 	if err != nil {
 		return err
 	}
@@ -224,16 +234,16 @@ func (r *Runner) checkProgram(ctx context.Context, p taskplan.RunPlan, part *pro
 		if part.Cut != "" && !strings.Contains(strings.Join(missing, " "), part.Cut) {
 			missing = append(missing, part.Cut)
 		}
-		return "", true, r.writeProgram(ctx, part, fmt.Sprintf(programGoOn, strings.Join(missing, ", ")))
+		return "", true, r.writeProgram(ctx, part, fmt.Sprintf(programGoOn, strings.Join(missing, ", ")), programTemperature)
 	}
-	output, err := r.box.Run(ctx, part.Files, program.CheckCommand, checksLimit)
+	output, err := r.box.Run(ctx, program.ForChecks(part.Files), program.CheckCommand, checksLimit)
 	if err != nil {
 		slog.Error("the closed place for programs did not run", "plan_id", p.ID, "error", err)
 		return "", false, errors.New("затвореното място не тръгна, затова програмата не е пробвана")
 	}
 	checks, said := program.ReadChecks(output)
 	part.Checks = &checks
-	slog.Info("the checks of a program ran", "plan_id", p.ID, "passed", checks.Passed, "all", checks.All, "green", checks.Green, "fixes", part.Fixes)
+	slog.Info("the checks of a program ran", "plan_id", p.ID, "passed", checks.Passed, "all", checks.All, "green", checks.Green, "fixes", part.Fixes, "same", part.Same)
 	if checks.Green {
 		evidence = checksLine(&checks)
 		if part.Fixes > 0 {
@@ -241,12 +251,27 @@ func (r *Runner) checkProgram(ctx context.Context, p taskplan.RunPlan, part *pro
 		}
 		return evidence, false, nil
 	}
-	if part.Fixes >= maxFixes {
-		return "", false, errors.New(redLine(&checks) + fmt.Sprintf(" след %d поправки", part.Fixes))
+	if part.Fixes+part.Same >= maxFixes {
+		if part.Fixes == 0 {
+			return "", false, errors.New(redLine(&checks) + ", а моделът не намери какво да поправи")
+		}
+		return "", false, errors.New(redLine(&checks) + fmt.Sprintf(" след %d %s", part.Fixes, plural(part.Fixes, "поправка", "поправки")))
 	}
-	part.Fixes++
+	remark, temperature := fmt.Sprintf(programFix, said), float32(programTemperature)
+	if part.Same > 0 {
+		remark, temperature = remark+programSame, otherTemperature // the same request would bring the same answer
+	}
 	metrics.TaskRunRetries.WithLabelValues(p.Kind).Inc()
-	return "", true, r.writeProgram(ctx, part, fmt.Sprintf(programFix, said))
+	was := program.Render(part.Files)
+	if err := r.writeProgram(ctx, part, remark, temperature); err != nil {
+		return "", false, err
+	}
+	if part.Cut == "" && program.Render(part.Files) == was {
+		part.Same++
+	} else {
+		part.Fixes++
+	}
+	return "", true, nil
 }
 
 func checksLine(c *program.Checks) string {
