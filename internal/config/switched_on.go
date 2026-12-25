@@ -31,6 +31,7 @@ func (c *Config) SwitchedOn() []string {
 		{"BooksLiftRerankModel", c.BooksLiftRerankModel},
 		{"ExplainLLM", c.ExplainLLM},
 		{"GuideLLM", c.GuideLLM},
+		{"ProjectLLM", c.ProjectLLM},
 		{"LibraryLLM", c.LibraryLLM},
 		{"TelegramLLM", c.TelegramLLM},
 	} {

@@ -27,18 +27,33 @@ func asGuide(ctx context.Context) context.Context {
 	return context.WithValue(ctx, guideKey{}, true)
 }
 
+type projectKey struct{}
+
+// projectPen counts the answers the local model gave for a section of a plan of a business (project.go).
+type projectPen struct{ local int }
+
 // chat sends one request to the model of the task. When the paid one does not answer (no money left for the
 // day, no network) the local one does, so that a guide is never left half written.
 func (r *Runner) chat(ctx context.Context, req openai.ChatCompletionRequest) (openai.ChatCompletionResponse, error) {
+	var paid llm.LLMClient
+	pen, _ := ctx.Value(projectKey{}).(*projectPen)
 	if guide, _ := ctx.Value(guideKey{}).(bool); guide && r.guide != nil {
-		resp, err := r.guide.Chat(ctx, req)
+		paid = r.guide
+	} else if pen != nil && r.project != nil {
+		paid = r.project
+	}
+	if paid != nil {
+		resp, err := paid.Chat(ctx, req)
 		if err == nil && len(resp.Choices) > 0 && cleanAnswer(resp.Choices[0].Message.Content) != "" {
 			return resp, nil
 		}
 		if ctx.Err() != nil {
 			return resp, ctx.Err()
 		}
-		slog.Warn("the paid model did not write a step of a guide, the local one does", "error", err)
+		slog.Warn("the paid model did not write a step of a guide or a plan, the local one does", "error", err)
+	}
+	if pen != nil {
+		pen.local++
 	}
 	return r.llm.Chat(llm.WithBackground(ctx), req)
 }

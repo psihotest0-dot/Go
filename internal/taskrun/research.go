@@ -290,9 +290,16 @@ func (r *Runner) researchNotes(ctx context.Context, p taskplan.RunPlan, about, t
 	for i, c := range passages {
 		fmt.Fprintf(&b, "\n[откъс %d]\n%s\n", i+1, strings.TrimSpace(c.Text))
 	}
+	return r.notesOf(ctx, p.Kind, fmt.Sprintf(recipes[KindResearch].instructions, about), b.String(), known, minResearchNotes)
+}
+
+// notesOf are the checked notes the model writes from one text, given with its instructions: a number that
+// is not among the known ones is asked to be mended once, and then its line is left out. why is noneWord for
+// a text with nothing in it, or the reason it did not work (fewer than least lines are none).
+func (r *Runner) notesOf(ctx context.Context, kind, instructions, text string, known map[string]bool, least int) (string, string) {
 	messages := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleSystem, Content: fmt.Sprintf(recipes[KindResearch].instructions, about)},
-		{Role: openai.ChatMessageRoleUser, Content: b.String()},
+		{Role: openai.ChatMessageRoleSystem, Content: instructions},
+		{Role: openai.ChatMessageRoleUser, Content: text},
 	}
 	answer, err := r.askWith(ctx, messages, researchAnswerTokens)
 	if err != nil {
@@ -302,7 +309,7 @@ func (r *Runner) researchNotes(ctx context.Context, p taskplan.RunPlan, about, t
 		return "", noneWord
 	}
 	if bad := unsupportedNumbers(answer, known); len(bad) > 0 {
-		metrics.TaskRunRetries.WithLabelValues(p.Kind).Inc()
+		metrics.TaskRunRetries.WithLabelValues(kind).Inc()
 		messages = append(messages,
 			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: answer},
 			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: "Тези числа ги няма в текста на страницата: " + strings.Join(bad, ", ") +
@@ -316,9 +323,9 @@ func (r *Runner) researchNotes(ctx context.Context, p taskplan.RunPlan, about, t
 	}
 	c := checkAnswer(answer, known)
 	if c.dropped > 0 {
-		metrics.TaskRunDroppedLines.WithLabelValues(p.Kind).Add(float64(c.dropped))
+		metrics.TaskRunDroppedLines.WithLabelValues(kind).Add(float64(c.dropped))
 	}
-	if c.facts < minResearchNotes {
+	if c.facts < least {
 		return "", "от страницата не излязоха проверени бележки"
 	}
 	return r.inOneAlphabet(ctx, c.text), ""

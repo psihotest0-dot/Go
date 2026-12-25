@@ -128,6 +128,9 @@ func (a *Answers) taskRunAnswer(ctx context.Context, userID uuid.UUID, session, 
 		slog.WarnContext(ctx, "could not read the proposed task; the model answers", "err", err)
 		return ""
 	}
+	if taskrun.ProjectIdea(proposed) != nil {
+		proposed = nil // the talk about the plan of a business goes on in project.go
+	}
 	if proposed != nil {
 		switch {
 		case isWholeReply(message) && proposed.Kind != taskrun.KindFull && proposed.Kind != taskrun.KindResearch && proposed.Kind != taskrun.KindBook:
@@ -238,6 +241,9 @@ func (a *Answers) startProposed(ctx context.Context, userID uuid.UUID, proposed 
 	case taskrun.KindResearch:
 		what = "страница по страница, всичко в един файл, който расте след всяка"
 		took = EstimateSeconds(len(started.Steps) * taskrun.SecondsPerPage)
+	case taskrun.KindProject:
+		what = "първо книгите и интернет, после раздел по раздел в един файл"
+		took = EstimateSeconds(taskrun.ProjectSeconds)
 	case taskrun.KindBook:
 		what = "книгата част по част, после обобщението"
 		parts := 0

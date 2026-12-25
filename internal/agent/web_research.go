@@ -48,6 +48,15 @@ func (r *DefaultToolRegistry) SearchWeb(ctx context.Context, query string) ([]co
 	return hits, nil
 }
 
+// FindPages are the pages of a search worth reading, for the plan of a business (taskrun.PageFinder).
+func (r *DefaultToolRegistry) FindPages(ctx context.Context, query string) ([]codeanswers.WebHit, error) {
+	hits, err := r.SearchWeb(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return codeanswers.PagesToRead(hits), nil
+}
+
 // ReadPage reads a page of a research the server walks (taskrun.PageReader): from this machine, else
 // its copy in the Wayback Machine. The address is one the person said yes to: the proposal showed it.
 func (r *DefaultToolRegistry) ReadPage(ctx context.Context, link string) (string, string, error) {

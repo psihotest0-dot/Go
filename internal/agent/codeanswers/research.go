@@ -184,9 +184,7 @@ func (a *Answers) readResearch(ctx context.Context, message string, earlier []st
 }
 
 // WebHit is one result of a search; Text is its summary or snippet.
-type WebHit struct {
-	Title, Link, Site, Text string
-}
+type WebHit = taskrun.WebHit
 
 // webSearcher searches the internet for the code (DefaultToolRegistry) and reads a page.
 type webSearcher interface {
@@ -265,6 +263,12 @@ func researchPages(hits []WebHit, bulgarian bool) (pages, spare []WebHit) {
 	}
 	n := min(len(pages), taskrun.MaxResearchPages)
 	return pages[:n], pages[n:min(len(pages), n+maxSparePages)]
+}
+
+// PagesToRead are the results of a search in Bulgarian worth reading, the best first (researchPages).
+func PagesToRead(hits []WebHit) []WebHit {
+	pages, spare := researchPages(hits, true)
+	return append(pages, spare...)
 }
 
 // The place of a result by its kind: a page, a PDF - a law, a manual, a scan -, one in English when the

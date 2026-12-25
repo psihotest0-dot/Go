@@ -403,6 +403,9 @@ func run() error {
 		runner.WithLinks(toolRegistry)
 		// A research on the internet reads the pages the search found, from this machine.
 		runner.WithPages(toolRegistry).WithGuideModel(llm.GuideClient(cfg, paid, logger))
+		// The plan of a business (P193): the searches are the tools', the sections are the paid model's when
+		// PROJECT_LLM says so.
+		runner.WithProjects(toolRegistry, llm.ProjectClient(cfg, paid, logger))
 		loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)
 		orchestrator.WithTaskRun(runPlans, runner)
 		logger.Info("the server walks tasks over many documents itself")

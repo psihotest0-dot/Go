@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go-monolith/internal/bizplan"
 	"go-monolith/internal/textutil"
 )
 
@@ -124,6 +125,8 @@ type Step struct {
 	// Also are other addresses of the same work (the copies the catalogue knows), tried in their order
 	// when Link gives nothing.
 	Also []string `json:"also,omitempty"`
+	// Project is what a step of a plan of a business holds (package taskrun, the kind "project").
+	Project *bizplan.Part `json:"project,omitempty"`
 }
 
 // Evidence is an entry of the ledger: a successful call of a tool made after the plan.

@@ -107,9 +107,13 @@ type Runner struct {
 	files  Files
 	links  LinkAdder
 	pages  PageReader
-	notify Notifier
-	wake   chan struct{}
-	now    func() time.Time
+	// find searches the internet and project is the paid model of the plans of a business, nil for none
+	// (project.go).
+	find    PageFinder
+	project llm.LLMClient
+	notify  Notifier
+	wake    chan struct{}
+	now     func() time.Time
 }
 
 // New returns a runner; Run starts it.
@@ -196,6 +200,9 @@ func (r *Runner) advance(ctx context.Context, p taskplan.RunPlan) bool {
 		if p.Kind == KindResearch {
 			// A page found on the internet: read from the web, never put into the library (research.go).
 			return r.advanceResearch(ctx, p, step)
+		}
+		if p.Kind == KindProject {
+			return r.advanceProject(ctx, p, step)
 		}
 		if step.Ref == "" && step.Link != "" {
 			// A link not yet in the library: putting it there is the unit of work of this pass.
@@ -558,6 +565,9 @@ func ReportText(p *taskplan.Plan) string {
 	if p.Kind == KindBook {
 		return bookReport(p)
 	}
+	if p.Kind == KindProject {
+		return projectReport(p)
+	}
 	var done, failed []taskplan.Step
 	for _, s := range p.Steps {
 		switch s.Status {
@@ -595,6 +605,9 @@ func reportLog(p *taskplan.Plan) string {
 	}
 	if p.Kind == KindResearch {
 		return fmt.Sprintf("%d of %d pages written by the server into one file", done, len(p.Steps))
+	}
+	if p.Kind == KindProject {
+		return fmt.Sprintf("a business plan written by the server into the file %s", ResearchFile(p))
 	}
 	return fmt.Sprintf("%d of %d files written by the server", done, len(p.Steps))
 }

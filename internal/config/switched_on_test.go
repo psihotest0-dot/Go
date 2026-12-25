@@ -8,9 +8,9 @@ import (
 )
 
 func TestSwitchedOnNamesTheSwitchesAndNoSecret(t *testing.T) {
-	c := &Config{CuriousRepliesEnabled: true, RouteByModelEnabled: true, LLMTopP: 0.8, ExplainLLM: "local", GuideLLM: "deepseek",
+	c := &Config{CuriousRepliesEnabled: true, RouteByModelEnabled: true, LLMTopP: 0.8, ExplainLLM: "local", GuideLLM: "deepseek", ProjectLLM: "deepseek",
 		TelegramBotToken: "secret-token", DatabaseURL: "postgres://secret", FilesDir: "C:/Users/secret", LLMBaseURL: "http://secret", PromptsDir: "C:/secret"}
 	got := c.SwitchedOn()
-	assert.Equal(t, []string{"CuriousRepliesEnabled", "ExplainLLM=local", "GuideLLM=deepseek", "LLMTopP=0.8", "RouteByModelEnabled"}, got)
+	assert.Equal(t, []string{"CuriousRepliesEnabled", "ExplainLLM=local", "GuideLLM=deepseek", "LLMTopP=0.8", "ProjectLLM=deepseek", "RouteByModelEnabled"}, got)
 	assert.NotContains(t, strings.Join(got, " "), "secret")
 }

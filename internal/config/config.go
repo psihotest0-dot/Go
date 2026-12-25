@@ -253,6 +253,10 @@ type Config struct {
 	// справочник за …", internal/taskrun/guide_model.go): "local" or empty (the default) - the local
 	// model; "deepseek" - the paid one (it needs PAID_LLM_ENABLED).
 	GuideLLM string
+	// ProjectLLM (PROJECT_LLM) says which model writes the plan of a business ("направи ми бизнес план за
+	// …", internal/taskrun/project.go): "local" or empty (the default) - the local model; "deepseek" - the
+	// paid one (it needs PAID_LLM_ENABLED).
+	ProjectLLM string
 	// OracleToken is the bearer token the trading bot presents to POST
 	// /oracle/evaluate (ORACLE_TOKEN). Empty, or shorter than internal/oracle
 	// accepts, means the Oracle routes are not served at all.
@@ -297,7 +301,7 @@ type Config struct {
 func (c *Config) Validate() (warnings []string, err error) {
 	var problems []error
 	for _, setting := range []struct{ name, value string }{
-		{"ORACLE_LLM", c.OracleLLM}, {"LIBRARY_LLM", c.LibraryLLM}, {"EXPLAIN_LLM", c.ExplainLLM}, {"GUIDE_LLM", c.GuideLLM},
+		{"ORACLE_LLM", c.OracleLLM}, {"LIBRARY_LLM", c.LibraryLLM}, {"EXPLAIN_LLM", c.ExplainLLM}, {"GUIDE_LLM", c.GuideLLM}, {"PROJECT_LLM", c.ProjectLLM},
 	} {
 		switch {
 		case setting.value == "", setting.value == "local", setting.value == "deepseek":
@@ -527,6 +531,7 @@ func Load() *Config {
 		VariedOpeningsEnabled: boolEnv("VARIED_OPENINGS_ENABLED", false),
 		ExplainLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("EXPLAIN_LLM"))),
 		GuideLLM:              strings.ToLower(strings.TrimSpace(os.Getenv("GUIDE_LLM"))),
+		ProjectLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("PROJECT_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),

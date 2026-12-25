@@ -121,6 +121,11 @@ var codeAnswers = []codeAnswer{
 	{"proposal_yes", func(a *Answers, ctx context.Context, in Input) string {
 		return a.proposalYesAnswer(ctx, in.UserID, in.SessionID, in.Message, in.History)
 	}},
+	// "Направи ми бизнес план за …": the questions, the answers to them and the proposal (project.go). Before
+	// the bills and the reminders: the answers have amounts and days.
+	{"project", func(a *Answers, ctx context.Context, in Input) string {
+		return a.projectAnswer(ctx, in)
+	}},
 	// "До къде стигна дистилацията на файловете?": before "докъде стигна" of other work
 	// (distillation.go).
 	{"distillation", func(a *Answers, ctx context.Context, in Input) string {
