@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -171,4 +172,48 @@ func nameAfter(t *testing.T, e *taskRunEnv, message string) string {
 	t.Helper()
 	e.say(t, "s", message)
 	return e.waitingOrder(t).Name
+}
+
+const (
+	bigStoreAsk  = "направи ми програма за магазина: стоки, доставки, продажби, отчет, отстъпки, фактури, клиенти"
+	bigStoreRead = `{"message": "program", "name": "Склад", "what": "програма за магазин", "wants": ["стоки", "доставки", "продажби", "отчет", "отстъпки", "фактури", "клиенти"]}`
+)
+
+func TestABigProgramIsProposedInParts(t *testing.T) {
+	e, _ := programTalk(t, &programMaker{ready: true}, bigStoreRead)
+	out := streamedText(t, e.say(t, "s", bigStoreAsk))
+	assert.Contains(t, out, "Поръчката е голяма, затова ще я правя на 2 части: всяка се пробва, преди да започне следващата.")
+	assert.Contains(t, out, "Пише я местният модел, безплатно, около 6 минути")
+	assert.Contains(t, out, "Ще се ползва с писане на команди. Ако я искаш с прозорец и бутони или като страница, кажи го.")
+	out = streamedText(t, e.say(t, "s", "да"))
+	assert.Contains(t, out, "част по част")
+	assert.Contains(t, out, "6 минути")
+	assert.Len(t, e.runningPlan(t).Steps, 5)
+}
+
+func TestAFullListSaysThatThereIsMore(t *testing.T) {
+	const rest = "\n• и останалото от думите ти, което не се побра в този списък\n"
+	full := `{"message": "program", "name": "Склад", "what": "програма за магазин", "wants": ["стоки"` + strings.Repeat(`, "продажби"`, 19) + `]}`
+	e, _ := programTalk(t, &programMaker{ready: true}, full, strings.Replace(full, `"program"`, `"answers"`, 1), bigStoreRead)
+	assert.Contains(t, streamedText(t, e.say(t, "s", bigStoreAsk)), rest)
+	assert.Equal(t, 1, strings.Count(streamedText(t, e.say(t, "s", "и с отчет за месеца")), rest))
+	assert.NotContains(t, streamedText(t, e.say(t, "another", bigStoreAsk)), rest)
+}
+
+func TestThePaidModelMakesABigProgramAtOnce(t *testing.T) {
+	e, _ := programTalk(t, &programMaker{ready: true, paid: true}, bigStoreRead)
+	out := streamedText(t, e.say(t, "s", bigStoreAsk))
+	assert.NotContains(t, out, "части")
+	assert.Contains(t, out, "Обикновено струва 1-3 цента, най-много около 5, и отнема около 2 минути")
+	out = streamedText(t, e.say(t, "s", "да"))
+	assert.NotContains(t, out, "част по част")
+	assert.Len(t, e.runningPlan(t).Steps, 3)
+}
+
+func TestHowAProgramLooksIsNotAskedWhenItIsSaid(t *testing.T) {
+	e, _ := programTalk(t, &programMaker{ready: true}, storeRead)
+	out := streamedText(t, e.say(t, "s", storeAsk+" с прозорец и бутони"))
+	assert.Contains(t, out, "Ето как разбрах")
+	assert.NotContains(t, out, "Ще се ползва с писане на команди")
+	assert.NotContains(t, out, "на 2 части")
 }

@@ -28,6 +28,7 @@ import (
 	"go-monolith/internal/background"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/codebox"
+	"go-monolith/internal/coderun"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/digest"
@@ -409,6 +410,8 @@ func run() error {
 		runner.WithProjects(toolRegistry, llm.ProjectClient(cfg, paid, logger))
 		// The programs he orders (P194) are tried in a closed container; without Docker they are not offered.
 		runner.WithPrograms(codebox.Box{}, llm.ProgramClient(cfg, paid, logger))
+		// Python code he attaches to a conversation runs there too.
+		orchestrator.WithCodeRuns(coderun.New(codebox.Box{}, llmClient))
 		loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)
 		orchestrator.WithTaskRun(runPlans, runner)
 		logger.Info("the server walks tasks over many documents itself")

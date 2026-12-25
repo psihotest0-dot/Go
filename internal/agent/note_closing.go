@@ -80,6 +80,7 @@ func withoutClosingNote(content string) string {
 	content = withoutAboutFileNote(content)
 	content = withoutWholeFileNote(content)
 	content = withoutAnalysisNote(content)
+	content = withoutCodeRunNote(content)
 	content = withoutWaitingBillNote(content)
 	content = withoutOffReminderNote(content)
 	content = withoutTimeGapNote(content)

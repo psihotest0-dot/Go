@@ -319,6 +319,9 @@ func (p *turnPrep) chooseRoad() {
 		// The button of the analysis has no tool to require: the code finds the document and the
 		// books of its subject and gives them to the model next to the message (analyze.go).
 		p.analyse(false)
+		if p.turn.statusAnswerText() == "" {
+			p.runCode(true)
+		}
 	case p.req.Mode != "":
 		if _, required := p.o.modeTools(p.tools, p.req.Mode, p.turn); len(required) > 0 {
 			p.turn.setMode(p.req.Mode)
@@ -338,9 +341,9 @@ func (p *turnPrep) analyse(byWords bool) {
 // finish cuts the history to its room and writes the request to the model.
 func (p *turnPrep) finish() (preparedTurn, error) {
 	// Everything that reads her old replies as they were stored is above; the model reads them
-	// without the line of the code that asks for a yes (codeanswers/proposal_yes.go), and without her
-	// stock phrases (note_curious.go, P173).
-	p.chat.History = withoutConfirmLines(p.chat.History)
+	// without the line of the code that asks for a yes (codeanswers/proposal_yes.go), the one of a run
+	// (attachment_run.go), and without her stock phrases (note_curious.go, P173).
+	p.chat.History = withoutRunLines(withoutConfirmLines(p.chat.History))
 	if p.o.curiousReplies {
 		p.chat.Curious = true
 		p.way.used(stepStockPhrases, "")

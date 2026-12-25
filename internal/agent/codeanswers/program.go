@@ -33,8 +33,12 @@ import (
 
 const (
 	maxProgramName  = 40
-	maxProgramWants = 12
+	maxProgramWants = 20
 	maxProgramWant  = 160
+	// bigProgram is after how many things an order is a big one.
+	bigProgram = 6
+	// theRest stands last in a list that is full, so that nobody takes it for the whole order.
+	theRest = "и останалото от думите ти, което не се побра в този списък"
 )
 
 var (
@@ -83,12 +87,25 @@ type programMaker interface {
 	Programs(ctx context.Context) (ready, paid bool)
 }
 
-// programTime is how long a program takes, the same in the proposal and after the yes: the local model is slower.
-func programTime(paid bool) string {
-	if paid {
-		return EstimateSeconds(taskrun.ProgramSeconds)
+// programTime is how long the program of order takes, the same in the proposal and after the yes: the local
+// model is slower.
+func programTime(order *program.Order, paid bool) string {
+	seconds := taskrun.ProgramSeconds * taskrun.ProgramParts(order)
+	if !paid {
+		seconds *= 2
 	}
-	return EstimateSeconds(2 * taskrun.ProgramSeconds)
+	return EstimateSeconds(seconds)
+}
+
+// programCents is what a program costs at the most, in cents.
+const programCents = int(taskrun.ProgramDollars * 100)
+
+// usualPrice is what the program of order usually costs: the big ones took from half a cent to 2.6 cents.
+func usualPrice(order *program.Order) string {
+	if len(order.Wants) > bigProgram {
+		return "1-3 цента"
+	}
+	return "под цент"
 }
 
 // quotedList are the values of an enum of a schema.
@@ -121,7 +138,7 @@ func (a *Answers) readOrder(ctx context.Context, before *program.Order, message 
 		Message, Name, What string
 		Wants               []string
 	}
-	if err := a.askJSON(ctx, fmt.Sprintf(programReadPrompt, what), user+"NEWEST MESSAGE:\n"+message, programSchema(kinds...), 1200, &f); err != nil {
+	if err := a.askJSON(ctx, fmt.Sprintf(programReadPrompt, what), user+"NEWEST MESSAGE:\n"+message, programSchema(kinds...), 1800, &f); err != nil {
 		return "", nil, err
 	}
 	if f.Message != wantsProgram && f.Message != aboutProgram {
@@ -140,9 +157,12 @@ func orderOf(name, what string, wants, said []string) *program.Order {
 		if w = oneLine(w); cyrillic > 0 {
 			w = saidOf(w, words)
 		}
-		if w = strings.TrimRight(w, ".;"); w != "" {
+		if w = strings.TrimRight(w, ".;"); w != "" && w != theRest {
 			o.Wants = append(o.Wants, w)
 		}
+	}
+	if len(wants) >= maxProgramWants {
+		o.Wants = append(o.Wants, theRest)
 	}
 	if o.Name == "" {
 		o.Name = "Програма"
@@ -278,7 +298,7 @@ func (a *Answers) keepProgramOrder(ctx context.Context, userID uuid.UUID, sessio
 }
 
 func (a *Answers) proposeProgram(ctx context.Context, in Input, order *program.Order, paid bool) string {
-	order.Others = 0
+	order.Others, order.Paid = 0, paid
 	if err := a.keepProgramOrder(ctx, in.UserID, in.SessionID, order); err != nil {
 		slog.WarnContext(ctx, "could not store the order of a program; the model answers", "err", err)
 		return ""
@@ -313,11 +333,14 @@ func programProposalText(order *program.Order, paid bool) string {
 	}
 	fmt.Fprintf(&b, "\n\nЩе е на Python, в отделна папка „%s\\%s“, с обяснение как се пуска. Пробвам я в затворено място, без интернет и без достъп до файловете ти, и поправям каквото не работи. На компютъра ти не пускам нищо.\n\n",
 		userfiles.ProgramsDir, userfiles.ProgramFolder(order.Name))
+	if n := taskrun.ProgramParts(order); n > 1 {
+		fmt.Fprintf(&b, "Поръчката е голяма, затова ще я правя на %d части: всяка се пробва, преди да започне следващата. Ако някоя не стане, получаваш програмата без нея и ти казвам какво липсва.\n\n", n)
+	}
 	if paid {
-		fmt.Fprintf(&b, "Пише я DeepSeek (платеният модел): при него отива само тази поръчка, не и разговорите и спомените ти. Обикновено струва под цент, най-много около %d, и отнема около %s, на заден план.",
-			int(taskrun.ProgramDollars*100), programTime(paid))
+		fmt.Fprintf(&b, "Пише я DeepSeek (платеният модел): при него отива само тази поръчка, не и разговорите и спомените ти. Обикновено струва %s, най-много около %d, и отнема около %s, на заден план.",
+			usualPrice(order), programCents, programTime(order, paid))
 	} else {
-		fmt.Fprintf(&b, "Пише я местният модел, безплатно, около %s, на заден план. Малките, точно описани програми му се получават; по-големите често не.", programTime(paid))
+		fmt.Fprintf(&b, "Пише я местният модел, безплатно, около %s, на заден план. Малките, точно описани програми му се получават; по-големите често не.", programTime(order, paid))
 	}
 	b.WriteString("\n\nАко нещо липсва или не е вярно, кажи ми го с едно изречение. Ако искаш само кода тук, в чата, напиши „само кода“.\n\nДа започна ли?")
 	return b.String()

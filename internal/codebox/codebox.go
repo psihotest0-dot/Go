@@ -92,12 +92,18 @@ func arguments(name, command string, limit time.Duration) []string {
 		"sh", strconv.Itoa(int(limit.Seconds())), command, strconv.Itoa(maxOutput)}
 }
 
+// badName: a name that leads out of the folder. A file the person attached has a name of their own
+// ("моят код.py"), not one a program of Lili may have (program.GoodName).
+func badName(name string) bool {
+	return name == "" || name == "." || name == ".." || len(name) > 255 || strings.ContainsAny(name, "/\\\x00")
+}
+
 // archive packs the files as nobody's.
 func archive(files []program.File) ([]byte, error) {
 	var b bytes.Buffer
 	w := tar.NewWriter(&b)
 	for _, f := range files {
-		if !program.GoodName(f.Name) {
+		if badName(f.Name) {
 			return nil, fmt.Errorf("codebox: a file may not be named %q", f.Name)
 		}
 		if err := w.WriteHeader(&tar.Header{Name: f.Name, Mode: 0o644, Size: int64(len(f.Text)), Uid: nobody, Gid: nobody}); err != nil {

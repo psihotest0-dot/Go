@@ -237,7 +237,7 @@ func (r *Runner) againstTheOld(ctx context.Context, p taskplan.RunPlan, part *pr
 // compare fills part.Tried from the runs of the checks of the one program over the other. said is what the
 // old checks said of the new program when it broke something, "" when it did not.
 func (r *Runner) compare(ctx context.Context, p taskplan.RunPlan, part *program.Part) (said string) {
-	was, t := part.Order.Change.Was, part.Tried
+	was, t := part.Before(), part.Tried
 	run := func(files []program.File, checks string) (c program.Checks, said string, ran bool) {
 		output, err := r.box.Run(ctx, program.ForChecks(program.Merge(files, []program.File{{Name: program.CheckFile, Text: checks}})), program.CheckCommand, checksLimit)
 		if err != nil {

@@ -46,6 +46,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"lookup":       "каза, че е търсила, а не е",
 	"memory_claim": "каза, че е запомнила, а не е",
 	"memory_fix":   "каза, че е поправила спомен, а не е",
+	"code_run":     "каза, че е пускала кода, а не е",
 	"bill_claim":   "каза, че е записала сметка или напомняне",
 	"numbers":      "каза число, което го няма в намереното",
 	"weekday":      "сбъркан ден от седмицата",
@@ -102,6 +103,13 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"elsewhere":      "и на друго място",
 	"nothing_found":  "нищо подходящо",
 	"judged_no":      "моделът каза, че не пасва",
+
+	// How attached code went (attachment_run.go).
+	"ran":         "пуснат е",
+	"not_run":     "не е пуснат",
+	"not_python":  "не е на Python",
+	"no_place":    "затвореното място не е включено",
+	"not_started": "затвореното място не тръгна",
 
 	// The rescue of a stream (orchestrator_generate.go).
 	"broken":       "потокът се счупи",

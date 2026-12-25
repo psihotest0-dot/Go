@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -144,6 +145,9 @@ func ProgramSteps(order *program.Order) []taskplan.Step {
 			step(3, "записвам я в същата папка, старата версия остава настрани", program.Part{Role: program.RoleKeep}),
 		}
 	}
+	if parts := programParts(order); parts != nil {
+		return partSteps(order, parts)
+	}
 	return []taskplan.Step{
 		step(1, "пиша програмата и проверките ѝ", program.Part{Role: program.RoleWrite, Order: order}),
 		step(2, "пробвам я в затвореното място и поправям", program.Part{Role: program.RoleCheck}),
@@ -214,13 +218,18 @@ func (r *Runner) programStep(ctx context.Context, p taskplan.RunPlan, step *task
 			return "", false, errors.New("моделът не върна файлове")
 		}
 		return fmt.Sprintf("%d %s, %d реда", len(part.Files), plural(len(part.Files), "файл", "файла"), program.Lines(part.Files)), false, nil
+	case program.RoleGrow:
+		return r.growProgram(ctx, step, part)
 	case program.RoleCheck:
-		if part.Order.Change != nil && p.Steps[0].Status != taskplan.StepDone {
+		if at := slices.IndexFunc(p.Steps, func(s taskplan.Step) bool { return s.ID == step.ID }); at > 0 && (part.Order.Change != nil || step.Program.Number > 0) && p.Steps[at-1].Status != taskplan.StepDone {
 			return "", false, errors.New("няма какво да се пробва")
 		}
 		evidence, more, err := r.checkProgram(ctx, p, part)
 		if err != nil && ctx.Err() == nil && backToGood(part) {
 			return "", true, nil
+		}
+		if part.Stage != nil && !more && ctx.Err() == nil {
+			part.End(err == nil)
 		}
 		return evidence, more, err
 	}
@@ -241,7 +250,7 @@ func (r *Runner) writeProgram(ctx context.Context, part *program.Part, remark st
 func (r *Runner) askProgram(ctx context.Context, part *program.Part, remark string, temperature float32) (string, error) {
 	messages := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: programInstructions},
-		{Role: openai.ChatMessageRoleUser, Content: orderText(part.Order)},
+		{Role: openai.ChatMessageRoleUser, Content: orderText(part.Order) + partText(part.Stage)},
 	}
 	if remark != "" {
 		// The talk stays short: the order, the files as they are now, what is wrong with them.
@@ -296,7 +305,7 @@ func (r *Runner) checkProgram(ctx context.Context, p taskplan.RunPlan, part *pro
 		if part.Fixes > 0 {
 			evidence += fmt.Sprintf(", след %d %s", part.Fixes, plural(part.Fixes, "поправка", "поправки"))
 		}
-		if part.Order.Change != nil {
+		if len(part.Before()) > 0 {
 			return evidence, r.againstTheOld(ctx, p, part), nil
 		}
 		return evidence, false, nil
@@ -357,6 +366,9 @@ func (r *Runner) keepProgram(p taskplan.RunPlan, step *taskplan.Step, part *prog
 		return "", false, errors.New("файловете на програмата не се записаха")
 	}
 	part.Folder = path
+	if part.Stage != nil && len(part.Stage.Done) > 0 {
+		part.Order.Wants = part.Stage.Done // what it does, for a change of it later
+	}
 	file, err := r.newFile(p.UserID, name, programSuffix, programPage(part, howItWent(part), r.files))
 	if err != nil {
 		// The program is kept; only the page that shows it is not.
@@ -431,13 +443,13 @@ func programReport(p *taskplan.Plan) string {
 		return fmt.Sprintf("Не стана: %s — %s. Нищо не е записано.", p.Goal, why)
 	}
 	var b strings.Builder
-	ready := part.Checks != nil && part.Checks.Green
+	ready := part.Checks != nil && part.Checks.Green && (part.Stage == nil || len(part.Stage.Left) == 0)
 	if ready {
 		fmt.Fprintf(&b, "Готово: %s.", p.Goal)
 	} else {
 		fmt.Fprintf(&b, "Не стана докрай: %s.", p.Goal)
 	}
-	fmt.Fprintf(&b, " %s", howItWent(part))
+	fmt.Fprintf(&b, " %s%s", howItWent(part), partsLine(part.Stage))
 	if !ready {
 		for _, s := range p.Steps {
 			if s.Status == taskplan.StepFailed && part.Checks == nil {

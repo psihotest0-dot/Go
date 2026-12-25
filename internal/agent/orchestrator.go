@@ -18,6 +18,7 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/bills"
+	"go-monolith/internal/coderun"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/future"
@@ -78,6 +79,8 @@ type Orchestrator struct {
 	adaptiveSkip bool
 	// attachments holds the files attached to a conversation; nil means none can be.
 	attachments *attachments.Service
+	// codeRuns runs attached code in the closed place; nil: it is only read (attachment_run.go).
+	codeRuns *coderun.Runner
 	// partNotes are the notes on the parts of long files read lately (part_notes.go).
 	partNotes partNotes
 	// groups are the tools that are not on offer until the model asks for them (see

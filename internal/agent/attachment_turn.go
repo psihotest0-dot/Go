@@ -199,6 +199,9 @@ func ofFileByWords(turn *turnState, tools []openai.Tool, message string, attache
 	// A page, a file of the folder, "Запомни, че", "според книгите", "потърси в интернет": the road is named.
 	case turn.givenTool() != "", narrowFirstTool(tools, message) != "":
 		return aboutOther
+	// "Пусни го", "работи ли?" with code attached: it is run (attachment_run.go).
+	case asksToRun(message, attached):
+		return aboutDocument
 	}
 	return ""
 }

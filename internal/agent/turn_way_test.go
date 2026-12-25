@@ -112,6 +112,7 @@ var featureSteps = map[string]wayStepID{
 	"WithBooksLift":          stepBooksLift,
 	"WithBooksLiftRerank":    stepBooksRerank,
 	"WithBot":                stepCodeAnswer,
+	"WithCodeRuns":           stepCodeRun,
 	"WithCuriousReplies":     stepCurious,
 	"WithDiary":              stepDiary,
 	"WithDistillationStatus": stepCodeAnswer,
@@ -279,6 +280,7 @@ func TestEveryChoiceHasAName(t *testing.T) {
 	for name, pattern := range map[string]string{
 		"model_routing.go":         `return (?:true|false), "([a-z_]+)"`,
 		"orchestrator_generate.go": `used\(stepRescue, "([a-z_]+)"\)`,
+		"attachment_run.go":        `end\(way\w+, "([a-z_]+)"`,
 	} {
 		src, err := os.ReadFile(name)
 		require.NoError(t, err)

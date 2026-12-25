@@ -12,6 +12,7 @@ import (
 
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/bills"
+	"go-monolith/internal/coderun"
 	"go-monolith/internal/db"
 	"go-monolith/internal/future"
 	"go-monolith/internal/jobs"
@@ -33,7 +34,7 @@ func TestTheAnswersOfTheCodeGetAllThatIsOn(t *testing.T) {
 		attachments: &attachments.Service{}, bot: &fakeBotReporter{}, bills: &bills.Service{}, future: &future.Store{},
 		booksRerank: fixedScores{},
 		runPlans:    &taskplan.Store{}, runner: noWaker{}, paid: &llm.MockLLM{}, version: &db.CodeVersion{},
-		distillation: func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return nil, nil },
+		distillation: func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return nil, nil }, codeRuns: &coderun.Runner{},
 	}
 	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithToneNotes().WithRelationLevels().WithReminders(nil, nil, nil)
 	on := reflect.ValueOf(*o.codeAnswers())

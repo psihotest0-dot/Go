@@ -79,6 +79,9 @@ var turnRoads = []turnRoad{
 			!p.chosen() && !leavesLink(p.req.Content)
 	}, (*turnPrep).chooseWhereToLook},
 	{"the attached files", nil, (*turnPrep).noteOfFiles},
+	// "Провери кода за грешки", "пусни го": attached Python code is run in the closed place, and what happened
+	// stands next to the message (attachment_run.go). After what is said of the files: it is the newest of it.
+	{"run the attached code", func(p *turnPrep) bool { return p.ofFile && p.noTask() && p.past == "" }, func(p *turnPrep) { p.runCode(false) }},
 	{"note of what was said", func(p *turnPrep) bool { return p.past != "" }, func(p *turnPrep) { p.note(p.past) }},
 	// His mood, his health, a question of knowledge no other road took: the code reads the message
 	// and puts what his books say next to it (books_lift.go, P153).

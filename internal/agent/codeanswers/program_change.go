@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/attachments"
 	"go-monolith/internal/program"
 	"go-monolith/internal/taskrun"
 	"go-monolith/internal/textutil"
@@ -131,7 +132,7 @@ func (a *Answers) changeAnswer(ctx context.Context, in Input) (text string, othe
 		return "", true
 	}
 	folders, last, writing := a.programsOf(ctx, maker, in)
-	if len(folders) == 0 || !aboutReady(message, folders, last) {
+	if len(folders) == 0 || !aboutReady(message, folders, last) || last == "" && a.aboutAttachedCode(ctx, in, folders) {
 		return "", true
 	}
 	a.say(ctx, "Чета какво питаш за програмата…")
@@ -194,6 +195,23 @@ func aboutReady(message string, folders []string, last string) bool {
 		return slices.ContainsFunc(paths, func(m []string) bool { return pathFolder(m[1], folders) != "" })
 	}
 	return pythonError.MatchString(message) || last != "" || theProgram.MatchString(message) || namedProgram(message, folders) != ""
+}
+
+// attachedCode is a file of code by its name.
+var attachedCode = regexp.MustCompile(`(?i)\.(?:pyw?|go|js|mjs|ts|rs|c|h|cpp|cc|java|cs|php|rb|sql|dart|sh|ps1)$`)
+
+// aboutAttachedCode: "провери програмата" with code attached to the conversation, and none of their programs
+// named, is about that code (agent/attachment_run.go).
+func (a *Answers) aboutAttachedCode(ctx context.Context, in Input, folders []string) bool {
+	if a.Attachments == nil || namedProgram(in.Message, folders) != "" || pathOfError.MatchString(in.Message) || pathFolder(in.Message, folders) != "" {
+		return false
+	}
+	files, err := a.Attachments.List(ctx, in.UserID, in.SessionID)
+	if err != nil {
+		slog.WarnContext(ctx, "the attached files could not be listed", "err", err)
+		return false
+	}
+	return slices.ContainsFunc(files, func(f attachments.Info) bool { return attachedCode.MatchString(f.Name) })
 }
 
 // lastProgram is the program the last messages were about, "" for none.
@@ -350,9 +368,9 @@ func changeProposalText(order *program.Order, paid bool) string {
 		"Старите файлове остават в подпапка „%s“.\n\n", userfiles.ProgramsDir, order.Name, userfiles.OldVersionsDir)
 	if paid {
 		fmt.Fprintf(&b, "Прави го DeepSeek (платеният модел): при него отиват кодът на програмата и тази поръчка, не и данните, разговорите и спомените ти. Обикновено струва под цент, най-много около %d, и отнема около %s, на заден план.",
-			int(taskrun.ProgramDollars*100), programTime(paid))
+			programCents, programTime(order, paid))
 	} else {
-		fmt.Fprintf(&b, "Прави го местният модел, безплатно, около %s, на заден план. Малки промени в малки програми му се получават; по-големите често не.", programTime(paid))
+		fmt.Fprintf(&b, "Прави го местният модел, безплатно, около %s, на заден план. Малки промени в малки програми му се получават; по-големите често не.", programTime(order, paid))
 	}
 	b.WriteString("\n\nАко нещо липсва или не е вярно, кажи ми го с едно изречение.\n\nДа започна ли?")
 	return b.String()

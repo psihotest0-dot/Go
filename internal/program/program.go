@@ -31,6 +31,8 @@ const (
 	RoleWrite = "write"
 	RoleCheck = "check"
 	RoleKeep  = "keep"
+	// RoleGrow adds a part to a program that is made in parts (stage.go).
+	RoleGrow = "grow"
 )
 
 // Order is what the person ordered.
@@ -41,6 +43,8 @@ type Order struct {
 	Wants []string `json:"wants,omitempty"`
 	// Said are the person's own words, the oldest first.
 	Said []string `json:"said,omitempty"`
+	// Paid: the paid model writes it.
+	Paid bool `json:"paid,omitempty"`
 	// Others is how many messages about something else came since the proposal.
 	Others int `json:"others,omitempty"`
 	// Change is what is to be different in a program that is ready; nil for a new one (change.go).
@@ -54,10 +58,14 @@ type File struct {
 }
 
 // Part is what a step of a program holds (taskplan.Step). The first step has the order, the files as they
-// are now and how the last run of the checks ended; the other steps have their role alone.
+// are now and how the last run of the checks ended; the other steps have their role alone, and which part of
+// a program made in parts they are for.
 type Part struct {
-	Role  string `json:"role"`
-	Order *Order `json:"order,omitempty"`
+	Role   string `json:"role"`
+	Number int    `json:"number,omitempty"`
+	Order  *Order `json:"order,omitempty"`
+	// Stage is where the work on a program made in parts is, nil for one made at once.
+	Stage *Stage `json:"stage,omitempty"`
 	Files []File `json:"files,omitempty"`
 	// Cut is the file the last answer broke off in.
 	Cut string `json:"cut,omitempty"`
@@ -72,7 +80,7 @@ type Part struct {
 	Local bool `json:"local,omitempty"`
 	// Folder is the path of the folder the program was kept in.
 	Folder string `json:"folder,omitempty"`
-	// Tried is how a change of a ready program was tried against the old one, nil for a new program.
+	// Tried is how the files were tried against those before them (Before), nil when there are none.
 	Tried *Tried `json:"tried,omitempty"`
 }
 

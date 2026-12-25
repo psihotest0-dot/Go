@@ -47,6 +47,7 @@ func (o *Orchestrator) codeAnswers() *codeanswers.Answers {
 		RelationLevels:   o.relationLevels,
 		PaidModel:        o.paid != nil,
 		Passports:        o.version != nil,
+		CodeRuns:         o.codeRuns != nil,
 	}
 }
 

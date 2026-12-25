@@ -448,6 +448,13 @@ var (
 		Help: "Analyses of an attached file by result (books, no_books, no_file, topic_failed, part, part_failed, whole_file, by_words).",
 	}, []string{"result"})
 
+	// CodeRuns counts the messages about attached code that asked for a run or a check, by result
+	// (attachment_run.go): ran, not_python, no_place (no Docker), failed (the closed place did not start it).
+	CodeRuns = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "attached_code_runs_total",
+		Help: "Messages that asked to run or check attached code by result (ran, not_python, no_place, failed).",
+	}, []string{"result"})
+
 	// Reminders counts the reminders by event (plan item И8): proposed (said back to the person),
 	// corrected_<field> (the code changed a field the model read: date, time, from_now, next_day),
 	// kept (the person said yes), declined, problem_<kind>, extract_failed, listed, cancelled,

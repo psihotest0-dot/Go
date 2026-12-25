@@ -158,6 +158,11 @@ type turnState struct {
 	// wholeFile is the attached file the note of the turn carries in parts (attachment_whole.go).
 	attachmentReads map[string]*attachmentRead
 	wholeFile       string
+	// aboutCode: the message is about attached code; codeRun is what its run left for the answer, nil when it
+	// was not run, and codeRanBefore: the answer before told of a run (attachment_run.go).
+	aboutCode     bool
+	codeRun       *codeRun
+	codeRanBefore bool
 	// bookPartGiven: the first search of the turn looked whether a part of the book is asked for (books_place.go).
 	bookPartGiven bool
 	// codeLanguage is the language of the code attached to the conversation: a search about

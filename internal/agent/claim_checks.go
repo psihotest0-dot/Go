@@ -204,6 +204,17 @@ var answerChecks = []answerCheck{
 		},
 	},
 	{
+		// "Пуснах го и работи" about attached code nobody ran (attachment_run.go).
+		name: "code_run", op: "code_run", result: "corrected",
+		logMsg: "the answer says the attached code was run and it was not; a correction is added",
+		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
+			if f.turn.saysRunUnbacked(f.content) {
+				return notRunCorrection
+			}
+			return ""
+		},
+	},
+	{
 		// "Записах в базата", "ще те напомня седмица преди": the model keeps no bill and sets no
 		// reminder, the code does (claims/bill.go).
 		name: "bill_claim", op: "bill_claim", result: "corrected",

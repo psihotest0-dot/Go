@@ -116,7 +116,7 @@ func (o *Orchestrator) generateGuarded(
 	}
 	// Only the code asks for a yes: a line of the model's own (a page can tell it to write one) would
 	// give the next "да" to a proposal he was not shown.
-	content = codeanswers.WithoutConfirmLine(content)
+	content = withoutRunLine(codeanswers.WithoutConfirmLine(content))
 	userMessage := lastUserContent(finalMessages)
 	note := o.checkAnswer(ctx, answerFacts{
 		content: content, executed: executed, turn: turn,
@@ -131,10 +131,12 @@ func (o *Orchestrator) generateGuarded(
 	// An attached file the turn wanted to read on and did not read to the end (attachment_whole.go):
 	// on 2026-11-29 the answer analysed lines 1-327 of 501 as the file.
 	unread := turn.attachmentReport()
+	// What the attached code did when it was run (attachment_run.go).
+	ran := turn.codeRunLine()
 	inFolder := folderNotLibrary(userMessage, turn)
 	gone := turn.goneMemoriesReport()
 	reports := 0
-	for _, line := range []string{report, copies, unread, inFolder, gone} {
+	for _, line := range []string{report, copies, unread, ran, inFolder, gone} {
 		if line != "" {
 			reports++
 		}
@@ -142,7 +144,7 @@ func (o *Orchestrator) generateGuarded(
 	way.count(stepReports, reports)
 	// What waits for his yes, last: the next "да" is for it (codeanswers/proposal_yes.go, P176).
 	confirm := codeanswers.ConfirmLine(turn.madeProposals())
-	for _, line := range []string{note, report, copies, unread, inFolder, gone, confirm, turn.billWaitsLine()} {
+	for _, line := range []string{note, report, copies, unread, ran, inFolder, gone, confirm, turn.billWaitsLine()} {
 		if line == "" {
 			continue
 		}

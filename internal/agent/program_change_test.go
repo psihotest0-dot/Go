@@ -2,12 +2,14 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/attachments"
 	"go-monolith/internal/program"
 	"go-monolith/internal/taskrun"
 	"go-monolith/internal/userfiles"
@@ -278,4 +280,26 @@ func TestWhatIsNoOldVersionOfAProgramIsNotPutBack(t *testing.T) {
 	assert.Empty(t, maker.back)
 	e.say(t, "s", storeAsk)
 	assert.Empty(t, maker.back)
+}
+
+// "Провери програмата за грешки" with code attached is about that code, not about a program of the folder.
+func TestAttachedCodeIsNotAReadyProgram(t *testing.T) {
+	const message = "в програмата има грешка, провери я"
+	e, reader, _ := changeTalk(t, []string{"Склад"}, changeReadAs("fault", "Склад", ""), changeReadAs("fault", "Склад", ""))
+	svc := attachments.NewService(e.db)
+	e.o.WithAttachments(svc)
+	_, err := svc.Add(context.Background(), e.userID, "s", "main.py", "print(1)")
+	require.NoError(t, err)
+	programs := func() (n int) {
+		for _, read := range reader.read {
+			n += strings.Count(read, "NEWEST MESSAGE:")
+		}
+		return n
+	}
+	e.say(t, "s", message)
+	assert.Zero(t, programs(), "no program of the folder is thought of")
+	e.say(t, "s", "в програмата за склада има грешка, провери я")
+	assert.Equal(t, 1, programs(), "its name says that it is")
+	e.say(t, "other", message)
+	assert.Equal(t, 2, programs(), "nothing is attached there")
 }

@@ -57,7 +57,7 @@ type Answers struct {
 	RelationThoughts bool
 
 	// What is on besides, for the list of what she can do (help.go).
-	BooksLift, MemoryRaise, ThinkAhead, ToneNotes, RelationLevels, PaidModel, Passports bool
+	BooksLift, MemoryRaise, ThinkAhead, ToneNotes, RelationLevels, PaidModel, Passports, CodeRuns bool
 }
 
 func (a *Answers) say(ctx context.Context, status string) {

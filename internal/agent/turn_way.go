@@ -55,6 +55,7 @@ const (
 	stepRoute          wayStepID = "route"
 	stepAnalysis       wayStepID = "analysis"
 	stepWholeFile      wayStepID = "whole_file"
+	stepCodeRun        wayStepID = "code_run"
 	stepAgenda         wayStepID = "agenda"
 	stepArchive        wayStepID = "archive"
 	stepMemoryMore     wayStepID = "memory_more"
@@ -156,6 +157,7 @@ var waySteps = []wayStep{
 	{id: stepRoute, part: partRoad, title: "Моделът избира пътя", on: func(o *Orchestrator) bool { return o.routeByModel }},
 	{id: stepAnalysis, part: partRoad, title: "Анализ на файл с книгите"},
 	{id: stepWholeFile, part: partRoad, title: "Прочитане на целия файл"},
+	{id: stepCodeRun, part: partRoad, title: "Пускане на прикачен код в затворено място", on: func(o *Orchestrator) bool { return o.codeRuns != nil }},
 	{id: stepAboutHim, part: partRoad, title: "Какво знае за него"},
 	{id: stepArchive, part: partRoad, title: "Търсене в казаното преди"},
 	{id: stepBooksLift, part: partRoad, title: "Книгите подпомагат разговора", on: func(o *Orchestrator) bool { return o.booksLift }},
@@ -222,6 +224,8 @@ var wayNotes = []wayNote{
 	{"the person pressed the button \"Анализ\"", stepAnalysis, ""},
 	{"the person asked for an analysis by the books", stepAnalysis, ""},
 	{"[Note for the answer: the attached ", stepWholeFile, ""},
+	{"the server ran the attached code just now", stepCodeRun, "ran"},
+	{"the attached code was not run", stepCodeRun, "not_run"},
 	{"asks about an earlier conversation: when something was said", stepArchive, "when"},
 	{"asks about an earlier conversation, of a time he names", stepArchive, "day"},
 	{"asks about an earlier conversation, of a talk he names", stepArchive, "talk"},
