@@ -232,12 +232,19 @@ func TestTheLineSaysWhatTheCorrectionChanged(t *testing.T) {
 		nowCalls []Call
 		news     string
 	}{
-		"it broke before":             {was: []Run{{Args: "1"}, fails}, now: []Run{{Args: "1"}, {Typed: "10\n0\n", Out: "Сметка: 10\n\nХора: 0\nВсеки: 0\nКрай\n"}}, news: " С `10, 0` изписа `Хора: 0 / Всеки: 0 / Край`."},
-		"another result":              {was: []Run{{Args: "0", Out: "C в F\n0 C = 23 F\n"}, {Args: "5", Out: "x"}}, now: []Run{{Args: "0", Out: "C в F\n0 C = 32 F\n"}, {Args: "5", Out: "x"}}, news: " С `0` изписа `0 C = 32 F`, а преди `0 C = 23 F`."},
-		"the first is the same":       {was: []Run{{Args: "5", Out: "x"}, {Args: "0", Out: "a"}}, now: []Run{{Args: "5", Out: "x"}, {Args: "0", Out: "b"}}, news: " С `0` изписа `b`, а преди `a`."},
-		"started with nothing":        {was: []Run{{Code: 1, Error: "NameError: x"}}, now: []Run{{Out: "78.50\n"}}, news: " Изписа `78.50`."},
-		"Python could not read":       {now: []Run{{Out: "да\n"}}, news: " Изписа `да`."},
-		"a line more":                 {was: []Run{{Out: "а\n"}}, now: []Run{{Out: "а\nб\n"}}, news: " Изписа `б`."},
+		"it broke before":       {was: []Run{{Args: "1"}, fails}, now: []Run{{Args: "1"}, {Typed: "10\n0\n", Out: "Сметка: 10\n\nХора: 0\nВсеки: 0\nКрай\n"}}, news: " С `10, 0` изписа `Сметка: 10 / Хора: 0 / Всеки: 0 / Край`."},
+		"another result":        {was: []Run{{Args: "0", Out: "C в F\n0 C = 23 F\n"}, {Args: "5", Out: "x"}}, now: []Run{{Args: "0", Out: "C в F\n0 C = 32 F\n"}, {Args: "5", Out: "x"}}, news: " С `0` изписа `0 C = 32 F`, а преди `0 C = 23 F`."},
+		"the first is the same": {was: []Run{{Args: "5", Out: "x"}, {Args: "0", Out: "a"}}, now: []Run{{Args: "5", Out: "x"}, {Args: "0", Out: "b"}}, news: " С `0` изписа `b`, а преди `a`."},
+		"started with nothing":  {was: []Run{{Code: 1, Error: "NameError: x"}}, now: []Run{{Out: "78.50\n"}}, news: " Изписа `78.50`."},
+		"Python could not read": {now: []Run{{Out: "да\n"}}, news: " Изписа `да`."},
+		"a line more":           {was: []Run{{Out: "а\n"}}, now: []Run{{Out: "а\nб\n"}}, news: " Изписа `б`."},
+		// A live talk of 2026-12-25: "Изписа `Числото 9 не е просто.`", and of 13 nothing was said.
+		"printed nothing before":      {was: []Run{{}}, now: []Run{{Out: "Числото 9 не е просто.\nЧислото 13 е просто.\n"}}, news: " Изписа `Числото 9 не е просто. / Числото 13 е просто.`."},
+		"some lines are other":        {was: []Run{{Out: "а 1\nб 2\nв 3\nг 4\n"}}, now: []Run{{Out: "а 1\nб 5\nв 3\nг 6\n"}}, news: " Изписа `б 5 / г 6`, а преди `б 2 / г 4`."},
+		"a line in the middle":        {was: []Run{{Out: "а\nв\n"}}, now: []Run{{Out: "а\nб\nв\n"}}, news: " Изписа `б`."},
+		"many new lines":              {was: []Run{{Out: "а\n"}}, now: []Run{{Out: "а\n1\n2\n3\n4\n5\n6\n"}}, news: " Изписа `1 / 2 / 3 / 4 / 5 / …`."},
+		"many lines, nothing before":  {was: []Run{{Code: 1, Error: "NameError: x"}}, now: []Run{{Out: "1\n2\n3\n4\n5\n\nОбщо: 15\n"}}, news: " Изписа `… / 2 / 3 / 4 / 5 / Общо: 15`."},
+		"only an empty line more":     {was: []Run{{Out: "а\nб\n"}}, now: []Run{{Out: "а\n\nб\n"}}},
 		"a line less":                 {was: []Run{{Out: "а\nб\n"}}, now: []Run{{Out: "а\n"}}, news: " Изписа нищо, а преди `б`."},
 		"a call":                      {was: []Run{{}}, now: []Run{{}}, wasCalls: []Call{{Call: "f(1)", Value: "2"}, {Call: "f(0)", Error: "ZeroDivisionError"}}, nowCalls: []Call{{Call: "f(1)", Value: "2"}, {Call: "f(0)", Value: "0"}}, news: " `f(0)` даде `0`."},
 		"calls where there were none": {was: []Run{{Code: 1, Error: "NameError: x"}}, now: []Run{{}}, nowCalls: []Call{{Call: "f(0)", Error: "ZeroDivisionError"}, {Call: "f(1)", Value: "2"}}, news: " `f(1)` даде `2`."},

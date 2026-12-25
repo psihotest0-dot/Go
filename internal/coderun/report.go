@@ -12,8 +12,12 @@ import (
 
 // How a report reads: Text for the model that answers, Line for the person.
 
-// maxLineError is how much of an error the line for the person shows.
-const maxLineError = 160
+const (
+	// maxLineError is how much of an error the line for the person shows.
+	maxLineError = 160
+	// maxNewLines is how many lines of an output it shows, maxNewLine how much of each.
+	maxNewLines, maxNewLine = 5, 100
+)
 
 // tried are the runs that say something: a first run that only waited for typing or arguments says nothing once
 // there are runs with them.
@@ -287,6 +291,11 @@ func (r *Report) Line() string {
 // SayOutput has the line tell what the code printed: whoever wrote it did not see it run.
 func (r *Report) SayOutput() { r.before = &Report{} }
 
+// Silent tells whether the code, started as it is, shows nothing and asks for nothing: it only defines things.
+func (r *Report) Silent() bool {
+	return len(r.Runs) == 1 && r.Runs[0].ended() && strings.TrimSpace(r.Runs[0].Out+r.Runs[0].Err) == "" && len(r.Runs[0].Wrote) == 0
+}
+
 // ended: it went through to its end.
 func (r *Run) ended() bool {
 	return !r.Late && r.Error == "" && r.Code == 0 && r.Window == ""
@@ -304,8 +313,8 @@ func (r *Report) news() string {
 		}
 		now, was := lastLines(run.Out), ""
 		at := slices.IndexFunc(r.before.Runs, func(old Run) bool { return old.Args == run.Args && old.Typed == run.Typed })
-		if at >= 0 && r.before.Runs[at].ended() {
-			if now, was = firstOther(run.Out, r.before.Runs[at].Out); now == was {
+		if at >= 0 && r.before.Runs[at].ended() && strings.TrimSpace(r.before.Runs[at].Out) != "" {
+			if now, was = otherLines(run.Out, r.before.Runs[at].Out); now == was {
 				continue
 			}
 		}
@@ -324,11 +333,12 @@ func (r *Report) news() string {
 		if c.Error != "" || c.Value == was {
 			continue
 		}
-		return said(fmt.Sprintf("`%s` даде", shown(c.Call)), c.Value, was)
+		return said(fmt.Sprintf("`%s` даде", shown(c.Call)), shown(c.Value), shown(was))
 	}
 	return ""
 }
 
+// said is what there is now and what there was before, both as they are shown.
 func said(what, now, was string) string {
 	switch {
 	case now == "" && was == "":
@@ -336,36 +346,68 @@ func said(what, now, was string) string {
 	case now == "":
 		now = "нищо"
 	default:
-		now = "`" + shown(now) + "`"
+		now = "`" + now + "`"
 	}
 	if was == "" {
 		return what + " " + now + "."
 	}
-	return what + " " + now + ", а преди `" + shown(was) + "`."
+	return what + " " + now + ", а преди `" + was + "`."
 }
 
-// lastLines are the last lines of an output, on one line.
-func lastLines(out string) string {
-	lines := strings.FieldsFunc(out, func(c rune) bool { return c == '\n' })
-	return strings.Join(lines[max(0, len(lines)-3):], " / ")
-}
-
-// firstOther is the first line two outputs do not share, as each has it.
-func firstOther(now, was string) (string, string) {
-	a, b := strings.Split(strings.TrimSpace(now), "\n"), strings.Split(strings.TrimSpace(was), "\n")
-	for i := range max(len(a), len(b)) {
-		x, y := "", ""
-		if i < len(a) {
-			x = a[i]
-		}
-		if i < len(b) {
-			y = b[i]
-		}
-		if x != y {
-			return x, y
+// outputLines are the lines of an output that say something.
+func outputLines(out string) []string {
+	var lines []string
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimRight(line, " \t\r"); line != "" {
+			lines = append(lines, line)
 		}
 	}
-	return "", ""
+	return lines
+}
+
+// lastLines are the last lines of an output, on one line: the result is mostly there.
+func lastLines(out string) string {
+	lines := outputLines(out)
+	if len(lines) <= maxNewLines {
+		return onOneLine(lines)
+	}
+	return "… / " + onOneLine(lines[len(lines)-maxNewLines:])
+}
+
+// otherLines are the lines two outputs do not share, as each has them.
+func otherLines(now, was string) (string, string) {
+	a, b := outputLines(now), outputLines(was)
+	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
+		a, b = a[1:], b[1:]
+	}
+	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+		a, b = a[:len(a)-1], b[:len(b)-1]
+	}
+	if len(a) == len(b) {
+		var x, y []string
+		for i := range a {
+			if a[i] != b[i] {
+				x, y = append(x, a[i]), append(y, b[i])
+			}
+		}
+		a, b = x, y
+	}
+	return firstLines(a), firstLines(b)
+}
+
+func firstLines(lines []string) string {
+	if len(lines) <= maxNewLines {
+		return onOneLine(lines)
+	}
+	return onOneLine(lines[:maxNewLines]) + " / …"
+}
+
+func onOneLine(lines []string) string {
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = shownTo(line, maxNewLine)
+	}
+	return strings.Join(out, " / ")
 }
 
 // SameEnd tells whether two reports tell the person the same.
@@ -427,10 +469,12 @@ func (r *Report) onLine(file string, line int) string {
 	return fmt.Sprintf(" в „%s“ на ред %d", file, line)
 }
 
-func shown(text string) string {
+func shown(text string) string { return shownTo(text, maxLineError) }
+
+func shownTo(text string, most int) string {
 	text = strings.ReplaceAll(strings.Join(strings.Fields(text), " "), "`", "'")
-	if utf8.RuneCountInString(text) > maxLineError {
-		return textutil.Fit(text, maxLineError)
+	if utf8.RuneCountInString(text) > most {
+		return textutil.Fit(text, most)
 	}
 	return text
 }
