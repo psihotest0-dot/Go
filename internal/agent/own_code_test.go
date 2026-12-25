@@ -60,6 +60,8 @@ func TestWhichCodeOfTheTalkIsRun(t *testing.T) {
 		"the talk went on for a while":       {talk: []string{ask, herWrote, "мерси", "Моля.", "хубаво", "Да.", "пусни го"}, want: factorial + "print(fakt(5))\n", own: true},
 		"another one between":                {talk: []string{ask, herWrote, "напиши ми и поздрав", block("print('здравей')\n"), "а факториелът с минус?", block(guarded), "пусни го"}, want: guarded + "print(fakt(5))\n", own: true},
 		"his, and there is only hers":        {talk: []string{ask, herWrote, "пусни моя код"}},
+		"long ago, and he says whose":        {talk: []string{ask, herWrote, "мерси", "Моля.", "хубаво", "Да.", "добре", "Да.", "пусни твоя код"}, want: factorial + "print(fakt(5))\n", own: true},
+		"his of long ago, when he says it":   {talk: []string{his, "Дели.", ask, herWrote, "мерси", "Моля.", "напиши ми и поздрав", block("print('здравей')\n"), "пусни моя код"}, want: divides},
 		"too long ago":                       {talk: []string{ask, herWrote, "мерси", "Моля.", "хубаво", "Да.", "добре", "Да.", "пусни го"}},
 		"another language":                   {talk: []string{"напиши ми го на JavaScript, код за поздрав", "```javascript\nconsole.log('здравей')\n```", "пусни го"}, own: true, other: "JavaScript"},
 		"a language without signs":           {talk: []string{"напиши ми код на Ruby", "```ruby\nputs 'здравей'\n```", "пусни го"}, own: true, other: "ruby"},

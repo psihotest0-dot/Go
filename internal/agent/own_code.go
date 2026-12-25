@@ -66,8 +66,8 @@ type ownCode struct {
 }
 
 // add takes the code of an answer that is older than what is known. message is what it answered, back how many of
-// his messages ago.
-func (o *ownCode) add(message, answer string, at time.Time, back int) {
+// his messages ago, near how many may be between the newest one and the command.
+func (o *ownCode) add(message, answer string, at time.Time, back, near int) {
 	blocks := codeBlocks(answer)
 	asked := writeAnyWords.MatchString(message)
 	switch {
@@ -79,7 +79,7 @@ func (o *ownCode) add(message, answer string, at time.Time, back int) {
 		}
 		return
 	case o.code == "":
-		if back <= pastedBack {
+		if back <= near {
 			o.code, o.blocks, o.at, o.asked = coderun.Together(blocks), blocks, at, asked
 		}
 		return

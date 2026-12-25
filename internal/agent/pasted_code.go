@@ -34,8 +34,8 @@ const (
 	pastedFile = "kod.py"
 	// pastedCalled is how the line under the answer calls it.
 	pastedCalled = "кода ти"
-	// pastedBack is how many of his messages back a bare "пусни го" looks for code; as long as her answers
-	// correct that code, it may be pastedTalk back.
+	// pastedBack is how many of his messages back a bare "пусни го" looks for code; when he says whose, or as long
+	// as her answers correct that code, it may be pastedTalk back.
 	pastedBack = 3
 	pastedTalk = 10
 )
@@ -259,6 +259,10 @@ func pastedToRun(message string, history []openai.ChatCompletionMessage, times [
 		}
 		return time.Time{}
 	}
+	near := pastedBack
+	if names(hersWords, hisWords) {
+		near = pastedTalk
+	}
 	var (
 		since    []string // the code of her answers so far
 		own      ownCode
@@ -278,12 +282,12 @@ func pastedToRun(message string, history []openai.ChatCompletionMessage, times [
 		asked := withoutClosingNote(history[i].Content)
 		p := pastedCode(asked)
 		if p == nil {
-			own.add(asked, answer, answered, back)
+			own.add(asked, answer, answered, back, near)
 			answer = ""
 			continue
 		}
 		_, version := coderun.Mend(p.code, since)
-		if back > pastedBack && !version || own.instead(p.code, message, answer, answered, version) {
+		if back > near && !version || own.instead(p.code, message, answer, answered, version) {
 			break
 		}
 		if !command {
