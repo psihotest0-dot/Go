@@ -198,7 +198,7 @@ func TestWhatRanIsKeptWhenTheRestFails(t *testing.T) {
 func TestTheCorrectedCodeRunsWithTheSameExamples(t *testing.T) {
 	ctx, files := context.Background(), []program.File{py("x.py", "n = int(input())\nprint(1 / n)\n")}
 	like := &Report{Runs: []Run{{Error: "EOFError: EOF when reading a line", Code: 1}, {Typed: "2\n"}, {Typed: "0\n", Code: 1, Error: "ZeroDivisionError: division by zero"}}, Calls: []Call{{Call: "f(1)"}}, Stuck: "f(2)"}
-	box := &drawer{reports: []Report{{Runs: like.Runs, Calls: []Call{{Call: "f(1)", Error: "TypeError: f() takes 0 arguments"}}}}}
+	box := &drawer{reports: []Report{{Runs: like.Runs, Calls: []Call{{Call: "f(1)", Error: "TypeError: f() takes 0 arguments"}, {Call: "main()", Error: "EOFError: EOF when reading a line", File: "x.py", Line: 1}}}}}
 	model := &chooser{}
 	r := New(box, model)
 	report, err := r.Again(ctx, files, "x.py", "пусни го", false, like, silent)
@@ -232,17 +232,18 @@ func TestTheLineSaysWhatTheCorrectionChanged(t *testing.T) {
 		nowCalls []Call
 		news     string
 	}{
-		"it broke before":        {was: []Run{{Args: "1"}, fails}, now: []Run{{Args: "1"}, {Typed: "10\n0\n", Out: "Сметка: 10\n\nХора: 0\nВсеки: 0\nКрай\n"}}, news: " С `10, 0` изписа `Хора: 0 / Всеки: 0 / Край`."},
-		"another result":         {was: []Run{{Args: "0", Out: "C в F\n0 C = 23 F\n"}, {Args: "5", Out: "x"}}, now: []Run{{Args: "0", Out: "C в F\n0 C = 32 F\n"}, {Args: "5", Out: "x"}}, news: " С `0` изписа `0 C = 32 F`, а преди `0 C = 23 F`."},
-		"the first is the same":  {was: []Run{{Args: "5", Out: "x"}, {Args: "0", Out: "a"}}, now: []Run{{Args: "5", Out: "x"}, {Args: "0", Out: "b"}}, news: " С `0` изписа `b`, а преди `a`."},
-		"started with nothing":   {was: []Run{{Code: 1, Error: "NameError: x"}}, now: []Run{{Out: "78.50\n"}}, news: " Изписа `78.50`."},
-		"Python could not read":  {now: []Run{{Out: "да\n"}}, news: " Изписа `да`."},
-		"a line more":            {was: []Run{{Out: "а\n"}}, now: []Run{{Out: "а\nб\n"}}, news: " Изписа `б`."},
-		"a line less":            {was: []Run{{Out: "а\nб\n"}}, now: []Run{{Out: "а\n"}}, news: " Изписа нищо, а преди `б`."},
-		"a call":                 {was: []Run{{}}, now: []Run{{}}, wasCalls: []Call{{Call: "f(1)", Value: "2"}, {Call: "f(0)", Error: "ZeroDivisionError"}}, nowCalls: []Call{{Call: "f(1)", Value: "2"}, {Call: "f(0)", Value: "0"}}, news: " `f(0)` даде `0`."},
-		"another value":          {was: []Run{{}}, now: []Run{{}}, wasCalls: []Call{{Call: "f(1)", Value: "2"}}, nowCalls: []Call{{Call: "f(1)", Value: "3"}}, news: " `f(1)` даде `3`, а преди `2`."},
-		"everything is the same": {was: []Run{{Out: "а\n"}}, now: []Run{{Out: "а\n"}}, wasCalls: []Call{{Call: "f(1)", Value: "2"}}, nowCalls: []Call{{Call: "f(1)", Value: "2"}}},
-		"it breaks still":        {was: []Run{{Out: "а"}}, now: []Run{{Out: "б", Code: 1, Error: "NameError: x"}}},
+		"it broke before":             {was: []Run{{Args: "1"}, fails}, now: []Run{{Args: "1"}, {Typed: "10\n0\n", Out: "Сметка: 10\n\nХора: 0\nВсеки: 0\nКрай\n"}}, news: " С `10, 0` изписа `Хора: 0 / Всеки: 0 / Край`."},
+		"another result":              {was: []Run{{Args: "0", Out: "C в F\n0 C = 23 F\n"}, {Args: "5", Out: "x"}}, now: []Run{{Args: "0", Out: "C в F\n0 C = 32 F\n"}, {Args: "5", Out: "x"}}, news: " С `0` изписа `0 C = 32 F`, а преди `0 C = 23 F`."},
+		"the first is the same":       {was: []Run{{Args: "5", Out: "x"}, {Args: "0", Out: "a"}}, now: []Run{{Args: "5", Out: "x"}, {Args: "0", Out: "b"}}, news: " С `0` изписа `b`, а преди `a`."},
+		"started with nothing":        {was: []Run{{Code: 1, Error: "NameError: x"}}, now: []Run{{Out: "78.50\n"}}, news: " Изписа `78.50`."},
+		"Python could not read":       {now: []Run{{Out: "да\n"}}, news: " Изписа `да`."},
+		"a line more":                 {was: []Run{{Out: "а\n"}}, now: []Run{{Out: "а\nб\n"}}, news: " Изписа `б`."},
+		"a line less":                 {was: []Run{{Out: "а\nб\n"}}, now: []Run{{Out: "а\n"}}, news: " Изписа нищо, а преди `б`."},
+		"a call":                      {was: []Run{{}}, now: []Run{{}}, wasCalls: []Call{{Call: "f(1)", Value: "2"}, {Call: "f(0)", Error: "ZeroDivisionError"}}, nowCalls: []Call{{Call: "f(1)", Value: "2"}, {Call: "f(0)", Value: "0"}}, news: " `f(0)` даде `0`."},
+		"calls where there were none": {was: []Run{{Code: 1, Error: "NameError: x"}}, now: []Run{{}}, nowCalls: []Call{{Call: "f(0)", Error: "ZeroDivisionError"}, {Call: "f(1)", Value: "2"}}, news: " `f(1)` даде `2`."},
+		"another value":               {was: []Run{{}}, now: []Run{{}}, wasCalls: []Call{{Call: "f(1)", Value: "2"}}, nowCalls: []Call{{Call: "f(1)", Value: "3"}}, news: " `f(1)` даде `3`, а преди `2`."},
+		"everything is the same":      {was: []Run{{Out: "а\n"}}, now: []Run{{Out: "а\n"}}, wasCalls: []Call{{Call: "f(1)", Value: "2"}}, nowCalls: []Call{{Call: "f(1)", Value: "2"}}},
+		"it breaks still":             {was: []Run{{Out: "а"}}, now: []Run{{Out: "б", Code: 1, Error: "NameError: x"}}},
 	} {
 		now := &Report{Main: "x.py", Runs: c.now, Calls: c.nowCalls, before: &Report{Runs: c.was, Calls: c.wasCalls}}
 		alone := &Report{Main: "x.py", Runs: c.now, Calls: c.nowCalls}
@@ -250,6 +251,13 @@ func TestTheLineSaysWhatTheCorrectionChanged(t *testing.T) {
 		assert.Equal(t, c.news != "", now.Line() != alone.Line(), name)
 		assert.Equal(t, c.news == "", now.SameEnd(alone), name)
 	}
+}
+
+func TestTheOutputOfNewCodeIsSaid(t *testing.T) {
+	r := &Report{Main: "x.py", Runs: []Run{{Out: "Общо: 19.20\n"}}}
+	assert.Equal(t, "▶️ Пуснах „x.py“ в затворено място: свърши без грешка.", r.Line())
+	r.SayOutput()
+	assert.Equal(t, "▶️ Пуснах „x.py“ в затворено място: свърши без грешка. Изписа `Общо: 19.20`.", r.Line())
 }
 
 // Of code nobody has seen as a whole the line itself is told, not its number.

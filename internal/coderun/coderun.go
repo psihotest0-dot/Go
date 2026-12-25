@@ -262,10 +262,10 @@ func opensWindow(files []program.File) bool {
 	return slices.ContainsFunc(files, func(f program.File) bool { return Runnable(f.Name) && usesWindow.MatchString(f.Text) })
 }
 
-// ofTheCode drops the calls that stopped outside of the person's files: a mistake of the example, a name or an
-// argument that is not there.
+// ofTheCode drops the calls that stopped outside of the person's files, a mistake of the example: a name or an
+// argument that is not there. And those of a function that asks for typing: nothing is typed there.
 func ofTheCode(calls []Call) []Call {
-	return slices.DeleteFunc(calls, func(c Call) bool { return c.Error != "" && c.File == "" })
+	return slices.DeleteFunc(calls, func(c Call) bool { return c.Error != "" && c.File == "" || strings.HasPrefix(c.Error, "EOFError") })
 }
 
 // Try runs main among files. words are what the person wrote: "пусни го с 35 градуса" says with what. check: they ask for faults, so code that ends well is tried with examples

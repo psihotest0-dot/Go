@@ -205,7 +205,8 @@ func TestTheTalkAboutOneCodeIsLonger(t *testing.T) {
 	assert.Equal(t, divides, p.code)
 	assert.Equal(t, []string{dividesFixed, dividesFixed, dividesFixed, dividesFixed}, p.hers)
 	p, _, _ = pastedToRun("пусни го", talk("Ето друго:\n```python\nprint('друго')\n```"), nil)
-	assert.Nil(t, p, "too long ago, and she wrote something else since")
+	require.NotNil(t, p)
+	assert.Equal(t, "print('друго')\n", p.code, "his is too long ago, and she wrote something else since")
 
 	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	h, times := talk(saysFixed), []time.Time{}

@@ -33,8 +33,8 @@ var (
 		`my\s+(?:code|version|own|program)|(?:the\s+)?(?:original|old)\s+(?:code|version|one))(?:\P{L}|$)`)
 	// mendWords ask for a corrected version.
 	mendWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:поправи|поправиш|оправи|оправиш|коригирай|fix|correct|mend)(?:\P{L}|$)`)
-	// mendedLine is the line under an answer of a run of what that answer corrected.
-	mendedLine = regexp.MustCompile(`(?m)^▶️ (?:Пуснах|Опитах да пусна) и [^\n]*`)
+	// mendedLine is the line under an answer of a run that came after it.
+	mendedLine = regexp.MustCompile(`(?m)^▶️ (?:Пуснах|Опитах да пусна) (?:и |` + newCalled + `)[^\n]*`)
 )
 
 const (
@@ -50,7 +50,7 @@ const (
 	mendedNotThere = "ℹ️ Поправен код не съм пускала: в отговора няма цяла програма или функция, която да сложа в твоя."
 	mendedNoPlace  = "ℹ️ Поправен код не съм пускала: затвореното място не тръгна този път. Напиши „пусни поправения“ и ще опитам пак."
 
-	mendedBeforeStart = "[Note for the answer, not from the user: after your last answer the server ran the code you corrected in it"
+	mendedBeforeStart = "[Note for the answer, not from the user: after your last answer the server ran the code you wrote in it"
 )
 
 // mendedCode are the files with her corrections in them.
@@ -102,7 +102,9 @@ type triedCode struct {
 	files               []program.File
 	main, called, words string
 	check               bool
-	report              *coderun.Report
+	// own: the answer is to write the code, and nothing ran yet (own_code.go).
+	own    bool
+	report *coderun.Report
 	// hers are the blocks of her answers before this one, ran the files with them and mended how that went, when
 	// they ran too.
 	hers   []string
@@ -142,6 +144,9 @@ func (o *Orchestrator) runMended(ctx context.Context, turn *turnState, answer st
 	tried := turn.triedCode()
 	if o.codeRuns == nil || tried == nil {
 		return ""
+	}
+	if tried.own {
+		return o.runWritten(ctx, tried, answer)
 	}
 	way, start := wayFrom(ctx), time.Now()
 	blocks, wanted := codeBlocks(answer), mendWords.MatchString(tried.words)

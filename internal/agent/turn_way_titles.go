@@ -108,8 +108,9 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"ran":           "пуснат е",
 	"not_run":       "не е пуснат",
 	"not_python":    "не е на Python",
-	"no_version":    "няма поправен код, който да се пусне",
-	"mended_before": "поправеният код от предния отговор е бил пуснат",
+	"no_version":    "няма код, който да се пусне",
+	"mended_before": "кодът от предния отговор е бил пуснат",
+	"will_run":      "пуска се след отговора",
 	"no_place":      "затвореното място не е включено",
 	"not_started":   "затвореното място не тръгна",
 

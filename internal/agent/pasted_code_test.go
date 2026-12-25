@@ -100,10 +100,12 @@ func TestABareCommandIsAboutTheLastCode(t *testing.T) {
 	}
 	_, _, seen := find("има ли грешки в кода?", code, hers)
 	assert.True(t, seen, "an answer that says it ran is watched")
-	p, _, _ := find("пусни го", code, hers, user("едно"), hers, user("две"), hers, user("три"))
+	yes := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: "Да."}
+	p, _, _ := find("пусни го", code, hers, user("едно"), yes, user("две"), yes, user("три"))
 	assert.Nil(t, p, "too long ago")
-	p, _, _ = find("пусни го", hers)
-	assert.Nil(t, p, "her code is not his")
+	p, _, _ = find("пусни го", user("напиши ми код"), hers)
+	require.NotNil(t, p)
+	assert.True(t, p.own && p.asked, "the only code of the talk is hers")
 }
 
 func TestPastedCodeIsRunOnlyOnACommand(t *testing.T) {

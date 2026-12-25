@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,6 +25,8 @@ type pasted struct {
 	earlier bool
 	// hers is the code of her answers since, the oldest first (mended_code.go).
 	hers []string
+	// own: it is code she wrote, and hers what it was made of; asked: he had asked her for it (own_code.go).
+	own, asked bool
 }
 
 const (
@@ -236,9 +237,9 @@ func endsWithCommand(line string) bool {
 	return words != ""
 }
 
-// pastedToRun is the code a message commands to run: its own, or, for "пусни го" alone, that of one of his
-// last messages; nil for none. at is when that message was written, zero for the message itself or an unknown
-// time. seen: the message is about pasted code, to be run or only read.
+// pastedToRun is the code a message commands to run: its own, or, for "пусни го" alone, the newest of the talk,
+// his or hers; nil for none. at is when that was written, zero for the message itself or an unknown time. seen:
+// the message is about code of the talk, to be run or only read.
 func pastedToRun(message string, history []openai.ChatCompletionMessage, times []time.Time) (code *pasted, at time.Time, seen bool) {
 	message = strings.TrimSpace(withoutClosingNote(message))
 	if p := pastedCode(message); p != nil {
@@ -247,35 +248,57 @@ func pastedToRun(message string, history []openai.ChatCompletionMessage, times [
 		}
 		return nil, time.Time{}, true
 	}
-	command := commandsRun(message) && (bareCommand.MatchString(message) ||
-		len(strings.Fields(message)) <= 12 && (itWords.MatchString(message) || attachedCodeWords.MatchString(message) || hersWords.MatchString(message) || hisWords.MatchString(message)) && !attachmentWords.MatchString(message))
+	names := func(words ...*regexp.Regexp) bool {
+		return slices.ContainsFunc(words, func(w *regexp.Regexp) bool { return w.MatchString(message) })
+	}
+	command := commandsRun(message) && !wantsItRun(message) && (bareCommand.MatchString(message) ||
+		len(strings.Fields(message)) <= 12 && names(itWords, sheWords, attachedCodeWords, hersWords, hisWords) && !attachmentWords.MatchString(message))
+	when := func(i int) time.Time {
+		if len(times) == len(history) {
+			return times[i]
+		}
+		return time.Time{}
+	}
+	var (
+		since    []string // the code of her answers so far
+		own      ownCode
+		answer   string // what she said to the message that comes next
+		answered time.Time
+	)
 	// The history ends with the message itself.
-	var hers []string
 	for i, back := len(history)-2, 0; i >= 0 && back < pastedTalk; i-- {
 		if history[i].Role == openai.ChatMessageRoleAssistant {
-			hers = append(codeBlocks(history[i].Content), hers...)
+			answer, answered = history[i].Content, when(i)
+			since = append(codeBlocks(answer), since...)
 		}
 		if history[i].Role != openai.ChatMessageRoleUser {
 			continue
 		}
 		back++
-		if p := pastedCode(withoutClosingNote(history[i].Content)); p != nil {
-			if back > pastedBack {
-				if _, ok := coderun.Mend(p.code, hers); !ok {
-					break
-				}
-			}
-			if !command {
-				return nil, time.Time{}, attachedCodeWords.MatchString(message)
-			}
-			p.earlier, p.words, p.hers = true, message, hers
-			if len(times) == len(history) {
-				at = times[i]
-			}
-			return p, at, true
+		asked := withoutClosingNote(history[i].Content)
+		p := pastedCode(asked)
+		if p == nil {
+			own.add(asked, answer, answered, back)
+			answer = ""
+			continue
 		}
+		_, version := coderun.Mend(p.code, since)
+		if back > pastedBack && !version || own.instead(p.code, message, answer, answered, version) {
+			break
+		}
+		if !command {
+			return nil, time.Time{}, attachedCodeWords.MatchString(message)
+		}
+		p.earlier, p.words, p.hers = true, message, since
+		return p, when(i), true
 	}
-	return nil, time.Time{}, false
+	switch {
+	case !own.found():
+		return nil, time.Time{}, false
+	case !command || hisWords.MatchString(message) && !hersWords.MatchString(message):
+		return nil, time.Time{}, attachedCodeWords.MatchString(message)
+	}
+	return &pasted{code: own.code, other: own.other, words: message, earlier: true, own: true, asked: own.asked, hers: own.blocks}, own.at, true
 }
 
 // findPasted looks for code in his messages before any other road is chosen: a message that commands to run
@@ -285,8 +308,8 @@ func (p *turnPrep) findPasted() {
 		return
 	}
 	code, at, seen := pastedToRun(p.req.Content, p.chat.History, p.chat.HistoryAt)
-	if code != nil && code.earlier && slices.ContainsFunc(p.attached, isCode) && p.attachedAfter(at) {
-		code = nil // "пусни го" is about the file he attached after it
+	if code != nil && code.earlier && slices.ContainsFunc(p.attached, isCode) && p.fileInstead(code, at) {
+		code = nil
 	}
 	p.pasted = code
 	if seen {
@@ -298,21 +321,6 @@ func (p *turnPrep) findPasted() {
 // code may be about a ready one of his (codeanswers/program_help.go).
 func (p *turnPrep) runsPastedOnly() bool {
 	return p.pasted != nil && (!p.pasted.earlier || !programWord.MatchString(p.req.Content))
-}
-
-// attachedAfter tells whether code was attached after a time.
-func (p *turnPrep) attachedAfter(at time.Time) bool {
-	files, err := p.o.attachments.Files(p.ctx, p.userID, p.req.SessionID)
-	if err != nil {
-		slog.WarnContext(p.ctx, "the attached files could not be read to choose what to run", "err", err)
-		return false
-	}
-	for _, f := range files {
-		if isCode(f.Name) && f.CreatedAt.After(at) {
-			return true
-		}
-	}
-	return false
 }
 
 // runPasted is the road of a command to run pasted code.

@@ -42,6 +42,26 @@ print(s.pari)
 `
 )
 
+func TestTheBlocksOfAnAnswerAreOneProgram(t *testing.T) {
+	f, better, use := "def f(n):\n    return 1 / n\n", "def f(n):\n    return 1 / (n or 1)\n", "print(f(5))\n"
+	for name, c := range map[string][2][]string{
+		"one":                   {{f}, {f}},
+		"an example of its use": {{f, use}, {f + use}},
+		"moved to the right":    {{f, "  x = f(5)\n  print(x)\n"}, {f + "x = f(5)\nprint(x)\n"}},
+		"then a better one":     {{f, use, better}, {better + use}},
+		"the same once more":    {{f, f}, {f}},
+		"then the whole":        {{f, use, better + "print(f(0))\n"}, {better + "print(f(0))\n"}},
+		"a second function":     {{f, "def g(n):\n    return f(n)\n"}, {f + "def g(n):\n    return f(n)\n"}},
+		"none":                  {nil, {""}},
+	} {
+		assert.Equal(t, bare(c[1][0]), bare(Together(c[0])), name)
+	}
+	assert.True(t, Uses(use, f))
+	assert.False(t, Uses(f+use, better), "it has its own")
+	assert.False(t, Uses("print(5)\n", f))
+	assert.False(t, Uses("print(x)\n", "x = 5\n"), "a name that anything may have")
+}
+
 // What she writes when she corrects code, and the program that is run of it.
 func TestTheCorrectedCodeIsMadeWhole(t *testing.T) {
 	fixed := "def razdeli(suma, hora):\n    if hora == 0:\n        return 0\n    return round(suma / hora, 2)\n"

@@ -38,12 +38,15 @@ var (
 		`check\p{L}*|review\p{L}*|analy[sz]\p{L}*|bugs?|errors?|issues?|problems?|improve\p{L}*|refactor\p{L}*|fix|what\s+do\s+you\s+think|opinion|correct)(?:\P{L}|$)`)
 	// runLine is the line of the code under an answer: it is not the model's to write, nor to read in its old
 	// answers.
-	runLine = regexp.MustCompile(`(?m)\n*^(?:▶️ (?:Пуснах|Опитах да пусна) (?:и )?(?:„|` + pastedCalled + `|` + mendedCalled + `)|ℹ️ (?:Не съм пускала (?:„|` + pastedCalled + `|` + mendedCalled + `)|Поправен код не съм пускала))[^\n]*`)
+	runLine = regexp.MustCompile(`(?m)\n*^(?:▶️ (?:Пуснах|Опитах да пусна) (?:и )?` + runCalled + `|ℹ️ (?:Не съм пускала ` + runCalled + `|Поправен код не съм пускала))[^\n]*`)
 	// saysItRan: "пуснах го и работи", "тествах кода".
 	saysItRan = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:пуснах|изпълних|стартирах|пробвах|изпробвах|тествах|изтествах)\s+(?:го|я|ги|кода|програмата|скрипта|файла|новия|новата|поправен\p{L}*)|` +
 		`(?:го|я|кода|програмата|скрипта|файла)\s+(?:пуснах|изпълних|стартирах|пробвах|изпробвах|тествах|изтествах)|i\s+(?:ran|executed|tested|tried)\s+(?:it|the\s+(?:code|program|script)))(?:[^\p{L}]|$)`)
 	saysItDidNot = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:не\s+(?:го\s+|я\s+|съм\s+)?(?:пуснах|изпълних|стартирах|пробвах|тествах)|did\s+not|didn['’]?t)`)
 )
+
+// runCalled is how a line calls what was run.
+const runCalled = `(?:„|` + pastedCalled + `|` + mendedCalled + `|` + ownCalled + `|` + newCalled + `)`
 
 const notRunCorrection = "⚠️ Поправка: в този отговор не съм пускала кода, само го прочетох."
 
@@ -57,7 +60,7 @@ const (
 )
 
 func withoutCodeRunNote(content string) string {
-	for _, start := range []string{codeRunStart, codeNotRunStart, pastedRunStart, pastedNotRunStart, mendedBeforeStart} {
+	for _, start := range []string{codeRunStart, codeNotRunStart, pastedRunStart, pastedNotRunStart, mendedBeforeStart, ownRunStart, ownNotRunStart, ownWillRun} {
 		content = withoutNoteBetween(content, "\n\n"+start, codeRunEnd)
 	}
 	return content
@@ -122,8 +125,8 @@ type codeRun struct {
 
 // codeToTry is code that may be run for a message.
 type codeToTry struct {
-	// pasted: it was written in a message, not attached.
-	pasted bool
+	// pasted: it was written in a message, not attached; own: in a message of hers.
+	pasted, own bool
 	// called is its name for him, words what he wrote besides the code.
 	called, words string
 	// asked: he wants it run; check: whether it is good. button: the button "Анализ".
@@ -154,7 +157,10 @@ func (c *codeToTry) not(why, say string) *codeRun {
 		return nil
 	}
 	start := codeNotRunStart
-	if c.pasted {
+	switch {
+	case c.own:
+		start = ownNotRunStart
+	case c.pasted:
 		start = pastedNotRunStart
 	}
 	return &codeRun{
@@ -171,7 +177,7 @@ func (o *Orchestrator) runAttached(ctx context.Context, p *turnPrep, button bool
 	}
 	message := strings.TrimSpace(withoutClosingNote(p.req.Content))
 	c := &codeToTry{words: message, asked: runCodeWords.MatchString(message), check: button || checkCodeWords.MatchString(message), button: button, start: time.Now()}
-	if !c.asked && !c.check || asksNotToRun(message) {
+	if !c.asked && !c.check || asksNotToRun(message) || wantsItRun(message) {
 		return nil
 	}
 	all, err := o.attachments.Files(ctx, p.userID, p.req.SessionID)
@@ -200,7 +206,10 @@ func (o *Orchestrator) runAttached(ctx context.Context, p *turnPrep, button bool
 // runPastedCode runs the code he wrote in a message (pasted_code.go).
 func (o *Orchestrator) runPastedCode(ctx context.Context, p *turnPrep) *codeRun {
 	c := &codeToTry{pasted: true, called: pastedCalled, words: p.pasted.words, asked: true, check: checkCodeWords.MatchString(p.pasted.words), start: time.Now()}
-	if p.pasted.earlier {
+	switch {
+	case p.pasted.own:
+		c.own, c.called = true, ownCalled
+	case p.pasted.earlier:
 		c.which(p.pasted.words, p.pasted.hers)
 	}
 	if p.pasted.other != "" {
@@ -283,16 +292,25 @@ func (o *Orchestrator) tryCode(ctx context.Context, p *turnPrep, c *codeToTry, f
 func codeRunNote(report, second *coderun.Report, c *codeToTry, hidden []string, files []program.File, analysis bool) string {
 	var b strings.Builder
 	start := codeRunStart
-	if c.pasted {
+	switch {
+	case c.own:
+		start = ownRunStart
+	case c.pasted:
 		start = pastedRunStart
 	}
 	b.WriteString(start + ", in a closed place on this computer: no internet, no libraries but those that come with Python, no files but the attached ones. ")
-	if c.pasted {
+	switch {
+	case c.own:
+		b.WriteString(pastedFile + " is only the name the server gave it: he knows it as the code of your earlier answer. ")
+	case c.pasted:
 		b.WriteString(pastedFile + " is only the name the server gave it: he knows it as the code he wrote you. ")
 	}
-	if c.onlyHers {
+	switch {
+	case c.own:
+		b.WriteString("It ran as you wrote it there. ")
+	case c.onlyHers:
 		b.WriteString("It ran as you corrected it in your earlier answers, not as he wrote it. ")
-	} else {
+	default:
 		b.WriteString("It ran as he wrote it, not as you would correct it. ")
 	}
 	b.WriteString("What happened:\n" + report.Text())
@@ -365,7 +383,8 @@ func (t *turnState) saysRunUnbacked(answer string) bool {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	ran := t.codeRun != nil && strings.HasPrefix(t.codeRun.line, "▶️")
+	// Code this answer writes for a run is run after it, and the line says how.
+	ran := t.codeRun != nil && (strings.HasPrefix(t.codeRun.line, "▶️") || t.codeRun.tried != nil && t.codeRun.tried.own)
 	return t.aboutCode && !ran && !t.codeRanBefore && saysItRan.MatchString(answer) && !saysItDidNot.MatchString(answer)
 }
 

@@ -451,10 +451,10 @@ var (
 	// CodeRuns counts the messages about attached code that asked for a run or a check, by result
 	// (attachment_run.go): ran, not_python, no_place (no Docker), not_started (the closed place did not start
 	// it), no_version (no corrected code of hers to run); and the runs of what an answer corrected
-	// (mended_code.go): mended, mended_failed.
+	// (mended_code.go) or wrote on a wish (own_code.go): mended, mended_failed, written, written_failed.
 	CodeRuns = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "attached_code_runs_total",
-		Help: "Messages that asked to run or check attached code by result (ran, not_python, no_place, not_started, no_version, mended, mended_failed).",
+		Help: "Messages that asked to run or check attached code by result (ran, not_python, no_place, not_started, no_version, mended, mended_failed, written, written_failed).",
 	}, []string{"result"})
 
 	// Reminders counts the reminders by event (plan item И8): proposed (said back to the person),

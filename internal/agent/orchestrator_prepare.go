@@ -337,6 +337,7 @@ func (p *turnPrep) chooseRoad() {
 		p.runPasted()
 	default:
 		p.takeRoads()
+		p.promiseOwnRun()
 		p.noteMendedBefore()
 	}
 }

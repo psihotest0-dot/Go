@@ -46,6 +46,35 @@ func Mend(code string, blocks []string) (v Version, ok bool) {
 	return v, !Same(v.Text, code)
 }
 
+// Together makes one program of blocks written one after another: a later one corrects what stands before it, or
+// goes on after it, as an example of its use does.
+func Together(blocks []string) string {
+	code := ""
+	for _, block := range blocks {
+		block = Dedent(strings.Split(strings.ReplaceAll(block, "\r\n", "\n"), "\n"))
+		if v, ok := Mend(code, []string{block}); ok && code != "" {
+			code = v.Text
+		} else if code == "" || !Same(code, block) {
+			code += block
+		}
+	}
+	return code
+}
+
+// Uses tells whether code needs something that only earlier code defines.
+func Uses(code, earlier string) bool {
+	own, words := map[string]bool{}, map[string]bool{}
+	for _, p := range pieces(code) {
+		own[p.name] = true
+	}
+	for _, w := range aWord.FindAllString(bare(code), -1) {
+		words[w] = true
+	}
+	return slices.ContainsFunc(pieces(earlier), func(p piece) bool {
+		return (p.kind == define || p.kind == class) && words[p.name] && !own[p.name]
+	})
+}
+
 // Same tells whether two texts are the same code: comments on lines of their own and empty lines do not count.
 func Same(a, b string) bool { return bare(a) == bare(b) }
 

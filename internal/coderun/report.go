@@ -284,6 +284,9 @@ func (r *Report) Line() string {
 	return line
 }
 
+// SayOutput has the line tell what the code printed: whoever wrote it did not see it run.
+func (r *Report) SayOutput() { r.before = &Report{} }
+
 // ended: it went through to its end.
 func (r *Run) ended() bool {
 	return !r.Late && r.Error == "" && r.Code == 0 && r.Window == ""
@@ -314,10 +317,14 @@ func (r *Report) news() string {
 	}
 	for _, c := range r.Calls {
 		at := slices.IndexFunc(r.before.Calls, func(old Call) bool { return old.Call == c.Call })
-		if c.Error != "" || at < 0 || r.before.Calls[at].Value == c.Value {
+		was := ""
+		if at >= 0 {
+			was = r.before.Calls[at].Value
+		}
+		if c.Error != "" || c.Value == was {
 			continue
 		}
-		return said(fmt.Sprintf("`%s` даде", shown(c.Call)), c.Value, r.before.Calls[at].Value)
+		return said(fmt.Sprintf("`%s` даде", shown(c.Call)), c.Value, was)
 	}
 	return ""
 }
