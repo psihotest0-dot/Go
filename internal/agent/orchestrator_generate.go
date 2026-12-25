@@ -671,9 +671,18 @@ func (o *Orchestrator) runRounds(
 	// messages, so a call made there may be made here (see tool_repeat.go).
 	turnFrom(ctx).forgetCalls()
 
-	var assistantContent strings.Builder
+	var assistantContent roundsText
 	// The words of an earlier run of the rounds in the turn (before a retry) are not its answer.
 	turnFrom(ctx).noteLastWords("")
+	// say is a text of the code in the answer.
+	say := func(text string) error {
+		show := assistantContent.spaced(onDelta)
+		assistantContent.add(ctx, text)
+		if show == nil {
+			return nil
+		}
+		return show(text, "")
+	}
 	var executed []openai.ToolCall
 
 	// Two kinds of question are not left to the model's choice, which is not to look:
@@ -812,8 +821,8 @@ func (o *Orchestrator) runRounds(
 			sayStatus(ctx, forcedStatus(req.Tools))
 		}
 		turnFrom(ctx).noteRead(messages)
-		result, err := o.streamWithRescue(ctx, req, onDelta)
-		assistantContent.WriteString(result.content)
+		result, err := o.streamWithRescue(ctx, req, assistantContent.spaced(onDelta))
+		assistantContent.add(ctx, result.content)
 		if err != nil {
 			return assistantContent.String(), executed, err
 		}
@@ -869,16 +878,8 @@ func (o *Orchestrator) runRounds(
 			text, decided := o.booksMissAnswer(ctx, question)
 			checkMiss = !decided
 			if text != "" {
-				if strings.TrimSpace(assistantContent.String()) != "" {
-					text = "\n\n" + text
-				}
-				assistantContent.WriteString(text)
-				if onDelta != nil {
-					if err := onDelta(text, ""); err != nil {
-						return assistantContent.String(), executed, err
-					}
-				}
-				return assistantContent.String(), executed, nil
+				err := say(text)
+				return assistantContent.String(), executed, err
 			}
 		}
 		before := active
@@ -901,13 +902,6 @@ func (o *Orchestrator) runRounds(
 		turnFrom(ctx).noteLastWords(lastRound)
 		return assistantContent.String(), executed, nil
 	}
-	say := func(text string) error {
-		assistantContent.WriteString(text)
-		if onDelta == nil {
-			return nil
-		}
-		return onDelta(text, "")
-	}
 	if sanitizeAssistantText(assistantContent.String()) != "" {
 		if err := say("\n\n"); err != nil {
 			return assistantContent.String(), executed, err
@@ -919,8 +913,8 @@ func (o *Orchestrator) runRounds(
 	// the conversation, so nothing is repeated here: an earlier version appended
 	// them a second time, which doubled the prompt of the final call.
 	last := append(slices.Clone(messages), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: roundsOverNote})
-	result, err := o.streamWithRescue(ctx, o.chatRequest(last, nil), onDelta)
-	assistantContent.WriteString(result.content)
+	result, err := o.streamWithRescue(ctx, o.chatRequest(last, nil), assistantContent.spaced(onDelta))
+	assistantContent.add(ctx, result.content)
 	if err != nil {
 		return assistantContent.String(), executed, err
 	}

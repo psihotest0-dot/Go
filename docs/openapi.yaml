@@ -929,7 +929,8 @@ paths:
           asked again after its first answer had streamed (the answer said it
           wrote a file or looked somewhere, and no tool did it): the client
           has shown the first answer, a line under it and the second one, and
-          the history keeps only the second. `content` is the answer as the
+          the history keeps only the second. The same when the model answered
+          before a tool and once more after it. `content` is the answer as the
           history keeps it; a client shows it in place of all the text of the
           reply;
 

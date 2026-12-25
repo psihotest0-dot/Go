@@ -47,7 +47,8 @@ type ChatRequest struct {
 	// ReplaceEvents asks for the frame "event: replace" (data: {"content": "..."}): when the turn
 	// was asked again (an answer that claimed a write or a search no tool made), the person saw the
 	// first answer, a line under it and the second; the frame gives the answer that is stored, to
-	// show in place of all three (P101). A client that does not know the frame must not ask for it.
+	// show in place of all three (P101). The same when the model itself answered twice, before and
+	// after a tool (P196). A client that does not know the frame must not ask for it.
 	ReplaceEvents bool `json:"replace_events,omitempty"`
 	// YesEvents asks for the frame "event: awaits_yes" (data: {"awaits_yes": true}) before the end
 	// of an answer that closes with a question of the code waiting for "да" or "не" (AwaitsYes, the

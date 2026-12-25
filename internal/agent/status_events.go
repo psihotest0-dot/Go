@@ -24,7 +24,8 @@ import (
 // a client (Telegram) has no stream to say it in: sayStatus does nothing there.
 //
 // The same writer sends "event: replace" (replace_events): the answer that is stored, after a
-// turn that was asked again showed the person an answer it did not keep.
+// turn that was asked again, or in which the model answered twice, showed the person an answer it did
+// not keep.
 
 // Words of the statuses. They are what the person reads, so they are in Bulgarian.
 const (

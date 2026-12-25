@@ -381,8 +381,8 @@ func (o *Orchestrator) streamResponse(w http.ResponseWriter, r *http.Request, se
 
 	// A turn asked again showed the person its first answer, a line under it and the second; the
 	// history keeps the second. A client that asked is given that text, as the history will give
-	// it, to show in place of the three (P101).
-	if turnFrom(r.Context()).wasAskedAgain() {
+	// it, to show in place of the three (P101). The same for an answer the model gave twice (P196).
+	if turnFrom(r.Context()).shownOtherwise() {
 		out.replaceWith(sanitizeAssistantText(assistantContent))
 	}
 
