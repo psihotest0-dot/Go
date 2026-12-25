@@ -78,6 +78,14 @@ type programMaker interface {
 	Programs(ctx context.Context) (ready, paid bool)
 }
 
+// programTime is how long a program takes, the same in the proposal and after the yes: the local model is slower.
+func programTime(paid bool) string {
+	if paid {
+		return EstimateSeconds(taskrun.ProgramSeconds)
+	}
+	return EstimateSeconds(2 * taskrun.ProgramSeconds)
+}
+
 func programSchema(kinds ...string) json.RawMessage {
 	quoted := make([]string, len(kinds))
 	for i, k := range kinds {
@@ -228,6 +236,9 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 	if !ok {
 		return ""
 	}
+	if kind == aboutProgram && saidOf(again.Name, message) == "" && !strings.Contains(strings.ToLower(message), strings.ToLower(again.Name)) {
+		again.Name = order.Name // a correction of something else does not change the name of the folder
+	}
 	_, paid := maker.Programs(ctx)
 	return a.proposeProgram(ctx, in, again, paid)
 }
@@ -261,9 +272,9 @@ func programProposalText(order *program.Order, paid bool) string {
 		userfiles.ProgramsDir, userfiles.ProgramFolder(order.Name))
 	if paid {
 		fmt.Fprintf(&b, "Пише я DeepSeek (платеният модел): при него отива само тази поръчка, не и разговорите и спомените ти. Обикновено струва под цент, най-много около %d, и отнема около %s, на заден план.",
-			int(taskrun.ProgramDollars*100), EstimateSeconds(taskrun.ProgramSeconds))
+			int(taskrun.ProgramDollars*100), programTime(paid))
 	} else {
-		fmt.Fprintf(&b, "Пише я местният модел, безплатно, около %s, на заден план. Малките, точно описани програми му се получават; по-големите често не.", EstimateSeconds(2*taskrun.ProgramSeconds))
+		fmt.Fprintf(&b, "Пише я местният модел, безплатно, около %s, на заден план. Малките, точно описани програми му се получават; по-големите често не.", programTime(paid))
 	}
 	b.WriteString("\n\nАко нещо липсва или не е вярно, кажи ми го с едно изречение. Ако искаш само кода тук, в чата, напиши „само кода“.\n\nДа започна ли?")
 	return b.String()

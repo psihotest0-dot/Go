@@ -85,14 +85,20 @@ func TestAProgramIsShownAsAListAndStartedByAYes(t *testing.T) {
 func TestAnOrderIsCorrectedByASentence(t *testing.T) {
 	e, reader := programTalk(t, &programMaker{ready: true}, storeRead,
 		`{"message": "answers", "name": "Склад", "what": "Програма за магазин", "wants": ["добавя стока с цена", "показва кое е под минимума"]}`,
-		`{"message": "answers", "name": "Склад", "what": "Програма за магазин", "wants": ["добавя стока с цена", "пише и датата"]}`)
+		`{"message": "answers", "name": "Рафтове", "what": "Програма за магазин", "wants": ["добавя стока с цена"]}`,
+		`{"message": "answers", "name": "Магазинче", "what": "Програма за магазин", "wants": ["добавя стока с цена", "пише и датата"]}`)
 	assert.Contains(t, streamedText(t, e.say(t, "s", storeAsk)), "Пише я местният модел, безплатно")
 	out := streamedText(t, e.say(t, "s", "не, искам и да показва кое е под минимума"))
 	assert.Contains(t, out, "• показва кое е под минимума")
 	assert.Contains(t, out, "Да започна ли?")
 	assert.Contains(t, reader.read[1], "- добавя стока с цена")
 	assert.Equal(t, []string{storeAsk, "не, искам и да показва кое е под минимума"}, e.waitingOrder(t).Said)
-	assert.Contains(t, streamedText(t, e.say(t, "s", "не, нека пише и датата")), "• пише и датата", "a short correction begins with a no too")
+	assert.Equal(t, "Рафтове", nameAfter(t, e, "кръсти я Рафтове"))
+	out = streamedText(t, e.say(t, "s", "не, нека пише и датата"))
+	assert.Contains(t, out, "• пише и датата", "a short correction begins with a no too")
+	assert.Contains(t, out, "„Рафтове“", "the name stays when it was not spoken of")
+	assert.Contains(t, out, "около 3 минути")
+	assert.Contains(t, streamedText(t, e.say(t, "s", "да")), "(≈ 3 минути)", "the same time")
 }
 
 func TestAProgramWaitsThroughOtherMessagesAndTheirYes(t *testing.T) {
@@ -158,4 +164,11 @@ func TestARunnerThatWritesNoProgramsIsNotAskedForOne(t *testing.T) {
 	e, reader := programTalk(t, nil, storeRead)
 	e.say(t, "s", storeAsk)
 	assert.Empty(t, reader.read)
+}
+
+// nameAfter is the name of the order that waits after a message.
+func nameAfter(t *testing.T, e *taskRunEnv, message string) string {
+	t.Helper()
+	e.say(t, "s", message)
+	return e.waitingOrder(t).Name
 }

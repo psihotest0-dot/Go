@@ -246,7 +246,11 @@ func (a *Answers) startProposed(ctx context.Context, userID uuid.UUID, proposed 
 		took = EstimateSeconds(taskrun.ProjectSeconds)
 	case taskrun.KindProgram:
 		what = "първо програмата и проверките ѝ, после я пробвам в затвореното място"
-		took = EstimateSeconds(taskrun.ProgramSeconds)
+		paid := false
+		if maker, ok := a.Runner.(programMaker); ok {
+			_, paid = maker.Programs(ctx)
+		}
+		took = programTime(paid)
 	case taskrun.KindBook:
 		what = "книгата част по част, после обобщението"
 		parts := 0
