@@ -142,7 +142,7 @@ func TestAPlanOfABusinessIsOneFileWithTheSumsAndTheSources(t *testing.T) {
 	text := e.read(t, planFile)
 	assert.True(t, strings.HasPrefix(text, "# Бизнес план: Супа на колело"))
 	last := -1
-	for _, title := range []string{"## 1. Накратко", "## 2. Клиенти", "## 3. Как ще работи", "## 4. Парите", "## 5. Рискове", "## 6. Първите 30 дни", "## Сметките", "## Още не е решено", "## Източници"} {
+	for _, title := range []string{"## 1. Накратко", "## 2. Клиенти", "## 3. Как ще работи", "## 4. Парите", "## 5. Рискове", "## 6. Първите 30 дни", "## Сметките", "## Още не е решено", "## Не намерих в интернет", "## Източници"} {
 		at := strings.Index(text, title)
 		assert.Greater(t, at, last, title)
 		last = at
@@ -150,6 +150,7 @@ func TestAPlanOfABusinessIsOneFileWithTheSumsAndTheSources(t *testing.T) {
 	assert.Contains(t, text, "- За нула (нито печалба, нито загуба): 466 бройки на месец")
 	assert.Contains(t, text, "- колко да остава на месец")
 	assert.Contains(t, text, "1. Introduction to Business — книга от библиотеката\n2. Регистрация на обект в БАБХ — https://law.example/babh\n3. Данъци за малък бизнес — https://tax.example/dds\n")
+	assert.Contains(t, text, "провери го.\n\n- цени на супа\n\n## Източници", "only the search that gave nothing")
 	assert.Equal(t, []string{"закони", "цени"}, web.queries)
 	assert.Equal(t, []string{"https://law.example/babh", "https://tax.example/dds"}, web.asked, "two pages of a search are enough")
 
@@ -161,6 +162,7 @@ func TestAPlanOfABusinessIsOneFileWithTheSumsAndTheSources(t *testing.T) {
 	assert.Contains(t, pack, "остават 3,65 € от всяка")
 	assert.Contains(t, pack, "[2] Регистрация на обект в БАБХ (law.example)")
 	assert.Contains(t, pack, "НЕ Е КАЗАНО")
+	assert.Regexp(t, `(?m)^НЕ Е НАМЕРЕНО В ИНТЕРНЕТ .*\n- цени на супа\n\nИЗТОЧНИЦИ`, pack)
 	assert.Contains(t, paid.requests[6].Messages[1].Content, "Напиши раздел 1: „Накратко“", "written last")
 	assert.Contains(t, paid.requests[6].Messages[1].Content, "РАЗДЕЛ 6. Първите 30 дни")
 
@@ -293,6 +295,15 @@ func TestTheTitleOfASectionIsWrittenByTheCode(t *testing.T) {
 	assert.Equal(t, "Текст.\n### Ден 1\nОще.", plainSection("## 4. Парите\n\nТекст.\n## Ден 1\nОще.", "Парите"))
 	assert.Equal(t, "Текст.", plainSection("**Раздел 4: „Парите“**\nТекст.", "Парите"))
 	assert.Equal(t, "Парите стигат.", plainSection("Парите стигат.", "Парите"))
+	assert.Equal(t, "Готвиш супа.\n\n**Парите.** Стигат.", plainSection("**Накратко.** Готвиш супа.\n\n**Парите.** Стигат.", "Накратко"))
+	assert.Equal(t, "**Клиенти.** Офиси.", plainSection("**Клиенти.** Офиси.", "Клиенти и конкуренти"))
+}
+
+func TestTheSumsAreNoSource(t *testing.T) {
+	assert.Equal(t, "Остават 1 700 €. Прагът е 51 130 € [1].", plainSection("Остават 1 700 € [сметки]. Прагът е 51 130 € [1][сметки].", "Парите"))
+	assert.Equal(t, "Един готви. Таванът е 60.", plainSection("Един готви [Описанието]. Таванът е 60 [от сметките].", "Парите"))
+	kept := "Около 20 офиса [предположение], виж [сайта](https://a.example) [2]."
+	assert.Equal(t, kept, plainSection(kept, "Парите"))
 }
 
 func TestFaultsOfASection(t *testing.T) {

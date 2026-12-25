@@ -22,6 +22,11 @@ var (
 	moneyNumber = regexp.MustCompile(`(?i)(\d+(?:[.,]\d+)*)\s*(?:€|лв|евро|eur|лева|%|процент|на\s+сто)`)
 	lawNumber   = regexp.MustCompile(`(?i)(?:^|\P{L})(?:чл\.?|член|ал\.?|алинея|наредба|закон|регламент)\s*(?:№\s*)?(\d+)`)
 	sourceMark  = regexp.MustCompile(`\s*\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]`)
+	// ownMark is a mark that names a part of the pack as a source ("[сметки]" stood 38 times in the first plan
+	// of the paid model): the file says once where the sums are from.
+	ownMark = regexp.MustCompile(`(?i)\s*\[(?:от\s+)?(?:сметк|изчислени|описани|не\s+е\s+казано|не\s+е\s+намерено|раздел)[^\]\n]*\]`)
+	// boldLead is a bold beginning of a line: "**Накратко.** Готвиш супа…".
+	boldLead = regexp.MustCompile(`^\*\*([^*]+)\*\*\s*`)
 	// politeForm: the plan speaks to one person ("ти"), the paid model slips into "Вие".
 	politeForm = regexp.MustCompile(`(?i)(?:^|\P{L})(?:вие|вас|ви|ваш(?:ия|ият|ата|ето|ите|е|а)?|имате|можете|искате|трябва\s+да\s+(?:сте|имате)|направете|проверете|започнете|намерете|купете|вземете|регистрирайте|попитайте|говорете)(?:\P{L}|$)`)
 )
@@ -152,16 +157,14 @@ func sentences(line string) []string {
 	return out
 }
 
-// plainSection is the text of a section without its title, which the code writes; other headings go one
-// level under it.
+// plainSection is the text of a section without its title, which the code writes, and without the marks
+// of sources that are none; other headings go one level under it.
 func plainSection(text, title string) string {
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	first := strings.ToLower(strings.Trim(lines[0], "#*_ .:0123456789"))
-	if strings.HasPrefix(first, "раздел") {
-		first = strings.Trim(strings.TrimPrefix(first, "раздел"), "#*_ .:„“0123456789")
-	}
-	if first == strings.ToLower(title) {
+	lines := strings.Split(strings.TrimSpace(ownMark.ReplaceAllString(text, "")), "\n")
+	if isTitle(lines[0], title) {
 		lines = lines[1:]
+	} else if lead := boldLead.FindStringSubmatch(lines[0]); lead != nil && isTitle(lead[1], title) {
+		lines[0] = lines[0][len(lead[0]):]
 	}
 	for i, line := range lines {
 		if strings.HasPrefix(line, "#") {
@@ -169,4 +172,13 @@ func plainSection(text, title string) string {
 		}
 	}
 	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// isTitle tells whether text is only the title of a section: "## 4. Парите", "Раздел 4: „Парите“".
+func isTitle(text, title string) bool {
+	text = strings.ToLower(strings.Trim(text, "#*_ .:0123456789"))
+	if strings.HasPrefix(text, "раздел") {
+		text = strings.Trim(strings.TrimPrefix(text, "раздел"), "#*_ .:„“0123456789")
+	}
+	return text == strings.ToLower(title)
 }

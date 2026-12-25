@@ -272,10 +272,10 @@ func amountsIn(text string) map[float64]bool {
 }
 
 const projectSearchPrompt = `You write four web searches for a business plan. Answer with the JSON only. Each search is in Bulgarian, at most 90 characters, the way one types it into a search engine. No name of the business, no amounts of money, nothing private.
-- law: what registrations, permits and inspections such a business needs in the person's country (Bulgaria, unless they say another).
+- law: the registration this kind of work needs before the first sale, in the person's country (Bulgaria, unless they say another), in the words of the office that gives it: "регистрация на обект за храни в БАБХ изисквания" for anything one eats or drinks, "откриване на салон изисквания РЗИ" for care of the body or of children, "регистрация на фирма или самоосигуряващо се лице" for lessons and services. Only that: no delivery, no town.
 - tax: from what turnover a small firm must register for VAT ("праг за регистрация по ДДС") and what taxes it pays, in the same country, this year (%d).
 - prices: what the same thing costs at competitors, in the person's town if it is said.
-- customers: who buys such a thing and how such a business finds its first customers.`
+- customers: how such a business finds its first customers, in at most 8 words, without the town: "как да намеря първи клиенти за кетъринг за офиси".`
 
 var projectSearchSchema = json.RawMessage(`{"type": "object", "properties": {"law": {"type": "string", "maxLength": 100}, "tax": {"type": "string", "maxLength": 100}, "prices": {"type": "string", "maxLength": 100}, "customers": {"type": "string", "maxLength": 100}}, "required": ["law", "tax", "prices", "customers"], "additionalProperties": false}`)
 
