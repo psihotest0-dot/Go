@@ -38,7 +38,9 @@ type keptProgram struct {
 	went  string
 }
 
-func (m *programChanger) ProgramCrash(context.Context, uuid.UUID, string) *program.Crash { return m.crash }
+func (m *programChanger) ProgramCrash(context.Context, uuid.UUID, string) *program.Crash {
+	return m.crash
+}
 
 func (m *programChanger) KeepCode(_ context.Context, _ uuid.UUID, order *program.Order, files []program.File, went string) (folder, path, page string, err error) {
 	if m.noKeep != nil {
@@ -148,16 +150,40 @@ func TestTheErrorTheProgramKeptIsUsed(t *testing.T) {
 
 	maker.crash = nil
 	out = streamedText(t, e.say(t, "s3", "програмата спря с грешка"))
-	assert.Contains(t, out, "копирай ми го", "nothing is kept")
+	assert.Contains(t, out, "нова записана грешка в папката ѝ не намерих", "nothing is kept")
+	assert.NotContains(t, out, "Да започна ли?")
+}
+
+// "Програмата не тръгна" with no error kept: a repair would be a guess, and a paid one. She asks for one more
+// start, and "не тръгна" after it is no refusal.
+func TestWithoutAKeptErrorSheAsksForOneMoreStart(t *testing.T) {
+	e, _, maker := changeTalk(t, []string{"Лихви"}, changeReadAs("fault", "Лихви", `"програмата Лихви пак не тръгна"`), changeReadAs("answers", "Лихви", `"не тръгна"`),
+		changeReadAs("fault", "Лихви", `"не тръгва, като въведа 1000 лв"`))
+	out := streamedText(t, e.say(t, "s", "програмата Лихви пак не тръгна"))
+	assert.Contains(t, out, "Пусни я пак от „Пусни“")
+	assert.NotContains(t, out, "DeepSeek")
+	assert.Contains(t, streamedText(t, e.say(t, "s", "да")), "Пусни я пак от „Пусни“", "there is nothing to begin with")
+	assert.Nil(t, e.runningPlan(t))
+
+	maker.crash = &program.Crash{At: time.Now(), Command: "python main.py", Text: "Traceback\n  File \"main.py\", line 1\nValueError: а"}
+	out = streamedText(t, e.say(t, "s", "не тръгна"))
+	assert.Contains(t, out, "Грешката я намерих в папката ѝ")
+	assert.Contains(t, out, "Да започна ли?")
+	assert.Contains(t, streamedText(t, e.say(t, "s", "не")), "Добре, оставям я каквато е.")
+
+	maker.crash = nil
+	out = streamedText(t, e.say(t, "s2", "програмата не тръгва, като въведа 1000 лв"))
+	assert.Contains(t, out, "• не тръгва, като въведа 1000 лв", "that is something to go by")
+	assert.Contains(t, out, "Или пусни програмата пак от „Пусни“")
+	assert.Contains(t, out, "Да започна ли?")
 }
 
 func TestAFaultWithNoWordsIsAskedAbout(t *testing.T) {
 	e, reader, _ := changeTalk(t, []string{"Склад"}, changeReadAs("fault", "Склад", ``), changeReadAs("answers", "Склад", `"при продажба изписва грешен остатък"`))
 	out := streamedText(t, e.say(t, "s", "програмата не работи"))
-	assert.Contains(t, out, "Кажи ми какво пишеш, когато се случва")
-	assert.Contains(t, out, "пусни я пак от „Пусни“ и ако спре с грешка, тя се записва сама")
+	assert.Contains(t, out, "Пусни я пак от „Пусни“: ако спре с грешка, тя се записва сама")
 	assert.NotContains(t, out, "Да започна ли?")
-	assert.Contains(t, streamedText(t, e.say(t, "s", "да")), "Кажи ми какво пишеш")
+	assert.Contains(t, streamedText(t, e.say(t, "s", "да")), "кажи ми какво пишеш, какво излиза на екрана и какво очакваш")
 	assert.Nil(t, e.runningPlan(t), "there is nothing to begin with")
 	out = streamedText(t, e.say(t, "s", "при продажба изписва грешен остатък"))
 	assert.Contains(t, reader.read[1], "THE ASSISTANT ASKED WHAT EXACTLY")

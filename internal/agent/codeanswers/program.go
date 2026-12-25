@@ -241,20 +241,22 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 		drop()
 		return "" // the model writes it in the conversation, where the order is
 	}
+	// "Не тръгна" is no "не": it is what she asked to be told (tellMeWhat).
+	no := asks.IsNo(message) && (order.Change == nil || !brokeWords.MatchString(message))
 	if order.Others == 0 {
 		switch {
 		case asks.IsYes(message) && order.Change != nil && len(order.Change.Wants) == 0:
 			return tellMeWhat(order) // "да" to the question what goes wrong
 		case asks.IsYes(message):
 			return a.startProposed(ctx, in.UserID, proposed)
-		case asks.IsNo(message) && len(strings.Fields(message)) <= 3 || asks.IsStop(message): // "не, нека е с две колони" is a correction
+		case no && len(strings.Fields(message)) <= 3 || asks.IsStop(message): // "не, нека е с две колони" is a correction
 			drop()
 			if order.Change != nil {
 				return "Добре, оставям я каквато е."
 			}
 			return "Добре, няма да правя програмата."
 		}
-	} else if asks.IsYes(message) || asks.IsNo(message) || asks.IsStop(message) {
+	} else if asks.IsYes(message) || no || asks.IsStop(message) {
 		return "" // for a question that was asked since
 	}
 	a.say(ctx, "Чета поръчката…")

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
@@ -48,6 +49,8 @@ var (
 	pathOfError = regexp.MustCompile(`File "([^"\n]*[\\/][^"\n]*\.py)"`)
 	// brokeWords: the program stopped, or did not start; what it does wrong otherwise leaves no error behind.
 	brokeWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:не\s+(?:(?:ми|се|ще|иска\s+да|може\s+да)\s+)*(?:тръгва|тръгна|тръгне|стартира\p{L}*|пуска|пусна|отваря|отвори|зарежда|зареди|работи|проработи|върви)|гърми|гръмва|гръмна|изгърмя\p{L}*|срив\p{L}*|счупи\p{L}*|чупи|забива|заби|спира|спря|затваря|затвори|изключва\p{L}*|греш(?:ка|ки|ката)|ерор\p{L}*|crash\p{L}*|errors?|does\s*n[o'’]t\s+(?:start|run|work|open))(?:\P{L}|$)`)
+	// besideBroke is what may stand next to them without saying more: "програмата ми пак не тръгва изобщо".
+	besideBroke = regexp.MustCompile(`(?i)^(?:програм\p{L}*|скрипт\p{L}*|тя|той|то|я|го|се|ми|си|и|а|с|че|пак|отново|още|вече|сега|днес|изобщо|въобще|нещо|някаква|дава|даде|при|пускане|стартиране|the|program|it|is)$`)
 	// programPath is the folder of a program in a path or in a text of ours.
 	programPath = regexp.MustCompile(userfiles.ProgramsDir + `[\\/]+([^\\/"\r\n“]+)`)
 )
@@ -176,9 +179,22 @@ func withCrash(ctx context.Context, maker programChanger, userID uuid.UUID, chan
 		}
 		return
 	}
-	if change.Crash = maker.ProgramCrash(ctx, userID, change.Folder); change.Crash != nil && len(change.Wants) == 0 {
+	change.Crash = maker.ProgramCrash(ctx, userID, change.Folder)
+	switch {
+	case change.Crash != nil && len(change.Wants) == 0:
 		change.Wants = []string{textutil.Fit(change.Crash.Last(), maxProgramWant)}
+	case change.Crash == nil && !slices.ContainsFunc(change.Wants, func(w string) bool { return !onlyBroke(w, change.Folder) }):
+		change.Wants = nil // there is nothing to go by yet, and a guess would be paid
 	}
+}
+
+// onlyBroke: that the program does not start is all that is said.
+func onlyBroke(text, folder string) bool {
+	name := strings.Fields(strings.ToLower(folder))
+	words := strings.FieldsFunc(brokeWords.ReplaceAllString(text, " | "), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return !slices.ContainsFunc(words, func(w string) bool {
+		return !besideBroke.MatchString(w) && !slices.Contains(name, strings.ToLower(w))
+	})
 }
 
 // programsOf are the programs of the person, with the one that is being written now; last is the one the talk
@@ -366,7 +382,7 @@ func cleanWords(message string) string {
 // tellMeWhat asks for what is to be done, when only "не работи" was said.
 func tellMeWhat(order *program.Order) string {
 	if order.Change.Fault {
-		return fmt.Sprintf("Ще погледна „%s“. Кажи ми какво пишеш, когато се случва, и какво излиза на екрана; ако има текст на грешка, копирай ми го целия. Без това мога само да гадая. Записана грешка в папката ѝ не намерих: пусни я пак от „Пусни“ и ако спре с грешка, тя се записва сама, а ти ми кажи само „не тръгна“.", order.Name)
+		return fmt.Sprintf("Ще погледна „%s“, но нова записана грешка в папката ѝ не намерих, а без нея мога само да гадая. Пусни я пак от „Пусни“: ако спре с грешка, тя се записва сама и ми стига да кажеш „не тръгна“.\n\nАко не спира, а прави нещо грешно, кажи ми какво пишеш, какво излиза на екрана и какво очакваш.", order.Name)
 	}
 	return fmt.Sprintf("Какво точно да сменя в „%s“?", order.Name)
 }
@@ -386,7 +402,7 @@ func changeProposalText(order *program.Order, paid bool) string {
 		if c := change.Crash; c != nil {
 			fmt.Fprintf(&b, "\n\nГрешката я намерих в папката ѝ, записана на %s след `%s`:\n`%s`", c.At.Format("02.01 в 15:04"), oneTick(c.Command), oneTick(c.Last()))
 		} else if !slices.ContainsFunc(change.Said, pythonError.MatchString) {
-			b.WriteString("\n\nАко на екрана излиза текст на грешка, копирай ми го: с него се намира много по-лесно.")
+			b.WriteString("\n\nАко на екрана излиза текст на грешка, копирай ми го: с него се намира много по-лесно. Или пусни програмата пак от „Пусни“ и ми кажи „не тръгна“: тогава грешката се записва сама.")
 		}
 	} else {
 		fmt.Fprintf(&b, "Ето какво ще сменя в „%s“:\n• %s\n\nВсичко друго в нея остава както е.", order.Name, list)
