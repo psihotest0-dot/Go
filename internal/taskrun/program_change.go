@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -149,13 +150,17 @@ func whatItIs(files []program.File, name string) string {
 
 const maxWhyRunes = 400
 
+// theReasonIs begins what the model says of a fault, and the report says it already.
+var theReasonIs = regexp.MustCompile(`(?i)^причин(?:а|ата)\s*:\s*`)
+
 // beforeTheFiles is what the model said before its first file, on one line.
 func beforeTheFiles(answer string) string {
 	said, _, _ := strings.Cut("\n"+answer, "\n===")
 	if strings.Contains(said, "```") {
 		return ""
 	}
-	return textutil.Fit(strings.Join(strings.Fields(strings.ReplaceAll(said, "**", "")), " "), maxWhyRunes)
+	said = strings.Join(strings.Fields(strings.ReplaceAll(said, "**", "")), " ")
+	return textutil.Fit(theReasonIs.ReplaceAllString(said, ""), maxWhyRunes)
 }
 
 // changedFiles are the names of the files that are new or have another text.

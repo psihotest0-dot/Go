@@ -155,7 +155,7 @@ func TestASecondLookNeverLosesWhatWorked(t *testing.T) {
 
 func TestAFaultNobodySawIsSaidToBeAGuess(t *testing.T) {
 	box := &fakeBox{outputs: []string{greenRun}}
-	paid := &scriptedLLM{answers: []string{"Забравил съм **запетаята** в цената.\n" + changedStore, "няма промяна"}}
+	paid := &scriptedLLM{answers: []string{"**Причината:** Забравил съм **запетаята** в цената.\n" + changedStore, "няма промяна"}}
 	e := changeEnv(t, box, paid, program.Change{Fault: true, Wants: []string{"гърми при 2,50"}, Said: []string{"гърми при 2,50"}})
 	e.walk(t)
 	require.Len(t, paid.requests, 2)
