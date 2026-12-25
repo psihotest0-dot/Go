@@ -68,6 +68,40 @@ func TestAQuestionForAFactAboutHimself(t *testing.T) {
 	}
 }
 
+// P196: "Колко дадох за мехлема?" had no note, and the answer was "знам го от обучението си".
+func TestAQuestionForSomethingHeDid(t *testing.T) {
+	for _, m := range []string{
+		"колко дадох за мехлема?", "Къде си оставих чадъра?", "къде оставих ключовете", "кога ходих последно на зъболекар?", "колко спах?",
+		"с какво направих курабийките?", "на коя съседка оставих курабийки?", "Колко пари дадох за шала?", "какво подарих на Дидо?", "На кого дадох ракията?",
+		"а с кого играх Катан?", "Помниш ли къде паркирах?", "Колко общо похарчих за ремонта?", "Каква пица си поръчах?", "къде бях, когато ми се обади Иво?",
+		"Лили, какво купих за Ива", "Кога се прибрах?", "какво чух за Пламен?", "How much did I pay for the scarf?", "Where did I leave my umbrella?",
+	} {
+		assert.True(t, asksOfHisDoing(m), m)
+	}
+	for _, m := range []string{
+		"Кой е най-високият връх в България?", "Кой връх е най-висок?", "Какъв страх изпитва човек?", "Каква роля играе смях в терапията?", "Колко грама прах отива за едно пране?",
+		"Кога е роден Бах?", "Колко струва хотел в Цюрих?", "Какво знаеш за тях?", "Кой стих е най-известен?", "Какъв успех!", "Колко калории има грах?",
+		"Какво казах?", "Какво имах предвид?", "Докъде бях стигнал?", "Къде сгреших?", "Какво пропуснах?", "Какво направих грешно?", "Какво написах в кода?", "Какъв файл качих?",
+		"Колко платих по сметката за ток?", "Защо купих това?", "Кажи ми колко дадох", "Колко да сложа?",
+		"Най-после си купих шал", "Сетих се къде оставих ключа", "Вчера гледах един хубав филм", "Платих 35 лева за шала", "Какво правиш?", "What did I say?", "What did I miss?", "",
+	} {
+		assert.False(t, asksOfHisDoing(m), m)
+	}
+}
+
+func TestSomethingHeDidIsSearchedByItsThings(t *testing.T) {
+	for message, words := range map[string][]string{
+		"Колко дадох накрая за шала?":       {"шала"},
+		"на коя съседка оставих курабийки?": {"съседка", "курабийки"},
+		"колко спах?":                        {"спах"},
+		"Как се казва сестра ми?":            pastTalkWords("Как се казва сестра ми?"),
+		"How much did I pay for the scarf?":  pastTalkWords("How much did I pay for the scarf?"),
+		"Къде работи брат ми, знаеш ли къде": pastTalkWords("Къде работи брат ми, знаеш ли къде"),
+	} {
+		assert.Equal(t, words, aboutHimWords(message), message)
+	}
+}
+
 // remembers adds a memory said at at; spoken adds a message.
 func (e *recallEnv) remembers(t *testing.T, content string, at time.Time) uuid.UUID {
 	t.Helper()
@@ -230,6 +264,28 @@ func TestALongTimeIsCut(t *testing.T) {
 	short := dayLines(rows[:4], ask, false)
 	assert.Contains(t, short, "разказ разказ разказ")
 	assert.Equal(t, 2, strings.Count(short, " you: отговор"))
+}
+
+// P196: the answer to something he did stands in his own words or nowhere, and she says so.
+func TestSomethingHeDidIsAnsweredFromWhatHeSaid(t *testing.T) {
+	e := newRecallEnv(t)
+	e.remembers(t, "Ивайло работи като готвач.", daysAgo(30, 9, 0))
+	e.spoken(t, "tg-5", "user", "Ще си купя мехлем от аптеката", daysAgo(3, 20, 0))
+	e.spoken(t, "tg-5", "user", "Колко дадох за мехлема?", daysAgo(2, 20, 0))
+
+	e.tell(t, "колко дадох за мехлема?")
+	note := e.note(t)
+	assert.Contains(t, note, aboutHimNoteStart)
+	assert.Contains(t, note, "- "+dateOf(3)+": Ще си купя мехлем от аптеката\n")
+	assert.NotContains(t, note, "Колко дадох", "the same question asked before says nothing")
+	assert.Contains(t, note, "say plainly that he has not told you that yet")
+	assert.Equal(t, "колко дадох за мехлема?", withoutClosingNote(note))
+
+	// A day he names has the note of the day, and what he told her the note of the talk.
+	e.tell(t, "колко дадох вчера за мехлема?")
+	assert.Contains(t, e.note(t), pastDayNoteStart)
+	e.tell(t, "Помниш ли какво ти казах за мехлема?")
+	assert.NotContains(t, e.note(t), aboutHimNoteStart)
 }
 
 // P179, package G: "Как се казва братовчед ми?" was told what a cousin is.

@@ -74,6 +74,88 @@ func asksOfHimself(message string) bool {
 	return aboutHim.MatchString(notHisThing.ReplaceAllString(message, " ⋅ "))
 }
 
+// A question for something he did, without a day (P196, 2026-12-25): "Колко дадох за мехлема?", "Къде си оставих
+// чадъра?". With a day in it past_day.go answers; without one there was no note, and she had the price "от обучението си",
+// or told him where the umbrella "може би" is, in places of his that she knows. He asks so seldom (never in 463 messages),
+// so the words are strict: what they miss is answered as before, and a wrong "Не си ми казвал" to "Кой е най-високият
+// връх?" would be worse. On the composed talk of P195: 16 of 16 for what he had told, 10 of 10 for what he had not.
+
+const (
+	// pastVerb is a verb of the first person in the past, or a word that ends as one (notHisDoing).
+	pastVerb = `(\p{L}+[аяеио]х|чух)`
+	// smallWord may stand between the question word and the verb.
+	smallWord = `(?:аз|си|се|го|я|ги|му|ѝ|й|им|пък|точно|последно|накрая|тогава|после|вече|още|общо|всъщност)`
+	pastSmall = `(?:\s+` + smallWord + `)*`
+)
+
+var (
+	// hisDoing: "къде си оставих", "с кого играх", "колко пари дадох", "на коя съседка оставих". It begins the message, after
+	// a word or two at most, or the message has a question mark.
+	hisDoing = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:` + askWord + `|(?:колко|какъв|каква|какво|какви|кой|коя|кое|кои)\s+\p{L}+)` + pastSmall + `\s+` + pastVerb + `(?:[^\p{L}]|$)`)
+	// hisDoingEnglish has its verbs named: "did I say", "did I miss" are about the talk.
+	hisDoingEnglish = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:what|where|when|which|who|whom|how)\s+(?:\p{L}+\s+){0,2}?did\s+i\s+(?:\p{L}+ly\s+|last\s+)?(?:pay|spend|buy|sell|give|get|leave|put|park|lose|find|eat|drink|cook|sleep|go|travel|stay|meet|see|watch|play|work|study|live|start|quit)(?:[^\p{L}]|$)`)
+	// asksFirst: the question stands at the beginning of a message without a question mark.
+	asksFirst = regexp.MustCompile(`(?i)^[^\p{L}]*(?:(?:а|и|ей|хей|лили|лиличе|мила|скъпа|помниш|спомняш|знаеш|ли|си|пък|с|със|на|за|от|в|във|до|при|по)[^\p{L}]+){0,4}` + askWord + `(?:[^\p{L}]|$)`)
+	// askOrSmall are the words of such a question that name nothing.
+	askOrSmall = regexp.MustCompile(`^(?:` + askWord + `|` + smallWord + `)$`)
+	// notHisDoing are the words that end as such a verb and are none, and the verbs about the talk itself: what he said,
+	// asked, meant, sent or got wrong in it.
+	notHisDoing = map[string]bool{
+		"страх": true, "прах": true, "смях": true, "грях": true, "успех": true, "мях": true, "тях": true, "стих": true, "грах": true, "шах": true,
+		"монах": true, "сиромах": true, "цех": true, "мех": true, "орех": true, "чех": true, "тих": true, "лих": true, "плах": true, "бах": true, "кох": true,
+		"цюрих": true, "фридрих": true, "хайнрих": true, "алманах": true, "аллах": true, "алах": true,
+		"казах": true, "казвах": true, "споменах": true, "споменавах": true, "споделих": true, "разказах": true, "питах": true, "попитах": true, "писах": true, "написах": true,
+		"пратих": true, "изпратих": true, "качих": true, "прикачих": true, "поисках": true, "исках": true, "помолих": true, "обясних": true,
+		"сгреших": true, "сбърках": true, "обърках": true, "пропуснах": true, "разбрах": true, "стигнах": true, "постигнах": true, "отговорих": true,
+	}
+	// saidOrMeant: "какво имах предвид", "докъде бях стигнал", "какво бях казал".
+	saidOrMeant = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:предвид|казал\p{L}*|писал\p{L}*|питал\p{L}*|споменал\p{L}*|стигнал\p{L}*|грешно|погрешно|правилно|wrong|mean)(?:[^\p{L}]|$)`)
+)
+
+// asksOfHisDoing tells whether a message asks for something he did, bought, gave or left somewhere.
+func asksOfHisDoing(message string) bool {
+	message = strings.TrimSpace(message)
+	if message == "" || utf8.RuneCountInString(message) > aboutHimMaxRunes || notAboutHim.MatchString(message) || saidOrMeant.MatchString(message) {
+		return false
+	}
+	if !strings.Contains(message, "?") && !asksFirst.MatchString(message) {
+		return false
+	}
+	return hisDoingEnglish.MatchString(message) || doingVerb(message) != ""
+}
+
+// doingVerb is the verb of such a question, "" when it has none.
+func doingVerb(message string) string {
+	for _, m := range hisDoing.FindAllStringSubmatch(message, -1) {
+		if verb := strings.ToLower(m[1]); !notHisDoing[verb] {
+			return verb
+		}
+	}
+	return ""
+}
+
+// aboutHimWords are the words his messages and the memories are searched for. Of something he did they are the things and
+// not the verb: he told it in other words ("взех го за 35" for "колко дадох за шала?"), and a message has to hold half of
+// them. Only when nothing is left it is the verb ("колко спах?").
+func aboutHimWords(message string) []string {
+	words := pastTalkWords(message)
+	verb := ""
+	if asksOfHisDoing(message) {
+		verb = doingVerb(message)
+	}
+	if verb == "" {
+		return words
+	}
+	things := slices.DeleteFunc(slices.Clone(words), func(w string) bool { return w == verb || askOrSmall.MatchString(w) })
+	if len(things) == 0 {
+		return []string{verb}
+	}
+	return things
+}
+
+// asksAboutHim tells whether a message asks for a fact about him or for something he did.
+func asksAboutHim(message string) bool { return asksOfHimself(message) || asksOfHisDoing(message) }
+
 // aboutHimNote is what is known of him, next to such a question.
 func (o *Orchestrator) aboutHimNote(ctx context.Context, ask pastAsk) string {
 	memories, err := o.db.Queries.ListMemoriesSaidAt(ctx, ask.userID)
@@ -83,7 +165,7 @@ func (o *Orchestrator) aboutHimNote(ctx context.Context, ask pastAsk) string {
 	}
 	// A fact that waits because an active one contradicts it is not known yet.
 	memories = slices.DeleteFunc(memories, func(m db.ListMemoriesSaidAtRow) bool { return m.Status != "active" })
-	words := pastTalkWords(ask.message)
+	words := aboutHimWords(ask.message)
 	work := workOf(ask.message, memories)
 	var said []db.SearchSpokenMessagesRow
 	if len(words) > 0 && work == "" {
@@ -92,7 +174,7 @@ func (o *Orchestrator) aboutHimNote(ctx context.Context, ask pastAsk) string {
 			return ""
 		}
 		for _, r := range rows {
-			if !asksOfHimself(r.Content) { // the same question asked before says nothing
+			if !asksAboutHim(r.Content) { // the same question asked before says nothing
 				said = append(said, r)
 			}
 		}

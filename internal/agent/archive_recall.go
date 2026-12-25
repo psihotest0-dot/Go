@@ -193,6 +193,10 @@ func (o *Orchestrator) pastTalkNote(ctx context.Context, userID uuid.UUID, sessi
 		return o.aboutHimNote(ctx, ask)
 	}
 	if !past {
+		// "Колко дадох за мехлема?": something he did, on no day he names.
+		if !ofFile && asksOfHisDoing(ask.message) {
+			return o.aboutHimNote(ctx, ask)
+		}
 		return ""
 	}
 	return o.archiveRecallNote(ctx, ask)
