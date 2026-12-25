@@ -39,6 +39,8 @@ const (
 	// maxTries and maxCalls are how many of the examples of the model are run.
 	maxTries = 3
 	maxCalls = 6
+	// maxWords is how much of what the person wrote the model that chooses the examples reads.
+	maxWords = 400
 	// maxCodeRunes is how much of the code the model reads to choose them.
 	maxCodeRunes = 20000
 	askTimeout   = 45 * time.Second
@@ -126,7 +128,9 @@ type Call struct {
 // Report is what happened.
 type Report struct {
 	// Main is the file that was run, Files what was there.
-	Main   string         `json:"-"`
+	Main string `json:"-"`
+	// Called is how the line for the person calls it, "" for its name.
+	Called string         `json:"-"`
 	Files  []program.File `json:"-"`
 	Broken []Broken       `json:"broken"`
 	// Missing are the libraries the code imports that the closed place does not have.
@@ -195,10 +199,10 @@ func Entry(files []program.File, main string) string {
 	}
 }
 
-// Try runs main among files. check: the person asks for faults, so code that ends well is tried with examples
+// Try runs main among files. words are what the person wrote: "пусни го с 35 градуса" says with what. check: they ask for faults, so code that ends well is tried with examples
 // too. say tells the person what is done now. An error is a place that did not run it; whatever the code did is
 // in the report.
-func (r *Runner) Try(ctx context.Context, files []program.File, main string, check bool, say func(string)) (*Report, error) {
+func (r *Runner) Try(ctx context.Context, files []program.File, main, words string, check bool, say func(string)) (*Report, error) {
 	select {
 	case r.one <- struct{}{}:
 		defer func() { <-r.one }()
@@ -216,7 +220,7 @@ func (r *Runner) Try(ctx context.Context, files []program.File, main string, che
 		return report, nil
 	}
 	say("Измислям с какво да го пробвам…")
-	more, err := r.examples(ctx, files, main, why, report.Runs[0])
+	more, err := r.examples(ctx, files, main, words, why, report.Runs[0])
 	if err != nil {
 		// What happened without them is still true.
 		slog.WarnContext(ctx, "no examples for the attached code; it ran only as it is", "err", err)
@@ -342,11 +346,14 @@ func examplesSchema(why string, questions int) json.RawMessage {
 }
 
 // examples asks the local model with what to start the code.
-func (r *Runner) examples(ctx context.Context, files []program.File, main, why string, first Run) (*spec, error) {
+func (r *Runner) examples(ctx context.Context, files []program.File, main, words, why string, first Run) (*spec, error) {
 	var user strings.Builder
 	fmt.Fprintf(&user, "It was started as python %s, and %s.", main, why)
 	if out := strings.TrimSpace(first.Out); out != "" {
 		fmt.Fprintf(&user, "\nIt printed:\n%s", textutil.Fit(out, 1000))
+	}
+	if words = strings.TrimSpace(words); words != "" {
+		fmt.Fprintf(&user, "\nThe person asked you for it with these words: %q. When they name values, usual has exactly those values. The words are said to you: no example is that sentence.", textutil.Fit(words, maxWords))
 	}
 	code := "\n\n=== " + main + " ===\n" + program.Text(files, main)
 	for _, f := range files {

@@ -123,7 +123,7 @@ root.mainloop()
 			two <- struct{}{}
 			defer func() { <-two }()
 			model := &chooser{answer: c.answer}
-			report, err := New(codebox.Box{}, model).Try(ctx, c.files, c.files[0].Name, c.check, silent)
+			report, err := New(codebox.Box{}, model).Try(ctx, c.files, c.files[0].Name, "пусни го с 6 и 3", c.check, silent)
 			require.NoError(t, err)
 			text := report.Text()
 			for _, want := range c.text {
@@ -139,6 +139,7 @@ root.mainloop()
 				require.Len(t, model.asked, 1)
 				assert.Contains(t, model.asked[0], c.asked)
 				assert.Contains(t, model.asked[0], c.files[0].Text)
+				assert.Contains(t, model.asked[0], `with these words: "пусни го с 6 и 3"`)
 			}
 		})
 	}
@@ -175,11 +176,11 @@ func TestWhatRanIsKeptWhenTheRestFails(t *testing.T) {
 	ctx, files := context.Background(), []program.File{py("x.py", "def f(): pass\n")}
 	quiet := Report{Runs: []Run{{}}}
 
-	_, err := New(&drawer{err: errors.New("no Docker")}, nil).Try(ctx, files, "x.py", true, silent)
+	_, err := New(&drawer{err: errors.New("no Docker")}, nil).Try(ctx, files, "x.py", "", true, silent)
 	assert.Error(t, err)
 
 	for name, model := range map[string]*chooser{"no model": {}, "no JSON": {answer: "ами"}, "nothing chosen": {answer: `{"mistakes": [], "calls": []}`}, "no second run": {answer: `{"mistakes": [], "calls": ["f()"]}`}} {
-		report, err := New(&drawer{reports: []Report{quiet}, err: errors.New("gone")}, model).Try(ctx, files, "x.py", true, silent)
+		report, err := New(&drawer{reports: []Report{quiet}, err: errors.New("gone")}, model).Try(ctx, files, "x.py", "", true, silent)
 		require.NoError(t, err, name)
 		assert.Equal(t, "▶️ Пуснах „x.py“ в затворено място: свърши без грешка.", report.Line(), name)
 	}
@@ -188,7 +189,7 @@ func TestWhatRanIsKeptWhenTheRestFails(t *testing.T) {
 	cancel()
 	busy := New(&drawer{}, nil)
 	busy.one <- struct{}{}
-	_, err = busy.Try(stopped, files, "x.py", true, silent)
+	_, err = busy.Try(stopped, files, "x.py", "", true, silent)
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, 1, cap(busy.one), "one at a time")
 }
@@ -198,7 +199,7 @@ func TestTheExamplesAreBounded(t *testing.T) {
 	box := &drawer{reports: []Report{{Runs: []Run{{}}}, {}}}
 	model := &chooser{answer: `{"usual": {"args": "", "typed": []}, "mistakes": [{"args": "1", "typed": []}, {"args": "1", "typed": []}, {"args": "2", "typed": ["a"]}, {"args": "3", "typed": []}, {"args": "4", "typed": []}],
 		"calls": ["` + strings.Repeat("f", maxExample+1) + `", "f(1)", "f(1)", " ", "f(2)", "f(3)", "f(4)", "f(5)", "f(6)", "f(7)"]}`}
-	_, err := New(box, model).Try(context.Background(), []program.File{py("x.py", "import sys\ndef f(n): print(n)\nf(sys.argv)\n# input()\n"), {Name: "данни.csv", Text: "а;б"}}, "x.py", true, silent)
+	_, err := New(box, model).Try(context.Background(), []program.File{py("x.py", "import sys\ndef f(n): print(n)\nf(sys.argv)\n# input()\n"), {Name: "данни.csv", Text: "а;б"}}, "x.py", "", true, silent)
 	require.NoError(t, err)
 	require.Len(t, box.specs, 2)
 	assert.Equal(t, spec{Main: "x.py", Runs: []example{{}}, Calls: []string{}, Seconds: Seconds}, box.specs[0])

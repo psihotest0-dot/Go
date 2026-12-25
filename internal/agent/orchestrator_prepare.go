@@ -68,6 +68,8 @@ type turnPrep struct {
 	ofFile bool
 	// agenda is the list of what he has ahead, past what was found of what was said or is known of him.
 	agenda, past string
+	// pasted is code of the conversation this message commands to run (pasted_code.go), nil for none.
+	pasted *pasted
 	// reproach: the note of the relationship is a reproach, which has its own ending.
 	reproach bool
 }
@@ -95,6 +97,7 @@ func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req Ch
 	// which proposals it made (see turnState).
 	p.ctx, p.turn = withTurn(ctx, req.SessionID)
 	p.readMessage()
+	p.findPasted()
 	p.answerByCode()
 	p.keepFacts()
 	p.offerTools()
@@ -210,7 +213,8 @@ func (p *turnPrep) readMessage() {
 func (p *turnPrep) answerByCode() {
 	// The messages the code answers instead of the model, in their order (codeanswers/codeanswers.go). In a
 	// mode the person asked for the road: none of them (turn_mode.go).
-	if p.req.Mode == "" {
+	// Nor for a command to run code that stands in the message: what is in the code is no request.
+	if p.req.Mode == "" && !p.runsPastedOnly() {
 		answers := p.o.codeAnswers()
 		answers.BookSummary = func(ctx context.Context, in codeanswers.Input) string {
 			return p.o.bookSummaryByWords(ctx, in.UserID, in.SessionID, in.Message, p.files.files, p.turn)
@@ -328,7 +332,10 @@ func (p *turnPrep) chooseRoad() {
 		} else {
 			p.turn.setStatusAnswer(modeOffText(p.req.Mode))
 		}
-	case p.turn.statusAnswerText() == "":
+	case p.turn.statusAnswerText() != "":
+	case p.pasted != nil:
+		p.runPasted()
+	default:
 		p.takeRoads()
 	}
 }

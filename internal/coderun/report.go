@@ -205,7 +205,10 @@ func buttonsLine(buttons []Button, main string) string {
 
 // Line is what the person reads under the answer: what happened, whatever the model says of it.
 func (r *Report) Line() string {
-	name := "„" + r.Main + "“"
+	name := r.Called
+	if name == "" {
+		name = "„" + r.Main + "“"
+	}
 	if len(r.Runs) == 0 {
 		for _, f := range r.Broken {
 			if f.File == r.Main {
