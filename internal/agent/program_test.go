@@ -217,3 +217,30 @@ func TestHowAProgramLooksIsNotAskedWhenItIsSaid(t *testing.T) {
 	assert.NotContains(t, out, "Ще се ползва с писане на команди")
 	assert.NotContains(t, out, "на 2 части")
 }
+
+func TestAnExampleIsCorrectedByASentence(t *testing.T) {
+	e, reader := programTalk(t, &programMaker{ready: true, paid: true}, storeRead,
+		`{"message": "answers", "name": "Склад", "what": "Програма за магазин", "wants": ["добавя стока с цена"]}`, notOrder, `{"message": "new_program", "name": "", "what": "", "wants": []}`, storeRead)
+	reader.examples = []string{
+		`{"examples": [{"do": "Имаш 20 мляко и продаваш 3", "get": "остават [1]", "rule": "", "sums": ["20-3"]}, {"do": "Продаваш 5, а имаш 2", "get": "казва, че няма толкова", "sums": []}]}`,
+		`{"examples": [{"do": "Имаш 20 мляко и продаваш 3", "get": "остават 17 от 20", "sums": []}, {"do": "Продаваш 5, а имаш 2", "get": "продава 2 и казва, че още 3 липсват", "sums": []}]}`,
+	}
+	out := streamedText(t, e.say(t, "s", storeAsk))
+	assert.Contains(t, out, "• нищо да не трие\n\nНапример:\n• Имаш 20 мляко и продаваш 3 → остават 17\n• Продаваш 5, а имаш 2 → казва, че няма толкова\nАко някой пример не е верен, кажи ми как трябва да е: програмата ще я проверя точно с тях.")
+	assert.Contains(t, reader.asked[0], "THE ORDER:\n"+storeAsk)
+
+	const corrected = "вторият пример не е така: нека продаде 2 и да каже, че още 3 липсват"
+	out = streamedText(t, e.say(t, "s", corrected))
+	assert.Contains(t, reader.read[1], "WITH THESE EXAMPLES:\n- Имаш 20 мляко и продаваш 3 → остават 17")
+	assert.Contains(t, reader.asked[1], "THE EXAMPLES THEY WERE SHOWN BEFORE THEIR NEWEST MESSAGE:\n- Имаш 20 мляко и продаваш 3 → остават 17\n- Продаваш 5, а имаш 2 → казва, че няма толкова\n\nTHEIR NEWEST MESSAGE:\n"+corrected+"\n")
+	assert.Contains(t, out, "• Продаваш 5, а имаш 2 → продава 2 и казва, че още 3 липсват\n", "the numbers are the person's own")
+	assert.NotContains(t, out, "остават 17 от 20")
+	require.Len(t, e.waitingOrder(t).Shown, 1)
+
+	e.say(t, "s", "какво време ще е утре")
+	assert.Len(t, e.waitingOrder(t).Shown, 1, "they wait with the order")
+	assert.Len(t, reader.asked, 2)
+	e.say(t, "s", "по-добре ми направи друга програма за магазина")
+	assert.NotContains(t, reader.asked[2], "THE EXAMPLES THEY WERE SHOWN", "another program begins anew")
+	assert.Empty(t, e.waitingOrder(t).Shown)
+}

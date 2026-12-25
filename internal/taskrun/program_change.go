@@ -19,13 +19,14 @@ import (
 )
 
 // A program that is ready is changed with words (P194, the second stage, 2026-12-25): "добави и отстъпки",
-// "дава ми тази грешка". The same three steps, with three differences:
+// "дава ми тази грешка". The same three steps, with four differences:
 //
 //   - The model gets the code as it is in the folder now, the person may have changed it. The files with their
 //     data are neither read nor shown (userfiles.ReadProgram).
 //   - Green checks are not enough, because the model writes them too. The new ones are run over the old program,
 //     where some of them must fail, and the old ones over the new program, where they must not. What is wrong
 //     goes back to the model once.
+//   - It is tried over a copy of the data of the person too (program_data.go).
 //   - The folder is touched only after all that; until then, and when it did not work, the person has their
 //     program as it was.
 
@@ -322,6 +323,11 @@ func (r *Runner) keepChange(p taskplan.RunPlan, step *taskplan.Step, part *progr
 		return "", false, errors.New("новите файлове не се записаха в папката")
 	}
 	part.Folder, part.Tried.Version, part.Tried.Left = path, version, left
+	if version != "" {
+		if part.Tried.DataCopied, err = folder.CopyProgramData(p.UserID, change.Folder, version); err != nil {
+			slog.Warn("the data of a changed program were not copied", "plan_id", p.ID, "error", err)
+		}
+	}
 	step.File = r.changePage(p.UserID, part, howItWent(part))
 	return path, false, nil
 }
@@ -445,7 +451,7 @@ func changeReport(p *taskplan.Plan, part *program.Part) string {
 		}
 		return b.String()
 	}
-	fmt.Fprintf(&b, "Готово: %s. %s%s", p.Goal, howItWent(part), triedLines(part))
+	fmt.Fprintf(&b, "Готово: %s. %s%s%s%s", p.Goal, howItWent(part), triedLines(part), dataLine(part), examplesLine(part))
 	if change.Fault && change.Why != "" {
 		b.WriteString("\n\nПричината, както я обяснява моделът: " + change.Why)
 	}
@@ -468,7 +474,7 @@ func changeReport(p *taskplan.Plan, part *program.Part) string {
 	if more := slices.DeleteFunc(program.Touches(part.Files), func(t string) bool { return slices.Contains(before, t) }); len(more) > 0 {
 		b.WriteString("\n\nЗнай, преди да я пуснеш: новата версия " + strings.Join(more, "; ") + ", а старата не.")
 	}
-	b.WriteString("\n\nПри теб не съм пускала нищо, а файловете с данните ти не съм ги чела. Преди да я пуснеш, направи им копие.")
+	b.WriteString("\n\n" + dataLeft(part))
 	if part.Local {
 		b.WriteString(" Платеният модел не отговори докрай, затова е писал и местният.")
 	}

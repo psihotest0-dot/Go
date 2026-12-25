@@ -14,6 +14,8 @@ type Change struct {
 	Fault bool `json:"fault,omitempty"`
 	// Wants are the things to be done, or what goes wrong, one by one.
 	Wants []string `json:"wants,omitempty"`
+	// Shown are the examples of the change the person was shown and said yes to.
+	Shown []Example `json:"shown,omitempty"`
 	// Said are the person's own words about it, the oldest first, without the folders of their computer.
 	Said []string `json:"said,omitempty"`
 	// Crash is the error the program stopped with on the person's computer, nil when none was kept (crash.go).
@@ -38,6 +40,10 @@ type Tried struct {
 	// Asked: the model was already told of what is above, and Good are the files it had made before that.
 	Asked bool   `json:"asked,omitempty"`
 	Good  []File `json:"good,omitempty"`
+	// Data is how it went over a copy of the data of the person, nil before that (trial.go), DataCopied how many
+	// of their files stand copied in Version.
+	Data       *Data `json:"data,omitempty"`
+	DataCopied int   `json:"dataCopied,omitempty"`
 	// Version is the folder the files of the old program were put aside in, Left the files that were not
 	// written because the person's own are there.
 	Version string   `json:"version,omitempty"`

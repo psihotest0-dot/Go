@@ -105,6 +105,8 @@ type programFolder interface {
 	RestoreProgram(userID uuid.UUID, folder string) (path, version, aside string, err error)
 	UndoneVersions(userID uuid.UUID, folder string) ([]string, error)
 	ProgramCrash(userID uuid.UUID, folder string) (*program.Crash, error)
+	ProgramData(userID uuid.UUID, folder string) ([]program.File, error)
+	CopyProgramData(userID uuid.UUID, folder, version string) (int, error)
 	ProgramsPath(userID uuid.UUID) string
 }
 
@@ -142,7 +144,7 @@ func ProgramSteps(order *program.Order) []taskplan.Step {
 	if order.Change != nil {
 		return []taskplan.Step{
 			step(1, "сменям кода на програмата и проверките ѝ", program.Part{Role: program.RoleWrite, Order: order}),
-			step(2, "пробвам я в затвореното място, и срещу старата версия", program.Part{Role: program.RoleCheck}),
+			step(2, "пробвам я в затвореното място, срещу старата версия и с копие на данните ти", program.Part{Role: program.RoleCheck}),
 			step(3, "записвам я в същата папка, старата версия остава настрани", program.Part{Role: program.RoleKeep}),
 		}
 	}
@@ -251,7 +253,7 @@ func (r *Runner) writeProgram(ctx context.Context, part *program.Part, remark st
 func (r *Runner) askProgram(ctx context.Context, part *program.Part, remark string, temperature float32) (string, error) {
 	messages := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: programInstructions},
-		{Role: openai.ChatMessageRoleUser, Content: orderText(part.Order) + partText(part.Stage)},
+		{Role: openai.ChatMessageRoleUser, Content: orderText(part.Order) + partText(part.Stage) + examplesText(part)},
 	}
 	if remark != "" {
 		// The talk stays short: the order, the files as they are now, what is wrong with them.
@@ -306,10 +308,11 @@ func (r *Runner) checkProgram(ctx context.Context, p taskplan.RunPlan, part *pro
 		if part.Fixes > 0 {
 			evidence += fmt.Sprintf(", след %d %s", part.Fixes, plural(part.Fixes, "поправка", "поправки"))
 		}
-		if len(part.Before()) > 0 {
-			return evidence, r.againstTheOld(ctx, p, part), nil
+		if r.checkExamples(ctx, p, part) || len(part.Before()) > 0 && r.againstTheOld(ctx, p, part) {
+			return evidence, true, nil
 		}
-		return evidence, false, nil
+		more, err := r.overTheData(ctx, p, part)
+		return evidence, more, err
 	}
 	if part.Fixes+part.Same >= maxFixes {
 		if part.Fixes == 0 {
@@ -450,7 +453,7 @@ func programReport(p *taskplan.Plan) string {
 	} else {
 		fmt.Fprintf(&b, "Не стана докрай: %s.", p.Goal)
 	}
-	fmt.Fprintf(&b, " %s%s", howItWent(part), partsLine(part.Stage))
+	fmt.Fprintf(&b, " %s%s%s", howItWent(part), examplesLine(part), partsLine(part.Stage))
 	if !ready {
 		for _, s := range p.Steps {
 			if s.Status == taskplan.StepFailed && part.Checks == nil {

@@ -132,7 +132,7 @@ func (a *Answers) readOrder(ctx context.Context, before *program.Order, message 
 	if before != nil {
 		what, kinds = laterOrderIs, []string{aboutProgram, newProgram, somethingElse}
 		said = append(append([]string{}, before.Said...), message)
-		user = "EARLIER WORDS OF THE PERSON:\n" + strings.Join(before.Said, "\n") + "\n\nTHE ASSISTANT SHOWED THIS LIST AND ASKED WHETHER TO BEGIN:\n- " + strings.Join(before.Wants, "\n- ") + "\n\n"
+		user = "EARLIER WORDS OF THE PERSON:\n" + strings.Join(before.Said, "\n") + "\n\nTHE ASSISTANT SHOWED THIS LIST AND ASKED WHETHER TO BEGIN:\n- " + strings.Join(before.Wants, "\n- ") + "\n\n" + shownBefore(before.Shown)
 	}
 	var f struct {
 		Message, Name, What string
@@ -293,6 +293,13 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 	if kind == aboutProgram && order.Change == nil && saidOf(again.Name, message) == "" && !strings.Contains(strings.ToLower(message), strings.ToLower(again.Name)) {
 		again.Name = order.Name // a correction of something else does not change the name of the folder
 	}
+	if kind == aboutProgram { // the examples that waited may still hold
+		if again.Change != nil {
+			again.Change.Shown = order.Examples()
+		} else {
+			again.Shown = order.Examples()
+		}
+	}
 	_, paid := maker.Programs(ctx)
 	return a.proposeProgram(ctx, in, again, paid)
 }
@@ -304,6 +311,7 @@ func (a *Answers) keepProgramOrder(ctx context.Context, userID uuid.UUID, sessio
 
 func (a *Answers) proposeProgram(ctx context.Context, in Input, order *program.Order, paid bool) string {
 	order.Others, order.Paid = 0, paid
+	a.giveExamples(ctx, order)
 	if err := a.keepProgramOrder(ctx, in.UserID, in.SessionID, order); err != nil {
 		slog.WarnContext(ctx, "could not store the order of a program; the model answers", "err", err)
 		return ""
@@ -330,6 +338,7 @@ func programProposalText(order *program.Order, paid bool) string {
 	if len(order.Wants) > 0 {
 		b.WriteString("\n\nЩе прави това:\n• " + strings.Join(order.Wants, "\n• "))
 	}
+	b.WriteString(examplesText(order))
 	if !saysHowItLooks.MatchString(strings.Join(order.Said, " ")) {
 		b.WriteString("\n\nЩе се ползва с писане на команди. Ако я искаш с прозорец и бутони или като страница, кажи го.")
 	}

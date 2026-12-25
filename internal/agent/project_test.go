@@ -21,6 +21,9 @@ type projectReader struct {
 	*llm.MockLLM
 	answers []string
 	read    []string
+	// examples are the answers for the examples of a program, none after them; asked are the requests.
+	examples []string
+	asked    []string
 }
 
 const projectSearchesAnswer = `{"law": "регистрация на обект за храна", "tax": "праг за ДДС", "prices": "цени на супа Пловдив", "customers": ""}`
@@ -30,7 +33,12 @@ func (m *projectReader) ChatWithJSONSchema(_ context.Context, req openai.ChatCom
 		return openai.ChatCompletionResponse{}, err
 	}
 	answer := projectSearchesAnswer
-	if !strings.HasPrefix(req.Messages[0].Content, "You write four web searches") {
+	if strings.Contains(req.Messages[0].Content, "you show them 2 or 3 examples") {
+		m.asked, answer = append(m.asked, req.Messages[len(req.Messages)-1].Content), `{"examples": []}`
+		if len(m.examples) > 0 {
+			answer, m.examples = m.examples[0], m.examples[1:]
+		}
+	} else if !strings.HasPrefix(req.Messages[0].Content, "You write four web searches") {
 		m.read = append(m.read, req.Messages[1].Content)
 		if len(m.answers) == 0 {
 			return openai.ChatCompletionResponse{}, errors.New("down")

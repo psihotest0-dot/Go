@@ -133,13 +133,16 @@ func projectSchema(kinds ...string) json.RawMessage {
 
 // askJSON is one short call of the local model with a schema.
 func (a *Answers) askJSON(ctx context.Context, system, user string, schema json.RawMessage, maxTokens int, out any) error {
+	return a.askJSONAfter(ctx, system, nil, user, schema, maxTokens, out)
+}
+
+// askJSONAfter is askJSON with an example of a talk before the message.
+func (a *Answers) askJSONAfter(ctx context.Context, system string, talk []openai.ChatCompletionMessage, user string, schema json.RawMessage, maxTokens int, out any) error {
 	reqCtx, cancel := context.WithTimeout(ctx, projectReadTimeout)
 	defer cancel()
+	messages := append([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: system}}, talk...)
 	resp, err := a.LLM.ChatWithJSONSchema(reqCtx, openai.ChatCompletionRequest{
-		Messages: []openai.ChatCompletionMessage{
-			{Role: openai.ChatMessageRoleSystem, Content: system},
-			{Role: openai.ChatMessageRoleUser, Content: user},
-		},
+		Messages: append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: user}),
 		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
 		MaxTokens:   maxTokens,
 		Temperature: 0.1,

@@ -41,6 +41,8 @@ type Order struct {
 	What string `json:"what"`
 	// Wants are the things the program must do, one by one.
 	Wants []string `json:"wants,omitempty"`
+	// Shown are the examples the person was shown and said yes to (example.go).
+	Shown []Example `json:"shown,omitempty"`
 	// Said are the person's own words, the oldest first.
 	Said []string `json:"said,omitempty"`
 	// Paid: the paid model writes it.
@@ -74,6 +76,8 @@ type Part struct {
 	Fixes int `json:"fixes,omitempty"`
 	Same  int `json:"same,omitempty"`
 	More  int `json:"more,omitempty"`
+	// Reminded: the model was told of the examples that have no check of their own.
+	Reminded bool `json:"reminded,omitempty"`
 	// Checks is the last run of the checks, nil before the first.
 	Checks *Checks `json:"checks,omitempty"`
 	// Local: the local model wrote some of it although the paid one was to.

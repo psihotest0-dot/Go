@@ -35,11 +35,21 @@ type fakeBox struct {
 	command string
 	limit   time.Duration
 	onRun   func()
+	// trials are the runs over a copy of the data and trial what they say, the last one again after them.
+	trials [][]program.File
+	trial  []string
 }
 
 func (b *fakeBox) Ready(context.Context) bool { return !b.off }
 
 func (b *fakeBox) Run(_ context.Context, files []program.File, command string, limit time.Duration) (string, error) {
+	if command == program.TrialCommand {
+		b.trials = append(b.trials, files)
+		if len(b.trial) == 0 {
+			return dataWell, b.err
+		}
+		return b.trial[min(len(b.trials), len(b.trial))-1], b.err
+	}
 	b.runs, b.command, b.limit = append(b.runs, files), command, limit
 	if b.onRun != nil {
 		b.onRun()

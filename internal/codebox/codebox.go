@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -92,10 +93,10 @@ func arguments(name, command string, limit time.Duration) []string {
 		"sh", strconv.Itoa(int(limit.Seconds())), command, strconv.Itoa(maxOutput)}
 }
 
-// badName: a name that leads out of the folder. A file the person attached has a name of their own
-// ("моят код.py"), not one a program of Lili may have (program.GoodName).
+// badName: a name that leads out of the folder; one in a folder below it does not. A file the person attached has
+// a name of their own ("моят код.py"), not one a program of Lili may have (program.GoodName).
 func badName(name string) bool {
-	return name == "" || name == "." || name == ".." || len(name) > 255 || strings.ContainsAny(name, "/\\\x00")
+	return name == "." || !fs.ValidPath(name) || len(name) > 255 || strings.ContainsAny(name, "\\\x00")
 }
 
 // archive packs the files as nobody's.

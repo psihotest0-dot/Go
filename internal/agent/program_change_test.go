@@ -96,7 +96,7 @@ func TestAReadyProgramIsChangedAfterAYes(t *testing.T) {
 	streamed := len(e.model.Requests)
 	out := streamedText(t, e.say(t, "s", "добави в програмата и отстъпка в проценти при продажба"))
 	assert.Contains(t, out, "Ето какво ще сменя в „Склад“:\n• отстъпка в проценти при продажба\n\nВсичко друго в нея остава както е.", "the invoices nobody has asked for")
-	assert.Contains(t, out, `Папката остава същата, „Програми\Склад“. Файловете с данните ти нито ги чета, нито ги пипам.`)
+	assert.Contains(t, out, `Папката остава същата, „Програми\Склад“. Пробвам новата версия в затворено място, срещу старата и с копие на данните ти; копието не излиза от компютъра ти, а самите данни не ги пипам.`)
 	assert.Contains(t, out, "при него отиват кодът на програмата и тази поръчка, не и данните")
 	assert.Contains(t, out, "Да започна ли?")
 	assert.Equal(t, streamed, len(e.model.Requests), "the code answers")
@@ -378,4 +378,22 @@ func TestAttachedCodeIsNotAReadyProgram(t *testing.T) {
 	assert.Equal(t, 1, programs(), "its name says that it is")
 	e.say(t, "other", message)
 	assert.Equal(t, 2, programs(), "nothing is attached there")
+}
+
+const discountExamples = `{"examples": [{"do": "Продаваш 3 мляко по 2,50 € с 10% отстъпка.", "get": "общо [1] €", "rule": "", "sums": ["3*2.50*(1-10/100)"]},
+	{"do": "Продаваш 2 хляба по 1 € с 20% отстъпка", "get": "общо 1,70 €", "rule": "", "sums": ["2*1*(1-20/100)"]}]}`
+
+func TestAChangeIsShownWithExamples(t *testing.T) {
+	e, reader, maker := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", `"отстъпка в проценти"`), changeReadAs("fault", "Склад", `"не тръгва, като напиша 5"`))
+	maker.known = map[string]taskrun.Ready{"Склад": {Order: program.Order{Name: "Склад", What: "програма за магазин", Said: []string{"направи ми програма за магазина"}, Shown: []program.Example{{Do: "старо", Get: "старо"}}}}}
+	reader.examples = []string{discountExamples}
+	out := streamedText(t, e.say(t, "s", "добави отстъпка в проценти в програмата"))
+	assert.Contains(t, out, "Всичко друго в нея остава както е.\n\nНапример:\n• Продаваш 3 мляко по 2,50 € с 10% отстъпка → общо 6,75 €\nАко не е така, кажи ми как трябва да е", "of the second the sum does not come out")
+	require.Len(t, reader.asked, 1)
+	assert.Contains(t, reader.asked[0], "THE PROGRAM THEY HAVE ALREADY:\nпрограма за магазин\nнаправи ми програма за магазина\n\nTHE CHANGE THEY ORDER NOW")
+	assert.NotContains(t, reader.asked[0], "старо", "the examples of the first order are over")
+	assert.Equal(t, []program.Example{{Do: "Продаваш 3 мляко по 2,50 € с 10% отстъпка", Get: "общо 6,75 €"}}, e.waitingOrder(t).Change.Shown)
+
+	assert.NotContains(t, streamedText(t, e.say(t, "s2", "програмата не тръгва, като напиша 5")), "Например")
+	assert.Len(t, reader.asked, 1, "what goes wrong the person has said")
 }

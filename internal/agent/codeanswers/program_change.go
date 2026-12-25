@@ -306,7 +306,7 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 		said = append(slices.Clone(before.Said), said...)
 		user = "EARLIER WORDS OF THE PERSON:\n" + strings.Join(before.Said, "\n") + "\n\n"
 		if len(before.Wants) > 0 {
-			user += "THE ASSISTANT SHOWED THIS LIST AND ASKED WHETHER TO BEGIN:\n- " + strings.Join(before.Wants, "\n- ") + "\n\n"
+			user += "THE ASSISTANT SHOWED THIS LIST AND ASKED WHETHER TO BEGIN:\n- " + strings.Join(before.Wants, "\n- ") + "\n\n" + shownBefore(before.Shown)
 		} else {
 			user += "THE ASSISTANT ASKED WHAT EXACTLY IS TO BE DONE.\n\n"
 		}
@@ -405,10 +405,10 @@ func changeProposalText(order *program.Order, paid bool) string {
 			b.WriteString("\n\nАко на екрана излиза текст на грешка, копирай ми го: с него се намира много по-лесно. Или пусни програмата пак от „Пусни“ и ми кажи „не тръгна“: тогава грешката се записва сама.")
 		}
 	} else {
-		fmt.Fprintf(&b, "Ето какво ще сменя в „%s“:\n• %s\n\nВсичко друго в нея остава както е.", order.Name, list)
+		fmt.Fprintf(&b, "Ето какво ще сменя в „%s“:\n• %s\n\nВсичко друго в нея остава както е.%s", order.Name, list, examplesText(order))
 	}
-	fmt.Fprintf(&b, "\n\nПапката остава същата, „%s\\%s“. Файловете с данните ти нито ги чета, нито ги пипам. Пробвам новата версия в затворено място, и срещу старата; ако не работи, в папката ти не се сменя нищо. "+
-		"Старите файлове остават в подпапка „%s“.\n\n", userfiles.ProgramsDir, order.Name, userfiles.OldVersionsDir)
+	fmt.Fprintf(&b, "\n\nПапката остава същата, „%s\\%s“. Пробвам новата версия в затворено място, срещу старата и с копие на данните ти; копието не излиза от компютъра ти, а самите данни не ги пипам. "+
+		"Ако не работи, в папката ти не се сменя нищо. Старите файлове и копие на данните остават в подпапка „%s“.\n\n", userfiles.ProgramsDir, order.Name, userfiles.OldVersionsDir)
 	if paid {
 		goes := "кодът на програмата и тази поръчка"
 		if change.Crash != nil {
