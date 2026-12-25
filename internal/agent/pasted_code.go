@@ -38,6 +38,10 @@ const (
 	// as her answers correct that code, it may be pastedTalk back.
 	pastedBack = 3
 	pastedTalk = 10
+	// commandWords is how long a message with a command may be, commandWordsIt one that says "и я пусни": in a
+	// longer one the verb is of something else.
+	commandWords   = 12
+	commandWordsIt = 40
 )
 
 const (
@@ -251,8 +255,12 @@ func pastedToRun(message string, history []openai.ChatCompletionMessage, times [
 	names := func(words ...*regexp.Regexp) bool {
 		return slices.ContainsFunc(words, func(w *regexp.Regexp) bool { return w.MatchString(message) })
 	}
+	most := commandWords
+	if saysRunIt(message) {
+		most = commandWordsIt
+	}
 	command := commandsRun(message) && !wantsItRun(message) && (bareCommand.MatchString(message) ||
-		len(strings.Fields(message)) <= 12 && names(itWords, sheWords, attachedCodeWords, hersWords, hisWords) && !attachmentWords.MatchString(message))
+		len(strings.Fields(message)) <= most && names(itWords, sheWords, attachedCodeWords, hersWords, hisWords) && !attachmentWords.MatchString(message))
 	when := func(i int) time.Time {
 		if len(times) == len(history) {
 			return times[i]

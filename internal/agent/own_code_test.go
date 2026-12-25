@@ -68,6 +68,10 @@ func TestWhichCodeOfTheTalkIsRun(t *testing.T) {
 		"no code":                            {talk: []string{"напиши ми код за вратата", "```\n1234\n```", "пусни го"}},
 		"no command":                         {talk: []string{ask, herWrote, "благодаря, хубава е"}},
 		"not to be run":                      {talk: []string{ask, herWrote, "не я пускай"}},
+		"a longer wish and a command":        {talk: []string{ask, herWrote, "направи я да печата и резултата за 9 и за 13, и я пусни"}, want: factorial + "print(fakt(5))\n", own: true},
+		"a longer wish, his code":            {talk: []string{his, "Дели.", "направи го да приема и числа със запетая, да не дели на нула и го тествай с 5 и 0"}, want: divides},
+		"a long message of something else":   {talk: []string{ask, herWrote, "утре ще ходя при майка ми и после ще трябва да пусни пералнята, защото той кодът на вратата не работи"}},
+		"a very long one":                    {talk: []string{ask, herWrote, strings.Repeat("и още нещо ", 14) + "и я пусни"}},
 		"something else is to be run":        {talk: []string{ask, herWrote, "пусни ми музика за вечерта"}},
 		"new code, to be run when it is one": {talk: []string{ask, herWrote, "напиши ми функция за сбор и я пусни"}},
 	} {

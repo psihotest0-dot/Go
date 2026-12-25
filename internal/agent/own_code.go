@@ -155,7 +155,12 @@ func (p *turnPrep) fileInstead(code *pasted, at time.Time) bool {
 
 // wantsItRun tells whether a message asks for new code and for it to be run.
 func wantsItRun(message string) bool {
-	return writeCodeWords.MatchString(message) && !notToRun.MatchString(message) && andRunIt.MatchString(toRunIt.ReplaceAllString(message, " "))
+	return writeCodeWords.MatchString(message) && !notToRun.MatchString(message) && saysRunIt(message)
+}
+
+// saysRunIt tells whether a message commands "го пусни" or "пробвай я"; "да го пуснеш" may tell of something else.
+func saysRunIt(message string) bool {
+	return andRunIt.MatchString(toRunIt.ReplaceAllString(message, " "))
 }
 
 // promiseOwnRun prepares the run of the code this answer is to write.
