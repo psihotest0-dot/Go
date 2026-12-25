@@ -767,6 +767,9 @@ func (o *Orchestrator) runRounds(
 	// Not after a page or a file the code read: the answer is about that one, the books are beside it.
 	checkMiss := !given && (forced == searchDocumentsTool || thenForced == searchDocumentsTool || hasTool(require, searchDocumentsTool)) &&
 		booksMissTurn(turnFrom(ctx), tools, question)
+	// The books were the choice of the local model and not his: the internet is searched instead.
+	missToWeb := !given && !checkMiss && forced == searchDocumentsTool && missGoesToWeb(turnFrom(ctx), tools, question)
+	checkMiss = checkMiss || missToWeb
 	if checkMiss {
 		turnFrom(ctx).watchBookSearch()
 	}
@@ -875,8 +878,11 @@ func (o *Orchestrator) runRounds(
 		toolBudget := o.limits().toolBudget(messages, active)
 		messages = append(messages, o.executeToolCalls(ctx, result.toolCalls, toolBudget)...)
 		if checkMiss {
-			text, decided := o.booksMissAnswer(ctx, question)
+			text, next, decided := o.booksMissAnswer(ctx, question, missToWeb)
 			checkMiss = !decided
+			if next != "" {
+				thenForced = next
+			}
 			if text != "" {
 				err := say(text)
 				return assistantContent.String(), executed, err

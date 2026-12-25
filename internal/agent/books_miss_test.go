@@ -332,3 +332,94 @@ func TestAShortQueryOfAQuestionIsSearched(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, statusSkipped, res.(map[string]interface{})["status"], "filler to filler stays skipped")
 }
+
+// sentToBooksTurn asks a question the local model sent to the books; prepare changes the turn.
+func sentToBooksTurn(t *testing.T, o *Orchestrator, question string, tools []openai.Tool, prepare func(*turnState)) string {
+	t.Helper()
+	ctx, turn := withTurn(context.Background(), "s")
+	turn.setRouted(searchDocumentsTool)
+	turn.setSentToBooks()
+	if prepare != nil {
+		prepare(turn)
+	}
+	content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: question}}, tools, nil)
+	require.NoError(t, err)
+	return content
+}
+
+// searchThenWeb: the books, the internet, the answer.
+func searchThenWeb(judge openai.ChatCompletionResponse) *llm.MockLLM {
+	model := searchThenAnswer(judge)
+	model.StreamScript = [][]openai.ChatCompletionStreamResponse{
+		model.StreamScript[0],
+		{toolCallChunk(0, "c2", "web_search", `{"query": "Мусала височина"}`)},
+		{textChunk("Мусала е висок 2925 метра.")},
+	}
+	return model
+}
+
+// "Колко е висока Мусала?" was answered 2994 metres after a look at the books that gave nothing
+// (2026-12-25): he did not ask for the books, the local model chose them, so the internet is searched.
+func TestAFactTheBooksDoNotHoldIsSearchedInTheInternet(t *testing.T) {
+	const question = "Колко е висока Мусала?"
+	for name, c := range map[string]struct {
+		found  map[string]interface{}
+		judged bool
+	}{
+		"no passage at all":         {map[string]interface{}{"status": "success", "results": []map[string]interface{}{}}, false},
+		"no passage on the subject": {cookbookPassages(), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			model := searchThenWeb(verdict(`{"subject": "височина на Мусала", "about": []}`))
+			o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: c.found}}
+			before, offered := booksMissCount(booksMissWeb), booksMissCount(booksMissOffered)+booksMissCount(booksMissEmpty)
+
+			content := sentToBooksTurn(t, o, question, toolDefinitions(), nil)
+
+			assert.Equal(t, "Мусала е висок 2925 метра.", content)
+			require.Len(t, model.Requests, 3)
+			assert.Equal(t, []string{"web_search"}, toolNames(model.Requests[1].Tools))
+			assert.Equal(t, "required", model.Requests[1].ToolChoice)
+			assert.NotEqual(t, "required", model.Requests[2].ToolChoice, "the search is asked for once")
+			assert.Equal(t, c.judged, model.LastSchema != nil)
+			assert.EqualValues(t, 1, booksMissCount(booksMissWeb)-before)
+			assert.EqualValues(t, offered, booksMissCount(booksMissOffered)+booksMissCount(booksMissEmpty), "nothing was offered")
+		})
+	}
+}
+
+func TestAFactTheBooksHoldIsAnsweredFromThem(t *testing.T) {
+	model := searchThenAnswer(verdict(`{"subject": "домати", "about": [1]}`))
+	o := &Orchestrator{llmClient: model, tools: &fakeToolRegistry{result: cookbookPassages()}}
+
+	assert.Equal(t, "отговорът на модела", sentToBooksTurn(t, o, "как се готвят домати с яйца?", toolDefinitions(), nil))
+	require.Len(t, model.Requests, 2)
+	assert.NotEqual(t, "required", model.Requests[1].ToolChoice)
+}
+
+// The internet takes the place of the books only when they were not his own choice.
+func TestTheInternetIsNotSearchedInThePlaceOfHisBooks(t *testing.T) {
+	const question = "Колко е висока Мусала?"
+	_, plain := withTurn(context.Background(), "s")
+	plain.setSentToBooks()
+	assert.True(t, missGoesToWeb(plain, toolDefinitions(), question))
+	assert.False(t, missGoesToWeb(plain, onlyTool(toolDefinitions(), searchDocumentsTool), question), "no internet")
+	assert.False(t, missGoesToWeb(nil, toolDefinitions(), question))
+	for _, his := range []string{"имаш ли нещо за акне?", "какво пише в книгите за акне?", "провери в базата за акне", "кои документи са за акне",
+		"какво има в библиотеката за акне", "дай ми цитат за гнева", "what do the books say about acne"} {
+		assert.False(t, missGoesToWeb(plain, toolDefinitions(), his), his)
+	}
+	for name, change := range map[string]func(*turnState){
+		"a button":      func(turn *turnState) { turn.setMode(ModeBooks) },
+		"a pinned book": func(turn *turnState) { turn.setPinnedBook(codeanswers.SessionBook{}, true) },
+		"both sources":  func(turn *turnState) { turn.markBooksAndWeb() },
+	} {
+		_, turn := withTurn(context.Background(), "s")
+		turn.setSentToBooks()
+		change(turn)
+		assert.False(t, missGoesToWeb(turn, toolDefinitions(), question), name)
+	}
+	_, words := withTurn(context.Background(), "s")
+	words.setRouted(searchDocumentsTool)
+	assert.False(t, missGoesToWeb(words, toolDefinitions(), question), "an author he named, not the choice of the model")
+}

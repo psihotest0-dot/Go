@@ -334,7 +334,8 @@ var (
 	// subject (internal/agent/books_miss.go), by result: "offered" (no passage on it: the code offered
 	// the internet), "empty" (no passage at all: offered too), "found" (the model answers), "failed"
 	// (the short call failed: the model answers), "earlier" (only passages the earlier answer already
-	// used: the model answers).
+	// used: the model answers), "web" (nothing on it, and the books were not his choice: the internet
+	// is searched in the next round).
 	BooksMiss = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "books_miss_total",
 		Help: "Checks whether the passages of a question to the books are on its subject, by result.",

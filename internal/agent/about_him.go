@@ -207,10 +207,20 @@ func (o *Orchestrator) aboutHimNote(ctx context.Context, ask pastAsk) string {
 		fmt.Fprintf(&b, "What he asks is his work, and you know it: „%s“. Answer with it in one or two sentences.%s]", archiveLine(work, aboutHimMemoryRunes), archiveSearchDone)
 		return b.String()
 	}
-	b.WriteString("Find the line that answers what he asks, also in other words, and answer with it in one or two sentences. " +
+	b.WriteString("Find the line that answers what he asks, also in other words, and answer with it in one or two sentences. " + hisDoingToHim(ask.message) +
 		"When no line does, you do not know it: say plainly that he has not told you that yet" + notToldWords(ask.message) + ", and nothing else about it - no explanation of the word, no guess, " +
 		"nothing about records, access or cameras; you may ask him to tell you." + archiveSearchDone + "]")
 	return b.String()
+}
+
+// hisDoingToHim is how his own past tense is said back to him. The local model took his „дадох“ into its answer:
+// „Дадохте 35 лева“ for "колко дадох накрая за шала?", as if to a stranger, and „Дадох я на Дидо“, as if she had. On a
+// composed talk 5 and 1 of 28 answers, with this sentence none, and as many right (2026-12-25); no such answer in his real talk.
+func hisDoingToHim(question string) string {
+	if doingVerb(question) == "" {
+		return ""
+	}
+	return "What he did, say to him with „ти“: his „дадох“ is „даде“ in your answer. "
 }
 
 // livesBy: a question about his work in words a memory does not use ("Ивайло работи като готвач").

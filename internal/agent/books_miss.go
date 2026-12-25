@@ -38,6 +38,12 @@ import (
 // it said "nothing" to 3 of 42 questions whose answer was among them, with 1000 to 1; on 26 of 30 subjects
 // the library does not have it says so either way. When none is, the code answers: what the search found nothing on, the nearest books, and whether
 // to search the internet; a yes searches it (yesToWebOffer).
+//
+// A question that names no books, and that the local model sent there (route_by_model.go), needs no
+// offer: it did not ask for them. When they hold nothing on it the internet is searched in the next
+// round (missGoesToWeb). The prompt asks for that search, and the model often went without it: after any
+// earlier answer the road of a fact of the world is the books (14 of 15 questions, alone 8), and "Колко е
+// висока Мусала?" was answered 2994 metres, "Кой е построил Рилския манастир?" IX century (2026-12-25).
 
 const (
 	// booksMissTimeout bounds the short call; past it the model answers as before.
@@ -93,7 +99,24 @@ const (
 	booksMissEmpty   = "empty"   // the search gave no passage at all: the code offered the internet
 	booksMissFailed  = "failed"  // the short call failed: the model answers
 	booksMissEarlier = "earlier" // only passages of the earlier answer: the model answers (P144)
+	booksMissWeb     = "web"     // nothing on the subject and he named no books: the internet is searched
 )
+
+// namesTheBooks: he speaks of what he has to read, so "nothing there" is an answer to him.
+var namesTheBooks = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:книг|четив|документ|библиотек|баз[аи]|books?|documents?|library)`)
+
+// missGoesToWeb tells whether the internet is searched when the books hold nothing on the question: the
+// local model chose the books, he did not - neither in words ("според книгите", "имаш ли нещо за …") nor
+// with a button or a book the conversation is pinned to.
+func missGoesToWeb(turn *turnState, tools []openai.Tool, message string) bool {
+	if !turn.sentToBooks() || onlyTool(tools, "web_search") == nil || turn.modeName() != "" {
+		return false
+	}
+	if _, pinned := turn.pinnedBook(); pinned || turn.isBooksAndWeb() || turn.explaining() || turn.asksMoreOfBook() {
+		return false
+	}
+	return !namesTheBooks.MatchString(message) && !holdsQuestion.MatchString(message) && !asksForPassage(message)
+}
 
 // booksMissTurn tells whether the passages of this turn's search are checked: the person named the
 // books as the source ("според книгите …", the button "Книги"), the internet can be searched, and the
@@ -182,56 +205,61 @@ func (t *turnState) takeBookSearch() (passages []bookPassage, earlier int, searc
 	return passages, earlier, true
 }
 
-// booksMissAnswer is the answer of the code after a round of tools of a checked turn. decided is
-// false while the books were not searched yet; text is "" when the model is to answer: some passage
-// is on the subject, or the check failed.
-func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string) (text string, decided bool) {
+// booksMissAnswer is what the code does after a round of tools of a checked turn. decided is false while
+// the books were not searched yet. When they hold nothing on the subject, text is the answer of the code
+// with its offer of the internet, or, with toWeb, next is the tool of the next round. Both are "" when the
+// model is to answer: some passage is on the subject, or the check failed.
+func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string, toWeb bool) (text, next string, decided bool) {
 	way, start := wayFrom(ctx), time.Now()
 	passages, earlier, searched := turnFrom(ctx).takeBookSearch()
 	if !searched {
-		return "", false
+		return "", "", false
 	}
 	// Only passages the earlier answer already used (P144): the books have it - it is in that
 	// answer - so the model answers from them, and no "nothing in the books" is said.
 	if len(passages) == 0 && earlier > 0 {
 		metrics.BooksMiss.WithLabelValues(booksMissEarlier).Inc()
 		way.no(stepBooksMiss, start)
-		return "", true
+		return "", "", true
 	}
 	if len(passages) > 0 && turnFrom(ctx).sureOfBooks() {
 		metrics.BooksMiss.WithLabelValues(booksMissFound).Inc()
 		way.no(stepBooksMiss, start)
-		return "", true
+		return "", "", true
 	}
-	subject := ""
-	if len(passages) == 0 {
-		metrics.BooksMiss.WithLabelValues(booksMissEmpty).Inc()
-	} else {
+	subject, result := "", booksMissEmpty
+	if len(passages) > 0 {
 		sayStatus(ctx, statusCheckingExcerpts)
 		verdict, err := o.judgeBookPassages(ctx, message, passages)
 		if err != nil {
 			slog.WarnContext(ctx, "could not check whether the passages are on the subject; the model answers", "err", err)
 			metrics.BooksMiss.WithLabelValues(booksMissFailed).Inc()
 			way.failed(stepBooksMiss, start)
-			return "", true
+			return "", "", true
 		}
 		// Any number, even one outside the list, keeps the answer of the model: only an empty list
 		// says that nothing is on the subject.
 		if len(verdict.About) > 0 {
 			metrics.BooksMiss.WithLabelValues(booksMissFound).Inc()
 			way.no(stepBooksMiss, start)
-			return "", true
+			return "", "", true
 		}
-		metrics.BooksMiss.WithLabelValues(booksMissOffered).Inc()
-		subject = verdict.Subject
+		subject, result = verdict.Subject, booksMissOffered
 	}
+	if toWeb {
+		metrics.BooksMiss.WithLabelValues(booksMissWeb).Inc()
+		slog.InfoContext(ctx, "the books have nothing on the subject; the internet is searched", "passages", len(passages))
+		way.mark(stepBooksMiss, wayUsed, "web_search", len(passages), start)
+		return "", "web_search", true
+	}
+	metrics.BooksMiss.WithLabelValues(result).Inc()
 	slog.InfoContext(ctx, "the books have nothing on the subject; the internet is offered", "passages", len(passages))
 	way.mark(stepBooksMiss, wayUsed, "", len(passages), start)
 	// A yes is for the question asked last (codeanswers/waiting.go).
 	if userID, ok := ctx.Value(api.ParsedUserIDKey).(uuid.UUID); ok {
 		o.codeAnswers().DropOtherProposals(ctx, userID, turnFrom(ctx).sessionID, "")
 	}
-	return booksMissText(subject, passages), true
+	return booksMissText(subject, passages), "", true
 }
 
 // judgeBookPassages asks the local model which passages are about the subject of the question.

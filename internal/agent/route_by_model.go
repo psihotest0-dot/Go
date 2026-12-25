@@ -204,6 +204,9 @@ func (o *Orchestrator) routeTurn(ctx context.Context, message string, last *db.M
 	slog.InfoContext(ctx, "the local model chose the road of the message (P171)", "route", route, "ms", time.Since(start).Milliseconds())
 	wayFrom(ctx).mark(stepRoute, wayUsed, route, 0, start)
 	turn.setRouted(routeTools[route])
+	if route == routeBooks {
+		turn.setSentToBooks()
+	}
 }
 
 // asksOfNamedBook tells whether the message asks what an author or a book of the library says: the
@@ -238,6 +241,25 @@ func (t *turnState) setRouted(tool string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.routed, t.routedSet = tool, true
+}
+
+// setSentToBooks keeps that the local model chose the books for the message, not his words or a book he named.
+func (t *turnState) setSentToBooks() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.booksByModel = true
+}
+
+func (t *turnState) sentToBooks() bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.booksByModel
 }
 
 // routedTool is the tool the model chose for the message ("" for none) and whether it chose.

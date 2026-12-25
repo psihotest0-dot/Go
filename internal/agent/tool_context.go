@@ -87,6 +87,8 @@ type turnState struct {
 	// routedSet says that it chose at all - without it the words of forcedFirstTool decide.
 	routed    string
 	routedSet bool
+	// booksByModel: the local model sent the message to the books; he did not name them (missGoesToWeb).
+	booksByModel bool
 	// given are the calls the code makes before the model is asked, and givenMessages the messages of
 	// those calls once they were run (given_calls.go, P176).
 	given         []openai.ToolCall

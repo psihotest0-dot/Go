@@ -279,7 +279,10 @@ func TestSomethingHeDidIsAnsweredFromWhatHeSaid(t *testing.T) {
 	assert.Contains(t, note, "- "+dateOf(3)+": Ще си купя мехлем от аптеката\n")
 	assert.NotContains(t, note, "Колко дадох", "the same question asked before says nothing")
 	assert.Contains(t, note, "say plainly that he has not told you that yet")
+	assert.Contains(t, note, "say to him with „ти“: his „дадох“ is „даде“", "„Дадохте 35 лева“, 2026-12-25")
 	assert.Equal(t, "колко дадох за мехлема?", withoutClosingNote(note))
+	e.tell(t, "Как се казва братовчед ми?")
+	assert.NotContains(t, e.note(t), "„дадох“", "only for what he did")
 
 	// A day he names has the note of the day, and what he told her the note of the talk.
 	e.tell(t, "колко дадох вчера за мехлема?")

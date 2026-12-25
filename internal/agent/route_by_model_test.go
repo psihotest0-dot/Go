@@ -199,3 +199,15 @@ func TestAQuestionAboutANamedAuthorIsSearched(t *testing.T) {
 		})
 	}
 }
+
+// Only the books the model chose are "sent": a fact they do not hold goes on to the internet (missGoesToWeb).
+func TestTheRoadToTheBooksIsKept(t *testing.T) {
+	for route, sent := range map[string]bool{routeBooks: true, routeWeb: false, routeNone: false} {
+		o := &Orchestrator{llmClient: liftModel(t, map[string]any{"route": route})}
+		ctx, turn := withTurn(context.Background(), "s")
+
+		o.routeTurn(ctx, "Колко е висока Мусала?", nil, turn)
+
+		assert.Equal(t, sent, turn.sentToBooks(), route)
+	}
+}
