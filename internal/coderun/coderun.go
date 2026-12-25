@@ -125,9 +125,10 @@ type Call struct {
 
 // Report is what happened.
 type Report struct {
-	// Main is the file that was run.
-	Main   string   `json:"-"`
-	Broken []Broken `json:"broken"`
+	// Main is the file that was run, Files what was there.
+	Main   string         `json:"-"`
+	Files  []program.File `json:"-"`
+	Broken []Broken       `json:"broken"`
 	// Missing are the libraries the code imports that the closed place does not have.
 	Missing []string `json:"missing"`
 	Runs    []Run    `json:"runs"`
@@ -262,7 +263,7 @@ func (r *Runner) run(ctx context.Context, files []program.File, s spec, limit ti
 	if at < 0 {
 		return nil, fmt.Errorf("coderun: no report in the output: %s", textutil.Fit(strings.TrimSpace(out), 300))
 	}
-	report := &Report{Main: s.Main}
+	report := &Report{Main: s.Main, Files: files}
 	if err := json.Unmarshal([]byte(out[at+len(reportMark):]), report); err != nil {
 		return nil, fmt.Errorf("coderun: the report cannot be read: %w", err)
 	}

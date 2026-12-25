@@ -72,7 +72,7 @@ func TestAttachedCodeIsRunAndTheAnswerReadsIt(t *testing.T) {
 	assert.Equal(t, []string{"smetka.py"}, place.ran)
 	note := lastUserOf(t, model)
 	assert.Contains(t, note, codeRunStart+", in a closed place on this computer")
-	assert.Contains(t, note, "It stopped with an error: ZeroDivisionError: division by zero (smetka.py, line 2)")
+	assert.Contains(t, note, "It stopped with an error: ZeroDivisionError: division by zero (smetka.py, line 2: `return 1 / n`)")
 	assert.Contains(t, note, "Say first, in plain words, what you saw when it ran")
 	assert.Contains(t, note, "does not mean that the results are right")
 	assert.NotContains(t, note, "Lines 1-", "the prompt shows the file")

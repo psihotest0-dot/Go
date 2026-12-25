@@ -58,7 +58,7 @@ func TestAttachedCodeInTheRealPlace(t *testing.T) {
 			text: []string{"python поздрав 1.py\n   It ended without an error.", "здравей ['поздрав 1.py']", "It made the files: out.txt"},
 			line: "▶️ Пуснах „поздрав 1.py“ в затворено място: свърши без грешка."},
 		{name: "an error in another file", files: []program.File{py("main.py", "import bank\nprint('начало')\nbank.pay(0)\n"), py("bank.py", "def pay(n):\n    return 1 / n\n")},
-			text: []string{"It stopped with an error: ZeroDivisionError: division by zero (bank.py, line 2)", "It printed:\n<<<\nначало\n>>>", `File "main.py", line 3`}, not: []string{"/work"},
+			text: []string{"It stopped with an error: ZeroDivisionError: division by zero (bank.py, line 2: `return 1 / n`)", "It printed:\n<<<\nначало\n>>>", `File "main.py", line 3`}, not: []string{"/work"},
 			line: "▶️ Пуснах „main.py“ в затворено място: спря с грешка в „bank.py“ на ред 2: `ZeroDivisionError: division by zero`"},
 		{name: "not Python", files: []program.File{py("x.py", "a = 1\nif a == 1\n    print(a)\n")}, check: true,
 			text: []string{"Python cannot read x.py: SyntaxError: expected ':', line 2: if a == 1", "Nothing was run"},
@@ -71,7 +71,7 @@ func TestAttachedCodeInTheRealPlace(t *testing.T) {
 			line: "▶️ Пуснах „x.py“ в затворено място: още работеше след 10 секунди и го спрях."},
 		{name: "waits for typing", files: []program.File{py("x.py", "a = int(input('Първо: '))\nb = int(input('Второ: '))\nprint('Общо', a // b)\n")},
 			answer: `{"usual": {"args": "", "typed": ["6", "3"]}, "mistakes": [{"args": "", "typed": ["6", "0"]}, {"args": "", "typed": ["6", "3"]}, {"args": "", "typed": ["6"]}], "calls": ["f(1)"]}`, asked: needsTyping,
-			text: []string{"1. python x.py\n   It asked for more than was typed", `with these lines typed as an example: ["6" "3"]`, "Първо: 6\nВторо: 3\nОбщо 2", "ZeroDivisionError: division by zero (x.py, line 3)"}, not: []string{"f(1)", "sitecustomize", "lili"},
+			text: []string{"1. python x.py\n   It asked for more than was typed", `with these lines typed as an example: ["6" "3"]`, "Първо: 6\nВторо: 3\nОбщо 2", "ZeroDivisionError: division by zero (x.py, line 3: `print('Общо', a // b)`)"}, not: []string{"f(1)", "sitecustomize", "lili"},
 			line: "▶️ Пуснах „x.py“ в затворено място с 3 примера: един спря с грешка: `ZeroDivisionError: division by zero` на ред 3"},
 		{name: "asks from a main", files: []program.File{py("x.py", "def half(n): return n / 2\n\ndef main():\n    print(half(int(input('Число: '))))\n\nif __name__ == '__main__':\n    main()\n")},
 			answer: `{"usual": {"args": "--да", "typed": ["8"]}, "calls": ["half('8')"]}`, asked: needsTyping,
@@ -83,7 +83,7 @@ func TestAttachedCodeInTheRealPlace(t *testing.T) {
 			line: "▶️ Пуснах „x.py“ в затворено място: свърши без грешка."},
 		{name: "only defines", files: []program.File{py("x.py", "def mean(xs):\n    print('смятам')\n    return sum(xs) / len(xs)\n\nclass Stack:\n    def __init__(self): self.items = []\n    def push(self, x): self.items.append(x)\n")},
 			answer: `{"usual": {"args": "", "typed": ["1"]}, "calls": ["mean([1, 2, 3])", "mean()", "mean([])", "s = Stack(); s.push(1); s.items", "Stack(); s.push(2); s.items", "Stack().push(3)", "mean([1, 2, 3],)"]}`, asked: needsCalls,
-			text: []string{`- mean([1, 2, 3]) gave 2.0 and printed "смятам"`, "- mean([]) stopped with ZeroDivisionError: division by zero (x.py, line 3)", "- s = Stack(); s.push(1); s.items gave [1]", "- Stack(); s.push(2); s.items gave [2]", "- Stack().push(3) gave None, and left Stack with {'items': [3]}"}, not: []string{"mean() stopped"},
+			text: []string{`- mean([1, 2, 3]) gave 2.0 and printed "смятам"`, "- mean([]) stopped with ZeroDivisionError: division by zero (x.py, line 3: `return sum(xs) / len(xs)`)", "- s = Stack(); s.push(1); s.items gave [1]", "- Stack(); s.push(2); s.items gave [2]", "- Stack().push(3) gave None, and left Stack with {'items': [3]}"}, not: []string{"mean() stopped"},
 			line: "▶️ Пуснах „x.py“ в затворено място: свърши без грешка. От 5 извиквания на функциите в него едно спря: `mean([])` → `ZeroDivisionError: division by zero`"},
 		{name: "asked for faults", files: []program.File{py("x.py", "def half(n):\n    while n != 1: n = n / 2\n    return n\nprint(half(8))\n")}, check: true,
 			answer: `{"mistakes": [], "calls": ["half(8)", "half(6)", "half(4)"]}`, asked: needsCalls,
@@ -102,7 +102,7 @@ names = tk.Listbox(root); names.pack()
 for text, do in (("Добави", add), ("Изтрий", remove), ("Запиши", say), ("Изход", root.destroy), ("След изхода", say)):
     tk.Button(root, text=text, command=do).pack()
 root.mainloop()
-`)}, text: []string{`"Добави" broke: AttributeError: module 'tkinter' has no attribute 'EN'`, "(app.py, line 5). The person sees nothing happen.", `"Изтрий" broke: IndexError: `, "(app.py, line 6)",
+`)}, text: []string{`"Добави" broke: AttributeError: module 'tkinter' has no attribute 'EN'`, "(app.py, line 5: `field.delete(0, tk.EN)`). The person sees nothing happen.", `"Изтрий" broke: IndexError: `, "(app.py, line 6: `def remove()",
 			`"Запиши" worked without an error. It showed: "Записах 5`, `"Изход" worked without an error.`}, not: []string{"След изхода", `"Изход" worked without an error. It showed`},
 			line: "▶️ Пуснах „app.py“ в затворено място: прозорецът се отвори без грешка. От бутоните му (4) 2 не работят: „Добави“ → `AttributeError: module 'tkinter' has no attribute 'EN'. Did you mean '.E' instead of '.EN'?` на ред 5"},
 		{name: "a button that ends the program", files: []program.File{py("app.py", "import sys\nimport tkinter as tk\nroot = tk.Tk()\nfor text in ('Изход', 'Друг'): tk.Button(root, text=text, command=sys.exit).pack()\nroot.mainloop()\n")},
@@ -115,7 +115,7 @@ root.mainloop()
 			text: []string{"Its window opened without an error"},
 			line: "▶️ Пуснах „app.py“ в затворено място: прозорецът се отвори без грешка. Натиснах и бутоните му (1): без грешка."},
 		{name: "a window that breaks", files: []program.File{py("app.py", "import tkinter as tk\nroot = tk.Tk()\ntk.Buton(root).pack()\nroot.mainloop()\n")},
-			text: []string{"AttributeError: module 'tkinter' has no attribute 'Buton'", "(app.py, line 3)"}, not: []string{"runpy", "<string>", "lili"},
+			text: []string{"AttributeError: module 'tkinter' has no attribute 'Buton'", "(app.py, line 3: `tk.Buton(root).pack()`)"}, not: []string{"runpy", "<string>", "lili"},
 			line: "▶️ Пуснах „app.py“ в затворено място: спря с грешка на ред 3: `AttributeError: module 'tkinter' has no attribute 'Buton'. Did you mean '.Button' instead of '.Buton'?`"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -38,7 +38,7 @@ const (
 	// bigProgram is after how many things an order is a big one.
 	bigProgram = 6
 	// theRest stands last in a list that is full, so that nobody takes it for the whole order.
-	theRest = "и останалото от думите ти, което не се побра в този списък"
+	theRest = "и останалото от думите ти, ако нещо не се е побрало в този списък"
 )
 
 var (

@@ -192,7 +192,7 @@ func TestABigProgramIsProposedInParts(t *testing.T) {
 }
 
 func TestAFullListSaysThatThereIsMore(t *testing.T) {
-	const rest = "\n• и останалото от думите ти, което не се побра в този списък\n"
+	const rest = "\n• и останалото от думите ти, ако нещо не се е побрало в този списък\n"
 	full := `{"message": "program", "name": "Склад", "what": "програма за магазин", "wants": ["стоки"` + strings.Repeat(`, "продажби"`, 19) + `]}`
 	e, _ := programTalk(t, &programMaker{ready: true}, full, strings.Replace(full, `"program"`, `"answers"`, 1), bigStoreRead)
 	assert.Contains(t, streamedText(t, e.say(t, "s", bigStoreAsk)), rest)

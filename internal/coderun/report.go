@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"go-monolith/internal/program"
 	"go-monolith/internal/textutil"
 )
 
@@ -54,7 +55,7 @@ func (r *Report) Text() string {
 			fmt.Fprintf(&b, "- %s", c.Call)
 			switch {
 			case c.Error != "":
-				fmt.Fprintf(&b, " stopped with %s%s", c.Error, atPlace(c.File, c.Line))
+				fmt.Fprintf(&b, " stopped with %s%s", c.Error, r.at(c.File, c.Line))
 			case c.Value != "":
 				fmt.Fprintf(&b, " gave %s", c.Value)
 			}
@@ -95,11 +96,17 @@ func (r *Report) Where() (file string, line int) {
 	return "", 0
 }
 
-func atPlace(file string, line int) string {
+// at is a place in the files with the line itself: without it the model told the right number and wrote
+// another line as the wrong one.
+func (r *Report) at(file string, line int) string {
 	if file == "" {
 		return ""
 	}
-	return fmt.Sprintf(" (%s, line %d)", file, line)
+	lines := strings.Split(program.Text(r.Files, file), "\n")
+	if line < 1 || line > len(lines) {
+		return fmt.Sprintf(" (%s, line %d)", file, line)
+	}
+	return fmt.Sprintf(" (%s, line %d: `%s`)", file, line, shown(lines[line-1]))
 }
 
 // text is one run. short: without the whole traceback, when its place is known.
@@ -116,7 +123,7 @@ func (r *Run) text(whole *Report, short bool) string {
 		if len(r.Buttons) > 0 {
 			b.WriteString(" Its buttons were pressed one after another, with 5 written in every empty field:")
 			for _, button := range r.Buttons {
-				b.WriteString("\n   - " + button.text())
+				b.WriteString("\n   - " + button.text(whole))
 			}
 		}
 	case r.Window == "empty":
@@ -133,7 +140,7 @@ func (r *Run) text(whole *Report, short bool) string {
 	case r.waited():
 		b.WriteString("It asked for more than was typed, and stopped there: no fault of the code.")
 	case r.Error != "":
-		fmt.Fprintf(&b, "It stopped with an error: %s%s", r.Error, atPlace(r.File, r.Line))
+		fmt.Fprintf(&b, "It stopped with an error: %s%s", r.Error, whole.at(r.File, r.Line))
 	case r.Code == -9:
 		b.WriteString("It was stopped: it needed more memory than the closed place has (256 MB).")
 	case r.Code != 0:
@@ -155,13 +162,13 @@ func (r *Run) text(whole *Report, short bool) string {
 	return b.String()
 }
 
-func (b Button) text() string {
+func (b Button) text(whole *Report) string {
 	text := fmt.Sprintf("%q", b.Button)
 	switch {
 	case !b.Done:
 		text += " did not end: the window stands still."
 	case b.Error != "":
-		text += fmt.Sprintf(" broke: %s%s. The person sees nothing happen.", b.Error, atPlace(b.File, b.Line))
+		text += fmt.Sprintf(" broke: %s%s. The person sees nothing happen.", b.Error, whole.at(b.File, b.Line))
 	default:
 		text += " worked without an error."
 	}
