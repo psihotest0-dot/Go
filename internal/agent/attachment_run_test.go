@@ -23,6 +23,9 @@ type codePlace struct {
 	down   bool
 	ran    []string // the main file of every run
 	files  []string // of the last run
+	// next are the reports of the first runs, before report; codes the text of the main file of every run.
+	next  []string
+	codes []string
 }
 
 func (p *codePlace) Ready(context.Context) bool { return !p.down }
@@ -39,8 +42,12 @@ func (p *codePlace) Run(_ context.Context, files []program.File, _ string, _ tim
 	}
 	var s struct{ Main string }
 	_ = json.Unmarshal([]byte(program.Text(files, "lili_run.json")), &s)
-	p.ran = append(p.ran, s.Main)
-	return "\nLILI-RUN " + p.report + "\n", nil
+	p.ran, p.codes = append(p.ran, s.Main), append(p.codes, program.Text(files, s.Main))
+	report := p.report
+	if len(p.next) > 0 {
+		report, p.next = p.next[0], p.next[1:]
+	}
+	return "\nLILI-RUN " + report + "\n", nil
 }
 
 const (

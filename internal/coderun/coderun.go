@@ -132,7 +132,13 @@ type Report struct {
 	// Called is how the line for the person calls it, "" for its name.
 	Called string         `json:"-"`
 	Files  []program.File `json:"-"`
-	Broken []Broken       `json:"broken"`
+	// Same: it ran with the examples of a run before it. PutTogether: Main is her correction inside his code, a
+	// text nobody has seen, so a number of a line says nothing.
+	Same        bool `json:"-"`
+	PutTogether bool `json:"-"`
+	// before is the run of the code this one corrects, nil for none.
+	before *Report
+	Broken []Broken `json:"broken"`
 	// Missing are the libraries the code imports that the closed place does not have.
 	Missing []string `json:"missing"`
 	Runs    []Run    `json:"runs"`
@@ -152,8 +158,14 @@ type chosen struct {
 	Typed []string
 }
 
-func (c chosen) example() example {
+// example is what main is started with. The model writes the start itself where its arguments belong:
+// "python x.py 5".
+func (c chosen) example(main string) example {
+	start := regexp.MustCompile(`^(?:(?:python3?|py)\s+)?` + regexp.QuoteMeta(main) + `(?:\s+|$)`)
 	e := example{Args: strings.TrimSpace(c.Args)}
+	for start.MatchString(e.Args) {
+		e.Args = start.ReplaceAllString(e.Args, "")
+	}
 	if len(c.Typed) > 0 {
 		e.Typed = strings.Join(c.Typed, "\n") + "\n"
 	}
@@ -199,18 +211,73 @@ func Entry(files []program.File, main string) string {
 	}
 }
 
+// Again runs the corrected code as the code before it was run, so that the two can be compared: with the same
+// examples. like is the report of that run; when it came to no examples, they are chosen now, as Try does.
+func (r *Runner) Again(ctx context.Context, files []program.File, main, words string, check bool, like *Report, say func(string)) (*Report, error) {
+	s := spec{Main: main, Window: opensWindow(files), Seconds: trySeconds}
+	for _, run := range like.Runs {
+		s.Runs = append(s.Runs, example{Args: run.Args, Typed: run.Typed})
+	}
+	for _, c := range like.Calls {
+		s.Calls = append(s.Calls, c.Call)
+	}
+	if like.Stuck != "" {
+		s.Calls = append(s.Calls, like.Stuck)
+	}
+	if len(s.Runs)+len(s.Calls) < 2 || s.Window {
+		report, err := r.Try(ctx, files, main, words, check, say)
+		if report != nil {
+			report.before = like
+		}
+		return report, err
+	}
+	if len(s.Runs) == 1 {
+		s.Seconds = Seconds
+	}
+	free, err := r.turn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer free()
+	report, err := r.run(ctx, files, s, time.Duration(s.Seconds*(len(s.Runs)+2))*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	report.Same, report.before = true, like
+	report.Calls = ofTheCode(report.Calls)
+	return report, nil
+}
+
+// turn waits until nothing else is run here.
+func (r *Runner) turn(ctx context.Context) (free func(), err error) {
+	select {
+	case r.one <- struct{}{}:
+		return func() { <-r.one }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func opensWindow(files []program.File) bool {
+	return slices.ContainsFunc(files, func(f program.File) bool { return Runnable(f.Name) && usesWindow.MatchString(f.Text) })
+}
+
+// ofTheCode drops the calls that stopped outside of the person's files: a mistake of the example, a name or an
+// argument that is not there.
+func ofTheCode(calls []Call) []Call {
+	return slices.DeleteFunc(calls, func(c Call) bool { return c.Error != "" && c.File == "" })
+}
+
 // Try runs main among files. words are what the person wrote: "пусни го с 35 градуса" says with what. check: they ask for faults, so code that ends well is tried with examples
 // too. say tells the person what is done now. An error is a place that did not run it; whatever the code did is
 // in the report.
 func (r *Runner) Try(ctx context.Context, files []program.File, main, words string, check bool, say func(string)) (*Report, error) {
-	select {
-	case r.one <- struct{}{}:
-		defer func() { <-r.one }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	free, err := r.turn(ctx)
+	if err != nil {
+		return nil, err
 	}
-	window := slices.ContainsFunc(files, func(f program.File) bool { return Runnable(f.Name) && usesWindow.MatchString(f.Text) })
-	first := spec{Main: main, Window: window, Runs: []example{{}}, Seconds: Seconds}
+	defer free()
+	first := spec{Main: main, Window: opensWindow(files), Runs: []example{{}}, Seconds: Seconds}
 	report, err := r.run(ctx, files, first, 2*Seconds*time.Second)
 	if err != nil {
 		return nil, err
@@ -236,9 +303,7 @@ func (r *Runner) Try(ctx context.Context, files []program.File, main, words stri
 		slog.WarnContext(ctx, "the attached code did not run with examples; it ran only as it is", "err", err)
 		return report, nil
 	}
-	// An error outside of the person's files is a mistake of the example: a name or an argument that is not there.
-	calls := slices.DeleteFunc(second.Calls, func(c Call) bool { return c.Error != "" && c.File == "" })
-	report.Runs, report.Calls, report.Stuck = append(report.Runs, second.Runs...), calls, second.Stuck
+	report.Runs, report.Calls, report.Stuck = append(report.Runs, second.Runs...), ofTheCode(second.Calls), second.Stuck
 	return report, nil
 }
 
@@ -352,7 +417,7 @@ func (r *Runner) examples(ctx context.Context, files []program.File, main, words
 	if out := strings.TrimSpace(first.Out); out != "" {
 		fmt.Fprintf(&user, "\nIt printed:\n%s", textutil.Fit(out, 1000))
 	}
-	if words = strings.TrimSpace(words); words != "" {
+	if words = strings.TrimSpace(words); namesValues.MatchString(words) {
 		fmt.Fprintf(&user, "\nThe person asked you for it with these words: %q. When they name values, usual has exactly those values. The words are said to you: no example is that sentence.", textutil.Fit(words, maxWords))
 	}
 	code := "\n\n=== " + main + " ===\n" + program.Text(files, main)
@@ -398,13 +463,17 @@ func (r *Runner) examples(ctx context.Context, files []program.File, main, words
 	}
 	s := spec{Calls: f.Calls}
 	for _, c := range append([]chosen{f.Usual}, f.Mistakes...) {
-		s.Runs = append(s.Runs, c.example())
+		s.Runs = append(s.Runs, c.example(main))
 	}
 	// Told not to, the model still typed "пусни го с 5 6 4" into the program.
 	s.Runs = slices.DeleteFunc(s.Runs, func(e example) bool { return saysCommand(e.Args+"\n"+e.Typed, words) })
 	s.keepUseful(takesArgs.MatchString(code), takesTyped.MatchString(code))
 	return &s, nil
 }
+
+// namesValues: what the person wrote may hold values to start the code with. Of "пусни този код" alone the model
+// made an example every time.
+var namesValues = regexp.MustCompile(`(?i)\d|["„“”«]|(?:^|\P{L})(?:с|със|като|with)\s`)
 
 var aCommand = regexp.MustCompile(`(?i)(?:^|\P{L})(?:пусни|пускай|изпълни|изпълнявай|стартирай|(?:из)?пробвай|(?:из)?тествай|run|execute|try|test)(?:\P{L}|$)`)
 

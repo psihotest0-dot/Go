@@ -133,10 +133,12 @@ func (o *Orchestrator) generateGuarded(
 	unread := turn.attachmentReport()
 	// What the attached code did when it was run (attachment_run.go).
 	ran := turn.codeRunLine()
+	// And what the answer corrected in it, run after it (mended_code.go).
+	mended := o.runMended(ctx, turn, content)
 	inFolder := folderNotLibrary(userMessage, turn)
 	gone := turn.goneMemoriesReport()
 	reports := 0
-	for _, line := range []string{report, copies, unread, ran, inFolder, gone} {
+	for _, line := range []string{report, copies, unread, ran, mended, inFolder, gone} {
 		if line != "" {
 			reports++
 		}
@@ -144,7 +146,7 @@ func (o *Orchestrator) generateGuarded(
 	way.count(stepReports, reports)
 	// What waits for his yes, last: the next "да" is for it (codeanswers/proposal_yes.go, P176).
 	confirm := codeanswers.ConfirmLine(turn.madeProposals())
-	for _, line := range []string{note, report, copies, unread, ran, inFolder, gone, confirm, turn.billWaitsLine()} {
+	for _, line := range []string{note, report, copies, unread, ran, mended, inFolder, gone, confirm, turn.billWaitsLine()} {
 		if line == "" {
 			continue
 		}

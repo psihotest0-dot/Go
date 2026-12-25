@@ -102,11 +102,23 @@ func (r *Report) at(file string, line int) string {
 	if file == "" {
 		return ""
 	}
+	text := r.source(file, line)
+	switch {
+	case text == "":
+		return fmt.Sprintf(" (%s, line %d)", file, line)
+	case r.PutTogether:
+		return fmt.Sprintf(" (%s, the line `%s`)", file, text)
+	}
+	return fmt.Sprintf(" (%s, line %d: `%s`)", file, line, text)
+}
+
+// source is a line of the files as it is written, "" for none.
+func (r *Report) source(file string, line int) string {
 	lines := strings.Split(program.Text(r.Files, file), "\n")
 	if line < 1 || line > len(lines) {
-		return fmt.Sprintf(" (%s, line %d)", file, line)
+		return ""
 	}
-	return fmt.Sprintf(" (%s, line %d: `%s`)", file, line, shown(lines[line-1]))
+	return shown(lines[line-1])
 }
 
 // text is one run. short: without the whole traceback, when its place is known.
@@ -179,7 +191,7 @@ func (b Button) text(whole *Report) string {
 }
 
 // buttonsLine says how the buttons went.
-func buttonsLine(buttons []Button, main string) string {
+func (r *Report) buttonsLine(buttons []Button) string {
 	broke, first := 0, ""
 	for _, b := range buttons {
 		if b.Done && b.Error == "" {
@@ -189,7 +201,7 @@ func buttonsLine(buttons []Button, main string) string {
 			continue
 		}
 		if first = fmt.Sprintf("„%s“", shown(b.Button)); b.Done {
-			first += fmt.Sprintf(" → `%s`%s", shown(b.Error), onLine(Run{File: b.File, Line: b.Line}, main))
+			first += fmt.Sprintf(" → `%s`%s", shown(b.Error), r.onLine(b.File, b.Line))
 		} else {
 			first += " увисна"
 		}
@@ -212,7 +224,7 @@ func (r *Report) Line() string {
 	if len(r.Runs) == 0 {
 		for _, f := range r.Broken {
 			if f.File == r.Main {
-				return fmt.Sprintf("▶️ Опитах да пусна %s в затворено място и не тръгна: грешка в писането на ред %d: `%s`", name, f.Line, shown(f.Error))
+				return fmt.Sprintf("▶️ Опитах да пусна %s в затворено място и не тръгна: грешка в писането%s: `%s`", name, r.onLine(f.File, f.Line), shown(f.Error))
 			}
 		}
 		return ""
@@ -230,6 +242,10 @@ func (r *Report) Line() string {
 		}
 	}
 	began := fmt.Sprintf("▶️ Пуснах %s в затворено място", name)
+	with := "с"
+	if r.Same {
+		with = "със същите"
+	}
 	var text string
 	switch {
 	case last.lacks() != "":
@@ -239,29 +255,117 @@ func (r *Report) Line() string {
 		}
 		return fmt.Sprintf("▶️ Опитах да пусна %s в затворено място, но там няма `%s` и не стигна по-далеч.", name, strings.Join(lacks, "`, `"))
 	case last.Window == "open":
-		text = ": прозорецът се отвори без грешка." + buttonsLine(last.Buttons, r.Main)
+		text = ": прозорецът се отвори без грешка." + r.buttonsLine(last.Buttons)
 	case last.Window == "empty":
 		text = ": отвори се празен прозорец."
 	case last.Window == "closed":
 		text = ": свърши веднага и прозорецът не остана отворен."
 	case failed > 0 && len(runs) > 1:
-		text = fmt.Sprintf(" с %d примера: %s: `%s`%s", len(runs), stopped(failed), shown(last.Error), onLine(last, r.Main))
+		text = fmt.Sprintf(" %s %d примера: %s: `%s`%s", with, len(runs), stopped(failed), shown(last.Error), r.onLine(last.File, last.Line))
 	case failed > 0 && last.Error == "":
 		text = ": поиска повече памет, отколкото има там (256 MB), и спря."
 	case failed > 0:
-		text = fmt.Sprintf(": спря с грешка%s: `%s`", onLine(last, r.Main), shown(last.Error))
+		text = fmt.Sprintf(": спря с грешка%s: `%s`", r.onLine(last.File, last.Line), shown(last.Error))
 	case lateRuns > 0:
 		text = fmt.Sprintf(": още работеше след %d секунди и го спрях.", map[bool]int{true: Seconds, false: trySeconds}[len(r.Runs) == 1])
 	case last.waited():
 		text = ": чака да се напише нещо и без него спира."
 	case len(runs) > 1:
-		text = fmt.Sprintf(" с %d примера: никой не го счупи.", len(runs))
+		text = fmt.Sprintf(" %s %d примера: никой не го счупи.", with, len(runs))
 	case last.Code != 0:
 		text = fmt.Sprintf(": свърши с код %d, значи нещо не му е достигнало.", last.Code)
 	default:
 		text = ": свърши без грешка."
 	}
-	return began + text + r.callsLine()
+	line := began + text + r.callsLine()
+	if news := r.news(); news != "" {
+		line = strings.TrimSuffix(line, ".") + ". " + news
+	}
+	return line
+}
+
+// ended: it went through to its end.
+func (r *Run) ended() bool {
+	return !r.Late && r.Error == "" && r.Code == 0 && r.Window == ""
+}
+
+// news is what the corrected code does and the code before it did not, by the first example that shows it: that
+// nothing broke does not say whether a wrong result is right now.
+func (r *Report) news() string {
+	if r.before == nil {
+		return ""
+	}
+	for _, run := range r.tried() {
+		if !run.ended() || strings.TrimSpace(run.Out) == "" {
+			continue
+		}
+		now, was := lastLines(run.Out), ""
+		at := slices.IndexFunc(r.before.Runs, func(old Run) bool { return old.Args == run.Args && old.Typed == run.Typed })
+		if at >= 0 && r.before.Runs[at].ended() {
+			if now, was = firstOther(run.Out, r.before.Runs[at].Out); now == was {
+				continue
+			}
+		}
+		text := "Изписа"
+		if with := strings.Join(append(strings.Fields(run.Args), strings.Split(strings.TrimSpace(run.Typed), "\n")...), ", "); strings.Trim(with, ", ") != "" {
+			text = fmt.Sprintf("С `%s` изписа", shown(strings.Trim(with, ", ")))
+		}
+		return said(text, now, was)
+	}
+	for _, c := range r.Calls {
+		at := slices.IndexFunc(r.before.Calls, func(old Call) bool { return old.Call == c.Call })
+		if c.Error != "" || at < 0 || r.before.Calls[at].Value == c.Value {
+			continue
+		}
+		return said(fmt.Sprintf("`%s` даде", shown(c.Call)), c.Value, r.before.Calls[at].Value)
+	}
+	return ""
+}
+
+func said(what, now, was string) string {
+	switch {
+	case now == "" && was == "":
+		return ""
+	case now == "":
+		now = "нищо"
+	default:
+		now = "`" + shown(now) + "`"
+	}
+	if was == "" {
+		return what + " " + now + "."
+	}
+	return what + " " + now + ", а преди `" + shown(was) + "`."
+}
+
+// lastLines are the last lines of an output, on one line.
+func lastLines(out string) string {
+	lines := strings.FieldsFunc(out, func(c rune) bool { return c == '\n' })
+	return strings.Join(lines[max(0, len(lines)-3):], " / ")
+}
+
+// firstOther is the first line two outputs do not share, as each has it.
+func firstOther(now, was string) (string, string) {
+	a, b := strings.Split(strings.TrimSpace(now), "\n"), strings.Split(strings.TrimSpace(was), "\n")
+	for i := range max(len(a), len(b)) {
+		x, y := "", ""
+		if i < len(a) {
+			x = a[i]
+		}
+		if i < len(b) {
+			y = b[i]
+		}
+		if x != y {
+			return x, y
+		}
+	}
+	return "", ""
+}
+
+// SameEnd tells whether two reports tell the person the same.
+func (r *Report) SameEnd(other *Report) bool {
+	a, b := *r, *other
+	a.Called, b.Called, a.PutTogether, b.PutTogether = "x", "x", false, false
+	return a.Line() == b.Line()
 }
 
 // callsLine says how the calls went.
@@ -303,14 +407,17 @@ func stopped(n int) string {
 	return fmt.Sprintf("%d спряха с грешка, първият", n)
 }
 
-func onLine(r Run, main string) string {
-	switch r.File {
-	case "":
+func (r *Report) onLine(file string, line int) string {
+	text := r.source(file, line)
+	switch {
+	case file == "":
 		return ""
-	case main:
-		return fmt.Sprintf(" на ред %d", r.Line)
+	case r.PutTogether && text != "":
+		return fmt.Sprintf(" на реда `%s`", text)
+	case file == r.Main:
+		return fmt.Sprintf(" на ред %d", line)
 	}
-	return fmt.Sprintf(" в „%s“ на ред %d", r.File, r.Line)
+	return fmt.Sprintf(" в „%s“ на ред %d", file, line)
 }
 
 func shown(text string) string {

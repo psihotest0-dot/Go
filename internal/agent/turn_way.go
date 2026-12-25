@@ -56,6 +56,7 @@ const (
 	stepAnalysis       wayStepID = "analysis"
 	stepWholeFile      wayStepID = "whole_file"
 	stepCodeRun        wayStepID = "code_run"
+	stepMended         wayStepID = "code_mended"
 	stepAgenda         wayStepID = "agenda"
 	stepArchive        wayStepID = "archive"
 	stepMemoryMore     wayStepID = "memory_more"
@@ -197,6 +198,7 @@ var waySteps = []wayStep{
 	{id: stepRetryMemory, part: partGuard, title: "Каза, че е запомнила, а не е – пита се пак"},
 	{id: stepRetryNumbers, part: partGuard, title: "Каза число, което го няма в намереното – отговаря пак"},
 	{id: stepCheck, part: partGuard, title: "Поправка под отговора"},
+	{id: stepMended, part: partGuard, title: "Пускане на кода, поправен в отговора", on: func(o *Orchestrator) bool { return o.codeRuns != nil }},
 	{id: stepReports, part: partGuard, title: "Ред от кода за връзки и файлове"},
 	{id: stepFutureKeep, part: partAfter, title: "Запомня събитие с дата", on: func(o *Orchestrator) bool { return o.future != nil && o.futureReader != nil }},
 }
@@ -228,6 +230,7 @@ var wayNotes = []wayNote{
 	{"the server ran the code he pasted just now", stepCodeRun, "ran"},
 	{"the attached code was not run", stepCodeRun, "not_run"},
 	{"the code he pasted was not run", stepCodeRun, "not_run"},
+	{"the server ran the code you corrected in it", stepCodeRun, "mended_before"},
 	{"asks about an earlier conversation: when something was said", stepArchive, "when"},
 	{"asks about an earlier conversation, of a time he names", stepArchive, "day"},
 	{"asks about an earlier conversation, of a talk he names", stepArchive, "talk"},

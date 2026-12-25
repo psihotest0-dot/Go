@@ -38,7 +38,7 @@ var (
 		`check\p{L}*|review\p{L}*|analy[sz]\p{L}*|bugs?|errors?|issues?|problems?|improve\p{L}*|refactor\p{L}*|fix|what\s+do\s+you\s+think|opinion|correct)(?:\P{L}|$)`)
 	// runLine is the line of the code under an answer: it is not the model's to write, nor to read in its old
 	// answers.
-	runLine = regexp.MustCompile(`(?m)\n*^(?:▶️ (?:Пуснах|Опитах да пусна) (?:„|` + pastedCalled + `)|ℹ️ Не съм пускала (?:„|` + pastedCalled + `))[^\n]*`)
+	runLine = regexp.MustCompile(`(?m)\n*^(?:▶️ (?:Пуснах|Опитах да пусна) (?:и )?(?:„|` + pastedCalled + `|` + mendedCalled + `)|ℹ️ (?:Не съм пускала (?:„|` + pastedCalled + `|` + mendedCalled + `)|Поправен код не съм пускала))[^\n]*`)
 	// saysItRan: "пуснах го и работи", "тествах кода".
 	saysItRan = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:пуснах|изпълних|стартирах|пробвах|изпробвах|тествах|изтествах)\s+(?:го|я|ги|кода|програмата|скрипта|файла|новия|новата|поправен\p{L}*)|` +
 		`(?:го|я|кода|програмата|скрипта|файла)\s+(?:пуснах|изпълних|стартирах|пробвах|изпробвах|тествах|изтествах)|i\s+(?:ran|executed|tested|tried)\s+(?:it|the\s+(?:code|program|script)))(?:[^\p{L}]|$)`)
@@ -57,7 +57,7 @@ const (
 )
 
 func withoutCodeRunNote(content string) string {
-	for _, start := range []string{codeRunStart, codeNotRunStart, pastedRunStart, pastedNotRunStart} {
+	for _, start := range []string{codeRunStart, codeNotRunStart, pastedRunStart, pastedNotRunStart, mendedBeforeStart} {
 		content = withoutNoteBetween(content, "\n\n"+start, codeRunEnd)
 	}
 	return content
@@ -90,7 +90,8 @@ func asksToRun(message string, names []string) bool {
 	if !slices.ContainsFunc(names, isCode) || !runCodeWords.MatchString(message) {
 		return false
 	}
-	return asksAboutAttachment(message, names) || itWords.MatchString(message) || len(strings.Fields(message)) <= 4
+	return asksAboutAttachment(message, names) || itWords.MatchString(message) || len(strings.Fields(message)) <= 4 ||
+		hersWords.MatchString(message) || hisWords.MatchString(message)
 }
 
 // codeToRun is the file a message to run or to check code is about, "" when it is about no code: the one it
@@ -115,6 +116,8 @@ func codeToRun(message string, files []attachments.File) (file attachments.File,
 // codeRun is what a run left for the answer: the note next to the message and the line under the answer.
 type codeRun struct {
 	note, line string
+	// tried is what ran, nil when nothing did.
+	tried *triedCode
 }
 
 // codeToTry is code that may be run for a message.
@@ -125,7 +128,16 @@ type codeToTry struct {
 	called, words string
 	// asked: he wants it run; check: whether it is good. button: the button "Анализ".
 	asked, check, button bool
-	start                time.Time
+	// hers is the code of her answers about it; onlyHers and onlyHis: he named which one to run (mended_code.go).
+	hers              []string
+	onlyHers, onlyHis bool
+	start             time.Time
+}
+
+// which keeps what he said of whose code to run, and hers.
+func (c *codeToTry) which(message string, hers []string) {
+	his, her := hisWords.MatchString(message), hersWords.MatchString(message)
+	c.hers, c.onlyHis, c.onlyHers = hers, his && !her, her && !his
 }
 
 // ends keeps how it went.
@@ -175,6 +187,9 @@ func (o *Orchestrator) runAttached(ctx context.Context, p *turnPrep, button bool
 	if !coderun.Runnable(file.Name) {
 		return c.ends(ctx, p, wayNo, "not_python", c.not("only Python files (.py) can be run here, and "+file.Name+" is not one.", "тук мога да пускам само файлове на Python (.py)."))
 	}
+	if c.asked || hersWords.MatchString(message) {
+		c.which(message, mendedSince(p.chat.History, p.chat.HistoryAt, file.CreatedAt))
+	}
 	files, main := programFiles(all), file.Name
 	if !named {
 		main = coderun.Entry(files, main)
@@ -185,6 +200,9 @@ func (o *Orchestrator) runAttached(ctx context.Context, p *turnPrep, button bool
 // runPastedCode runs the code he wrote in a message (pasted_code.go).
 func (o *Orchestrator) runPastedCode(ctx context.Context, p *turnPrep) *codeRun {
 	c := &codeToTry{pasted: true, called: pastedCalled, words: p.pasted.words, asked: true, check: checkCodeWords.MatchString(p.pasted.words), start: time.Now()}
+	if p.pasted.earlier {
+		c.which(p.pasted.words, p.pasted.hers)
+	}
 	if p.pasted.other != "" {
 		return c.ends(ctx, p, wayNo, "not_python", c.not("only Python can be run here, and it is "+p.pasted.other+".", "тук мога да пускам само Python."))
 	}
@@ -210,41 +228,77 @@ func programFiles(all []attachments.File) []program.File {
 	return files
 }
 
-// tryCode runs main among files in the closed place.
+// tryCode runs main among files in the closed place, and what she corrected in it before.
 func (o *Orchestrator) tryCode(ctx context.Context, p *turnPrep, c *codeToTry, files []program.File, main string) *codeRun {
 	if !o.codeRuns.Ready(ctx) {
 		return c.ends(ctx, p, wayFailed, "no_place", c.not("the closed place where code is run is not started on this computer (Docker).", "затвореното място, в което пускам код, не е включено (Docker)."))
 	}
+	if !c.pasted {
+		c.called = "„" + main + "“"
+	}
+	tried := &triedCode{files: files, main: main, called: c.called, words: c.words, check: c.check, hers: c.hers}
+	mended := mendedOf(files, c.hers)
+	first := files
+	if c.onlyHers {
+		if mended == nil {
+			c.called = mendedCalled
+			return c.ends(ctx, p, wayNo, "no_version", c.not("none of your last answers holds a corrected version of it that could be run.", "в последните ми отговори няма такъв, който да мога да сложа в твоя."))
+		}
+		first, tried.ran, c.called = mended.files, mended.files, mended.called(c.called, "")
+	}
 	say := func(text string) { sayStatus(ctx, text) }
 	running := c.called
-	if !c.pasted {
+	if !c.pasted && !c.onlyHers {
 		running = "„" + statusDetail(main) + "“"
 	}
 	say(fmt.Sprintf(statusRunningCode, running))
-	report, err := o.codeRuns.Try(ctx, files, main, c.words, c.check, say)
+	report, err := o.codeRuns.Try(ctx, first, main, c.words, c.check, say)
 	if err != nil {
 		slog.WarnContext(ctx, "the code of the person did not run", "err", err)
 		return c.ends(ctx, p, wayFailed, "not_started", c.not("the closed place did not start it this time.", "затвореното място не тръгна този път. Напиши „пусни го“ и ще опитам пак."))
 	}
-	if c.pasted {
-		report.Called = c.called
+	report.Called, report.PutTogether, tried.report = c.called, c.onlyHers && len(mended.parts) > 0, report
+	lines := []string{report.Line()}
+	var second *coderun.Report
+	if mended != nil && !c.onlyHers && !c.onlyHis {
+		say(statusRunningMended)
+		if second, err = o.codeRuns.Again(ctx, mended.files, main, c.words, c.check, report, say); err != nil {
+			slog.WarnContext(ctx, "the code corrected before did not run", "err", err)
+		} else {
+			second.Called, second.PutTogether = "и "+mended.called(c.called, " по-рано"), len(mended.parts) > 0
+			tried.ran, tried.mended = mended.files, second
+			lines = append(lines, second.Line())
+		}
 	}
-	return c.ends(ctx, p, wayUsed, "ran", &codeRun{note: codeRunNote(report, c.pasted, p.hidden, files, c.button || p.turn.isAnalysis()), line: report.Line()})
+	if c.onlyHis {
+		tried = nil // nor what the answer corrects in it
+	}
+	line := strings.Join(slices.DeleteFunc(lines, func(l string) bool { return l == "" }), "\n\n")
+	return c.ends(ctx, p, wayUsed, "ran", &codeRun{note: codeRunNote(report, second, c, p.hidden, first, c.button || p.turn.isAnalysis()), line: line, tried: tried})
 }
 
-// codeRunNote is what the model reads of a run. hidden are the files the prompt does not show; analysis: the
-// note before it says in what parts to answer (analyze.go).
-func codeRunNote(report *coderun.Report, pasted bool, hidden []string, files []program.File, analysis bool) string {
+// codeRunNote is what the model reads of a run. second is that of what she corrected before, nil for none.
+// hidden are the files the prompt does not show; analysis: the note before it says in what parts to answer
+// (analyze.go).
+func codeRunNote(report, second *coderun.Report, c *codeToTry, hidden []string, files []program.File, analysis bool) string {
 	var b strings.Builder
 	start := codeRunStart
-	if pasted {
+	if c.pasted {
 		start = pastedRunStart
 	}
 	b.WriteString(start + ", in a closed place on this computer: no internet, no libraries but those that come with Python, no files but the attached ones. ")
-	if pasted {
-		b.WriteString(pastedFile + " is only the name the server gave it: he knows it as the code he wrote you, and it is run as he wrote it, not as you would mend it. ")
+	if c.pasted {
+		b.WriteString(pastedFile + " is only the name the server gave it: he knows it as the code he wrote you. ")
+	}
+	if c.onlyHers {
+		b.WriteString("It ran as you corrected it in your earlier answers, not as he wrote it. ")
+	} else {
+		b.WriteString("It ran as he wrote it, not as you would correct it. ")
 	}
 	b.WriteString("What happened:\n" + report.Text())
+	if second != nil {
+		b.WriteString("\nThen the server ran it as you corrected it in your earlier answers. What happened:\n" + second.Text())
+	}
 	if file, line := report.Where(); file != "" && slices.Contains(hidden, file) {
 		lines := attachments.SplitLines(program.Text(files, file))
 		from, to := max(1, line-codeAround), min(len(lines), line+codeAround)
@@ -256,11 +310,16 @@ func codeRunNote(report *coderun.Report, pasted bool, hidden []string, files []p
 		b.WriteString("\nUse it in the analysis: in part 1 say what you saw when it ran, and in part 3 begin with what broke, by its line. ")
 	} else {
 		b.WriteString("\nAnswer his message from this. Say first, in plain words, what you saw when it ran: what it printed, or the error and its line. " +
-			"Then, when something broke, why it did, by the lines of the code, and the lines as they should be. ")
+			"Then, when something broke, why it did, by the lines of the code, and the code as it should be. ")
+	}
+	whole := "every function you change, whole"
+	if n := len(strings.Split(strings.TrimSpace(program.Text(files, report.Main)), "\n")); n <= shortProgram {
+		whole = "the whole corrected program"
 	}
 	b.WriteString("The examples were chosen by you, not by him; say with which one it broke. An error for a value the code was never meant for is a small thing: say so. " +
 		"A run without an error does not mean that the results are right: work out one of them yourself, and only when yours is different say so, with both numbers and the line. " +
-		"What you only see in the code and not in the run, say as read, not as seen. Nothing else was run: never say that you ran a corrected version. " + codeRunEnd)
+		"What you only see in the code and not in the run, say as read, not as seen. Nothing else was run: never say that you ran a correction you write now, nor how it goes. " +
+		"When you correct the code, write " + whole + " in one ```python block, with nothing left out: after your answer the server runs it with the same examples and writes under it how it went. " + codeRunEnd)
 	return b.String()
 }
 

@@ -105,11 +105,13 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"judged_no":      "моделът каза, че не пасва",
 
 	// How attached code went (attachment_run.go).
-	"ran":         "пуснат е",
-	"not_run":     "не е пуснат",
-	"not_python":  "не е на Python",
-	"no_place":    "затвореното място не е включено",
-	"not_started": "затвореното място не тръгна",
+	"ran":           "пуснат е",
+	"not_run":       "не е пуснат",
+	"not_python":    "не е на Python",
+	"no_version":    "няма поправен код, който да се пусне",
+	"mended_before": "поправеният код от предния отговор е бил пуснат",
+	"no_place":      "затвореното място не е включено",
+	"not_started":   "затвореното място не тръгна",
 
 	// The rescue of a stream (orchestrator_generate.go).
 	"broken":       "потокът се счупи",

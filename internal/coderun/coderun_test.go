@@ -194,6 +194,73 @@ func TestWhatRanIsKeptWhenTheRestFails(t *testing.T) {
 	assert.Equal(t, 1, cap(busy.one), "one at a time")
 }
 
+// Corrected code is run with what the code before it was run with, and only then compared.
+func TestTheCorrectedCodeRunsWithTheSameExamples(t *testing.T) {
+	ctx, files := context.Background(), []program.File{py("x.py", "n = int(input())\nprint(1 / n)\n")}
+	like := &Report{Runs: []Run{{Error: "EOFError: EOF when reading a line", Code: 1}, {Typed: "2\n"}, {Typed: "0\n", Code: 1, Error: "ZeroDivisionError: division by zero"}}, Calls: []Call{{Call: "f(1)"}}, Stuck: "f(2)"}
+	box := &drawer{reports: []Report{{Runs: like.Runs, Calls: []Call{{Call: "f(1)", Error: "TypeError: f() takes 0 arguments"}}}}}
+	model := &chooser{}
+	r := New(box, model)
+	report, err := r.Again(ctx, files, "x.py", "пусни го", false, like, silent)
+	require.NoError(t, err)
+	assert.Equal(t, []example{{}, {Typed: "2\n"}, {Typed: "0\n"}}, box.specs[0].Runs)
+	assert.Equal(t, []string{"f(1)", "f(2)"}, box.specs[0].Calls)
+	assert.Equal(t, trySeconds, box.specs[0].Seconds)
+	assert.Empty(t, model.asked)
+	assert.Empty(t, report.Calls, "a call the corrected function does not take is no fault of it")
+	assert.Equal(t, "▶️ Пуснах „x.py“ в затворено място със същите 2 примера: един спря с грешка: `ZeroDivisionError: division by zero`", report.Line())
+	assert.Empty(t, r.one, "the next one may run")
+
+	// Code that broke before it came to its questions: the examples are chosen for the corrected one.
+	box.reports, box.specs = []Report{{Runs: like.Runs[:1]}, {Runs: like.Runs[1:2]}}, nil
+	model.answer = `{"usual": {"args": "", "typed": ["2"]}, "mistakes": [], "calls": []}`
+	report, err = r.Again(ctx, files, "x.py", "пусни го", false, &Report{Runs: []Run{{Error: "NameError: x", Code: 1}}}, silent)
+	require.NoError(t, err)
+	assert.Len(t, model.asked, 1)
+	assert.Equal(t, "▶️ Пуснах „x.py“ в затворено място: свърши без грешка.", report.Line())
+
+	_, err = New(&drawer{err: errors.New("gone")}, nil).Again(ctx, files, "x.py", "", false, like, silent)
+	assert.Error(t, err)
+}
+
+// That nothing broke does not say whether a wrong result is right now: the line shows what is different.
+func TestTheLineSaysWhatTheCorrectionChanged(t *testing.T) {
+	fails := Run{Typed: "10\n0\n", Code: 1, Error: "ZeroDivisionError: division by zero"}
+	for name, c := range map[string]struct {
+		was, now []Run
+		wasCalls []Call
+		nowCalls []Call
+		news     string
+	}{
+		"it broke before":        {was: []Run{{Args: "1"}, fails}, now: []Run{{Args: "1"}, {Typed: "10\n0\n", Out: "Сметка: 10\n\nХора: 0\nВсеки: 0\nКрай\n"}}, news: " С `10, 0` изписа `Хора: 0 / Всеки: 0 / Край`."},
+		"another result":         {was: []Run{{Args: "0", Out: "C в F\n0 C = 23 F\n"}, {Args: "5", Out: "x"}}, now: []Run{{Args: "0", Out: "C в F\n0 C = 32 F\n"}, {Args: "5", Out: "x"}}, news: " С `0` изписа `0 C = 32 F`, а преди `0 C = 23 F`."},
+		"the first is the same":  {was: []Run{{Args: "5", Out: "x"}, {Args: "0", Out: "a"}}, now: []Run{{Args: "5", Out: "x"}, {Args: "0", Out: "b"}}, news: " С `0` изписа `b`, а преди `a`."},
+		"started with nothing":   {was: []Run{{Code: 1, Error: "NameError: x"}}, now: []Run{{Out: "78.50\n"}}, news: " Изписа `78.50`."},
+		"Python could not read":  {now: []Run{{Out: "да\n"}}, news: " Изписа `да`."},
+		"a line more":            {was: []Run{{Out: "а\n"}}, now: []Run{{Out: "а\nб\n"}}, news: " Изписа `б`."},
+		"a line less":            {was: []Run{{Out: "а\nб\n"}}, now: []Run{{Out: "а\n"}}, news: " Изписа нищо, а преди `б`."},
+		"a call":                 {was: []Run{{}}, now: []Run{{}}, wasCalls: []Call{{Call: "f(1)", Value: "2"}, {Call: "f(0)", Error: "ZeroDivisionError"}}, nowCalls: []Call{{Call: "f(1)", Value: "2"}, {Call: "f(0)", Value: "0"}}, news: " `f(0)` даде `0`."},
+		"another value":          {was: []Run{{}}, now: []Run{{}}, wasCalls: []Call{{Call: "f(1)", Value: "2"}}, nowCalls: []Call{{Call: "f(1)", Value: "3"}}, news: " `f(1)` даде `3`, а преди `2`."},
+		"everything is the same": {was: []Run{{Out: "а\n"}}, now: []Run{{Out: "а\n"}}, wasCalls: []Call{{Call: "f(1)", Value: "2"}}, nowCalls: []Call{{Call: "f(1)", Value: "2"}}},
+		"it breaks still":        {was: []Run{{Out: "а"}}, now: []Run{{Out: "б", Code: 1, Error: "NameError: x"}}},
+	} {
+		now := &Report{Main: "x.py", Runs: c.now, Calls: c.nowCalls, before: &Report{Runs: c.was, Calls: c.wasCalls}}
+		alone := &Report{Main: "x.py", Runs: c.now, Calls: c.nowCalls}
+		assert.Equal(t, strings.TrimSuffix(alone.Line(), "."), strings.TrimSuffix(strings.TrimSuffix(now.Line(), c.news), "."), name)
+		assert.Equal(t, c.news != "", now.Line() != alone.Line(), name)
+		assert.Equal(t, c.news == "", now.SameEnd(alone), name)
+	}
+}
+
+// Of code nobody has seen as a whole the line itself is told, not its number.
+func TestALineOfCodePutTogether(t *testing.T) {
+	r := &Report{Main: "x.py", Files: []program.File{py("x.py", "a = 1\nprint(a / 0)\n")}, PutTogether: true, Runs: []Run{{Code: 1, Error: "ZeroDivisionError: division by zero", File: "x.py", Line: 2}}}
+	assert.Equal(t, "▶️ Пуснах „x.py“ в затворено място: спря с грешка на реда `print(a / 0)`: `ZeroDivisionError: division by zero`", r.Line())
+	assert.Contains(t, r.Text(), "(x.py, the line `print(a / 0)`)")
+	r.Runs, r.Broken = nil, []Broken{{File: "x.py", Line: 2, Error: "SyntaxError: invalid syntax"}}
+	assert.Equal(t, "▶️ Опитах да пусна „x.py“ в затворено място и не тръгна: грешка в писането на реда `print(a / 0)`: `SyntaxError: invalid syntax`", r.Line())
+}
+
 // The examples are bounded, and none repeats another or the start without anything.
 func TestTheExamplesAreBounded(t *testing.T) {
 	box := &drawer{reports: []Report{{Runs: []Run{{}}}, {}}}
@@ -216,6 +283,16 @@ func TestTheCommandIsNotTyped(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, box.specs, 2)
 	assert.Equal(t, []example{{Typed: "5 6 4\n"}, {Typed: "пет\n"}}, box.specs[1].Runs)
+	assert.Contains(t, model.asked[0], "with these words")
+	for words, given := range map[string]bool{"пусни този код и ми кажи какво излиза": false, "провери го за грешки": false, "пусни го с име Иван": true, "пусни го със Ана": true, "run it with Ana": true, "въведи „Ана“": true} {
+		model.asked, box.reports = nil, []Report{{Runs: []Run{{Error: "EOFError: EOF when reading a line", Code: 1}}}, {}}
+		_, err = New(box, model).Try(context.Background(), []program.File{py("x.py", "print(input())\n")}, "x.py", words, false, silent)
+		require.NoError(t, err)
+		assert.Equal(t, given, strings.Contains(model.asked[0], "with these words"), words)
+	}
+	for args, want := range map[string]string{"python kod.py python3 kod.py 5": "5", "python kod.py kod.py": "", "kod.py 5": "5", "drug.py 5": "drug.py 5"} {
+		assert.Equal(t, example{Args: want}, chosen{Args: args}.example("kod.py"), args)
+	}
 	assert.True(t, saysCommand(`"пусни го с 5"`, "пусни го с 5"), "nor given as an argument")
 	assert.False(t, saysCommand("5 6 4\n", "пусни го\n5 6 4"), "values on a line of their own")
 }

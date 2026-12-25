@@ -8,6 +8,8 @@ import (
 	"time"
 
 	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/coderun"
 )
 
 // Code written in the message itself is run too, but only when he says so ("пусни го", "тествай този код"):
@@ -22,6 +24,8 @@ type pasted struct {
 	other string
 	// earlier: it stands in a message before the one that asks.
 	earlier bool
+	// hers is the code of her answers since, the oldest first (mended_code.go).
+	hers []string
 }
 
 const (
@@ -29,8 +33,10 @@ const (
 	pastedFile = "kod.py"
 	// pastedCalled is how the line under the answer calls it.
 	pastedCalled = "кода ти"
-	// pastedBack is how many of his messages back a bare "пусни го" looks for code.
+	// pastedBack is how many of his messages back a bare "пусни го" looks for code; as long as her answers
+	// correct that code, it may be pastedTalk back.
 	pastedBack = 3
+	pastedTalk = 10
 )
 
 const (
@@ -153,7 +159,19 @@ func pastedCode(message string) *pasted {
 	var after string
 	lines[last], after = wordsAfterCode(lines[last])
 	words := strings.Join(append(append(slices.Clone(lines[:first]), before, after), lines[last+1:]...), "\n")
-	return &pasted{code: dedent(lines[first : last+1]), words: strings.TrimSpace(words), other: other}
+	return &pasted{code: coderun.Dedent(lines[first : last+1]), words: strings.TrimSpace(words), other: other}
+}
+
+// isPython tells whether a block of a message is Python, by its tag or, without one, by its lines.
+func isPython(tag, text string) bool {
+	tag = strings.ToLower(strings.TrimSpace(tag))
+	switch {
+	case strings.TrimSpace(text) == "":
+		return false
+	case tag != "" && slices.Contains(pythonTags, tag) || strings.HasSuffix(tag, ".py"):
+		return true
+	}
+	return slices.Contains(pythonTags, tag) && otherLanguage(text) == "" && slices.ContainsFunc(strings.Split(text, "\n"), codeLine.MatchString)
 }
 
 // fencedCode is the code between ``` or in `…`.
@@ -162,16 +180,15 @@ func fencedCode(message string) *pasted {
 	other := ""
 	words := fence.ReplaceAllStringFunc(message, func(block string) string {
 		m := fence.FindStringSubmatch(block)
-		tag, text := strings.ToLower(strings.TrimSpace(m[1])), dedent(strings.Split(m[2], "\n"))
-		python := tag != "" && slices.Contains(pythonTags, tag) || strings.HasSuffix(tag, ".py")
+		tag, text := strings.ToLower(strings.TrimSpace(m[1])), coderun.Dedent(strings.Split(m[2], "\n"))
 		switch {
 		case strings.TrimSpace(text) == "":
-		case !python && (!slices.Contains(pythonTags, tag) || otherLanguage(text) != ""):
+		case isPython(tag, text):
+			code = append(code, text)
+		case !slices.Contains(pythonTags, tag) || otherLanguage(text) != "":
 			if other = otherLanguage(text); other == "" {
 				other = tag
 			}
-		case python || slices.ContainsFunc(strings.Split(text, "\n"), codeLine.MatchString):
-			code = append(code, text)
 		}
 		return "\n"
 	})
@@ -219,28 +236,6 @@ func endsWithCommand(line string) bool {
 	return words != ""
 }
 
-// dedent takes away the blanks every line begins with: code copied out of a list or a function.
-func dedent(lines []string) string {
-	common, seen := "", false
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		blanks := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-		if !seen {
-			common, seen = blanks, true
-		}
-		for !strings.HasPrefix(blanks, common) {
-			common = common[:len(common)-1]
-		}
-	}
-	out := make([]string, len(lines))
-	for i, line := range lines {
-		out[i] = strings.TrimPrefix(line, common)
-	}
-	return strings.Trim(strings.Join(out, "\n"), "\n") + "\n"
-}
-
 // pastedToRun is the code a message commands to run: its own, or, for "пусни го" alone, that of one of his
 // last messages; nil for none. at is when that message was written, zero for the message itself or an unknown
 // time. seen: the message is about pasted code, to be run or only read.
@@ -253,18 +248,27 @@ func pastedToRun(message string, history []openai.ChatCompletionMessage, times [
 		return nil, time.Time{}, true
 	}
 	command := commandsRun(message) && (bareCommand.MatchString(message) ||
-		len(strings.Fields(message)) <= 12 && (itWords.MatchString(message) || attachedCodeWords.MatchString(message)) && !attachmentWords.MatchString(message))
+		len(strings.Fields(message)) <= 12 && (itWords.MatchString(message) || attachedCodeWords.MatchString(message) || hersWords.MatchString(message) || hisWords.MatchString(message)) && !attachmentWords.MatchString(message))
 	// The history ends with the message itself.
-	for i, back := len(history)-2, 0; i >= 0 && back < pastedBack; i-- {
+	var hers []string
+	for i, back := len(history)-2, 0; i >= 0 && back < pastedTalk; i-- {
+		if history[i].Role == openai.ChatMessageRoleAssistant {
+			hers = append(codeBlocks(history[i].Content), hers...)
+		}
 		if history[i].Role != openai.ChatMessageRoleUser {
 			continue
 		}
 		back++
 		if p := pastedCode(withoutClosingNote(history[i].Content)); p != nil {
+			if back > pastedBack {
+				if _, ok := coderun.Mend(p.code, hers); !ok {
+					break
+				}
+			}
 			if !command {
 				return nil, time.Time{}, attachedCodeWords.MatchString(message)
 			}
-			p.earlier, p.words = true, message
+			p.earlier, p.words, p.hers = true, message, hers
 			if len(times) == len(history) {
 				at = times[i]
 			}
