@@ -20,6 +20,8 @@ import (
 // can be started (.py), which the folder of the file tools does not take on purpose (AllowedExtensions). Only
 // the runner of the tasks writes here, after a yes of the person; the model has no tool that names a file of
 // it, and the lists and the limits of the other files do not count it.
+//
+// A program that is changed stays in its folder, where the data of the person are (program_change.go).
 
 const (
 	// ProgramsDir holds the folders of the programs, in the folder of the user.
@@ -50,13 +52,8 @@ func ProgramFolder(name string) string {
 // SaveProgram keeps the files of a program in a new folder and returns its name and its path on this
 // computer. A folder that is there is never written in: the name gets a number.
 func (s *Store) SaveProgram(userID uuid.UUID, name string, files []program.File) (folder, path string, err error) {
-	if len(files) == 0 || len(files) > program.MaxFiles {
-		return "", "", fmt.Errorf("userfiles: a program of %d files", len(files))
-	}
-	for _, f := range files {
-		if !program.GoodName(f.Name) || len(f.Text) > program.MaxFileBytes {
-			return "", "", fmt.Errorf("userfiles: a file of a program cannot be kept: %q, %d bytes", f.Name, len(f.Text))
-		}
+	if err := canBeKept(files); err != nil {
+		return "", "", err
 	}
 	unlock := s.lock(userID)
 	defer unlock()
@@ -106,6 +103,19 @@ func (s *Store) SaveProgram(userID uuid.UUID, name string, files []program.File)
 	}
 	_ = root.RemoveAll(aside)
 	return "", "", ErrTooManyPrograms
+}
+
+// canBeKept tells why the files cannot be the files of a program, nil when they can.
+func canBeKept(files []program.File) error {
+	if len(files) == 0 || len(files) > program.MaxFiles {
+		return fmt.Errorf("userfiles: a program of %d files", len(files))
+	}
+	for _, f := range files {
+		if !program.GoodName(f.Name) || len(f.Text) > program.MaxFileBytes {
+			return fmt.Errorf("userfiles: a file of a program cannot be kept: %q, %d bytes", f.Name, len(f.Text))
+		}
+	}
+	return nil
 }
 
 // writeProgram writes the files in a new folder with a temporary name, which it returns.

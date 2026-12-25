@@ -628,7 +628,9 @@ func reportLog(p *taskplan.Plan) string {
 	if p.Kind == KindProject {
 		return fmt.Sprintf("a business plan written by the server into the file %s", ResearchFile(p))
 	}
-	if part := programOf(p); part != nil {
+	if part := programOf(p); part != nil && part.Order.Change != nil {
+		return changeLog(part)
+	} else if part != nil {
 		return fmt.Sprintf("a program written by the server into the folder %s; tried in a closed container only, never on the person's computer", part.Folder)
 	}
 	return fmt.Sprintf("%d of %d files written by the server", done, len(p.Steps))

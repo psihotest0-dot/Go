@@ -88,6 +88,14 @@ WHERE user_id = $1 AND session_id = $2 AND kind <> '' AND status <> 'proposed'
 ORDER BY id DESC
 LIMIT 1;
 
+-- The newest finished plans of a kind, of every conversation of the person.
+-- name: ListDoneTaskPlans :many
+SELECT id, user_id, session_id, goal, steps, ledger, status, created_at, updated_at, kind
+FROM task_plans
+WHERE user_id = $1 AND kind = $2 AND status = 'done'
+ORDER BY id DESC
+LIMIT sqlc.arg(max_count)::int;
+
 -- The steps of a plan the server walks, written after each of them, and its end. Only while the
 -- plan is active: a plan the person stopped stays stopped (no row).
 -- name: SaveRunningTaskPlan :execrows

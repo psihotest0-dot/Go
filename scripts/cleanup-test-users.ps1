@@ -95,12 +95,31 @@ function Test-Link {
 # The folder of the programs (userfiles.ProgramsDir), by its letters: this file has no Cyrillic in it.
 $programsDir = -join [char[]](0x41F, 0x440, 0x43E, 0x433, 0x440, 0x430, 0x43C, 0x438)
 
+# The folder of the old versions of a program (userfiles.OldVersionsDir), by its letters too.
+$versionsDir = -join [char[]](0x441, 0x442, 0x430, 0x440, 0x438, 0x20, 0x432, 0x435, 0x440, 0x441, 0x438, 0x438)
+
 # Test-PlainFiles: the folder holds only files, and none of them is a link.
 function Test-PlainFiles {
     param([string]$Path)
 
     foreach ($inner in @(Get-ChildItem -LiteralPath $Path -Force)) {
         if ($inner.PSIsContainer -or (Test-Link $inner)) { return $false }
+    }
+    return $true
+}
+
+# Test-ProgramFolder: the folder of a program holds only files, and at most a folder of old versions with a
+# folder of files for each.
+function Test-ProgramFolder {
+    param([string]$Path)
+
+    foreach ($inner in @(Get-ChildItem -LiteralPath $Path -Force)) {
+        if (Test-Link $inner) { return $false }
+        if (-not $inner.PSIsContainer) { continue }
+        if ($inner.Name -cne $versionsDir) { return $false }
+        foreach ($version in @(Get-ChildItem -LiteralPath $inner.FullName -Force)) {
+            if (-not $version.PSIsContainer -or (Test-Link $version) -or -not (Test-PlainFiles $version.FullName)) { return $false }
+        }
     }
     return $true
 }
@@ -117,7 +136,7 @@ function Test-FilesFolder {
         if ($item.PSIsContainer) {
             if ($item.Name -ceq $programsDir) {
                 foreach ($program in @(Get-ChildItem -LiteralPath $item.FullName -Force)) {
-                    if (-not $program.PSIsContainer -or (Test-Link $program) -or -not (Test-PlainFiles $program.FullName)) { return $false }
+                    if (-not $program.PSIsContainer -or (Test-Link $program) -or -not (Test-ProgramFolder $program.FullName)) { return $false }
                 }
             } elseif ($item.Name -cne '.previous' -or -not (Test-PlainFiles $item.FullName)) {
                 return $false
@@ -135,7 +154,14 @@ function Remove-FilesFolder {
     $programs = Join-Path $Dir.FullName $programsDir
     $folders = @()
     if (Test-Path -LiteralPath $programs -PathType Container) {
-        $folders += @(Get-ChildItem -LiteralPath $programs -Force -Directory | ForEach-Object { $_.FullName })
+        foreach ($program in @(Get-ChildItem -LiteralPath $programs -Force -Directory)) {
+            $versions = Join-Path $program.FullName $versionsDir
+            if (Test-Path -LiteralPath $versions -PathType Container) {
+                $folders += @(Get-ChildItem -LiteralPath $versions -Force -Directory | ForEach-Object { $_.FullName })
+                $folders += $versions
+            }
+            $folders += $program.FullName
+        }
         $folders += $programs
     }
     $previous = Join-Path $Dir.FullName '.previous'

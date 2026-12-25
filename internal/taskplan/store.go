@@ -279,6 +279,26 @@ func (s *Store) LatestRun(ctx context.Context, userID uuid.UUID, session string)
 	return planOrNil(s.q.GetLatestRunTaskPlan(ctx, db.GetLatestRunTaskPlanParams{UserID: userID, SessionID: session}))
 }
 
+// maxDoneRuns is how many finished plans of a kind are looked through.
+const maxDoneRuns = 50
+
+// DoneRuns are the finished plans of a kind of the person, of every conversation, the newest first.
+func (s *Store) DoneRuns(ctx context.Context, userID uuid.UUID, kind string) ([]*Plan, error) {
+	rows, err := s.q.ListDoneTaskPlans(ctx, db.ListDoneTaskPlansParams{UserID: userID, Kind: kind, MaxCount: maxDoneRuns})
+	if err != nil {
+		return nil, fmt.Errorf("list the finished plans: %w", err)
+	}
+	out := make([]*Plan, 0, len(rows))
+	for _, row := range rows {
+		p, err := toPlan(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
 // LatestAny is the newest plan of the conversation that is not a proposal, the model's or the
 // server's, or nil: what the app shows.
 func (s *Store) LatestAny(ctx context.Context, userID uuid.UUID, session string) (*Plan, error) {

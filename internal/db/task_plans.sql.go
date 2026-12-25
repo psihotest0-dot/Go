@@ -309,6 +309,55 @@ func (q *Queries) GetRunningTaskPlan(ctx context.Context, arg GetRunningTaskPlan
 	return i, err
 }
 
+const listDoneTaskPlans = `-- name: ListDoneTaskPlans :many
+SELECT id, user_id, session_id, goal, steps, ledger, status, created_at, updated_at, kind
+FROM task_plans
+WHERE user_id = $1 AND kind = $2 AND status = 'done'
+ORDER BY id DESC
+LIMIT $3::int
+`
+
+type ListDoneTaskPlansParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Kind     string    `json:"kind"`
+	MaxCount int32     `json:"max_count"`
+}
+
+// The newest finished plans of a kind, of every conversation of the person.
+func (q *Queries) ListDoneTaskPlans(ctx context.Context, arg ListDoneTaskPlansParams) ([]TaskPlan, error) {
+	rows, err := q.db.QueryContext(ctx, listDoneTaskPlans, arg.UserID, arg.Kind, arg.MaxCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TaskPlan{}
+	for rows.Next() {
+		var i TaskPlan
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.SessionID,
+			&i.Goal,
+			&i.Steps,
+			&i.Ledger,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunningTaskPlans = `-- name: ListRunningTaskPlans :many
 SELECT id, user_id, session_id, goal, steps, ledger, status, created_at, updated_at, kind
 FROM task_plans

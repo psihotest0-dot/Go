@@ -28,6 +28,8 @@ import (
 // Nothing is asked first: the list is the question. What is missing in it the person says with a sentence,
 // and a new list comes. As with the plan of a business (project.go) a message about something else is answered
 // as always, a bare "да" after it is no more for the program, and the third such message drops it.
+//
+// A program that is ready is changed the same way (program_change.go).
 
 const (
 	maxProgramName  = 40
@@ -87,14 +89,19 @@ func programTime(paid bool) string {
 	return EstimateSeconds(2 * taskrun.ProgramSeconds)
 }
 
-func programSchema(kinds ...string) json.RawMessage {
-	quoted := make([]string, len(kinds))
-	for i, k := range kinds {
-		quoted[i] = strconv.Quote(k)
+// quotedList are the values of an enum of a schema.
+func quotedList(values []string) string {
+	quoted := make([]string, len(values))
+	for i, v := range values {
+		quoted[i] = strconv.Quote(v)
 	}
+	return strings.Join(quoted, ", ")
+}
+
+func programSchema(kinds ...string) json.RawMessage {
 	return json.RawMessage(fmt.Sprintf(`{"type": "object", "properties": {"message": {"type": "string", "enum": [%s]}, "name": {"type": "string", "maxLength": %d}, "what": {"type": "string", "maxLength": 220}, `+
 		`"wants": {"type": "array", "maxItems": %d, "items": {"type": "string", "maxLength": %d}}}, "required": ["message", "name", "what", "wants"], "additionalProperties": false}`,
-		strings.Join(quoted, ", "), maxProgramName, maxProgramWants, maxProgramWant))
+		quotedList(kinds), maxProgramName, maxProgramWants, maxProgramWant))
 }
 
 // readOrder reads the person's words so far and the newest message into an order; kind is what the newest
@@ -164,6 +171,9 @@ func (a *Answers) programAnswer(ctx context.Context, in Input) string {
 	if order := taskrun.ProgramOrder(proposed); order != nil {
 		return a.programReply(ctx, in, proposed, order)
 	}
+	if text, other := a.changeAnswer(ctx, in); text != "" || !other {
+		return text
+	}
 	if !ordersProgram(in.Message) {
 		return ""
 	}
@@ -198,23 +208,32 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 		_ = a.RunPlans.DropProposed(ctx, in.UserID, in.SessionID)
 		metrics.TaskRuns.WithLabelValues(taskrun.KindProgram, "declined").Inc()
 	}
-	if short && onlyTheCode.MatchString(message) {
+	if short && order.Change == nil && onlyTheCode.MatchString(message) {
 		drop()
 		return "" // the model writes it in the conversation, where the order is
 	}
 	if order.Others == 0 {
 		switch {
+		case asks.IsYes(message) && order.Change != nil && len(order.Change.Wants) == 0:
+			return tellMeWhat(order) // "да" to the question what goes wrong
 		case asks.IsYes(message):
 			return a.startProposed(ctx, in.UserID, proposed)
 		case asks.IsNo(message) && len(strings.Fields(message)) <= 3 || asks.IsStop(message): // "не, нека е с две колони" is a correction
 			drop()
+			if order.Change != nil {
+				return "Добре, оставям я каквато е."
+			}
 			return "Добре, няма да правя програмата."
 		}
 	} else if asks.IsYes(message) || asks.IsNo(message) || asks.IsStop(message) {
 		return "" // for a question that was asked since
 	}
 	a.say(ctx, "Чета поръчката…")
-	kind, again, err := a.readOrder(ctx, order, message)
+	read := func() (string, *program.Order, error) { return a.readOrder(ctx, order, message) }
+	if order.Change != nil {
+		read = func() (string, *program.Order, error) { return a.readChangeAgain(ctx, in, order) }
+	}
+	kind, again, err := read()
 	if err == nil && kind == newProgram {
 		if kind, again, err = a.readOrder(ctx, nil, message); err == nil && kind != wantsProgram {
 			again = nil
@@ -224,7 +243,7 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 		slog.WarnContext(ctx, "a message about a program could not be read; the model answers", "err", err)
 		return ""
 	}
-	if again == nil || strings.HasSuffix(message, "?") && len(again.Wants) == len(order.Wants) {
+	if again == nil || strings.HasSuffix(message, "?") && len(wanted(again)) == len(wanted(order)) {
 		order.Others++
 		if order.Others >= maxProjectOthers {
 			drop()
@@ -237,7 +256,7 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 	if !ok {
 		return ""
 	}
-	if kind == aboutProgram && saidOf(again.Name, message) == "" && !strings.Contains(strings.ToLower(message), strings.ToLower(again.Name)) {
+	if kind == aboutProgram && order.Change == nil && saidOf(again.Name, message) == "" && !strings.Contains(strings.ToLower(message), strings.ToLower(again.Name)) {
 		again.Name = order.Name // a correction of something else does not change the name of the folder
 	}
 	_, paid := maker.Programs(ctx)
@@ -245,7 +264,7 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 }
 
 func (a *Answers) keepProgramOrder(ctx context.Context, userID uuid.UUID, session string, order *program.Order) error {
-	_, err := a.RunPlans.Propose(ctx, userID, session, taskrun.KindProgram, fmt.Sprintf("програма „%s“", order.Name), taskrun.ProgramSteps(order))
+	_, err := a.RunPlans.Propose(ctx, userID, session, taskrun.KindProgram, taskrun.ProgramGoal(order), taskrun.ProgramSteps(order))
 	return err
 }
 
@@ -257,7 +276,18 @@ func (a *Answers) proposeProgram(ctx context.Context, in Input, order *program.O
 	}
 	metrics.TaskRuns.WithLabelValues(taskrun.KindProgram, "proposed").Inc()
 	a.DropOtherProposals(ctx, in.UserID, in.SessionID, ProposalTask)
+	if order.Change != nil {
+		return changeProposalText(order, paid)
+	}
 	return programProposalText(order, paid)
+}
+
+// wanted is the list the person was shown.
+func wanted(order *program.Order) []string {
+	if order.Change != nil {
+		return order.Change.Wants
+	}
+	return order.Wants
 }
 
 func programProposalText(order *program.Order, paid bool) string {

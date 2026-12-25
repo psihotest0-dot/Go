@@ -97,6 +97,9 @@ type Box interface {
 // programFolder keeps the files of a program (userfiles.Store).
 type programFolder interface {
 	SaveProgram(userID uuid.UUID, name string, files []program.File) (folder, path string, err error)
+	ProgramFolders(userID uuid.UUID) ([]string, error)
+	ReadProgram(userID uuid.UUID, folder string, data []program.File) ([]program.File, error)
+	ChangeProgram(userID uuid.UUID, folder string, was, files []program.File) (path, version string, left []string, err error)
 }
 
 // WithPrograms lets the runner write programs: box is where they are tried, paid writes them (nil: the local
@@ -114,10 +117,28 @@ func (r *Runner) Programs(ctx context.Context) (ready, paid bool) {
 	return r.box.Ready(ctx), r.program != nil
 }
 
-// ProgramSteps are the steps of the program of order.
+// ProgramGoal names the program of order, or the change of it, in the lists and the reports.
+func ProgramGoal(order *program.Order) string {
+	what := "програма"
+	if c := order.Change; c != nil && c.Fault {
+		what = "поправка на"
+	} else if c != nil {
+		what = "промяна на"
+	}
+	return fmt.Sprintf("%s „%s“", what, order.Name)
+}
+
+// ProgramSteps are the steps of the program of order, or of the change of it.
 func ProgramSteps(order *program.Order) []taskplan.Step {
 	step := func(id int, text string, part program.Part) taskplan.Step {
 		return taskplan.Step{ID: id, Text: text, Status: taskplan.StepPending, Program: &part}
+	}
+	if order.Change != nil {
+		return []taskplan.Step{
+			step(1, "сменям кода на програмата и проверките ѝ", program.Part{Role: program.RoleWrite, Order: order}),
+			step(2, "пробвам я в затвореното място, и срещу старата версия", program.Part{Role: program.RoleCheck}),
+			step(3, "записвам я в същата папка, старата версия остава настрани", program.Part{Role: program.RoleKeep}),
+		}
 	}
 	return []taskplan.Step{
 		step(1, "пиша програмата и проверките ѝ", program.Part{Role: program.RoleWrite, Order: order}),
@@ -179,6 +200,9 @@ func (r *Runner) programStep(ctx context.Context, p taskplan.RunPlan, step *task
 	}
 	switch step.Program.Role {
 	case program.RoleWrite:
+		if part.Order.Change != nil {
+			return r.writeChange(ctx, p, part)
+		}
 		if err := r.writeProgram(ctx, part, "", programTemperature); err != nil {
 			return "", false, err
 		}
@@ -187,7 +211,17 @@ func (r *Runner) programStep(ctx context.Context, p taskplan.RunPlan, step *task
 		}
 		return fmt.Sprintf("%d %s, %d реда", len(part.Files), plural(len(part.Files), "файл", "файла"), program.Lines(part.Files)), false, nil
 	case program.RoleCheck:
-		return r.checkProgram(ctx, p, part)
+		if part.Order.Change != nil && p.Steps[0].Status != taskplan.StepDone {
+			return "", false, errors.New("няма какво да се пробва")
+		}
+		evidence, more, err := r.checkProgram(ctx, p, part)
+		if err != nil && ctx.Err() == nil && backToGood(part) {
+			return "", true, nil
+		}
+		return evidence, more, err
+	}
+	if part.Order.Change != nil {
+		return r.keepChange(p, step, part)
 	}
 	return r.keepProgram(p, step, part)
 }
@@ -195,6 +229,12 @@ func (r *Runner) programStep(ctx context.Context, p taskplan.RunPlan, step *task
 // writeProgram asks the model for the program, or, with a remark, for what is to be changed in the files
 // that are there, and takes the files of its answer.
 func (r *Runner) writeProgram(ctx context.Context, part *program.Part, remark string, temperature float32) error {
+	_, err := r.askProgram(ctx, part, remark, temperature)
+	return err
+}
+
+// askProgram is writeProgram that gives the answer too: before the files the model says what was wrong.
+func (r *Runner) askProgram(ctx context.Context, part *program.Part, remark string, temperature float32) (string, error) {
 	messages := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleSystem, Content: programInstructions},
 		{Role: openai.ChatMessageRoleUser, Content: orderText(part.Order)},
@@ -207,12 +247,12 @@ func (r *Runner) writeProgram(ctx context.Context, part *program.Part, remark st
 	pen := &projectPen{paid: r.program}
 	answer, err := r.askWhole(context.WithValue(ctx, projectKey{}, pen), messages, programTokens, temperature)
 	if err != nil {
-		return err
+		return "", err
 	}
 	part.Local = part.Local || r.program != nil && pen.local > 0
 	files, cut := program.Parse(answer)
 	part.Files, part.Cut = program.Merge(part.Files, files), cut
-	return nil
+	return answer, nil
 }
 
 // orderText is the order as the model reads it: the person's words, and the list they said yes to.
@@ -220,6 +260,9 @@ func orderText(o *program.Order) string {
 	text := strings.Join(o.Said, "\n")
 	if len(o.Wants) > 0 {
 		text += "\n\nПотвърденият списък какво прави програмата:\n- " + strings.Join(o.Wants, "\n- ")
+	}
+	if o.Change != nil {
+		text = changeText(o, text)
 	}
 	return text
 }
@@ -248,6 +291,9 @@ func (r *Runner) checkProgram(ctx context.Context, p taskplan.RunPlan, part *pro
 		evidence = checksLine(&checks)
 		if part.Fixes > 0 {
 			evidence += fmt.Sprintf(", след %d %s", part.Fixes, plural(part.Fixes, "поправка", "поправки"))
+		}
+		if part.Order.Change != nil {
+			return evidence, r.againstTheOld(ctx, p, part), nil
 		}
 		return evidence, false, nil
 	}
@@ -316,10 +362,13 @@ func (r *Runner) keepProgram(p taskplan.RunPlan, step *taskplan.Step, part *prog
 	return path, false, nil
 }
 
+// programPageHead begins the page of a program.
+const programPageHead = "# Програма: "
+
 // programPage is the file that shows a program in the client: what it does, how it is started, its code.
 func programPage(part *program.Part, files Files) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Програма: %s\n\n%s\n\nПапката: %s\n\n%s\n\n%s\n", part.Order.Name, part.Order.What, part.Folder, howItWent(part), startLines(part))
+	fmt.Fprintf(&b, programPageHead+"%s\n\n%s\n\nПапката: %s\n\n%s\n\n%s\n", part.Order.Name, part.Order.What, part.Folder, howItWent(part), startLines(part))
 	head := b.Len()
 	for _, f := range part.Files {
 		if f.Name != program.ReadmeFile {
@@ -360,6 +409,9 @@ func howItWent(part *program.Part) string {
 // programReport is the report of a program that ended, in the person's words.
 func programReport(p *taskplan.Plan) string {
 	part := programOf(p)
+	if part != nil && part.Order.Change != nil {
+		return changeReport(p, part)
+	}
 	if part == nil || part.Folder == "" {
 		why := "програмата не се написа"
 		for _, s := range p.Steps {

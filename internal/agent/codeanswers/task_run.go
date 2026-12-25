@@ -246,6 +246,9 @@ func (a *Answers) startProposed(ctx context.Context, userID uuid.UUID, proposed 
 		took = EstimateSeconds(taskrun.ProjectSeconds)
 	case taskrun.KindProgram:
 		what = "първо програмата и проверките ѝ, после я пробвам в затвореното място"
+		if order := taskrun.ProgramOrder(started); order != nil && order.Change != nil {
+			what = "първо сменям кода и проверките, после пробвам новата версия в затвореното място, и срещу старата"
+		}
 		paid := false
 		if maker, ok := a.Runner.(programMaker); ok {
 			_, paid = maker.Programs(ctx)

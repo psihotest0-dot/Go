@@ -1,5 +1,5 @@
 // Package program is a small program the person ordered (P194, 2026-12-25): what was ordered, its files,
-// what the run of its checks said, and what it touches on the computer.
+// what the run of its checks said, what it touches on the computer, and what is to be changed in it.
 //
 // The model writes the files; everything here is read from its text by code. Nothing of a program is run by
 // this package or anywhere in the backend: that is for the closed place (package codebox).
@@ -43,6 +43,8 @@ type Order struct {
 	Said []string `json:"said,omitempty"`
 	// Others is how many messages about something else came since the proposal.
 	Others int `json:"others,omitempty"`
+	// Change is what is to be different in a program that is ready; nil for a new one (change.go).
+	Change *Change `json:"change,omitempty"`
 }
 
 // File is a file of a program.
@@ -70,6 +72,8 @@ type Part struct {
 	Local bool `json:"local,omitempty"`
 	// Folder is the path of the folder the program was kept in.
 	Folder string `json:"folder,omitempty"`
+	// Tried is how a change of a ready program was tried against the old one, nil for a new program.
+	Tried *Tried `json:"tried,omitempty"`
 }
 
 // Checks is how a run of the checks ended.

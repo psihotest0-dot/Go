@@ -1,0 +1,349 @@
+package codeanswers
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	openai "github.com/sashabaranov/go-openai"
+
+	"go-monolith/internal/program"
+	"go-monolith/internal/taskrun"
+	"go-monolith/internal/textutil"
+	"go-monolith/internal/userfiles"
+)
+
+// "Добави и отстъпки", "дава ми тази грешка" about a program that is ready (P194, the second stage,
+// 2026-12-25). The words only open the door, and only for a person who has a program: the local model reads
+// whether something in it is to be changed, in which one and what. The list is shown and a yes starts it, as
+// for a new program (program.go); the walk is taskrun/program_change.go.
+
+const (
+	aChange   = "change"
+	aFault    = "fault"
+	aQuestion = "question"
+	// maxProgramNames is how many of the programs the model chooses among, recentTalk how many of the last
+	// messages are looked in for a talk about one.
+	maxProgramNames = 20
+	recentTalk      = 8
+	// maxErrorHead is what is kept of the beginning of a long text of an error; its end says what it is.
+	maxErrorHead = 1000
+)
+
+var (
+	// changeWords: something is to be different, or does not work.
+	changeWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:добав|допълн|промен|смен|махн|премахн|изтри\p{L}*\s|поправ|оправ|подобр|преправ|преработ|разшир|сложи|направи|искам|искаме|нека|може\s+ли|можеш\s+ли|трябва|вместо|липсва|греш|гърм|бъг|счуп|забив|увисва|срив|изписва|излиза|показва|смята|` +
+		`дава\s+(?:ми\s+)?(?:тази|това|следн|греш|ерор|error)|не\s+(?:ми\s+|я\s+|го\s+|се\s+)?(?:\p{L}+))|\b(?:add|change|fix|remove|error|doesn'?t|broken|crash)`)
+	// theProgram: a program both know of.
+	theProgram = regexp.MustCompile(`(?i)(?:^|\P{L})(?:програм(?:ата|ката|ка\s+ми)|скрипт[аъ]т?|калкулатор[аъ]т?|играта|игричката|приложението|страницата|страничката|сайт[аъ]т?|инструмент[аъ]т?)(?:\P{L}|$)|\bthe\s+(?:program|script|app|game|calculator|page)\b`)
+	// pythonError is the text of an error copied from the screen.
+	pythonError = regexp.MustCompile(`Traceback \(most recent call last\)|File "[^"\n]*\.py", line \d|\b[A-Z]\w*(?:Error|Exception): |can't open file`)
+	errorLine   = regexp.MustCompile(`(?m)^.*\b[A-Z]\w*(?:Error|Exception): .*$`)
+	// pathOfError is a file with its folders in the text of an error.
+	pathOfError = regexp.MustCompile(`File "([^"\n]*[\\/][^"\n]*\.py)"`)
+	// programPath is the folder of a program in a path or in a text of ours.
+	programPath = regexp.MustCompile(userfiles.ProgramsDir + `[\\/]+([^\\/"\r\n“]+)`)
+)
+
+const changeReadPrompt = `A person has small programs that were written for them earlier. You read what they write about them now and fill in fields for the programmer. Answer with the JSON only. Texts are in Bulgarian.
+- message: what the NEWEST message is. %s
+- program: which of the programs it is about:
+%s
+For anything but a change or a fault leave the list empty.
+- wants: the whole list from ALL the person's words together, the earlier ones too; a newer message corrects an older one. Each entry is a short sentence that is clear when read alone: "да е с 10 грешки вместо 7" is one entry and not two. For a change: everything that is to be different in the program, in the person's own meaning: every command, column, file name, limit, number and "not" they said. For a fault: what goes wrong: what they did, what came out, what they expected; of a copied error only its last line. Do not add anything they did not say, neither advice nor a guess about the cause. When they only say that it does not work, leave the list empty.`
+
+const (
+	firstChangeIs = `"change" when the program itself is to do something new, something else or no more; a polite "can you add …?" is a change too. "fault" when the program gives an error, does not start or does something wrong. "question" when they ask how it is used, what it does or how it works. "new_program" when they order another program. "other" for everything else: a talk about something that is not one of the programs, a thing the person will write in the program themselves, work for the assistant in this conversation ("add milk to my list", "change the file").`
+	laterChangeIs = `"answers" when it adds to the list, corrects it, says more of what goes wrong or asks to go on with it; then wants has the entries of the shown list that still hold and the new ones. "new_program" when it orders another program instead. "other" when it is about something else.`
+)
+
+// programChanger is a runner that changes the programs it has written (taskrun.Runner).
+type programChanger interface {
+	programMaker
+	ProgramFolders(userID uuid.UUID) ([]string, error)
+}
+
+func changeSchema(folders []string, kinds ...string) []byte {
+	return []byte(fmt.Sprintf(`{"type": "object", "properties": {"message": {"type": "string", "enum": [%s]}, "program": {"type": "string", "enum": [%s]}, `+
+		`"wants": {"type": "array", "maxItems": %d, "items": {"type": "string", "maxLength": %d}}}, "required": ["message", "program", "wants"], "additionalProperties": false}`,
+		quotedList(kinds), quotedList(folders), maxProgramWants, maxProgramWant))
+}
+
+// readyPrograms are the programs a message may be about, the last used first.
+type readyPrograms struct {
+	folders []string
+	// what says what a program is, for those whose order is kept.
+	what map[string]string
+	// last is the one the talk was about, or the last used.
+	last string
+}
+
+// lines are the programs as the model reads them.
+func (r *readyPrograms) lines() string {
+	var b strings.Builder
+	for _, f := range r.folders {
+		fmt.Fprintf(&b, "  * %q", f)
+		if what := r.what[f]; what != "" && what != f {
+			b.WriteString(": " + what)
+		}
+		b.WriteString("\n")
+	}
+	if len(r.folders) > 1 {
+		fmt.Fprintf(&b, "  Decide by the words of the person. Only when nothing in them tells, it is %q.", r.last)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// ready are the programs of the person; last is the one the talk was about, "" when it was about none.
+func (a *Answers) ready(ctx context.Context, userID uuid.UUID, folders []string, last string) *readyPrograms {
+	r := &readyPrograms{folders: folders[:min(len(folders), maxProgramNames)], what: map[string]string{}, last: last}
+	if r.last == "" {
+		r.last = r.folders[0]
+	}
+	plans, err := a.RunPlans.DoneRuns(ctx, userID, taskrun.KindProgram)
+	if err != nil {
+		slog.WarnContext(ctx, "the orders of the programs were not read; their names are used", "err", err)
+		return r
+	}
+	for _, f := range r.folders {
+		order, _ := taskrun.ReadyProgram(plans, f)
+		r.what[f] = order.What
+	}
+	return r
+}
+
+// changeAnswer is the answer to a message about a program that is ready: the proposal to change it. other:
+// the message is none of that, and may still order a new program.
+func (a *Answers) changeAnswer(ctx context.Context, in Input) (text string, other bool) {
+	maker, ok := a.Runner.(programChanger)
+	message := strings.TrimSpace(in.Message)
+	if !ok || !changeWords.MatchString(message) && !pythonError.MatchString(message) {
+		return "", true
+	}
+	folders, err := maker.ProgramFolders(in.UserID)
+	if err != nil {
+		slog.WarnContext(ctx, "the programs could not be listed; the model answers", "err", err)
+		return "", true
+	}
+	writing := a.programInWork(ctx, in)
+	if writing != nil && !slices.Contains(folders, writing.Name) {
+		folders = append([]string{writing.Name}, folders...)
+	}
+	last := lastProgram(in.History, folders)
+	if len(folders) == 0 || !aboutReady(message, folders, last) {
+		return "", true
+	}
+	a.say(ctx, "Чета какво да се смени…")
+	kind, change, err := a.readChange(ctx, a.ready(ctx, in.UserID, folders, last), nil, message)
+	if err != nil {
+		slog.WarnContext(ctx, "a message about a ready program could not be read; the model answers", "err", err)
+		return "", false
+	}
+	if change == nil {
+		slog.InfoContext(ctx, "the words of a change, but no program is to be changed", "kind", kind)
+		return "", kind == newProgram || kind == somethingElse
+	}
+	if writing != nil && writing.Name == change.Folder {
+		return fmt.Sprintf("Още работя по „%s“ и не мога да я сменям насред работа. Щом ти пратя какво е станало, кажи ми го пак и ще го направя.", change.Folder), false
+	}
+	ready, paid := maker.Programs(ctx)
+	if !ready {
+		slog.WarnContext(ctx, "a program is to be changed and the closed place is not ready")
+		return fmt.Sprintf("Сега не мога да сменя „%s“: затвореното място, в което пробвам програмите, не е пуснато, а непробвана не искам да ти я давам. Пусни Docker и ми кажи пак.", change.Folder), false
+	}
+	order, err := a.changeOf(ctx, in.UserID, change)
+	if err != nil {
+		slog.WarnContext(ctx, "the order of a ready program was not read; the model answers", "err", err)
+		return "", false
+	}
+	return a.proposeProgram(ctx, in, order, paid), false
+}
+
+// programInWork is the order of the program that is being written in the conversation, nil for none.
+func (a *Answers) programInWork(ctx context.Context, in Input) *program.Order {
+	running, err := a.RunPlans.Running(ctx, in.UserID, in.SessionID)
+	if err != nil {
+		slog.WarnContext(ctx, "could not read the running task", "err", err)
+	}
+	return taskrun.ProgramOrder(running)
+}
+
+// changeOf is the order of the program with the change in it.
+func (a *Answers) changeOf(ctx context.Context, userID uuid.UUID, change *program.Change) (*program.Order, error) {
+	plans, err := a.RunPlans.DoneRuns(ctx, userID, taskrun.KindProgram)
+	if err != nil {
+		return nil, err
+	}
+	order, data := taskrun.ReadyProgram(plans, change.Folder)
+	change.Data = data
+	return order.Changed(change), nil
+}
+
+// aboutReady tells whether a message may be about a program that is there: it is named, or the talk was
+// about one just now, or the text of its error is copied.
+func aboutReady(message string, folders []string, last string) bool {
+	if paths := pathOfError.FindAllStringSubmatch(message, -1); paths != nil {
+		// The files of the error say whose it is.
+		return slices.ContainsFunc(paths, func(m []string) bool { return pathFolder(m[1], folders) != "" })
+	}
+	return pythonError.MatchString(message) || last != "" || theProgram.MatchString(message) || namedProgram(message, folders) != ""
+}
+
+// lastProgram is the program the last messages were about, "" for none.
+func lastProgram(history []openai.ChatCompletionMessage, folders []string) string {
+	from := max(0, len(history)-1-recentTalk)
+	for i := len(history) - 1; i >= from; i-- {
+		if history[i].Role != openai.ChatMessageRoleAssistant {
+			continue
+		}
+		if name := pathFolder(history[i].Content, folders); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+// pathFolder is the first of the programs a path in the text leads to, "" for none.
+func pathFolder(text string, folders []string) string {
+	for _, m := range programPath.FindAllStringSubmatch(text, -1) {
+		if name := strings.TrimSpace(m[1]); slices.Contains(folders, name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// namedProgram is the only program whose whole name is in the message, "" for none and for more than one.
+func namedProgram(message string, folders []string) string {
+	message, found := strings.ToLower(message), ""
+	for _, folder := range folders {
+		words := strings.Fields(strings.ToLower(folder))
+		if len(words) == 0 || slices.ContainsFunc(words, func(w string) bool {
+			r := []rune(w)
+			return !strings.Contains(message, string(r[:min(len(r), max(4, len(r)-2))])) // "складът", "калкулатора"
+		}) {
+			continue
+		}
+		if found != "" && !strings.HasPrefix(folder, found) && !strings.HasPrefix(found, folder) {
+			return ""
+		}
+		if len(folder) > len(found) { // "Склад 2" and not "Склад"
+			found = folder
+		}
+	}
+	return found
+}
+
+// readChange reads what is to be changed, and in which program; nil when the message asks for no change.
+// before is the change that waits, nil for the first message.
+func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, before *program.Change, message string) (kind string, change *program.Change, err error) {
+	said, user := []string{cleanWords(message)}, ""
+	what, kinds := firstChangeIs, []string{aChange, aFault, aQuestion, newProgram, somethingElse}
+	if before != nil {
+		what, kinds = laterChangeIs, []string{aboutProgram, newProgram, somethingElse}
+		said = append(slices.Clone(before.Said), said...)
+		user = "EARLIER WORDS OF THE PERSON:\n" + strings.Join(before.Said, "\n") + "\n\n"
+		if len(before.Wants) > 0 {
+			user += "THE ASSISTANT SHOWED THIS LIST AND ASKED WHETHER TO BEGIN:\n- " + strings.Join(before.Wants, "\n- ") + "\n\n"
+		} else {
+			user += "THE ASSISTANT ASKED WHAT EXACTLY IS TO BE DONE.\n\n"
+		}
+	}
+	var f struct {
+		Message, Program string
+		Wants            []string
+	}
+	if err := a.askJSON(ctx, fmt.Sprintf(changeReadPrompt, what, programs.lines()), user+"NEWEST MESSAGE:\n"+said[len(said)-1], changeSchema(programs.folders, kinds...), 1200, &f); err != nil {
+		return "", nil, err
+	}
+	if f.Message != aChange && f.Message != aFault && f.Message != aboutProgram {
+		return f.Message, nil, nil
+	}
+	change = &program.Change{Folder: f.Program, Fault: f.Message == aFault || pythonError.MatchString(message), Said: said}
+	if before != nil {
+		change.Fault = change.Fault || before.Fault
+	}
+	if name := pathFolder(message, programs.folders); name != "" {
+		change.Folder = name
+	} else if name := namedProgram(message, programs.folders); name != "" {
+		change.Folder = name
+	}
+	if !slices.Contains(programs.folders, change.Folder) {
+		change.Folder = programs.last
+	}
+	change.Wants = orderOf("", "", f.Wants, said).Wants
+	if line := errorLine.FindAllString(message, -1); len(change.Wants) == 0 && line != nil {
+		change.Wants = []string{textutil.Fit(oneLine(line[len(line)-1]), maxProgramWant)}
+	}
+	return f.Message, change, nil
+}
+
+// readChangeAgain reads a message after the proposal of a change.
+func (a *Answers) readChangeAgain(ctx context.Context, in Input, order *program.Order) (kind string, again *program.Order, err error) {
+	maker, ok := a.Runner.(programChanger)
+	if !ok {
+		return somethingElse, nil, nil
+	}
+	folders, err := maker.ProgramFolders(in.UserID)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(folders) == 0 {
+		return somethingElse, nil, nil // deleted meanwhile
+	}
+	kind, change, err := a.readChange(ctx, a.ready(ctx, in.UserID, folders, order.Change.Folder), order.Change, in.Message)
+	if err != nil || change == nil {
+		return kind, nil, err
+	}
+	again, err = a.changeOf(ctx, in.UserID, change)
+	return kind, again, err
+}
+
+// cleanWords is a message as it is kept and sent: without the folders of the person's computer, and with
+// both ends of a long text of an error.
+func cleanWords(message string) string {
+	message = program.WithoutFolders(strings.TrimSpace(message))
+	if r := []rune(message); len(r) > maxProjectWords && pythonError.MatchString(message) {
+		return string(r[:maxErrorHead]) + "\n…\n" + string(r[len(r)-(maxProjectWords-maxErrorHead):])
+	}
+	return textutil.Fit(message, maxProjectWords)
+}
+
+// tellMeWhat asks for what is to be done, when only "не работи" was said.
+func tellMeWhat(order *program.Order) string {
+	if order.Change.Fault {
+		return fmt.Sprintf("Ще погледна „%s“. Кажи ми какво пишеш, когато се случва, и какво излиза на екрана; ако има текст на грешка, копирай ми го целия. Без това мога само да гадая.", order.Name)
+	}
+	return fmt.Sprintf("Какво точно да сменя в „%s“?", order.Name)
+}
+
+func changeProposalText(order *program.Order, paid bool) string {
+	change := order.Change
+	if len(change.Wants) == 0 {
+		return tellMeWhat(order)
+	}
+	var b strings.Builder
+	list := strings.Join(change.Wants, "\n• ")
+	if change.Fault {
+		fmt.Fprintf(&b, "Ще търся какво не е наред в „%s“:\n• %s", order.Name, list)
+		if !slices.ContainsFunc(change.Said, pythonError.MatchString) {
+			b.WriteString("\n\nАко на екрана излиза текст на грешка, копирай ми го: с него се намира много по-лесно.")
+		}
+	} else {
+		fmt.Fprintf(&b, "Ето какво ще сменя в „%s“:\n• %s\n\nВсичко друго в нея остава както е.", order.Name, list)
+	}
+	fmt.Fprintf(&b, "\n\nПапката остава същата, „%s\\%s“. Файловете с данните ти нито ги чета, нито ги пипам. Пробвам новата версия в затворено място, и срещу старата; ако не работи, в папката ти не се сменя нищо. "+
+		"Старите файлове остават в подпапка „%s“.\n\n", userfiles.ProgramsDir, order.Name, userfiles.OldVersionsDir)
+	if paid {
+		fmt.Fprintf(&b, "Прави го DeepSeek (платеният модел): при него отиват кодът на програмата и тази поръчка, не и данните, разговорите и спомените ти. Обикновено струва под цент, най-много около %d, и отнема около %s, на заден план.",
+			int(taskrun.ProgramDollars*100), programTime(paid))
+	} else {
+		fmt.Fprintf(&b, "Прави го местният модел, безплатно, около %s, на заден план. Малки промени в малки програми му се получават; по-големите често не.", programTime(paid))
+	}
+	b.WriteString("\n\nАко нещо липсва или не е вярно, кажи ми го с едно изречение.\n\nДа започна ли?")
+	return b.String()
+}
