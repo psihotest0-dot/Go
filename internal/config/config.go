@@ -190,6 +190,11 @@ type Config struct {
 	// they can lift - his mood, his health, a question of knowledge - when nothing else took it
 	// (P153, internal/agent/books_lift.go). Off by default: one more short call of the local model.
 	BooksLiftEnabled bool
+	// BooksLiftSiftEnabled (BOOKS_LIFT_SIFT_ENABLED, with BOOKS_LIFT_ENABLED): the ideas of the books are
+	// sifted before they come next to a message of his feelings or his life (P198,
+	// internal/agent/books_sift.go), and a job reads for whom every idea is (internal/jobs/book_moments.go).
+	// Off by default: the three ideas nearest to the subject come, as before.
+	BooksLiftSiftEnabled bool
 	// BooksLiftRerankModel (BOOKS_LIFT_RERANK_MODEL) is the reranking model on the local model's
 	// server that chooses those passages (P165; measured with bge-reranker-v2-m3-GGUF, which Lemonade
 	// must hold pinned: a load that fails there unloads the chat model too). Empty (the default): the
@@ -534,6 +539,7 @@ func Load() *Config {
 		DiaryEnabled:          boolEnv("DIARY_ENABLED", false),
 		FutureEventsEnabled:   boolEnv("FUTURE_EVENTS_ENABLED", false),
 		BooksLiftEnabled:      boolEnv("BOOKS_LIFT_ENABLED", false),
+		BooksLiftSiftEnabled:  boolEnv("BOOKS_LIFT_ENABLED", false) && boolEnv("BOOKS_LIFT_SIFT_ENABLED", false),
 		BooksLiftRerankModel:  strings.TrimSpace(os.Getenv("BOOKS_LIFT_RERANK_MODEL")),
 		LibraryRerankEnabled:  boolEnv("LIBRARY_RERANK_ENABLED", false),
 		ThinkAheadEnabled:     boolEnv("THINK_AHEAD_ENABLED", false),

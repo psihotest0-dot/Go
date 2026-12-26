@@ -235,7 +235,7 @@ func run() error {
 	riverClient, err := jobs.NewRiverClient(startupCtx, database.Pool, database, llmClient, embedder, catMgr,
 		jobs.Options{DistillationNotice: distillationNotice, Diary: cfg.DiaryEnabled, RelationLevels: cfg.RelationLevelsEnabled,
 			RelationThoughts: cfg.RelationThoughtsEnabled, MemoryEmotion: cfg.MemoryEmotionEnabled,
-			CloudOCR: cloudOCR.For(ingest.PlaceLibrary)})
+			BookMoments: cfg.BooksLiftSiftEnabled, CloudOCR: cloudOCR.For(ingest.PlaceLibrary)})
 	if err != nil {
 		return fmt.Errorf("failed to create river client: %w", err)
 	}
@@ -319,6 +319,10 @@ func run() error {
 	if cfg.BooksLiftEnabled {
 		orchestrator.WithBooksLift()
 		logger.Info("the books lift the conversation: passages next to a message they fit (P153)")
+		if cfg.BooksLiftSiftEnabled {
+			orchestrator.WithBooksSift()
+			logger.Info("the ideas of the books are sifted: whom each is for is read in the background, the local model chooses (P198)")
+		}
 		if cfg.BooksLiftRerankModel != "" {
 			orchestrator.WithBooksLiftRerank(llm.NewReranker(cfg.LLMBaseURL, cfg.BooksLiftRerankModel))
 			logger.Info("a reranker chooses the passages of the books next to a message (P165)", "model", cfg.BooksLiftRerankModel)

@@ -65,6 +65,7 @@ const (
 	stepOpening        wayStepID = "worn_opening"
 	stepBooksLift      wayStepID = "books_lift"
 	stepBooksRerank    wayStepID = "books_rerank"
+	stepBooksSift      wayStepID = "books_sift"
 	stepLibraryRerank  wayStepID = "library_rerank"
 	stepPlaces         wayStepID = "places"
 	stepNothingToAdd   wayStepID = "nothing_to_add"
@@ -162,6 +163,7 @@ var waySteps = []wayStep{
 	{id: stepAboutHim, part: partRoad, title: "Какво знае за него"},
 	{id: stepArchive, part: partRoad, title: "Търсене в казаното преди"},
 	{id: stepBooksLift, part: partRoad, title: "Книгите подпомагат разговора", on: func(o *Orchestrator) bool { return o.booksLift }},
+	{id: stepBooksSift, part: partRoad, title: "Пресяване на идеите от книгите", on: func(o *Orchestrator) bool { return o.booksLift && o.booksSift }},
 	{id: stepBooksRerank, part: partRoad, title: "Подреждане на откъсите", on: func(o *Orchestrator) bool { return o.booksLift && o.booksRerank != nil }},
 	{id: stepPlaces, part: partRoad, title: "Търсене на мястото в дълга страница или файл"},
 	{id: stepToneWish, part: partRoad, title: "Молба как да говори", on: func(o *Orchestrator) bool { return o.toneNotes }},

@@ -33,6 +33,8 @@ type Options struct {
 	CloudOCR *ingest.CloudReading
 	// MemoryEmotion (MEMORY_EMOTION_ENABLED) weighs the memories (memory_emotion.go, P155).
 	MemoryEmotion bool
+	// BookMoments (BOOKS_LIFT_SIFT_ENABLED) reads for whom the ideas of the books are (book_moments.go, P198).
+	BookMoments bool
 }
 
 func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Database, llmClient llm.LLMClient, embedder llm.Embedder, catMgr *retrieval.CategoryManager, opts Options) (*river.Client[pgx.Tx], error) {
@@ -47,6 +49,7 @@ func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Databa
 	river.AddWorker(workers, NewMemoryThemesWorker(database, llmClient, embedder))
 	river.AddWorker(workers, NewBookCardsWorker(database, llmClient))
 	river.AddWorker(workers, NewMemoryEmotionWorker(database, llmClient))
+	river.AddWorker(workers, NewBookMomentsWorker(database, llmClient, embedder))
 	river.AddWorker(workers, NewDiaryWorker(database, llmClient))
 	river.AddWorker(workers, NewRelationDaysWorker(database, llmClient).WithThoughts(opts.RelationThoughts))
 
@@ -110,6 +113,9 @@ func periodicJobs(opts Options) []*river.PeriodicJob {
 	}
 	if opts.MemoryEmotion {
 		periodic = append(periodic, memoryEmotionJob())
+	}
+	if opts.BookMoments {
+		periodic = append(periodic, bookMomentsJob())
 	}
 	return periodic
 }

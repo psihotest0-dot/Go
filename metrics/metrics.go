@@ -371,6 +371,15 @@ var (
 		Help: "Files of the library that got their card, by result (read, name, gone, failed).",
 	}, []string{"result"})
 
+	// BookMoments counts the ideas of the library map the job of the moments (P198,
+	// jobs.BookMomentsWorker) read, by result: him (for him, with its moment), other (for a specialist,
+	// learned or vague), gone (the idea was deleted meanwhile), failed (requests the model or the embedder
+	// did not answer; the next run tries again).
+	BookMoments = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "book_moments_total",
+		Help: "Ideas of the library map read for whom they are, by result (him, other, gone, failed).",
+	}, []string{"result"})
+
 	// MemoryEmotion counts the memories the weight job (P155, jobs.MemoryEmotionWorker) looked at,
 	// by result: weighed, changed (the text changed or the memory went meanwhile), failed (the next
 	// run tries again).
@@ -500,11 +509,12 @@ var (
 	}, []string{"outcome"}) // outcome: asked_again, same_again
 
 	// BooksLift counts the messages the local model read for the books of the conversation (P153) by
-	// the result: added (passages next to the message), no (the books have no place), empty (nothing
-	// of the sections was found), error.
+	// the result: added (passages next to the message), map (ideas of the library map), no (the books
+	// have no place), empty (nothing of the sections was found), none_fits (no idea fits what he said,
+	// P198), error.
 	BooksLift = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "books_lift_total",
-		Help: "Messages read for the books of the conversation by result (added, no, empty, error).",
+		Help: "Messages read for the books of the conversation by result (added, map, no, empty, none_fits, error).",
 	}, []string{"event"})
 
 	// BooksLiftRerank counts the rerankings of the passages next to a message (P165) by the result:

@@ -103,6 +103,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"place":          "на мястото, за което каза",
 	"elsewhere":      "и на друго място",
 	"nothing_found":  "нищо подходящо",
+	"none_fits":      "никоя идея не пасва на казаното",
 	"judged_no":      "моделът каза, че не пасва",
 
 	// How attached code went (attachment_run.go).

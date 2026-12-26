@@ -74,6 +74,7 @@ import (
 // owner chose the map for these. Each rule comes with the passage of its book nearest to it: that
 // passage is the source the answer shows, so "откъде знаеш?" and "more of that book" keep working;
 // a rule with no passage of its book is not used, and with no rule left the passages are taken.
+// Since P198 the ideas are read before anybody asks and sifted for the message (books_sift.go).
 
 const (
 	// booksLiftTimeout bounds the call that reads the message; a slower one is given up and the
@@ -86,6 +87,8 @@ const (
 	// book.
 	booksLiftPassages = 3
 	booksLiftPerBook  = 2
+	// booksLiftEvidence is how many passages of its book are read for the source of a rule of the map.
+	booksLiftEvidence = 8
 	// booksLiftPassageRunes cuts a passage; booksLiftEarlierRunes cuts his messages before.
 	booksLiftPassageRunes = 700
 	booksLiftEarlierRunes = 200
@@ -110,7 +113,7 @@ var booksLiftSections = []string{"psychology", "medicine", "philosophy", "self_h
 
 // booksLiftMapSections are the sections whose ideas come from the library map (P159b): a message
 // whose sections are all among them gets the rules of the map.
-var booksLiftMapSections = []string{"psychology", "philosophy", "self_help"}
+var booksLiftMapSections = bookmap.MomentSections
 
 // booksLiftByMap tells whether the ideas for sections come from the map.
 func booksLiftByMap(sections []string) bool {
@@ -188,6 +191,7 @@ const (
 	booksLiftEmpty  = "empty"
 	booksLiftFailed = "error"
 	booksLiftMap    = "map"
+	booksLiftUnfit  = "none_fits" // no idea of the books fits his message (books_sift.go)
 )
 
 // booksLiftDecision is what the local model read in the message.
@@ -240,7 +244,7 @@ const (
 )
 
 func init() {
-	for _, e := range []string{booksLiftNo, booksLiftAdded, booksLiftEmpty, booksLiftFailed, booksLiftMap} {
+	for _, e := range []string{booksLiftNo, booksLiftAdded, booksLiftEmpty, booksLiftFailed, booksLiftMap, booksLiftUnfit} {
 		metrics.BooksLift.WithLabelValues(e)
 	}
 	for _, e := range []string{booksRerankDone, booksRerankFailed} {
@@ -282,24 +286,29 @@ func endOf(answer string) string {
 	return string(runes[max(0, len(runes)-booksLiftHerRunes):])
 }
 
-// readForBooks asks the local model what kind of message it is and, when the books have a place in the answer,
-// what to look for in them. her is her answer before the message.
-func (o *Orchestrator) readForBooks(ctx context.Context, message string, earlier []string, her string) (booksLiftDecision, error) {
-	if o.llmClient == nil {
-		return booksLiftDecision{}, errors.New("no local model")
-	}
-	talk := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: booksLiftPrompt}}
+// booksTalk is what the local model reads about the books of a message: the talk as it went, his messages
+// before and the end of her last answer as turns, then his words with what is asked of them (order).
+func booksTalk(system, message string, earlier []string, her, order string) []openai.ChatCompletionMessage {
+	talk := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: system}}
 	if len(earlier) > 0 {
 		talk = append(talk, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: strings.Join(earlier, " | ")})
 	}
 	if her = endOf(her); her != "" {
 		talk = append(talk, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: her})
 	}
-	talk = append(talk, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: textutil.Fit(message, 1200) + booksLiftOrder})
+	return append(talk, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: textutil.Fit(message, 1200) + order})
+}
+
+// readForBooks asks the local model what kind of message it is and, when the books have a place in the answer,
+// what to look for in them. her is her answer before the message.
+func (o *Orchestrator) readForBooks(ctx context.Context, message string, earlier []string, her string) (booksLiftDecision, error) {
+	if o.llmClient == nil {
+		return booksLiftDecision{}, errors.New("no local model")
+	}
 	callCtx, cancel := context.WithTimeout(ctx, booksLiftTimeout)
 	defer cancel()
 	resp, err := o.llmClient.ChatWithJSONSchema(callCtx, openai.ChatCompletionRequest{
-		Messages: talk,
+		Messages: booksTalk(booksLiftPrompt, message, earlier, her, booksLiftOrder),
 		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
 		MaxTokens:   120,
 		Temperature: 0.2,
@@ -485,6 +494,11 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 		return ""
 	}
 	if booksLiftByMap(d.Sections) {
+		if o.booksSift {
+			if note, read := o.booksSiftFor(ctx, userID, message, earlier, her, d, turn, start); read {
+				return note
+			}
+		}
 		if note := o.booksLiftMapFor(ctx, userID, d, turn, start); note != "" {
 			return note
 		}
@@ -542,8 +556,7 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 }
 
 // booksLiftMapFor is the note with the rules of the library map for the subject of d, or "" when
-// the map gives no rule with a passage of its book (then the passages are taken). The passage of
-// each rule's book nearest to the rule is a source of the turn.
+// the map gives no rule with a passage of its book (then the passages are taken).
 func (o *Orchestrator) booksLiftMapFor(ctx context.Context, userID uuid.UUID, d booksLiftDecision, turn *turnState, start time.Time) string {
 	var queries []string
 	for _, q := range []string{d.BG, d.EN} {
@@ -556,16 +569,23 @@ func (o *Orchestrator) booksLiftMapFor(ctx context.Context, userID uuid.UUID, d 
 		slog.WarnContext(ctx, "the library map could not be searched; the passages instead", "err", err)
 		return ""
 	}
+	return o.liftRules(ctx, userID, rules, d.Sections, turn, start)
+}
+
+// liftRules is the note with the rules, or "" when none has a passage of its book. The passage of each
+// rule's book nearest to the rule is a source of the turn: one of the text, not of the contents or the
+// index, when there is one among the nearest.
+func (o *Orchestrator) liftRules(ctx context.Context, userID uuid.UUID, rules []bookmap.Candidate, sections []string, turn *turnState, start time.Time) string {
 	evidence := make([][]retrieval.SearchResult, len(rules))
 	var wg sync.WaitGroup
 	for i, r := range rules {
 		wg.Go(func() {
-			found, err := o.retrieval.SearchFileChunks(ctx, userID, r.FileID, r.Text, 3)
+			found, err := o.retrieval.SearchFileChunks(ctx, userID, r.FileID, r.Text, booksLiftEvidence)
 			if err != nil {
 				slog.WarnContext(ctx, "no passage for a rule of the map", "err", err)
 				return
 			}
-			evidence[i] = found
+			evidence[i] = withoutListings(found)
 		})
 	}
 	wg.Wait()
@@ -590,7 +610,7 @@ func (o *Orchestrator) booksLiftMapFor(ctx context.Context, userID uuid.UUID, d 
 	metrics.BooksLift.WithLabelValues(booksLiftMap).Inc()
 	wayFrom(ctx).mark(stepBooksLift, wayUsed, "map", len(kept), start)
 	slog.InfoContext(ctx, "ideas of the library map next to the message", "rules", len(kept),
-		"sections", d.Sections, "ms", time.Since(start).Milliseconds())
+		"sections", sections, "ms", time.Since(start).Milliseconds())
 	return booksLiftMapText(kept)
 }
 

@@ -60,3 +60,49 @@ JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
 WHERE l.user_id = sqlc.arg(user_id) AND f.category = ANY(sqlc.arg(categories)::text[])
 ORDER BY l.embedding <=> sqlc.arg(embedding)::vector
 LIMIT sqlc.arg(match_count);
+
+-- GetRulesWithoutMoment are the rules of the books of the categories nobody has read yet for whom they are
+-- (P198, migration 60), book by book.
+-- name: GetRulesWithoutMoment :many
+SELECT l.id, l.text
+FROM book_map_lines l
+JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
+WHERE l.kind = 'rule' AND f.category = ANY(sqlc.arg(categories)::text[])
+  AND NOT EXISTS (SELECT 1 FROM book_map_moments m WHERE m.line_id = l.id)
+ORDER BY l.file_id, l.part, l.created_at, l.id
+LIMIT sqlc.arg(match_count);
+
+-- SaveBookMapMoment writes for whom a rule is and its moment; no row when the rule is gone meanwhile
+-- (its part of the map was written again, or the book was deleted).
+-- name: SaveBookMapMoment :execrows
+INSERT INTO book_map_moments (line_id, user_id, for_whom, moment, embedding, embedding_model)
+SELECT l.id, l.user_id, sqlc.arg(for_whom)::text, sqlc.narg(moment)::text, sqlc.narg(embedding)::vector, sqlc.narg(embedding_model)::text
+FROM book_map_lines l
+WHERE l.id = sqlc.arg(line_id)
+FOR KEY SHARE OF l
+ON CONFLICT (line_id) DO NOTHING;
+
+-- NearestRulesOfTwo are the rules of the books of the categories nearest to either of two vectors, with
+-- whether they have a moment. Every rule is compared (about 7 000): no index knows the nearer of two.
+-- name: NearestRulesOfTwo :many
+SELECT l.file_id, f.file_name, f.category, l.part, l.kind, l.text,
+       (m.moment IS NOT NULL)::bool AS has_moment,
+       LEAST(l.embedding <=> sqlc.arg(first)::vector, l.embedding <=> sqlc.arg(second)::vector)::float8 AS distance
+FROM book_map_lines l
+JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
+LEFT JOIN book_map_moments m ON m.line_id = l.id
+WHERE l.user_id = sqlc.arg(user_id) AND l.kind = 'rule' AND f.category = ANY(sqlc.arg(categories)::text[])
+ORDER BY distance, l.id
+LIMIT sqlc.arg(match_count);
+
+-- NearestMoments are the rules whose moment is nearest to his message and to the subject together, of the
+-- books of the categories. The vectors are of length 1: the inner product is the cosine.
+-- name: NearestMoments :many
+SELECT l.file_id, f.file_name, f.category, l.part, l.kind, l.text,
+       ((m.embedding <#> sqlc.arg(message)::vector) + (m.embedding <#> sqlc.arg(subject)::vector))::float8 AS distance
+FROM book_map_moments m
+JOIN book_map_lines l ON l.id = m.line_id
+JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
+WHERE m.user_id = sqlc.arg(user_id) AND m.embedding IS NOT NULL AND f.category = ANY(sqlc.arg(categories)::text[])
+ORDER BY distance, l.id
+LIMIT sqlc.arg(match_count);

@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -111,6 +112,51 @@ func (q *Queries) GetBookThemes(ctx context.Context, arg GetBookThemesParams) ([
 			return nil, err
 		}
 		items = append(items, text)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getRulesWithoutMoment = `-- name: GetRulesWithoutMoment :many
+SELECT l.id, l.text
+FROM book_map_lines l
+JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
+WHERE l.kind = 'rule' AND f.category = ANY($1::text[])
+  AND NOT EXISTS (SELECT 1 FROM book_map_moments m WHERE m.line_id = l.id)
+ORDER BY l.file_id, l.part, l.created_at, l.id
+LIMIT $2
+`
+
+type GetRulesWithoutMomentParams struct {
+	Categories []string `json:"categories"`
+	MatchCount int32    `json:"match_count"`
+}
+
+type GetRulesWithoutMomentRow struct {
+	ID   uuid.UUID `json:"id"`
+	Text string    `json:"text"`
+}
+
+// GetRulesWithoutMoment are the rules of the books of the categories nobody has read yet for whom they are
+// (P198, migration 60), book by book.
+func (q *Queries) GetRulesWithoutMoment(ctx context.Context, arg GetRulesWithoutMomentParams) ([]GetRulesWithoutMomentRow, error) {
+	rows, err := q.db.QueryContext(ctx, getRulesWithoutMoment, pq.Array(arg.Categories), arg.MatchCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetRulesWithoutMomentRow{}
+	for rows.Next() {
+		var i GetRulesWithoutMomentRow
+		if err := rows.Scan(&i.ID, &i.Text); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -272,6 +318,178 @@ func (q *Queries) NearestBookMapLinesIn(ctx context.Context, arg NearestBookMapL
 		return nil, err
 	}
 	return items, nil
+}
+
+const nearestMoments = `-- name: NearestMoments :many
+SELECT l.file_id, f.file_name, f.category, l.part, l.kind, l.text,
+       ((m.embedding <#> $1::vector) + (m.embedding <#> $2::vector))::float8 AS distance
+FROM book_map_moments m
+JOIN book_map_lines l ON l.id = m.line_id
+JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
+WHERE m.user_id = $3 AND m.embedding IS NOT NULL AND f.category = ANY($4::text[])
+ORDER BY distance, l.id
+LIMIT $5
+`
+
+type NearestMomentsParams struct {
+	Message    pgvector.Vector `json:"message"`
+	Subject    pgvector.Vector `json:"subject"`
+	UserID     uuid.UUID       `json:"user_id"`
+	Categories []string        `json:"categories"`
+	MatchCount int32           `json:"match_count"`
+}
+
+type NearestMomentsRow struct {
+	FileID   uuid.UUID `json:"file_id"`
+	FileName string    `json:"file_name"`
+	Category string    `json:"category"`
+	Part     int32     `json:"part"`
+	Kind     string    `json:"kind"`
+	Text     string    `json:"text"`
+	Distance float64   `json:"distance"`
+}
+
+// NearestMoments are the rules whose moment is nearest to his message and to the subject together, of the
+// books of the categories. The vectors are of length 1: the inner product is the cosine.
+func (q *Queries) NearestMoments(ctx context.Context, arg NearestMomentsParams) ([]NearestMomentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, nearestMoments,
+		arg.Message,
+		arg.Subject,
+		arg.UserID,
+		pq.Array(arg.Categories),
+		arg.MatchCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NearestMomentsRow{}
+	for rows.Next() {
+		var i NearestMomentsRow
+		if err := rows.Scan(
+			&i.FileID,
+			&i.FileName,
+			&i.Category,
+			&i.Part,
+			&i.Kind,
+			&i.Text,
+			&i.Distance,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nearestRulesOfTwo = `-- name: NearestRulesOfTwo :many
+SELECT l.file_id, f.file_name, f.category, l.part, l.kind, l.text,
+       (m.moment IS NOT NULL)::bool AS has_moment,
+       LEAST(l.embedding <=> $1::vector, l.embedding <=> $2::vector)::float8 AS distance
+FROM book_map_lines l
+JOIN ingested_files f ON f.id = l.file_id AND f.deleted_at IS NULL
+LEFT JOIN book_map_moments m ON m.line_id = l.id
+WHERE l.user_id = $3 AND l.kind = 'rule' AND f.category = ANY($4::text[])
+ORDER BY distance, l.id
+LIMIT $5
+`
+
+type NearestRulesOfTwoParams struct {
+	First      pgvector.Vector `json:"first"`
+	Second     pgvector.Vector `json:"second"`
+	UserID     uuid.UUID       `json:"user_id"`
+	Categories []string        `json:"categories"`
+	MatchCount int32           `json:"match_count"`
+}
+
+type NearestRulesOfTwoRow struct {
+	FileID    uuid.UUID `json:"file_id"`
+	FileName  string    `json:"file_name"`
+	Category  string    `json:"category"`
+	Part      int32     `json:"part"`
+	Kind      string    `json:"kind"`
+	Text      string    `json:"text"`
+	HasMoment bool      `json:"has_moment"`
+	Distance  float64   `json:"distance"`
+}
+
+// NearestRulesOfTwo are the rules of the books of the categories nearest to either of two vectors, with
+// whether they have a moment. Every rule is compared (about 7 000): no index knows the nearer of two.
+func (q *Queries) NearestRulesOfTwo(ctx context.Context, arg NearestRulesOfTwoParams) ([]NearestRulesOfTwoRow, error) {
+	rows, err := q.db.QueryContext(ctx, nearestRulesOfTwo,
+		arg.First,
+		arg.Second,
+		arg.UserID,
+		pq.Array(arg.Categories),
+		arg.MatchCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NearestRulesOfTwoRow{}
+	for rows.Next() {
+		var i NearestRulesOfTwoRow
+		if err := rows.Scan(
+			&i.FileID,
+			&i.FileName,
+			&i.Category,
+			&i.Part,
+			&i.Kind,
+			&i.Text,
+			&i.HasMoment,
+			&i.Distance,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const saveBookMapMoment = `-- name: SaveBookMapMoment :execrows
+INSERT INTO book_map_moments (line_id, user_id, for_whom, moment, embedding, embedding_model)
+SELECT l.id, l.user_id, $1::text, $2::text, $3::vector, $4::text
+FROM book_map_lines l
+WHERE l.id = $5
+FOR KEY SHARE OF l
+ON CONFLICT (line_id) DO NOTHING
+`
+
+type SaveBookMapMomentParams struct {
+	ForWhom        string           `json:"for_whom"`
+	Moment         sql.NullString   `json:"moment"`
+	Embedding      *pgvector.Vector `json:"embedding"`
+	EmbeddingModel sql.NullString   `json:"embedding_model"`
+	LineID         uuid.UUID        `json:"line_id"`
+}
+
+// SaveBookMapMoment writes for whom a rule is and its moment; no row when the rule is gone meanwhile
+// (its part of the map was written again, or the book was deleted).
+func (q *Queries) SaveBookMapMoment(ctx context.Context, arg SaveBookMapMomentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, saveBookMapMoment,
+		arg.ForWhom,
+		arg.Moment,
+		arg.Embedding,
+		arg.EmbeddingModel,
+		arg.LineID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setBookMapPartsDone = `-- name: SetBookMapPartsDone :exec

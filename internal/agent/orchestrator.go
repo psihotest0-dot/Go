@@ -112,6 +112,9 @@ type Orchestrator struct {
 	// booksRerank chooses those passages when set (BOOKS_LIFT_RERANK_MODEL, books_lift.go, P165);
 	// nil: the order of the search.
 	booksRerank passageReranker
+	// booksSift lets the local model choose the ideas of the map, or none (BOOKS_LIFT_SIFT_ENABLED,
+	// books_sift.go, P198).
+	booksSift bool
 	// placeRank finds the place of a question in a page that does not fit (page_view.go, P176).
 	placeRank places.Ranker
 	// thinkAhead: a plan he tells gets the note "picture him a little later" when the local model says

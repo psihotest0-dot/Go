@@ -54,3 +54,9 @@ func (s *RetrievalService) MapRules(ctx context.Context, userID uuid.UUID, queri
 	}
 	return out, nil
 }
+
+// MomentRules are at most n rules of the map that somebody read as said to him and that may fit his
+// message, by its subject and by their moment (bookmap.NearMoment, P198).
+func (s *RetrievalService) MomentRules(ctx context.Context, userID uuid.UUID, message, subjectBG, subjectEN string, categories []string, n int) ([]bookmap.Candidate, error) {
+	return bookmap.NearMoment(ctx, s.db, s.embedder, userID, message, subjectBG, subjectEN, categories, n)
+}

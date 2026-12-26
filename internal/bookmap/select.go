@@ -91,22 +91,28 @@ func Select(candidates [][]Candidate, f Filter) [][]Candidate {
 	}
 	for i, cs := range kept {
 		sort.SliceStable(cs, func(a, b int) bool { return cs[a].Distance < cs[b].Distance })
-		var out []Candidate
-		var words []map[string]bool
-		for _, c := range cs {
-			if f.PerItem > 0 && len(out) >= f.PerItem {
-				break
-			}
-			w := wordSet(c.Text)
-			if sameAsKept(w, words, f.SameWords) {
-				continue
-			}
-			out = append(out, c)
-			words = append(words, w)
-		}
-		kept[i] = out
+		kept[i] = distinct(cs, f.PerItem, f.SameWords)
 	}
 	return kept
+}
+
+// distinct is the first n lines of cs (0: all) in their order, without one whose words are sameWords
+// those of a line before it (Filter.SameWords).
+func distinct(cs []Candidate, n int, sameWords float64) []Candidate {
+	var out []Candidate
+	var words []map[string]bool
+	for _, c := range cs {
+		if n > 0 && len(out) >= n {
+			break
+		}
+		w := wordSet(c.Text)
+		if sameAsKept(w, words, sameWords) {
+			continue
+		}
+		out = append(out, c)
+		words = append(words, w)
+	}
+	return out
 }
 
 func (f Filter) otherLanguage(title string) bool {

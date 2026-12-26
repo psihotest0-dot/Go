@@ -46,7 +46,8 @@ DELETE FROM public.river_job;
 CREATE OR REPLACE FUNCTION exam.small_tables() RETURNS SETOF text LANGUAGE sql AS $$
     SELECT tablename::text FROM pg_tables
     WHERE schemaname = 'public' AND tablename NOT LIKE 'river%' AND tablename NOT IN
-        ('document_chunks', 'book_map_lines', 'embedding_cache', 'goose_db_version', 'oracle_evaluations', 'ingested_files', 'book_cards')
+        ('document_chunks', 'book_map_lines', 'embedding_cache', 'goose_db_version', 'oracle_evaluations', 'ingested_files', 'book_cards',
+         'book_map_moments')
 $$;
 
 DROP SCHEMA IF EXISTS exam_base CASCADE;
