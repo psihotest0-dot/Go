@@ -64,7 +64,7 @@ func asksAboutWholeFile(message string, names []string) bool {
 	rest := strings.ToLower(withoutClosingNote(message))
 	for _, name := range names {
 		if name != "" {
-			rest = strings.ReplaceAll(rest, strings.ToLower(name), " файла ")
+			rest = strings.ReplaceAll(strings.ReplaceAll(rest, strings.ToLower(name), " файла "), strings.ToLower(codeName(name)), " файла ")
 		}
 	}
 	return wholeFileWords.MatchString(rest) && !onePlaceWords.MatchString(rest)

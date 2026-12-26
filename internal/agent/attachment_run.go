@@ -104,7 +104,7 @@ func codeToRun(message string, files []attachments.File) (file attachments.File,
 	if !found {
 		return newest, false, false
 	}
-	named = namesFile(strings.ToLower(message), strings.ToLower(newest.Name))
+	named = namesFile(strings.ToLower(message), strings.ToLower(newest.Name)) || namesFile(strings.ToLower(message), strings.ToLower(codeName(newest.Name)))
 	if isCode(newest.Name) || named {
 		return newest, named, isCode(newest.Name)
 	}
@@ -190,13 +190,13 @@ func (o *Orchestrator) runAttached(ctx context.Context, p *turnPrep, button bool
 		return nil
 	}
 	c.called = "„" + file.Name + "“"
-	if !coderun.Runnable(file.Name) {
+	if !coderun.Runnable(codeName(file.Name)) {
 		return c.ends(ctx, p, wayNo, "not_python", c.not("only Python files (.py) can be run here, and "+file.Name+" is not one.", "тук мога да пускам само файлове на Python (.py)."))
 	}
 	if c.asked || hersWords.MatchString(message) {
 		c.which(message, mendedSince(p.chat.History, p.chat.HistoryAt, file.CreatedAt))
 	}
-	files, main := programFiles(all), file.Name
+	files, main := programFiles(all), codeName(file.Name)
 	if !named {
 		main = coderun.Entry(files, main)
 	}
@@ -226,13 +226,24 @@ func (o *Orchestrator) runPastedCode(ctx context.Context, p *turnPrep) *codeRun 
 	return o.tryCode(ctx, p, c, append(files, program.File{Name: pastedFile, Text: p.pasted.code}), pastedFile)
 }
 
-// programFiles are the attached files a program can open: the text of a PDF is not the file it would open.
+// programFiles are the attached files a program can open: the text of a PDF is not the file it would open. Code has
+// the name it is imported by; of x.py and x.py.txt the newer is there.
 func programFiles(all []attachments.File) []program.File {
 	var files []program.File
+	at := map[string]time.Time{}
 	for _, f := range all {
-		if kind := fileKind(f.Name); !isDocument(f.Name) || kind != ".pdf" && kind != ".docx" && kind != ".epub" {
-			files = append(files, program.File{Name: f.Name, Text: f.Content})
+		if kind := fileKind(f.Name); isDocument(f.Name) && (kind == ".pdf" || kind == ".docx" || kind == ".epub") {
+			continue
 		}
+		file := program.File{Name: codeName(f.Name), Text: f.Content}
+		if before, there := at[file.Name]; !there {
+			files = append(files, file)
+		} else if f.CreatedAt.After(before) {
+			files[slices.IndexFunc(files, func(b program.File) bool { return b.Name == file.Name })] = file
+		} else {
+			continue
+		}
+		at[file.Name] = f.CreatedAt
 	}
 	return files
 }
@@ -317,7 +328,7 @@ func codeRunNote(report, second *coderun.Report, c *codeToTry, hidden []string, 
 	if second != nil {
 		b.WriteString("\nThen the server ran it as you corrected it in your earlier answers. What happened:\n" + second.Text())
 	}
-	if file, line := report.Where(); file != "" && slices.Contains(hidden, file) {
+	if file, line := report.Where(); file != "" && slices.ContainsFunc(hidden, func(name string) bool { return codeName(name) == file }) {
 		lines := attachments.SplitLines(program.Text(files, file))
 		from, to := max(1, line-codeAround), min(len(lines), line+codeAround)
 		if from <= to {

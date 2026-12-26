@@ -103,6 +103,30 @@ func TestTheQuestionsAboutTheBills(t *testing.T) {
 	}
 }
 
+// "Колко платих за ремонта на колата?" is no question about the bills of the car (P196, 2026-12-25).
+func TestATotalOfSomethingThatIsNoBill(t *testing.T) {
+	today := reminders.Day{Year: 2026, Month: 12, Day: 26}
+	for m, thing := range map[string]string{
+		"колко платих за ремонта на колата?": "ремонта", "Колко общо похарчих за ремонта?": "ремонта", "Колко пари похарчих за подаръци миналия месец": "подаръци",
+		"колко платих на зъболекаря за новата коронка?": "новата коронка", "Колко платих за билетите за Виена?": "билетите", "колко платих за зимните гуми, помниш ли": "зимните гуми",
+		"Колко плащам за фитнеса?": "фитнеса", "колко платих за ремонта вчера": "ремонта",
+	} {
+		q, ok := ReadQuestion(m, today)
+		assert.True(t, ok, m)
+		assert.Equal(t, AskTotal, q.Ask, m)
+		assert.Equal(t, thing, q.Thing, m)
+	}
+	for _, m := range []string{
+		"колко платих за ток тази година?", "колко платих за тока и водата", "колко платих за колата?", "Колко платих за застраховката на колата?", "колко платих за мобилния телефон",
+		"колко платих за януари и март", "колко платих за последните 3 месеца", "Колко платих за миналия месец?", "колко платих за 2025", "колко платих за цялата година", "колко платих за всичко",
+		"колко са сметките за ремонта на колата?", "Колко са разходите за ремонта?", "колко платих миналия месец", "колко платих за месеца",
+	} {
+		q, ok := ReadQuestion(m, today)
+		assert.True(t, ok, m)
+		assert.Empty(t, q.Thing, m)
+	}
+}
+
 // The code review of 2026-11-27: "за януари и февруари" was answered for January alone.
 func TestATotalOfSeveralMonthsHasThemAll(t *testing.T) {
 	today := reminders.Day{Year: 2026, Month: 11, Day: 24}

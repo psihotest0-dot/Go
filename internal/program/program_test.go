@@ -11,23 +11,42 @@ import (
 const answer = "=== main.py ===\n```python\nprint('здравей')\n```\n\n=== README.txt ===\n```\nПуска се така:\n```\npython main.py\n```\nТова е.\n```\n"
 
 func TestTheFilesOfAnAnswer(t *testing.T) {
-	files, cut := Parse("Ето програмата:\n" + strings.ReplaceAll(answer, "\n", "\r\n"))
+	files, cut := Parse("Ето програмата:\n"+strings.ReplaceAll(answer, "\n", "\r\n"), true)
 	assert.Empty(t, cut)
 	require.Len(t, files, 2)
 	assert.Equal(t, File{"main.py", "print('здравей')\n"}, files[0])
 	assert.Equal(t, "Пуска се така:\n```\npython main.py\n```\nТова е.\n", files[1].Text, "a fence inside a file stays in it")
 
-	files, cut = Parse(answer + "=== test_main.py ===\n```python\nimport unit")
+	files, cut = Parse(answer+"=== test_main.py ===\n```python\nimport unit", false)
 	assert.Equal(t, "test_main.py", cut, "the answer broke off")
 	assert.Len(t, files, 2)
 
-	files, _ = Parse(answer + "=== main.py ===\n```python\nprint(2)\n```\n")
+	files, _ = Parse(answer+"=== main.py ===\n```python\nprint(2)\n```\n", true)
 	assert.Len(t, files, 2, "the later one of two")
 	assert.Equal(t, "print(2)\n", Text(files, MainFile))
 
-	files, cut = Parse("Не мога да напиша това.")
+	files, cut = Parse("Не мога да напиша това.", true)
 	assert.Empty(t, files)
 	assert.Empty(t, cut)
+}
+
+// The model ended its answer and forgot to close the README: asking for it again was one paid request more (P194).
+func TestAFenceThatWasForgottenAtTheEnd(t *testing.T) {
+	const open = "=== main.py ===\n```python\nprint(1)\n```\n=== README.txt ===\n```\nПуска се с python main.py\n\n"
+	files, cut := Parse(open, true)
+	assert.Empty(t, cut)
+	assert.Equal(t, []File{{"main.py", "print(1)\n"}, {"README.txt", "Пуска се с python main.py\n"}}, files)
+
+	files, cut = Parse(open, false)
+	assert.Equal(t, "README.txt", cut, "the limit of the answer cut it")
+	assert.Len(t, files, 1)
+	for _, nothing := range []string{"=== README.txt ===", "=== README.txt ===\n```\n", "=== README.txt ===\nбез ограда"} {
+		files, cut = Parse("=== main.py ===\n```python\nprint(1)\n```\n"+nothing, true)
+		assert.Equal(t, "README.txt", cut, nothing)
+		assert.Len(t, files, 1)
+	}
+	files, _ = Parse("=== main.py ===\n```python\nprint('''\n=== a.py ===\n```\nx\n```\n", true)
+	assert.Equal(t, []File{{"a.py", "x\n"}}, files, "a file in the middle that was not closed may be cut by a line of its own")
 }
 
 func TestAFileOfAProgramHasAPlainName(t *testing.T) {
@@ -36,7 +55,7 @@ func TestAFileOfAProgramHasAPlainName(t *testing.T) {
 	}
 	for _, name := range []string{"../main.py", "a/b.py", `a\b.py`, "run.bat", "x.ps1", "main", ".env", "con.py", "NUL.txt", "програма.py", "a b.py", "a..py", strings.Repeat("a", 60) + ".py"} {
 		assert.False(t, GoodName(name), name)
-		files, _ := Parse("=== " + name + " ===\n```\nx\n```\n")
+		files, _ := Parse("=== "+name+" ===\n```\nx\n```\n", true)
 		assert.Empty(t, files, name)
 	}
 }
@@ -50,7 +69,7 @@ func TestMergePutsANewFileInItsPlace(t *testing.T) {
 	assert.Len(t, files, MaxFiles)
 	assert.Equal(t, []string{CheckFile}, Missing(files))
 
-	again, cut := Parse(Render([]File{{"main.py", "a\nb\n"}, {"README.txt", "в\n"}}))
+	again, cut := Parse(Render([]File{{"main.py", "a\nb\n"}, {"README.txt", "в\n"}}), true)
 	assert.Empty(t, cut)
 	assert.Equal(t, []File{{"main.py", "a\nb\n"}, {"README.txt", "в\n"}}, again)
 	assert.Equal(t, 3, Lines(again))

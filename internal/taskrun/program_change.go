@@ -365,6 +365,21 @@ func (r *Runner) ProgramCode(userID uuid.UUID, folder string) ([]program.File, e
 	return files.ReadProgram(userID, folder, nil)
 }
 
+// KeepsNothing tells whether the person has nothing of their own in the folder of a program; false when that is not
+// known.
+func (r *Runner) KeepsNothing(ctx context.Context, userID uuid.UUID, folder string) bool {
+	files, ok := r.files.(programFolder)
+	if !ok {
+		return false
+	}
+	data, err := files.ProgramData(userID, folder)
+	if err != nil {
+		slog.WarnContext(ctx, "the data of a program were not looked at", "err", err)
+		return false
+	}
+	return len(data) == 0
+}
+
 // ProgramCrash is the last error a program stopped with on the computer of the person, nil for none.
 func (r *Runner) ProgramCrash(ctx context.Context, userID uuid.UUID, folder string) *program.Crash {
 	files, ok := r.files.(programFolder)

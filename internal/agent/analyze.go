@@ -148,9 +148,10 @@ var codeLanguages = []struct {
 	{[]string{"dockerfile", ".dockerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"}, "Docker", regexp.MustCompile(`(?i)docker|kubernetes|container`)},
 }
 
-// languageOf is the language of a file by its name, and the words of the titles of its books.
+// languageOf is the language of a file by its name, and the words of the titles of its books. Notepad keeps x.py as
+// x.py.txt, which Windows shows as x.py.
 func languageOf(name string) (string, *regexp.Regexp) {
-	lower := strings.ToLower(path.Base(name))
+	lower := strings.TrimSuffix(strings.ToLower(path.Base(name)), ".txt")
 	for _, l := range codeLanguages {
 		for _, ext := range l.exts {
 			if lower == ext || strings.HasSuffix(lower, ext) {
@@ -159,6 +160,14 @@ func languageOf(name string) (string, *regexp.Regexp) {
 		}
 	}
 	return "", nil
+}
+
+// codeName is the name a file of code was meant to have: "x.py" of "x.py.txt". Any other name is as it is.
+func codeName(name string) string {
+	if cut := len(name) - len(".txt"); cut > 0 && strings.EqualFold(name[cut:], ".txt") && isCode(name) {
+		return name[:cut]
+	}
+	return name
 }
 
 // titleWordsOf is the words of the titles of the books of a language the model named.
@@ -326,8 +335,10 @@ func analysisFile(files []attachments.File, message string) (attachments.File, b
 	var named attachments.File
 	longest := 0
 	for _, f := range files {
-		if name := strings.ToLower(f.Name); len(name) > longest && namesFile(lower, name) {
-			named, longest = f, len(name)
+		for _, name := range []string{strings.ToLower(f.Name), strings.ToLower(codeName(f.Name))} {
+			if len(name) > longest && namesFile(lower, name) {
+				named, longest = f, len(name)
+			}
 		}
 	}
 	if longest > 0 {

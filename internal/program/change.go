@@ -23,6 +23,8 @@ type Change struct {
 	// Data are the files of the program that hold no code, as they were written. One of them is read again only
 	// while it is still the same: after that it holds what the person has put in it.
 	Data []File `json:"data,omitempty"`
+	// NoData: the person keeps nothing in the folder yet, so there is nothing to copy and to promise about.
+	NoData bool `json:"noData,omitempty"`
 	// Was are the files as they were in the folder before the change.
 	Was []File `json:"was,omitempty"`
 	// Why is the reason of the fault in the words of the model that mended it.

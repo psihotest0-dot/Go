@@ -50,6 +50,8 @@ type Answers struct {
 	BookSummary func(ctx context.Context, in Input) string
 	// CodeOfTalk finds the code of the conversation a message is about and tries it, nil for none (program_keep.go).
 	CodeOfTalk func(ctx context.Context, message string) *TalkCode
+	// PastedCode tells whether code stands in a message, and gives the words around it (program_change.go).
+	PastedCode func(message string) (words string, pasted bool)
 
 	// Files: the file tools are on.
 	Files bool

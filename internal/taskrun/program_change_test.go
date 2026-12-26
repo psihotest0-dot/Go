@@ -296,6 +296,11 @@ func TestKeptCodeIsAProgramLikeTheOthers(t *testing.T) {
 	assert.Equal(t, "Смята склада.", ready[folder].Order.What)
 	assert.Nil(t, e.runner.ProgramCrash(e.ctx, e.user, folder))
 
+	assert.True(t, e.runner.KeepsNothing(e.ctx, e.user, folder), "the code, the README and what starts it are no data")
+	assert.False(t, e.runner.KeepsNothing(e.ctx, e.user, "Няма такава"), "it is not known")
+	require.NoError(t, os.WriteFile(filepath.Join(path, "stoki.json"), []byte("{}"), 0o600))
+	assert.False(t, e.runner.KeepsNothing(e.ctx, e.user, folder))
+
 	crash := &program.Crash{Command: "python main.py add", Text: "Traceback\nValueError: а"}
 	order := ready[folder].Order
 	e.beginChange(t, order.Changed(&program.Change{Folder: folder, Fault: true, Said: []string{"не тръгна"}, Crash: crash}))

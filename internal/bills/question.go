@@ -51,6 +51,9 @@ type Question struct {
 	// AllTime: a list with no period named ("какви сметки имам записани") is of all the kept bills.
 	// On 2026-11-25 it was of this year, and a bill due in January was not in it.
 	AllTime bool
+	// Thing is what a total is asked of when that is no kind of a bill: "ремонта" of "колко платих за ремонта на
+	// колата?". It is a question about the bills only when one of them may be about it (Service.maybeOf).
+	Thing string
 }
 
 // aMonth is a month with or without its year, as it is written in comparesMonths.
@@ -108,18 +111,46 @@ var (
 	monthWord      = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(януари|февруари|март|април|май|юни|юли|август|септември|октомври|ноември|декември)(?:[^\p{L}]|$)`)
 )
 
+var (
+	// billNoun: the bills themselves are named.
+	billNoun = regexp.MustCompile(`(?i)(?:сметк|фактур|разход|плащан|bills?\b|invoices?\b|expenses)`)
+	// paidFor is what stands after "за", up to the next preposition: "ремонта" of "за ремонта на колата".
+	paidFor = regexp.MustCompile(`(?i)(?:^|[^\p{L}])за\s+((?:\p{L}+[\s-]+)*?\p{L}+)\s*(?:$|[^\p{L}\s-]|\s\d|\s(?:на|от|до|в|във|през|с|със|при|по|за|и|или|миналия|миналата|предишния|предишната|този|тази|днес|вчера|снощи|общо|досега)(?:[^\p{L}]|$))`)
+	// noThing are words after "за" that name a time, everything, or nothing.
+	noThing = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ден|деня|седмица\p{L}*|месец\p{L}*|година\p{L}*|годин\p{L}*|лято\p{L}*|зима\p{L}*|пролет\p{L}*|есен\p{L}*|период\p{L}*|време\p{L}*|всичк\p{L}*|всяк\p{L}*|какво|кое|него|нея|тях|това|онова|тези|момента|последн\p{L}*|сега|досега)(?:[^\p{L}]|$)`)
+)
+
+// thingPaidFor is what the message asks the price of when that is no kind of a bill, "" for none. "Колко платих за
+// ремонта на колата?" was a question about the bills for the car, and with none kept the answer was that he has no
+// bills, though he had told what the repair cost (P196, 2026-12-25).
+func thingPaidFor(m string) string {
+	if billNoun.MatchString(m) {
+		return ""
+	}
+	for _, f := range paidFor.FindAllStringSubmatch(m, -1) {
+		what := f[1]
+		if noThing.MatchString(what) || monthWord.MatchString(what) || slices.ContainsFunc(kindWords, func(k kindWord) bool { return k.re.MatchString(what) }) {
+			continue
+		}
+		return what
+	}
+	return ""
+}
+
 var monthsBG = map[string]time.Month{"януари": 1, "февруари": 2, "март": 3, "април": 4, "май": 5, "юни": 6, "юли": 7,
 	"август": 8, "септември": 9, "октомври": 10, "ноември": 11, "декември": 12}
 
 var monthNamesBG = [...]string{"", "януари", "февруари", "март", "април", "май", "юни", "юли", "август", "септември", "октомври", "ноември", "декември"}
 
+type kindWord struct {
+	re   *regexp.Regexp
+	kind string
+}
+
 // kindWords name a kind in the person's words; the first that matches is the kind. What is paid
 // comes before what it is for: a loan or a lease ("лизинг за автомобил", "кредит за колата", 2026-11-25:
 // both were "car") and a tax ("данък за колата") come before the car and the phone.
-var kindWords = []struct {
-	re   *regexp.Regexp
-	kind string
-}{
+var kindWords = []kindWord{
 	{regexp.MustCompile(`(?i)(?:кредит\p{L}*|лизинг\p{L}*|заем\p{L}*|darlehen|kredit|leasing|finanzierung)`), "loan"},
 	{regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ток|тока|електричеств\p{L}*|електроенерг\p{L}*|strom)(?:[^\p{L}]|$)`), "electricity"},
 	{regexp.MustCompile(`(?i)(?:телефон\p{L}*|интернет\p{L}*|мобилн\p{L}*|gsm|telefon|mobilfunk)`), "phone_internet"},
@@ -241,7 +272,7 @@ func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 	case compareWord.MatchString(m):
 		q.Ask = AskCompare
 	case totalWords.MatchString(m):
-		q.Ask = AskTotal
+		q.Ask, q.Thing = AskTotal, thingPaidFor(m)
 	case listWords.MatchString(m):
 		q.Ask = AskList
 	default:

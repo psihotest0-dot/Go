@@ -142,9 +142,13 @@ func ProgramSteps(order *program.Order) []taskplan.Step {
 		return taskplan.Step{ID: id, Text: text, Status: taskplan.StepPending, Program: &part}
 	}
 	if order.Change != nil {
+		tried := "срещу старата версия и с копие на данните ти"
+		if order.Change.NoData {
+			tried = "срещу старата версия"
+		}
 		return []taskplan.Step{
 			step(1, "сменям кода на програмата и проверките ѝ", program.Part{Role: program.RoleWrite, Order: order}),
-			step(2, "пробвам я в затвореното място, срещу старата версия и с копие на данните ти", program.Part{Role: program.RoleCheck}),
+			step(2, "пробвам я в затвореното място, "+tried, program.Part{Role: program.RoleCheck}),
 			step(3, "записвам я в същата папка, старата версия остава настрани", program.Part{Role: program.RoleKeep}),
 		}
 	}
@@ -266,7 +270,7 @@ func (r *Runner) askProgram(ctx context.Context, part *program.Part, remark stri
 		return "", err
 	}
 	part.Local = part.Local || r.program != nil && pen.local > 0
-	files, cut := program.Parse(answer)
+	files, cut := program.Parse(answer, pen.whole)
 	part.Files, part.Cut = program.Merge(part.Files, files), cut
 	return answer, nil
 }

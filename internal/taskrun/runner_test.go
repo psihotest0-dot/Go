@@ -32,6 +32,8 @@ type scriptedLLM struct {
 	answers  []string
 	requests []openai.ChatCompletionRequest
 	err      error
+	// ended is how every answer ended, "" when that is not said.
+	ended openai.FinishReason
 	// onCall runs at the start of every call (a test stops the backend in the middle of one).
 	onCall func()
 }
@@ -47,7 +49,7 @@ func (s *scriptedLLM) Chat(_ context.Context, req openai.ChatCompletionRequest) 
 		return openai.ChatCompletionResponse{}, s.err
 	}
 	answer := s.answers[min(len(s.requests), len(s.answers))-1]
-	return openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{Message: openai.ChatCompletionMessage{Content: answer}}}}, nil
+	return openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{Message: openai.ChatCompletionMessage{Content: answer}, FinishReason: s.ended}}}, nil
 }
 
 type env struct {

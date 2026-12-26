@@ -220,6 +220,13 @@ func (p *turnPrep) answerByCode() {
 			return p.o.bookSummaryByWords(ctx, in.UserID, in.SessionID, in.Message, p.files.files, p.turn)
 		}
 		answers.CodeOfTalk = p.codeToKeep
+		answers.PastedCode = func(message string) (string, bool) {
+			code := pastedCode(withoutClosingNote(message))
+			if code == nil {
+				return "", false
+			}
+			return code.words, true
+		}
 		name, text := answers.First(p.ctx, codeanswers.Input{
 			UserID:    p.userID,
 			SessionID: p.req.SessionID,

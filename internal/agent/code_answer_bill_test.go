@@ -412,6 +412,35 @@ func TestTheAccountantWithoutBills(t *testing.T) {
 	assert.Contains(t, e.say(t, "колко са ми сметките този месец?"), "Още нямаш записани сметки")
 }
 
+// "Колко платих за ремонта на колата?" is asked of what he has told, not of the bills (P196, 2026-12-25): "Още нямаш
+// записани сметки" was the answer. With a bill it may be about, the bills answer as before.
+func TestWhatHePaidForAThingThatIsNoBill(t *testing.T) {
+	e := newBillEnv(t)
+	const ask = "колко платих за ремонта на колата?"
+	asksTheModel := func(why string) {
+		t.Helper()
+		asked := len(e.chat.Requests)
+		out := e.say(t, ask)
+		assert.NotContains(t, out, "сметк", why)
+		require.Greater(t, len(e.chat.Requests), asked, why)
+		last := e.chat.Requests[len(e.chat.Requests)-1].Messages
+		assert.Contains(t, last[len(last)-1].Content, aboutHimNoteStart, "what he has told of it stands next to the question")
+	}
+	asksTheModel("no bills at all")
+
+	f := madeUpFields
+	f.Payment = bills.Transfer
+	e.keepBill(t, f, "phone.pdf")
+	asksTheModel("the only bill is of the telephone")
+	unpaid, _, err := e.svc.Unpaid(context.Background(), e.userID)
+	require.NoError(t, err)
+	assert.Len(t, unpaid, 1, "a question marks nothing paid")
+
+	f.Issuer, f.Kind, f.Amount, f.Summary = "Autohaus Beispiel", "car", "310,00", "Спирачки"
+	e.keepBill(t, f, "auto.pdf")
+	assert.Contains(t, e.say(t, ask), "310,00 €")
+}
+
 func TestTheMonthlyReportGoesOnceAMonth(t *testing.T) {
 	e := newBillEnv(t)
 	phone := bills.Fields{IsBill: true, Issuer: "Beispiel Mobil", Kind: "phone_internet", Amount: "47,18", InvoiceDate: "12.11.2026", DueDate: "19.11.2026", Payment: bills.DirectDebit, Repeat: "monthly"}

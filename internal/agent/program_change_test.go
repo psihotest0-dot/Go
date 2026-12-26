@@ -30,6 +30,8 @@ type programChanger struct {
 	crash  *program.Crash
 	kept   []keptProgram
 	noKeep error
+	// noData: there is nothing of the person in the folder.
+	noData bool
 }
 
 type keptProgram struct {
@@ -41,6 +43,8 @@ type keptProgram struct {
 func (m *programChanger) ProgramCrash(context.Context, uuid.UUID, string) *program.Crash {
 	return m.crash
 }
+
+func (m *programChanger) KeepsNothing(context.Context, uuid.UUID, string) bool { return m.noData }
 
 func (m *programChanger) KeepCode(_ context.Context, _ uuid.UUID, order *program.Order, files []program.File, went string) (folder, path, page string, err error) {
 	if m.noKeep != nil {
@@ -157,14 +161,27 @@ func TestTheErrorTheProgramKeptIsUsed(t *testing.T) {
 // "Програмата не тръгна" with no error kept: a repair would be a guess, and a paid one. She asks for one more
 // start, and "не тръгна" after it is no refusal.
 func TestWithoutAKeptErrorSheAsksForOneMoreStart(t *testing.T) {
-	e, _, maker := changeTalk(t, []string{"Лихви"}, changeReadAs("fault", "Лихви", `"програмата Лихви пак не тръгна"`), changeReadAs("answers", "Лихви", `"не тръгна"`),
+	e, _, maker := changeTalk(t, []string{"Лихви"}, changeReadAs("fault", "Лихви", `"програмата Лихви пак не тръгна"`), changeReadAs("fault", "Лихви", `"програмата Лихви пак не тръгна"`), changeReadAs("answers", "Лихви", `"не тръгна"`),
 		changeReadAs("fault", "Лихви", `"не тръгва, като въведа 1000 лв"`))
 	out := streamedText(t, e.say(t, "s", "програмата Лихви пак не тръгна"))
 	assert.Contains(t, out, "Пусни я пак от „Пусни“")
 	assert.NotContains(t, out, "DeepSeek")
-	assert.Contains(t, streamedText(t, e.say(t, "s", "да")), "Пусни я пак от „Пусни“", "there is nothing to begin with")
+	again := streamedText(t, e.say(t, "s", "да"))
+	assert.Contains(t, again, "в папката на „Лихви“ още няма записана грешка, затова не започвам нищо", "there is nothing to begin with")
+	assert.NotContains(t, again, "Ще погледна", "nor is the same said again")
 	assert.Nil(t, e.runningPlan(t))
 
+	// "Да" after a start that broke: the error is there now.
+	maker.crash = &program.Crash{At: time.Now(), Command: "python main.py", Text: "Traceback\n  File \"main.py\", line 1\nKeyError: 'б'"}
+	out = streamedText(t, e.say(t, "s", "да"))
+	assert.Contains(t, out, "Ще търся какво не е наред в „Лихви“:\n• KeyError: 'б'")
+	assert.Contains(t, out, "Да започна ли?")
+	assert.Nil(t, e.runningPlan(t), "the repair is paid and has a yes of its own")
+	assert.NotNil(t, e.waitingOrder(t).Change.Crash)
+	e.say(t, "s", "не")
+
+	maker.crash = nil
+	e.say(t, "s", "програмата Лихви пак не тръгна")
 	maker.crash = &program.Crash{At: time.Now(), Command: "python main.py", Text: "Traceback\n  File \"main.py\", line 1\nValueError: а"}
 	out = streamedText(t, e.say(t, "s", "не тръгна"))
 	assert.Contains(t, out, "Грешката я намерих в папката ѝ")
@@ -178,12 +195,48 @@ func TestWithoutAKeptErrorSheAsksForOneMoreStart(t *testing.T) {
 	assert.Contains(t, out, "Да започна ли?")
 }
 
+// "Какво прави?" with code in the message right after the talk about a program is about the code: the reader of the
+// changes is not asked, and does not answer for the program.
+func TestPastedCodeIsNotTheProgramOfTheTalk(t *testing.T) {
+	e, reader, _ := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", `"отстъпка"`), changeReadAs("change", "Склад", `"това за отстъпката"`), changeReadAs("question", "Склад", ``))
+	const code = "\n```python\ndef f(n):\n    # добави и промени\n    return n * 2\n```"
+	e.say(t, "s", "добави отстъпка в програмата")
+	e.say(t, "s", "не")
+	for _, m := range []string{"Какво прави?" + code, "Какво прави програмата?" + code, "защо не работи?" + code, "добави проверка за нула" + code} {
+		streamed := len(e.model.Requests)
+		e.say(t, "s", m)
+		assert.Len(t, reader.read, 1, m)
+		assert.Greater(t, len(e.model.Requests), streamed, "the model answers")
+	}
+	out := streamedText(t, e.say(t, "s", "искам програмата да смята отстъпката така:"+code))
+	assert.Len(t, reader.read, 2)
+	assert.Contains(t, out, "Ето какво ще сменя в „Склад“")
+	e.say(t, "s", "не")
+	e.say(t, "s", "какво прави склад с това?"+code)
+	assert.Len(t, reader.read, 3, "the program is named")
+}
+
+// A program the person has written nothing in yet: no copy of data is promised.
+func TestAChangeOfAProgramWithoutData(t *testing.T) {
+	e, _, maker := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", `"отстъпка"`))
+	maker.noData = true
+	out := streamedText(t, e.say(t, "s", "добави отстъпка в програмата"))
+	assert.Contains(t, out, "Пробвам новата версия в затворено място, срещу старата. Ако не работи, в папката ти не се сменя нищо. Старите файлове остават в подпапка „стари версии“.")
+	assert.Contains(t, out, "отиват кодът на програмата и тази поръчка, не и разговорите и спомените ти")
+	assert.NotContains(t, out, "данни")
+	out = streamedText(t, e.say(t, "s", "да"))
+	assert.NotContains(t, out, "данни")
+	running := e.runningPlan(t)
+	require.NotNil(t, running)
+	assert.Equal(t, "пробвам я в затвореното място, срещу старата версия", running.Steps[1].Text)
+}
+
 func TestAFaultWithNoWordsIsAskedAbout(t *testing.T) {
 	e, reader, _ := changeTalk(t, []string{"Склад"}, changeReadAs("fault", "Склад", ``), changeReadAs("answers", "Склад", `"при продажба изписва грешен остатък"`))
 	out := streamedText(t, e.say(t, "s", "програмата не работи"))
 	assert.Contains(t, out, "Пусни я пак от „Пусни“: ако спре с грешка, тя се записва сама")
 	assert.NotContains(t, out, "Да започна ли?")
-	assert.Contains(t, streamedText(t, e.say(t, "s", "да")), "кажи ми какво пишеш, какво излиза на екрана и какво очакваш")
+	assert.Contains(t, streamedText(t, e.say(t, "s", "да")), "напиши ми какво въведе, какво излезе и какво трябваше да излезе")
 	assert.Nil(t, e.runningPlan(t), "there is nothing to begin with")
 	out = streamedText(t, e.say(t, "s", "при продажба изписва грешен остатък"))
 	assert.Contains(t, reader.read[1], "THE ASSISTANT ASKED WHAT EXACTLY")
@@ -413,4 +466,22 @@ func TestTheExamplesOfAnUnknownProgramAreFromItsFiles(t *testing.T) {
 	assert.Contains(t, reader.asked[0], "sub.add_parser('low')")
 	assert.NotContains(t, out, "Например", "nobody has said anything of square metres")
 	assert.Contains(t, out, "Да започна ли?")
+}
+
+// A program put in the folder by hand, with no README: from its bare code no example came out, so it is first said
+// in words how it is used.
+func TestAProgramWithoutAReadmeIsDescribedForItsExamples(t *testing.T) {
+	e, reader, maker := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", `"отстъпка в проценти"`),
+		`{"name": "Склад", "what": "Води стоки и продажби.", "use": "Пишеш команда и стока.", "commands": ["python main.py low"]}`)
+	maker.code = storeCode[:2]
+	reader.examples = []string{discountExamples}
+	out := streamedText(t, e.say(t, "s", "добави отстъпка в проценти в програмата"))
+	require.Len(t, reader.read, 2)
+	assert.Contains(t, reader.read[1], "sub.add_parser('low')")
+	assert.NotContains(t, reader.read[1], "ПРОВЕРКИ", "the checks are none of what it does")
+	require.Len(t, reader.asked, 1)
+	assert.Contains(t, reader.asked[0], "ITS README (")
+	assert.Contains(t, reader.asked[0], "Води стоки и продажби.\n\nПишеш команда и стока.\n\nTHE CHANGE")
+	assert.NotContains(t, reader.asked[0], "add_parser")
+	assert.Contains(t, out, "Например:\n• Продаваш 3 мляко")
 }

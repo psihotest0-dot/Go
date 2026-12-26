@@ -76,6 +76,7 @@ type programChanger interface {
 	ProgramCode(userID uuid.UUID, folder string) ([]program.File, error)
 	RestoreProgram(ctx context.Context, userID uuid.UUID, folder string) (path, version, aside string, err error)
 	ProgramCrash(ctx context.Context, userID uuid.UUID, folder string) *program.Crash
+	KeepsNothing(ctx context.Context, userID uuid.UUID, folder string) bool
 }
 
 func changeSchema(folders []string, kinds ...string) []byte {
@@ -138,7 +139,7 @@ func (a *Answers) changeAnswer(ctx context.Context, in Input) (text string, othe
 		return "", true
 	}
 	folders, last, writing := a.programsOf(ctx, maker, in)
-	if len(folders) == 0 || !aboutReady(message, folders, last) || last == "" && a.aboutAttachedCode(ctx, in, folders) {
+	if len(folders) == 0 || !aboutReady(message, folders, last) || a.aboutPastedCode(message, folders) || last == "" && a.aboutAttachedCode(ctx, in, folders) {
 		return "", true
 	}
 	a.say(ctx, "Чета какво питаш за програмата…")
@@ -234,8 +235,20 @@ func aboutReady(message string, folders []string, last string) bool {
 	return pythonError.MatchString(message) || last != "" || theProgram.MatchString(message) || namedProgram(message, folders) != ""
 }
 
-// attachedCode is a file of code by its name.
-var attachedCode = regexp.MustCompile(`(?i)\.(?:pyw?|go|js|mjs|ts|rs|c|h|cpp|cc|java|cs|php|rb|sql|dart|sh|ps1)$`)
+// aboutPastedCode: "Какво прави?" with code in the message is about that code, though the talk was about a program just
+// now. It is about a program when the person names one, and "добави това в програмата" is; of a question "програмата" is
+// the code that stands in it. An error copied with the code is read as before.
+func (a *Answers) aboutPastedCode(message string, folders []string) bool {
+	if a.PastedCode == nil || pythonError.MatchString(message) {
+		return false
+	}
+	words, pasted := a.PastedCode(message)
+	return pasted && namedProgram(words, folders) == "" && pathFolder(words, folders) == "" &&
+		(!theProgram.MatchString(words) || !changeWords.MatchString(words))
+}
+
+// attachedCode is a file of code by its name; Notepad adds ".txt" to it.
+var attachedCode = regexp.MustCompile(`(?i)\.(?:pyw?|go|js|mjs|ts|rs|c|h|cpp|cc|java|cs|php|rb|sql|dart|sh|ps1)(?:\.txt)?$`)
 
 // aboutAttachedCode: "провери програмата" with code attached to the conversation, and none of their programs
 // named, is about that code (agent/attachment_run.go).
@@ -387,6 +400,21 @@ func tellMeWhat(order *program.Order) string {
 	return fmt.Sprintf("Какво точно да сменя в „%s“?", order.Name)
 }
 
+// stillNothing answers "да" to tellMeWhat: the person may have started the program again meanwhile, so its folder is
+// looked at once more; with nothing there it says what is waited for, and not the same text again.
+func (a *Answers) stillNothing(ctx context.Context, in Input, order *program.Order) string {
+	if !order.Change.Fault {
+		return fmt.Sprintf("Кажи ми с едно изречение какво да е различно в „%s“, например „добави и …“ или „смени … с …“.", order.Name)
+	}
+	if maker, ok := a.Runner.(programChanger); ok {
+		if withCrash(ctx, maker, in.UserID, order.Change, nil); order.Change.Crash != nil {
+			_, paid := maker.Programs(ctx)
+			return a.proposeProgram(ctx, in, order, paid)
+		}
+	}
+	return fmt.Sprintf("Погледнах пак, в папката на „%s“ още няма записана грешка, затова не започвам нищо. Грешката се записва само когато програмата е пусната от файла „Пусни“ в папката ѝ и спре сама.\n\nАко си я пускал така и не е спряла, напиши ми какво въведе, какво излезе и какво трябваше да излезе.", order.Name)
+}
+
 // oneTick is a text that can stand between two "`".
 func oneTick(text string) string { return strings.ReplaceAll(text, "`", "'") }
 
@@ -407,15 +435,19 @@ func changeProposalText(order *program.Order, paid bool) string {
 	} else {
 		fmt.Fprintf(&b, "Ето какво ще сменя в „%s“:\n• %s\n\nВсичко друго в нея остава както е.%s", order.Name, list, examplesText(order))
 	}
-	fmt.Fprintf(&b, "\n\nПапката остава същата, „%s\\%s“. Пробвам новата версия в затворено място, срещу старата и с копие на данните ти; копието не излиза от компютъра ти, а самите данни не ги пипам. "+
-		"Ако не работи, в папката ти не се сменя нищо. Старите файлове и копие на данните остават в подпапка „%s“.\n\n", userfiles.ProgramsDir, order.Name, userfiles.OldVersionsDir)
+	tried, old, stays := "срещу старата и с копие на данните ти; копието не излиза от компютъра ти, а самите данни не ги пипам", "Старите файлове и копие на данните", "не и данните, разговорите и спомените ти"
+	if change.NoData {
+		tried, old, stays = "срещу старата", "Старите файлове", "не и разговорите и спомените ти"
+	}
+	fmt.Fprintf(&b, "\n\nПапката остава същата, „%s\\%s“. Пробвам новата версия в затворено място, %s. "+
+		"Ако не работи, в папката ти не се сменя нищо. %s остават в подпапка „%s“.\n\n", userfiles.ProgramsDir, order.Name, tried, old, userfiles.OldVersionsDir)
 	if paid {
 		goes := "кодът на програмата и тази поръчка"
 		if change.Crash != nil {
 			goes = "кодът на програмата, тази поръчка и записаната грешка"
 		}
-		fmt.Fprintf(&b, "Прави го DeepSeek (платеният модел): при него отиват %s, не и данните, разговорите и спомените ти. Обикновено струва под цент, най-много около %d, и отнема около %s, на заден план.",
-			goes, programCents, programTime(order, paid))
+		fmt.Fprintf(&b, "Прави го DeepSeek (платеният модел): при него отиват %s, %s. Обикновено струва под цент, най-много около %d, и отнема около %s, на заден план.",
+			goes, stays, programCents, programTime(order, paid))
 	} else {
 		fmt.Fprintf(&b, "Прави го местният модел, безплатно, около %s, на заден план. Малки промени в малки програми му се получават; по-големите често не.", programTime(order, paid))
 	}

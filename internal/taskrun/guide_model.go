@@ -30,10 +30,19 @@ func asGuide(ctx context.Context) context.Context {
 type projectKey struct{}
 
 // projectPen is who writes a section of a plan of a business (project.go) or a program (program.go): the paid
-// model, nil for none; local counts the answers the local one gave.
+// model, nil for none; local counts the answers the local one gave. whole: the last answer was ended by the model
+// and not by the limit of its length.
 type projectPen struct {
 	paid  llm.LLMClient
 	local int
+	whole bool
+}
+
+// ended keeps how the answer resp ended.
+func (p *projectPen) ended(resp openai.ChatCompletionResponse) {
+	if p != nil {
+		p.whole = len(resp.Choices) > 0 && resp.Choices[0].FinishReason == openai.FinishReasonStop
+	}
 }
 
 // chat sends one request to the model of the task. When the paid one does not answer (no money left for the
@@ -49,6 +58,7 @@ func (r *Runner) chat(ctx context.Context, req openai.ChatCompletionRequest) (op
 	if paid != nil {
 		resp, err := paid.Chat(ctx, req)
 		if err == nil && len(resp.Choices) > 0 && cleanAnswer(resp.Choices[0].Message.Content) != "" {
+			pen.ended(resp)
 			return resp, nil
 		}
 		if ctx.Err() != nil {
@@ -59,5 +69,7 @@ func (r *Runner) chat(ctx context.Context, req openai.ChatCompletionRequest) (op
 	if pen != nil {
 		pen.local++
 	}
-	return r.llm.Chat(llm.WithBackground(ctx), req)
+	resp, err := r.llm.Chat(llm.WithBackground(ctx), req)
+	pen.ended(resp)
+	return resp, err
 }

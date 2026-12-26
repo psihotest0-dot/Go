@@ -48,7 +48,7 @@ func asksAboutAttachment(message string, names []string) bool {
 	}
 	lower := strings.ToLower(message)
 	for _, name := range names {
-		if name != "" && strings.Contains(lower, strings.ToLower(name)) {
+		if name != "" && strings.Contains(lower, strings.ToLower(codeName(name))) {
 			return true
 		}
 	}

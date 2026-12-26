@@ -40,7 +40,7 @@ func TestTheAnswersOfTheCodeGetAllThatIsOn(t *testing.T) {
 	on := reflect.ValueOf(*o.codeAnswers())
 	for i := range on.NumField() {
 		// The summary of a book and the code of the talk need the turn: prepareTurn gives them (TestASummaryOfABookIsProposedWithoutTheButton).
-		if name := on.Type().Field(i).Name; name != "BookSummary" && name != "CodeOfTalk" {
+		if name := on.Type().Field(i).Name; name != "BookSummary" && name != "CodeOfTalk" && name != "PastedCode" {
 			assert.False(t, on.Field(i).IsZero(), name)
 		}
 	}

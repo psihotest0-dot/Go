@@ -59,11 +59,11 @@ func (p *turnPrep) codeToKeep(ctx context.Context, message string) *codeanswers.
 
 // attachedToKeep is codeToKeep for an attached file.
 func (p *turnPrep) attachedToKeep(ctx context.Context, message string, file attachments.File, named bool, attached []program.File, onlyHis bool) *codeanswers.TalkCode {
-	if !coderun.Runnable(file.Name) {
+	if !coderun.Runnable(codeName(file.Name)) {
 		language, _ := languageOf(file.Name)
 		return &codeanswers.TalkCode{Other: language}
 	}
-	main := file.Name
+	main := codeName(file.Name)
 	if !named {
 		main = coderun.Entry(attached, main)
 	}

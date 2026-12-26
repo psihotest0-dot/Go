@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -201,6 +202,28 @@ func TestAnAnswerThatBrokeOffGoesOn(t *testing.T) {
 	assert.Contains(t, paid.requests[1].Messages[3].Content, "Напиши само тези, които липсват: test_main.py.")
 	assert.Len(t, box.runs, 1, "half a program is not run")
 	assert.Len(t, e.programFiles(t), 2)
+}
+
+// The model ended its answer without the closing fence of the README: the file is all there, and it is not asked for
+// again (P194, seen on 2026-12-25). Cut by the limit it is.
+func TestAForgottenFenceCostsNoRequest(t *testing.T) {
+	open := strings.TrimSuffix(wholeAnswer, "```\n")
+	for ended, requests := range map[openai.FinishReason]int{openai.FinishReasonStop: 1, openai.FinishReasonLength: 2} {
+		t.Run("the paid model, "+string(ended), func(t *testing.T) {
+			box, paid := &fakeBox{outputs: []string{greenRun}}, &scriptedLLM{answers: []string{open, wholeAnswer}, ended: ended}
+			e := programEnv(t, box, paid)
+			e.walk(t)
+			assert.Len(t, paid.requests, requests)
+			assert.Equal(t, "Пуска се с: python main.py list\n", e.programFiles(t)["README.txt"])
+		})
+	}
+	t.Run("the local model", func(t *testing.T) {
+		e := programEnv(t, &fakeBox{outputs: []string{greenRun}}, nil, open)
+		e.llm.ended = openai.FinishReasonStop
+		e.walk(t)
+		assert.Len(t, e.llm.requests, 1)
+		assert.Contains(t, e.programFiles(t), "README.txt")
+	})
 }
 
 func TestAnAnswerThatBreaksOffEveryTimeIsNoReadyProgram(t *testing.T) {

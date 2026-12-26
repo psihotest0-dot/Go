@@ -110,8 +110,10 @@ var (
 func GoodName(name string) bool { return fileName.MatchString(name) && !deviceName.MatchString(name) }
 
 // Parse reads the files of an answer: a head line and a fenced block for each. cut is the name of the last
-// file when the answer broke off in it (no closing fence); that file is not among the files.
-func Parse(answer string) (files []File, cut string) {
+// file when the answer broke off in it (no closing fence); that file is not among the files. whole: the model ended
+// the answer itself, so a last file without its closing fence is all there, and asking for it again is a paid
+// request for the same text.
+func Parse(answer string, whole bool) (files []File, cut string) {
 	lines := strings.Split(strings.ReplaceAll(answer, "\r\n", "\n"), "\n")
 	var heads []int
 	for i, line := range lines {
@@ -126,10 +128,10 @@ func Parse(answer string) (files []File, cut string) {
 			to = heads[n+1]
 		}
 		text, closed := fenced(lines[from+1 : to])
-		if !closed && n+1 == len(heads) {
+		if !closed && n+1 == len(heads) && (!whole || strings.TrimSpace(text) == "") {
 			return files, name
 		}
-		if !GoodName(name) || strings.TrimSpace(text) == "" || len(text) > MaxFileBytes || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+		if !GoodName(name) || !closed && n+1 < len(heads) || strings.TrimSpace(text) == "" || len(text) > MaxFileBytes || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 			continue
 		}
 		files = Merge(files, []File{{Name: name, Text: text}})
@@ -137,7 +139,8 @@ func Parse(answer string) (files []File, cut string) {
 	return files, ""
 }
 
-// fenced is the text between the first fence and the last one, so that a fence inside a file stays in it.
+// fenced is the text between the first fence and the last one, so that a fence inside a file stays in it; not closed,
+// all after the first.
 func fenced(lines []string) (text string, closed bool) {
 	first, last := -1, -1
 	for i, line := range lines {
@@ -149,8 +152,11 @@ func fenced(lines []string) (text string, closed bool) {
 			}
 		}
 	}
-	if first < 0 || last < 0 {
+	if first < 0 {
 		return "", false
+	}
+	if last < 0 {
+		return strings.TrimRight(strings.Join(lines[first+1:], "\n"), "\n") + "\n", false
 	}
 	return strings.Join(lines[first+1:last], "\n") + "\n", true
 }

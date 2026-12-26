@@ -30,9 +30,13 @@ func TestLanguageOf(t *testing.T) {
 	for name, want := range map[string]string{
 		"main.py": "Python", "app/server.go": "Go", "index.ts": "JavaScript", "lib.rs": "Rust",
 		"Dockerfile": "Docker", "docker-compose.yml": "Docker", "query.sql": "SQL", "notes.md": "", "article.txt": "",
+		"main.py.txt": "Python", "Main.PY.TXT": "Python", "main.py.bak": "", "py.txt": "",
 	} {
 		got, _ := languageOf(name)
 		assert.Equal(t, want, got, name)
+	}
+	for name, want := range map[string]string{"x.py.txt": "x.py", "X.PY.TXT": "X.PY", "x.py": "x.py", "notes.txt": "notes.txt", "снимка.png.txt": "снимка.png.txt", ".txt": ".txt"} {
+		assert.Equal(t, want, codeName(name))
 	}
 	_, titles := languageOf("main.py")
 	assert.True(t, titles.MatchString("Python Cookbook.pdf"))

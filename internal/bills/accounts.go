@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -101,7 +102,7 @@ func (s *Service) allKept(ctx context.Context, userID uuid.UUID, kind string) ([
 func (s *Service) Answer(ctx context.Context, userID uuid.UUID, message string) (text string, handled bool) {
 	today := reminders.DayOf(s.now(), s.loc)
 	q, ok := ReadQuestion(message, today)
-	if !ok {
+	if !ok || q.Thing != "" && !s.maybeOf(ctx, userID, q) {
 		return "", false
 	}
 	n, err := s.q.CountKeptBills(ctx, userID)
@@ -141,6 +142,37 @@ func (s *Service) Answer(ctx context.Context, userID uuid.UUID, message string) 
 	}
 	metrics.Bills.WithLabelValues("question_" + q.Ask).Inc()
 	return text, true
+}
+
+// maybeOf tells whether one of the kept bills may be about q.Thing: a word of it is in who the bill is from or in
+// what it is for, or the message names a kind there are bills of. Otherwise the person asks of something they told,
+// and the model answers from that.
+func (s *Service) maybeOf(ctx context.Context, userID uuid.UUID, q Question) bool {
+	kept, err := s.allKept(ctx, userID, "")
+	if err != nil {
+		slog.WarnContext(ctx, "the bills could not be read for what a question is about", "err", err)
+		return true
+	}
+	standing, err := s.KeptStanding(ctx, userID)
+	if err != nil {
+		slog.WarnContext(ctx, "the standing bills could not be read for what a question is about", "err", err)
+		return true
+	}
+	for _, st := range standing {
+		kept = append(kept, Bill{Issuer: st.Issuer, Summary: st.Summary, Kind: st.Kind})
+	}
+	want := stems(q.Thing)
+	return slices.ContainsFunc(kept, func(b Bill) bool {
+		if q.Kind != "" && b.Kind == q.Kind {
+			return true
+		}
+		for st := range stems(b.Issuer + " " + b.Summary) {
+			if want[st] {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // repeatLine is one payment of the answer by how often they come.

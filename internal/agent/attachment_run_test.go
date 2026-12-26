@@ -137,6 +137,10 @@ func TestWhatIsRunAndWhatIsNot(t *testing.T) {
 		what          string
 	}{
 		{name: "the file that uses the others", message: "провери кода", files: [][2]string{main, bank}, report: wentWell, ran: "main.py", beside: []string{"bank.py", "main.py"}, line: "▶️ Пуснах „main.py“", what: "ran"},
+		{name: "kept by Notepad", message: "пусни го", files: [][2]string{{"main.py.txt", main[1]}, {"bank.py.txt", bank[1]}}, report: wentWell, ran: "main.py", beside: []string{"bank.py", "main.py"}, line: "▶️ Пуснах „main.py“", what: "ran"},
+		{name: "kept by Notepad and named as Windows shows it", message: "пусни bank.py", files: [][2]string{{"bank.py.txt", bank[1]}, main}, report: wentWell, ran: "bank.py", line: "▶️ Пуснах „bank.py“", what: "ran"},
+		{name: "the newer of two that are one", message: "пусни го", files: [][2]string{{"x.py", "print(1)\n"}, {"x.py.txt", "print(2)\n"}}, report: wentWell, ran: "x.py", beside: []string{"x.py"}, line: "▶️ Пуснах „x.py“", what: "ran"},
+		{name: "a long file kept by Notepad", message: "провери кода за грешки", files: [][2]string{{"dalag.py.txt", long[1]}}, report: strings.NewReplacer("smetka.py", "dalag.py", `"line": 2`, `"line": 401`).Replace(brokeAtTwo), ran: "dalag.py", note: "Lines 393-401 of dalag.py:", line: "▶️ Пуснах „dalag.py“", what: "ran"},
 		{name: "the one he names", message: "пусни bank.py", files: [][2]string{main, bank}, report: wentWell, ran: "bank.py", line: "▶️ Пуснах „bank.py“", what: "ran"},
 		{name: "only a verb", message: "работи ли?", files: [][2]string{main, bank}, report: wentWell, ran: "main.py", line: "▶️ Пуснах", what: "ran"},
 		{name: "the code, with a letter attached after it", message: "пусни кода", files: [][2]string{bank, pdf}, report: wentWell, ran: "bank.py", beside: []string{"bank.py"}, line: "▶️ Пуснах", what: "ran"},

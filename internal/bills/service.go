@@ -429,6 +429,9 @@ func unpaid(r db.Bill) bool {
 // the reminder of its due day is cancelled. handled is false when the person has no unpaid bill,
 // so the model answers the message.
 func (s *Service) MarkPaid(ctx context.Context, userID uuid.UUID, message string) (text string, handled bool) {
+	if q, ok := ReadQuestion(message, reminders.DayOf(s.now(), s.loc)); ok && q.Thing != "" {
+		return "", false // "колко платих за ремонта?" asks, and Answer has left it to the model
+	}
 	unpaid, raw, err := s.Unpaid(ctx, userID)
 	if err != nil {
 		slog.WarnContext(ctx, "could not list the unpaid bills", "err", err)

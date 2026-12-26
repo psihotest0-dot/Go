@@ -77,15 +77,22 @@ func (a *Answers) readyFiles(ctx context.Context, userID uuid.UUID, order *progr
 const itsFile = "\n\nITS %s (only to know what it does and what it keeps. In an example say in plain words what is done, not as a command, and say the values the result needs, such as a price: those here are not the person's):\n"
 
 // howItWorks is what the files of a program say of it: of a folder nobody ordered here nothing else is known, and
-// asked about "отстъпка" alone the model gave the examples of the paint.
-func howItWorks(files []program.File) string {
-	if readme := strings.TrimSpace(program.Text(files, program.ReadmeFile)); readme != "" {
-		return fmt.Sprintf(itsFile, "README") + textutil.Fit(readme, maxExampleReadme)
+// asked about "отстъпка" alone the model gave the examples of the paint. A program put there by hand may have no
+// README; from its bare code the examples came out as long as its messages on the screen and were left out, so the
+// model first says in words how it is used (program_keep.go).
+func (a *Answers) howItWorks(ctx context.Context, files []program.File) string {
+	readme, code := strings.TrimSpace(program.Text(files, program.ReadmeFile)), strings.TrimSpace(program.Text(files, program.MainFile))
+	if readme == "" && code != "" {
+		known, use := a.describeCode(ctx, "", &TalkCode{Files: slices.DeleteFunc(slices.Clone(files), func(f program.File) bool { return f.Name == program.CheckFile })})
+		if use == "" {
+			return fmt.Sprintf(itsFile, "CODE") + textutil.Fit(code, maxExampleCode)
+		}
+		readme = known.What + ".\n\n" + use
 	}
-	if code := strings.TrimSpace(program.Text(files, program.MainFile)); code != "" {
-		return fmt.Sprintf(itsFile, "CODE") + textutil.Fit(code, maxExampleCode)
+	if readme == "" {
+		return ""
 	}
-	return ""
+	return fmt.Sprintf(itsFile, "README") + textutil.Fit(readme, maxExampleReadme)
 }
 
 // borrowed are words of the paint below; an example with them is of no other order.
@@ -119,7 +126,7 @@ func (a *Answers) giveExamples(ctx context.Context, order *program.Order, files 
 		}
 		words, shown = has+"\n", &change.Shown
 		said = change.Said
-		user = "THE PROGRAM THEY HAVE ALREADY:\n" + has + howItWorks(files) + "\n\nTHE CHANGE THEY ORDER NOW (the examples are of it alone):\n" + strings.Join(said, "\n")
+		user = "THE PROGRAM THEY HAVE ALREADY:\n" + has + a.howItWorks(ctx, files) + "\n\nTHE CHANGE THEY ORDER NOW (the examples are of it alone):\n" + strings.Join(said, "\n")
 	}
 	words += strings.Join(said, "\n")
 	if len(before) > 0 {
