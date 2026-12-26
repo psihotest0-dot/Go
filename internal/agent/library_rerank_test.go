@@ -126,6 +126,13 @@ func TestAListOfTheContentsIsNoAnswer(t *testing.T) {
 
 	// Nor do they come next to a message or into an explanation.
 	assert.Equal(t, []string{"предговор", "текст"}, texts((&Orchestrator{}).liftPassages(ctx, "в", pool, nil, nil, nil)))
+
+	// A list of literature has no mark of its own: it is told from its words, whatever chapter it stands under.
+	pool = pooled("a.pdf Smith, J. A. (2008). Sleep and memory. Journal of Sleep, 12, 31-40. https://doi.org/10.1/x Cook, J. M. (2001). Sleep. Wiley.", "b.pdf текст")
+	pool[0].Place.Chapter = "Глава 3. Сънят"
+	assert.Equal(t, []string{"текст"}, texts(r.bestPassages(ctx, "в", pool, retrieval.BookNames{}, 8, false)))
+	assert.Equal(t, []string{"текст"}, texts((&Orchestrator{}).liftPassages(ctx, "в", pool, nil, nil, nil)))
+	assert.Len(t, r.bestPassages(ctx, "в", pool, retrieval.BookNames{}, 8, true), 2, "a question inside the book may be about its literature")
 }
 
 // Without an answer of the model the passages are those of the search alone: two of a book.

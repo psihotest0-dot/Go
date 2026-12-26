@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -127,12 +128,12 @@ func (r *DefaultToolRegistry) bestPassages(ctx context.Context, query string, po
 	return fewOfEach(best, ofBook, limit)
 }
 
-// withoutListings leaves out the passages of tables of contents, indexes and the publisher: they hold the words
-// of the question and no answer. A pool of nothing else stays as it is.
+// withoutListings leaves out the passages of tables of contents, indexes and the publisher and the lists of
+// literature: they hold the words of the question and no answer. A pool of nothing else stays as it is.
 func withoutListings(pool []retrieval.SearchResult) []retrieval.SearchResult {
 	out := make([]retrieval.SearchResult, 0, len(pool))
 	for _, p := range pool {
-		if !p.Place.Listing() {
+		if !p.Place.Listing() && !ingest.Literature(p.Content) {
 			out = append(out, p)
 		}
 	}
