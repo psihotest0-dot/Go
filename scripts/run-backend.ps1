@@ -47,6 +47,20 @@ function Write-Line([string]$text) {
     Write-Host ("{0:HH:mm:ss}  {1}" -f (Get-Date), $text)
 }
 
+# A terminal of VS Code gets the values of .env when it is opened (python.terminal.useEnvFile), and the
+# backend prefers its environment to .env: a key changed later would keep its old value after a restart
+# from that terminal (2026-12-26). What .env sets is taken from .env.
+function Clear-SettingsOfTerminal([string]$envFile) {
+    if (-not (Test-Path -LiteralPath $envFile)) {
+        return
+    }
+    foreach ($line in [IO.File]::ReadAllLines($envFile)) {
+        if ($line -match '^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=') {
+            [Environment]::SetEnvironmentVariable($Matches[1], $null, "Process")
+        }
+    }
+}
+
 # One "Lili backend" window at a time. The port alone does not show one that is still waiting for
 # PostgreSQL: the Startup folder and the desktop shortcut "Lili" both started one, and the second
 # could not take the port and started again and again (2026-12-14). Windows frees the lock when the
@@ -100,6 +114,7 @@ while ($true) {
         continue
     }
 
+    Clear-SettingsOfTerminal (Join-Path $repoRoot ".env")
     Write-Line "Starting the backend (log: backend.log). Ctrl+C here stops it."
     & .\main.exe
     $code = $LASTEXITCODE
