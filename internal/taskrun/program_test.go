@@ -226,6 +226,25 @@ func TestAForgottenFenceCostsNoRequest(t *testing.T) {
 	})
 }
 
+// A long program fits into an answer of the paid model; the local one, asked when the paid one does not answer,
+// keeps the bound its slot has room for.
+func TestThePaidModelMayWriteALongerProgram(t *testing.T) {
+	t.Run("the paid model", func(t *testing.T) {
+		paid := &scriptedLLM{answers: []string{wholeAnswer}}
+		e := programEnv(t, &fakeBox{outputs: []string{greenRun}}, paid)
+		e.walk(t)
+		require.Len(t, paid.requests, 1)
+		assert.Equal(t, paidProgramTokens, paid.requests[0].MaxTokens) //nolint:staticcheck // the field the servers read
+	})
+	t.Run("the local one after it", func(t *testing.T) {
+		paid := &scriptedLLM{err: errors.New("the daily limit is reached")}
+		e := programEnv(t, &fakeBox{outputs: []string{greenRun}}, paid, wholeAnswer)
+		e.walk(t)
+		require.Len(t, e.llm.requests, 1)
+		assert.Equal(t, programTokens, e.llm.requests[0].MaxTokens) //nolint:staticcheck // the field the servers read
+	})
+}
+
 func TestAnAnswerThatBreaksOffEveryTimeIsNoReadyProgram(t *testing.T) {
 	broken := "=== main.py ===\n```python\nprint(1)\n```\n=== test_main.py ===\n```python\nimport uni"
 	box, paid := &fakeBox{outputs: []string{greenRun}}, &scriptedLLM{answers: []string{broken}}

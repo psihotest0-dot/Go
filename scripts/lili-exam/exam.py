@@ -93,9 +93,11 @@ def start_database():
         # Nothing here must survive a crash: it is a copy. The memory is small on purpose - the live
         # database is in the same virtual machine.
         sh("docker", "run", "-d", "--name", CONTAINER, "-p", f"127.0.0.1:{DB_PORT}:5432", "--memory", "1300m", "--shm-size", "600m",
-           "-e", "POSTGRES_PASSWORD=exam", "-e", f"POSTGRES_DB={DATABASE}", "-v", "lili_exam_db:/var/lib/postgresql/data", image,
+           "-e", "POSTGRES_PASSWORD=exam", "-e", f"POSTGRES_DB={DATABASE}", "-v", "lili_exam_db19:/var/lib/postgresql", image,
            "postgres", "-c", "shared_buffers=256MB", "-c", "maintenance_work_mem=400MB", "-c", "work_mem=32MB",
-           "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_wal_size=4GB")
+           "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_wal_size=4GB",
+           # The search of the books by words (migration 00061) is there only when it is loaded at the start.
+           "-c", "shared_preload_libraries=pg_textsearch", "-c", "pg_textsearch.memory_limit=128MB")
     else:
         sh("docker", "start", CONTAINER)
     for _ in range(60):

@@ -23,6 +23,8 @@ py -X utf8 scripts\lili-exam\exam.py refresh                            # a new 
 * **Next to the live one, never through it.** Its own database (the container `lili-exam-db`, port 5433, stopped
   after the run), port (8099), log and folder of files; no Telegram token, no paid model, no Oracle. The live
   database is only read, and only by `refresh`.
+  The container is made from the image of the live database. After a new major version of PostgreSQL it must be
+  made again (dump, a new volume, restore), because the migrations of the live one are run over the copy too.
 * **A frozen copy.** Every exam starts from the same memories and history, and each conversation from a reset:
   a difference comes from the code, the settings, the prompts or the model, not from what he told her since.
   `refresh` makes a new copy; the first exam after it is a new beginning (the report says so).

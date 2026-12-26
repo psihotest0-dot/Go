@@ -45,7 +45,11 @@ const (
 	maxFixes = 3
 	maxMore  = 2
 	// programTokens bounds an answer: the biggest program of the trial broke off at 5000.
-	programTokens      = 8000
+	programTokens = 8000
+	// paidProgramTokens is the bound for the paid model: a changed file comes back whole, and at 8000 (about
+	// 24 000 letters) a longer one broke off every time, three paid answers for no change (the owner,
+	// 2026-12-26). The local model keeps the smaller one, its slot has no room for more.
+	paidProgramTokens  = 16000
 	programTemperature = 0.2
 	// otherTemperature is for a model that gave the same files back.
 	otherTemperature = 0.7
@@ -53,8 +57,9 @@ const (
 	checksLimit = 30 * time.Second
 	// ProgramSeconds is the time of a whole program, for the estimate.
 	ProgramSeconds = 90
-	// ProgramDollars is what a program costs at the most.
-	ProgramDollars = 0.05
+	// ProgramDollars is about what a program costs at the most: the dearest of the trial took 2.6 cents with
+	// two answers cut at 8000 tokens, and five answers of a program twice as long are about 10 at peak prices.
+	ProgramDollars = 0.10
 	maxReadmeRunes = 1200
 )
 
@@ -264,7 +269,7 @@ func (r *Runner) askProgram(ctx context.Context, part *program.Part, remark stri
 		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: program.Render(part.Files)},
 			openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: remark})
 	}
-	pen := &projectPen{paid: r.program}
+	pen := &projectPen{paid: r.program, paidTokens: paidProgramTokens}
 	answer, err := r.askWhole(context.WithValue(ctx, projectKey{}, pen), messages, programTokens, temperature)
 	if err != nil {
 		return "", err

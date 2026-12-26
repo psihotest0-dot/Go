@@ -52,11 +52,12 @@ type projectKey struct{}
 
 // projectPen is who writes a section of a plan of a business (project.go) or a program (program.go): the paid
 // model, nil for none; local counts the answers the local one gave. whole: the last answer was ended by the model
-// and not by the limit of its length.
+// and not by the limit of its length. paidTokens bounds the answer of the paid model, 0: the bound of the request.
 type projectPen struct {
-	paid  llm.LLMClient
-	local int
-	whole bool
+	paid       llm.LLMClient
+	paidTokens int
+	local      int
+	whole      bool
 }
 
 // ended keeps how the answer resp ended.
@@ -79,7 +80,12 @@ func (r *Runner) chat(ctx context.Context, req openai.ChatCompletionRequest) (op
 		paid = pen.paid
 	}
 	if paid != nil {
-		resp, err := paid.Chat(ctx, req)
+		asked := req
+		if pen != nil && pen.paidTokens > 0 {
+			//lint:ignore SA1019 the paid model reads max_tokens too.
+			asked.MaxTokens = pen.paidTokens
+		}
+		resp, err := paid.Chat(ctx, asked)
 		if err == nil && len(resp.Choices) > 0 && cleanAnswer(resp.Choices[0].Message.Content) != "" {
 			pen.ended(resp)
 			return resp, nil
