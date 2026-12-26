@@ -44,6 +44,8 @@ func TestTheRoadsThatNeedAnotherComeAfterIt(t *testing.T) {
 		{"more of a memory", "wish for the tone", "what goes on with a memory is no wish"},
 		{"wish for the tone", "what he has ahead", "the road is chosen"},
 		{"what he has ahead", "what was said", "the list is the answer"},
+		{"what he has ahead", "days and hours", "the list is the answer, the count helps it"},
+		{"days and hours", "what was said", "there is nothing to search after it"},
 		{"bill that waits", "what was said", "the bill is what he asks about"},
 		{"what was said", "where to look", "there is nothing to search after it"},
 		{"where to look", "his books", "the books come only when no tool is forced"},

@@ -69,6 +69,8 @@ type turnPrep struct {
 	ofFile bool
 	// agenda is the list of what he has ahead, past what was found of what was said or is known of him.
 	agenda, past string
+	// counted: the code counted the days or the hours he asks for, and nothing has to be looked up.
+	counted bool
 	// pasted is code of the conversation this message commands to run (pasted_code.go), nil for none.
 	pasted *pasted
 	// taskNotes are the notes that go out with the message when it is a task for the paid model (paid_task.go).

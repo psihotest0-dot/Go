@@ -88,6 +88,7 @@ func withoutClosingNote(content string) string {
 	content = withoutTimeGapNote(content)
 	content = withoutFutureNote(content)
 	content = withoutAgendaNote(content)
+	content = withoutCountedNote(content)
 	content = withoutThinkAheadNote(content)
 	content = withoutRelationNote(content)
 	content = withoutRaiseNote(content)

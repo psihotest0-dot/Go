@@ -64,6 +64,8 @@ var turnRoads = []turnRoad{
 	// A question about what he has ahead gets the list next to it (note_agenda.go, P175): there is
 	// nothing to search, so no road is chosen and no other note about the subject is added.
 	{"what he has ahead", func(p *turnPrep) bool { return !p.ofFile && p.noTask() && !p.chosen() }, (*turnPrep).listAhead},
+	// "Коя дата е във вторник?", "Имам влак в 18:40, колко ми остава?": the code counts (note_counted.go).
+	{"days and hours", func(p *turnPrep) bool { return !p.ofFile && p.noTask() && !p.chosen() }, (*turnPrep).countTime},
 	// "А колко е ДДС-то?": the bill that waits is what he asks about, and nothing else is looked at.
 	{"bill that waits", func(p *turnPrep) bool { return p.agenda == "" && !p.chosen() }, (*turnPrep).readWaitingBill},
 	// "За какво говорихме миналата седмица за …", "Кога ти казах, че …", "Какво правих вчера?", "Как се
@@ -158,8 +160,8 @@ func (p *turnPrep) inTask() bool { return p.statusPlan != nil }
 // nothingGiven: the code makes no call of its own for the message.
 func (p *turnPrep) nothingGiven() bool { return p.turn.givenTool() == "" }
 
-// nothingFound: neither what he has ahead nor what was said answers the message.
-func (p *turnPrep) nothingFound() bool { return p.agenda == "" && p.past == "" }
+// nothingFound: neither what he has ahead, nor what was said, nor what the code counted answers the message.
+func (p *turnPrep) nothingFound() bool { return p.agenda == "" && p.past == "" && !p.counted }
 
 // mayWriteFile: the message may ask for a file of the folder.
 func (p *turnPrep) mayWriteFile() bool {
@@ -249,6 +251,19 @@ func (p *turnPrep) listAhead() {
 		p.note(strings.TrimSpace(p.agenda))
 		p.turn.setRouted("")
 		p.turn.showAgenda(p.agenda)
+	}
+}
+
+func (p *turnPrep) countTime() {
+	p.way.no(stepCounted, time.Time{})
+	note, whole := countedNote(p.req.Content, promptClock())
+	if note == "" {
+		return
+	}
+	p.note(strings.TrimSpace(note))
+	if whole && p.agenda == "" {
+		p.counted = true
+		p.turn.setRouted("")
 	}
 }
 

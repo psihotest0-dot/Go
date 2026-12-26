@@ -19,14 +19,15 @@ import (
 // The day stays in the prompt: it changes once a day, and the weekday is what the model counts from.
 //
 // It is in every request, as the date is, so it is no step of the passport (turn_way.go) and does not open
-// like the notes that are. A message with the note of a pause has the time to the minute in it already.
+// like the notes that are. A message with the note of a pause, or with the hours the code counted for it
+// (note_counted.go), has the time to the minute in it already.
 const hourNoteStart = "\n\n[Time now, not from the user: about "
 
 const hourNoteEnd = ":00.]"
 
 // withHourNote is content, the last message of the request, with the hour of now under it.
 func withHourNote(content string, now time.Time) string {
-	if _, _, ok := timeGapNoteSpan(content); ok {
+	if _, _, ok := timeGapNoteSpan(content); ok || hasExactTime(content) {
 		return content
 	}
 	return content + hourNoteStart + now.Format("15") + hourNoteEnd
