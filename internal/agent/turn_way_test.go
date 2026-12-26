@@ -589,6 +589,64 @@ func TestReadingAPassport(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, get(nil, id.String()).Code)
 }
 
+// "Тук сбърка": the card has the choices and the mark, and the mark is kept with what the server had read.
+func TestMarkingAMistake(t *testing.T) {
+	e, _, o := curiousEnv(t, true, "Добре.", "Супер.")
+	o.WithPassports(nil)
+	liftChat(t, o, e, "curious", "Ще сготвя супа")
+	id, rec, _ := passportOf(t, e, "curious")
+	rec.Facts = append(rec.Facts, factKind+"small_talk")
+	way, err := json.Marshal(rec)
+	require.NoError(t, err)
+	require.NoError(t, e.db.KeepAnswerWay(context.Background(), id, *o.version, way))
+	mux := http.NewServeMux()
+	o.RegisterWayRoutes(mux)
+	send := func(user any, method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/messages/"+path, strings.NewReader(body))
+		req = req.WithContext(context.WithValue(req.Context(), api.ParsedUserIDKey, user))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w
+	}
+	card := func() shownMistake {
+		var out struct {
+			Mistake shownMistake `json:"mistake"`
+		}
+		w := send(e.userID, http.MethodGet, id.String()+"/way", "")
+		require.Equal(t, http.StatusOK, w.Code)
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+		return out.Mistake
+	}
+
+	c := card()
+	assert.Equal(t, "small_talk", c.ReadKind)
+	assert.Empty(t, c.What+c.Kind)
+	assert.Contains(t, c.Whats, shownFact{"misread", "Не ме разбра"})
+	assert.Len(t, c.Kinds, len(booksLiftKinds)+len(booksLiftOther))
+	for _, k := range c.Kinds {
+		assert.NotEqual(t, factKind+k.ID, k.Title, "a kind without a name")
+	}
+
+	mark := id.String() + "/mistake"
+	require.Equal(t, http.StatusNoContent, send(e.userID, http.MethodPut, mark, `{"what":"misread","kind":"his_day"}`).Code)
+	c = card()
+	assert.Equal(t, []string{"misread", "his_day"}, []string{c.What, c.Kind})
+	var read, answer string
+	require.NoError(t, e.db.Pool.QueryRow(context.Background(), "SELECT read_kind, answer FROM answer_mistakes WHERE answer_id = $1", id).Scan(&read, &answer))
+	assert.Equal(t, "small_talk", read)
+	assert.NotEmpty(t, answer)
+	require.Equal(t, http.StatusNoContent, send(e.userID, http.MethodPut, mark, `{}`).Code)
+	assert.Empty(t, card().What)
+
+	for _, body := range []string{`{"what":"x"}`, `{"kind":"x"}`, `no`} {
+		assert.Equal(t, http.StatusBadRequest, send(e.userID, http.MethodPut, mark, body).Code, body)
+	}
+	assert.Equal(t, http.StatusBadRequest, send(e.userID, http.MethodPut, "x/mistake", `{"what":"tone"}`).Code)
+	assert.Equal(t, http.StatusNotFound, send(e.userID, http.MethodPut, uuid.NewString()+"/mistake", `{"what":"tone"}`).Code)
+	assert.Equal(t, http.StatusNotFound, send(uuid.New(), http.MethodPut, mark, `{"what":"tone"}`).Code, "somebody else's answer")
+	assert.Equal(t, http.StatusUnauthorized, send(nil, http.MethodPut, mark, `{"what":"tone"}`).Code)
+}
+
 func TestTheRoadsThatFailedAreKept(t *testing.T) {
 	ctx, w := withWay(context.Background())
 	o := &Orchestrator{} // no local model

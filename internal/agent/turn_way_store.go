@@ -194,6 +194,8 @@ type shownWay struct {
 	Steps []wayStepState `json:"steps,omitempty"`
 	Facts []shownFact    `json:"facts,omitempty"`
 	Tools []shownTool    `json:"tools,omitempty"`
+	// Mistake is what the card needs for "Тук сбърка" (answer_mistake.go).
+	Mistake shownMistake `json:"mistake"`
 }
 
 // showWay puts the steps of a record in their parts, with the names of today. A step the code has no
@@ -235,12 +237,23 @@ func showWay(v db.CodeVersion, at time.Time, rec wayRecord) shownWay {
 // requests already carry the user:
 //
 //	GET /messages/{id}/way              200 the passport; 404 for an answer without one
+//	PUT /messages/{id}/mistake          204 {"what": …, "kind": …}: what was wrong in it; both "" take it back
 //	GET /ways/map?days=30               200 everything she works with, how often and how well
 //	GET /ways?kind=tool&id=web_search   200 the newest answers with a passport, all or of one entry
 func (o *Orchestrator) RegisterWayRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /messages/{id}/way", o.HandleAnswerWay)
+	mux.HandleFunc("PUT /messages/{id}/mistake", o.HandleMistake)
 	mux.HandleFunc("GET /ways/map", o.HandleToolMap)
 	mux.HandleFunc("GET /ways", o.HandleWays)
+}
+
+// passport reads the passport of an answer of the user, with the record in it; db.ErrNoWay for none.
+func (o *Orchestrator) passport(ctx context.Context, userID, id uuid.UUID) (rec wayRecord, stored db.StoredWay, err error) {
+	stored, err = o.db.AnswerWay(ctx, userID, id)
+	if err == nil {
+		err = json.Unmarshal(stored.Way, &rec)
+	}
+	return rec, stored, err
 }
 
 // HandleAnswerWay returns the passport of an answer of the user.
@@ -255,22 +268,24 @@ func (o *Orchestrator) HandleAnswerWay(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the id of a message is required", http.StatusBadRequest)
 		return
 	}
-	stored, err := o.db.AnswerWay(r.Context(), userID, id)
+	rec, stored, err := o.passport(r.Context(), userID, id)
 	if errors.Is(err, db.ErrNoWay) {
 		http.Error(w, "this answer has no passport", http.StatusNotFound)
 		return
 	}
-	var rec wayRecord
+	var marked db.Mistake
 	if err == nil {
-		err = json.Unmarshal(stored.Way, &rec)
+		marked, err = o.db.MistakeOf(r.Context(), userID, id)
 	}
 	if err != nil {
 		slog.ErrorContext(r.Context(), "the passport of an answer could not be read", "message_id", id, "err", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
+	shown := showWay(stored.Version, stored.At, rec)
+	shown.Mistake = showMistake(marked, rec)
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(showWay(stored.Version, stored.At, rec)); err != nil {
+	if err := json.NewEncoder(w).Encode(shown); err != nil {
 		slog.WarnContext(r.Context(), "the passport of an answer was not sent", "err", err)
 	}
 }

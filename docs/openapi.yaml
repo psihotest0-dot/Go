@@ -226,6 +226,42 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /messages/{id}/mistake:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: The id of an answer (a message with the role `assistant`) of the user.
+      schema:
+        type: string
+        format: uuid
+    - $ref: '#/components/parameters/UserId'
+    put:
+      summary: Mark what was wrong in an answer
+      description: >-
+        "Тук сбърка" in the card of an answer: what was wrong, the right kind of the user's
+        message, or both. The choices are in `mistake` of `GET /messages/{id}/way`. One mark
+        per answer, the last wins; both empty take it back. The mark is kept with the user's
+        message and the words of the answer, so it stays when the answer is regenerated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkMistakeRequest'
+      responses:
+        '204':
+          description: Kept (or taken back)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /ways/map:
     parameters:
     - $ref: '#/components/parameters/UserId'
@@ -2459,9 +2495,39 @@ components:
             Only on the answer to a message that told an event of the person's
             future the server kept and the person did not take back ("махни го"):
             the line "📅 Запомних: …" the `event: noted` frame showed under it.
+    MarkMistakeRequest:
+      type: object
+      properties:
+        what:
+          type: string
+          description: An id of `mistake.whats`, or empty.
+        kind:
+          type: string
+          description: An id of `mistake.kinds`, or empty.
+    AnswerMistake:
+      type: object
+      description: The mark of an answer ("Тук сбърка"), empty when there is none, and its choices.
+      required: [what, kind, read_kind, whats, kinds]
+      properties:
+        what:
+          type: string
+        kind:
+          type: string
+          description: The right kind of the user's message, as the user says.
+        read_kind:
+          type: string
+          description: The kind the server read in it; empty when it did not read it.
+        whats:
+          type: array
+          items:
+            $ref: '#/components/schemas/WayFact'
+        kinds:
+          type: array
+          items:
+            $ref: '#/components/schemas/WayFact'
     AnswerWay:
       type: object
-      required: [version, at, parts, prepare_ms, whole_ms]
+      required: [version, at, parts, prepare_ms, whole_ms, mistake]
       properties:
         v:
           type: integer
@@ -2500,6 +2566,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WayTool'
+        mistake:
+          $ref: '#/components/schemas/AnswerMistake'
         prepare_ms:
           type: integer
         first_text_ms:
