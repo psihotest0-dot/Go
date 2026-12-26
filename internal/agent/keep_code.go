@@ -19,8 +19,8 @@ import (
 // newest code of the talk, his or hers, with what she corrected in it, else the attached code. It is run once as
 // it would be in its folder: under the name main.py, with the attached files it uses.
 
-// codeToKeep finds the code a command to keep it is about and tries it; nil for none.
-func (p *turnPrep) codeToKeep(ctx context.Context, message string) *codeanswers.TalkCode {
+// codeToKeep finds the code a command to keep it is about, nil for none; try: it is run once too.
+func (p *turnPrep) codeToKeep(ctx context.Context, message string, try bool) *codeanswers.TalkCode {
 	message = strings.TrimSpace(withoutClosingNote(message))
 	his, hers := hisWords.MatchString(message), hersWords.MatchString(message)
 	code := pastedCode(message)
@@ -39,7 +39,7 @@ func (p *turnPrep) codeToKeep(ctx context.Context, message string) *codeanswers.
 		}
 		attached = programFiles(all)
 		if file, named, ok := codeToRun("кода", all); code == nil && ok {
-			return p.attachedToKeep(ctx, message, file, named, attached, his && !hers)
+			return p.attachedToKeep(ctx, file, named, attached, his && !hers, try)
 		}
 	}
 	if code == nil {
@@ -54,14 +54,14 @@ func (p *turnPrep) codeToKeep(ctx context.Context, message string) *codeanswers.
 	} else if m := mendedOf([]program.File{{Name: program.MainFile, Text: text}}, code.hers); m != nil && (hers || !his) {
 		text, of = m.files[0].Text, m.called(of, "")
 	}
-	return p.tryToKeep(ctx, text, pastedFile, of, attached)
+	return p.tryToKeep(ctx, text, pastedFile, of, attached, try)
 }
 
 // attachedToKeep is codeToKeep for an attached file.
-func (p *turnPrep) attachedToKeep(ctx context.Context, message string, file attachments.File, named bool, attached []program.File, onlyHis bool) *codeanswers.TalkCode {
+func (p *turnPrep) attachedToKeep(ctx context.Context, file attachments.File, named bool, attached []program.File, onlyHis, try bool) *codeanswers.TalkCode {
 	if !coderun.Runnable(codeName(file.Name)) {
 		language, _ := languageOf(file.Name)
-		return &codeanswers.TalkCode{Other: language}
+		return &codeanswers.TalkCode{Other: language, Attached: true}
 	}
 	main := codeName(file.Name)
 	if !named {
@@ -71,11 +71,13 @@ func (p *turnPrep) attachedToKeep(ctx context.Context, message string, file atta
 	if m := mendedOf(attached, mendedSince(p.chat.History, p.chat.HistoryAt, file.CreatedAt)); m != nil && !onlyHis {
 		attached, of = m.files, m.called(of, "")
 	}
-	return p.tryToKeep(ctx, program.Text(attached, main), main, of, attached)
+	code := p.tryToKeep(ctx, program.Text(attached, main), main, of, attached, try)
+	code.Attached = true
+	return code
 }
 
-// tryToKeep puts the files together as they would be in the folder and runs them there once.
-func (p *turnPrep) tryToKeep(ctx context.Context, text, main, of string, attached []program.File) *codeanswers.TalkCode {
+// tryToKeep puts the files together as they would be in the folder and, when try, runs them there once.
+func (p *turnPrep) tryToKeep(ctx context.Context, text, main, of string, attached []program.File, try bool) *codeanswers.TalkCode {
 	code := &codeanswers.TalkCode{Files: []program.File{{Name: program.MainFile, Text: strings.TrimRight(text, "\n") + "\n"}}, Of: of}
 	used := usedFiles(code.Files[0], slices.DeleteFunc(slices.Clone(attached), func(f program.File) bool { return f.Name == main }))
 	all := slices.Clone(code.Files)
@@ -87,7 +89,7 @@ func (p *turnPrep) tryToKeep(ctx context.Context, text, main, of string, attache
 		}
 		code.Files = append(code.Files, f)
 	}
-	if p.o.codeRuns == nil || !p.o.codeRuns.Ready(ctx) {
+	if !try || p.o.codeRuns == nil || !p.o.codeRuns.Ready(ctx) {
 		return code
 	}
 	// Without the words of the message: a name for the program is no example for it.

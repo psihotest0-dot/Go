@@ -30,6 +30,7 @@ import (
 
 var (
 	saveVerbs = `(?:запази|запазиш|запиши|запишеш|съхрани|съхраниш|сложи|сложиш|save|keep|store)`
+	putVerbs  = `(?:` + saveVerbs + `|` + makeVerbs + `|вкарай|вкараш|вмъкни|вмъкнеш|вгради|вградиш|add|put)`
 	makeVerbs = `(?:направи|направиш|превърни|превърнеш|добави|добавиш|премести|преместиш|turn|make)`
 	// asAProgram is what the code is to become: "като програма", "на програма", "в програмите", "като отделна програма".
 	asAProgram = `(?:(?:като|на|в|във|при)\s+(?:(?:една|отделна|нова|малка|моя|моите|папката|папка)\s+)*["„“]?програм(?:а|ка|и|ите|ата)|(?:as|into|in)\s+(?:a\s+|an\s+|my\s+|the\s+)?(?:new\s+|small\s+)?programs?)(?:\P{L}|$)`
@@ -37,6 +38,16 @@ var (
 	theCode = `(?:го|я|това|този|тази|всичко|(?:(?:този|тази|целия|моя|твоя|новия|поправен\p{L}+|последн\p{L}+)\s+)?(?:код|кода|кодът|скрипт|скрипта|функция|функцията|версия|версията)|поправен\p{L}+|моя|твоя|it|this|that|(?:the|my|your|this)\s+(?:code|script|function|version))`
 	keepsIt = regexp.MustCompile(`(?i)(?:^|\P{L})(?:(` + saveVerbs + `)|` + makeVerbs + `)\s+(?:(?:ми|си|ли)\s+)*` + theCode + `(?:\s+(?:си|ми|сега|код|тук|горе))*\s+` + asAProgram +
 		`|(?:^|\P{L})(?:го|я)\s+(?:ми\s+)?(?:(` + saveVerbs + `)|` + makeVerbs + `)\s+` + asAProgram + `|(?:^|\P{L})направи(?:ш)?\s+(?:ми\s+)?от\s+(?:него|нея|това|кода|функцията|скрипта)\s+програм(?:а|ка)(?:\P{L}|$)`)
+	// putsIn is "добави това в …"; what stands after it says where: a program that is there (putsInProgram), or a
+	// new one as above ("в програмите").
+	putsIn = regexp.MustCompile(`(?i)(?:^|\P{L})(?:` + putVerbs + `\s+(?:(?:ми|си|ли|и)\s+)*` + theCode + `(?:\s+(?:си|ми|сега|код|тук|горе))*|(?:го|я)\s+(?:ми\s+)?` + putVerbs + `)\s+(?:и\s+)?(?:в|във|към|into|in|to)\s+(.{3,})`)
+	// thatProgram is the one they both know of.
+	thatProgram = regexp.MustCompile(`(?i)^["„“]?(?:(?:моята|тази|същата|готовата|предишната|последната)\s+(?:програм(?:а|ка)|игра)|(?:(?:моята|самата|my|the|this|that|same)\s+)*(?:програм(?:ата|ката)|скрипт[аъ]т?|калкулатор[аъ]т?|играта|игричката|приложението|инструмент[аъ]т?|program|script|app|game|calculator))(?:\P{L}|$)`)
+	// onlyThat: nothing after it says which one, so it is the one of the talk ("в програмата, но до 30 процента").
+	onlyThat = regexp.MustCompile(`(?i)^["„“]?(?:моята\s+|самата\s+|тази\s+|същата\s+|my\s+|the\s+)?(?:програм(?:ата|ката|а|ка)|program)["”“]?\s*(?:[,.:;!?]|$)`)
+	// functionName is what the code to be put in is called in the proposal.
+	functionName = regexp.MustCompile(`(?m)^[ \t]*(?:async[ \t]+)?def[ \t]+(\w+)`)
+	saysCode     = regexp.MustCompile(`(?i)(?:^|\P{L})(?:код|функци)`)
 	// keepsNot: "не го запазвай", "без да го запазиш", "запази ли го".
 	keepsNot = regexp.MustCompile(`(?i)(?:^|\P{L})(?:не\s+(?:искам|го|я|ми|си)|недей|без\s+да|преди\s+да|don['’]?t|do\s+not)(?:\P{L}|$)|(?:^|\P{L})(?:запази|направи|превърни|добави)\s+ли(?:\P{L}|$)`)
 	// afterProgram is what stands after the last "програма" of the command, where the name may be.
@@ -61,6 +72,8 @@ type TalkCode struct {
 	Silent    bool
 	// Left are attached files it uses that cannot be put in the folder.
 	Left []string
+	// Attached: it is a file attached to the conversation.
+	Attached bool
 }
 
 // codeKeeper is a runner that keeps code of a conversation as a program (taskrun.Runner).
@@ -115,20 +128,14 @@ func (a *Answers) keepCode(ctx context.Context, in Input, order *program.Order) 
 		return ""
 	}
 	a.say(ctx, "Търся кода в разговора…")
-	code := a.CodeOfTalk(ctx, in.Message)
+	code := a.CodeOfTalk(ctx, in.Message, true)
 	if code == nil {
 		if m := keepsIt.FindStringSubmatch(in.Message); m[1]+m[2] == "" {
 			return "" // "направи го на програма": what they spoke of is to be written
 		}
 		return "Не намирам код в последните ни съобщения. Прати ми го тук или го закачи и кажи пак „запази го като програма“; ако искаш аз да я напиша, кажи „Направи ми програма, която …“."
 	}
-	if order != nil {
-		// A "да" after this answer is no yes to the proposal that waits.
-		order.Others++
-		if err := a.keepProgramOrder(ctx, in.UserID, in.SessionID, order); err != nil {
-			slog.WarnContext(ctx, "the order of a program was not kept", "err", err)
-		}
-	}
+	a.besideOrder(ctx, in, order)
 	switch {
 	case code.Other != "":
 		return fmt.Sprintf("Не съм го запазила: това е %s, а програмите в папката ти са на Python, за да мога да ги пробвам и да ги сменям. Ако искаш, кажи „напиши го на Python“ и после „запази го като програма“.", code.Other)
@@ -155,6 +162,106 @@ func (a *Answers) keepCode(ctx context.Context, in Input, order *program.Order) 
 	}
 	metrics.TaskRuns.WithLabelValues(taskrun.KindProgram, "kept_code").Inc()
 	return keptText(code, kept.What, use, folder, path, page)
+}
+
+// besideOrder is for an answer about something else while order waits, nil for none: a "да" after it is no yes to the
+// proposal.
+func (a *Answers) besideOrder(ctx context.Context, in Input, order *program.Order) {
+	if order == nil {
+		return
+	}
+	order.Others++
+	if err := a.keepProgramOrder(ctx, in.UserID, in.SessionID, order); err != nil {
+		slog.WarnContext(ctx, "the order of a program was not kept", "err", err)
+	}
+}
+
+// putsInProgram tells whether the words of a message command to put code into a program that is there: "в програмата",
+// or one of folders by its name. With a name of none of them ("в програмата „Лихви“") it is kept as a new one.
+func putsInProgram(words string, folders []string) bool {
+	m := putsIn.FindStringSubmatchIndex(words)
+	if m == nil {
+		return false
+	}
+	command, where := words[:m[2]], words[m[2]:m[3]]
+	if keepsNot.MatchString(command[strings.LastIndexAny(command, ",.;!?\n")+1:]) {
+		return false
+	}
+	if thatProgram.MatchString(where) {
+		name := nameSaid(words)
+		return name == "" || namedProgram(name, folders) != ""
+	}
+	return namedProgram(where, folders) != ""
+}
+
+// putIn is for "добави това в програмата": it made a program of its own of the code (2026-12-26). The code to be put
+// in, nil when the message is no such command, there is no program yet or no code; the message then has the code in
+// it, also when it was written earlier in the talk, and is read as any other change. text is said instead.
+func (a *Answers) putIn(ctx context.Context, in Input, order *program.Order) (message string, code *TalkCode, text string) {
+	maker, ok := a.Runner.(programChanger)
+	if !ok || a.CodeOfTalk == nil || a.PastedCode == nil {
+		return in.Message, nil, ""
+	}
+	words, pasted := a.PastedCode(in.Message)
+	if !pasted {
+		words = in.Message
+	}
+	if !putsIn.MatchString(words) {
+		return in.Message, nil, ""
+	}
+	folders, last, _ := a.programsOf(ctx, maker, in)
+	if order != nil {
+		folders, last = append(slices.Clone(folders), order.Name), order.Name
+	}
+	if len(folders) == 0 || !putsInProgram(words, folders) {
+		return in.Message, nil, ""
+	}
+	message, code = in.Message, &TalkCode{}
+	if !pasted {
+		if code = a.CodeOfTalk(ctx, in.Message, false); code == nil {
+			return in.Message, nil, ""
+		}
+		if code.Other != "" {
+			a.besideOrder(ctx, in, order)
+			return "", code, fmt.Sprintf("Не съм го добавила: последният код в разговора е на %s, а програмите ти са на Python. Кажи „напиши го на Python“ и после пак „добави го в програмата“.", code.Other)
+		}
+		for _, f := range code.Files {
+			if program.HoldsCode(f.Name) {
+				message += "\n```python\n" + strings.TrimRight(f.Text, "\n") + "\n```"
+			}
+		}
+	}
+	if utf8.RuneCountInString(message) > maxProjectWords {
+		// Cut, it would be put in without its end.
+		a.besideOrder(ctx, in, order)
+		where := "програмата"
+		if name := namedProgram(words, folders); name != "" {
+			where = "„" + name + "“"
+		} else if last != "" {
+			where = "„" + last + "“"
+		}
+		return "", code, fmt.Sprintf("Кодът е дълъг и не мога да го взема цял заедно с поръчката. Сложи го като отделен файл, например „dobavka.py“, в папката на %s и ми кажи какво да прави програмата с него: файловете с код там ги чета всичките.", where)
+	}
+	return message, code, ""
+}
+
+// withPutIn is the list with the code of the message in it, also when the model read only the words around it; before
+// is the list that was shown.
+func withPutIn(wants, before []string, message string) []string {
+	functions := functionName.FindAllStringSubmatch(message, 4)
+	if slices.ContainsFunc(wants, func(w string) bool {
+		return !slices.Contains(before, w) && (saysCode.MatchString(w) || slices.ContainsFunc(functions, func(f []string) bool { return strings.Contains(w, f[1]) }))
+	}) {
+		return wants
+	}
+	var names []string
+	for _, f := range functions {
+		names = append(names, "`"+f[1]+"`")
+	}
+	if len(names) == 0 {
+		return append(wants, "да има и кода от разговора")
+	}
+	return append(wants, "да има и кода от разговора: "+strings.Join(names, ", "))
 }
 
 // describeCode names the code and says how it is used. What the model does not give is left out; the name the

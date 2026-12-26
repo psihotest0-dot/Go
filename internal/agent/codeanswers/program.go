@@ -194,16 +194,22 @@ func (a *Answers) programAnswer(ctx context.Context, in Input) string {
 	if text := a.ownPrograms(ctx, in, order); text != "" {
 		return text
 	}
-	if text := a.keepCode(ctx, in, order); text != "" {
+	message, code, text := a.putIn(ctx, in, order)
+	if text != "" {
+		return text
+	}
+	if code != nil {
+		in.Message = message
+	} else if text := a.keepCode(ctx, in, order); text != "" {
 		return text
 	}
 	if order != nil {
-		return a.programReply(ctx, in, proposed, order)
+		return a.programReply(ctx, in, proposed, order, code)
 	}
-	if text, other := a.changeAnswer(ctx, in); text != "" || !other {
+	if text, other := a.changeAnswer(ctx, in, code); text != "" || !other {
 		return text
 	}
-	if !ordersProgram(in.Message) {
+	if code != nil || !ordersProgram(in.Message) {
 		return ""
 	}
 	maker, ok := a.Runner.(programMaker)
@@ -229,8 +235,9 @@ func (a *Answers) programAnswer(ctx context.Context, in Input) string {
 	return a.proposeProgram(ctx, in, order, paid)
 }
 
-// programReply is the answer to a message while the proposal of a program waits.
-func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan.Plan, order *program.Order) string {
+// programReply is the answer to a message while the proposal of a program waits; code is what the message commands to
+// put into it, nil for no such command (putIn).
+func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan.Plan, order *program.Order, code *TalkCode) string {
 	message := strings.TrimSpace(in.Message)
 	short := utf8.RuneCountInString(message) <= maxResearchFollowUpRunes
 	drop := func() {
@@ -264,9 +271,12 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 	var again *program.Order
 	var err error
 	if order.Change != nil {
-		kind, again, help, err = a.readChangeAgain(ctx, in, order)
+		kind, again, help, err = a.readChangeAgain(ctx, in, order, code)
 	} else {
 		kind, again, err = a.readOrder(ctx, order, message)
+		if code != nil && again != nil {
+			again.Wants = withPutIn(again.Wants, order.Wants, message)
+		}
 	}
 	if err == nil && kind == newProgram {
 		if kind, again, err = a.readOrder(ctx, nil, message); err == nil && kind != wantsProgram {

@@ -131,20 +131,24 @@ func (r *readyPrograms) changeOf(change *program.Change) *program.Order {
 }
 
 // changeAnswer is the answer to a message about a program that is ready: the proposal to change it, or how it
-// is used. other: the message is none of that, and may still order a new program.
-func (a *Answers) changeAnswer(ctx context.Context, in Input) (text string, other bool) {
+// is used. code is what the message commands to put into it, nil for no such command (putIn). other: the message is
+// none of that, and may still order a new program.
+func (a *Answers) changeAnswer(ctx context.Context, in Input, code *TalkCode) (text string, other bool) {
 	maker, ok := a.Runner.(programChanger)
 	message := strings.TrimSpace(in.Message)
-	if !ok || !changeWords.MatchString(message) && !pythonError.MatchString(message) && !usageWords.MatchString(message) {
+	if !ok || code == nil && !changeWords.MatchString(message) && !pythonError.MatchString(message) && !usageWords.MatchString(message) {
 		return "", true
 	}
 	folders, last, writing := a.programsOf(ctx, maker, in)
-	if len(folders) == 0 || !aboutReady(message, folders, last) || a.aboutPastedCode(message, folders) || last == "" && a.aboutAttachedCode(ctx, in, folders) {
+	if len(folders) == 0 || code == nil && (!aboutReady(message, folders, last) || a.aboutPastedCode(message, folders)) {
+		return "", true
+	}
+	if last == "" && (code == nil || !code.Attached) && a.aboutAttachedCode(ctx, in, folders) {
 		return "", true
 	}
 	a.say(ctx, "Чета какво питаш за програмата…")
 	programs := a.ready(ctx, maker, in.UserID, folders, last)
-	kind, change, err := a.readChange(ctx, programs, nil, message)
+	kind, change, err := a.readChange(ctx, programs, nil, code, message)
 	if err != nil {
 		slog.WarnContext(ctx, "a message about a ready program could not be read; the model answers", "err", err)
 		return "", false
@@ -310,10 +314,14 @@ func namedProgram(message string, folders []string) string {
 }
 
 // readChange reads what is to be changed, and in which program; nil when the message is about none of them. Of
-// a question only the program is read. before is the change that waits, nil for the first message.
-func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, before *program.Change, message string) (kind string, change *program.Change, err error) {
+// a question only the program is read. before is the change that waits, nil for the first message; code is what the
+// message commands to put in, nil for no such command.
+func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, before *program.Change, code *TalkCode, message string) (kind string, change *program.Change, err error) {
 	said, user := []string{cleanWords(message)}, ""
 	what, kinds := firstChangeIs, []string{aChange, aFault, aQuestion, newProgram, somethingElse}
+	if code != nil {
+		kinds = []string{aChange, aFault} // the command is plain
+	}
 	if before != nil {
 		what, kinds = laterChangeIs, []string{aboutProgram, aQuestion, newProgram, somethingElse}
 		said = append(slices.Clone(before.Said), said...)
@@ -340,6 +348,8 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 	}
 	if name := pathFolder(message, programs.folders); name != "" {
 		change.Folder = name
+	} else if m := putsIn.FindStringSubmatch(message); code != nil && m != nil && onlyThat.MatchString(m[1]) {
+		change.Folder = programs.last // the words in the code say nothing of which one it is
 	} else if name := namedProgram(message, programs.folders); name != "" {
 		change.Folder = name
 	}
@@ -349,7 +359,18 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 	if f.Message == aQuestion {
 		return f.Message, change, nil
 	}
-	change.Wants = orderOf("", "", f.Wants, said).Wants
+	words, shown := said, []string(nil)
+	if before != nil {
+		shown = before.Wants
+		words = append(slices.Clone(said), shown...) // of code that was put in, the list has other words
+	}
+	if code != nil {
+		words = append(slices.Clone(words), f.Wants...) // what the code does stands in it in another language
+	}
+	change.Wants = orderOf("", "", f.Wants, words).Wants
+	if code != nil {
+		change.Wants = withPutIn(change.Wants, shown, message)
+	}
 	if line := errorLine.FindAllString(message, -1); len(change.Wants) == 0 && line != nil {
 		change.Wants = []string{textutil.Fit(oneLine(line[len(line)-1]), maxProgramWant)}
 	}
@@ -358,7 +379,7 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 
 // readChangeAgain reads a message after the proposal of a change; help is the answer to a question about the
 // program.
-func (a *Answers) readChangeAgain(ctx context.Context, in Input, order *program.Order) (kind string, again *program.Order, help string, err error) {
+func (a *Answers) readChangeAgain(ctx context.Context, in Input, order *program.Order, code *TalkCode) (kind string, again *program.Order, help string, err error) {
 	maker, ok := a.Runner.(programChanger)
 	if !ok {
 		return somethingElse, nil, "", nil
@@ -371,7 +392,7 @@ func (a *Answers) readChangeAgain(ctx context.Context, in Input, order *program.
 		return somethingElse, nil, "", nil // deleted meanwhile
 	}
 	programs := a.ready(ctx, maker, in.UserID, folders, order.Change.Folder)
-	kind, change, err := a.readChange(ctx, programs, order.Change, in.Message)
+	kind, change, err := a.readChange(ctx, programs, order.Change, code, in.Message)
 	switch {
 	case err != nil || change == nil:
 		return kind, nil, "", err

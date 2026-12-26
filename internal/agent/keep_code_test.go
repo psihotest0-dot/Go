@@ -25,6 +25,94 @@ func TestWhichWordsKeepCodeAsAProgram(t *testing.T) {
 	}
 }
 
+// "Добави това в програмата" made a new program of the code, next to the one it was meant for (2026-12-26).
+func TestCodeIsPutIntoTheProgramThatIsThere(t *testing.T) {
+	const discount = "\n```python\ndef otstupka(cena, procent):\n    return cena * (1 - procent / 100)\n```"
+	place := &codePlace{report: wentWell}
+	e, reader, maker := keepTalk(t, place, changeReadAs("change", "Лихви", `"да смята отстъпка"`), changeReadAs("change", "Склад", ``),
+		changeReadAs("change", "Лихви", `"функцията за отстъпка"`), changeReadAs("change", "Склад", `"да смята с otstupka"`), `{"name": "Друго", "what": "Смята.", "use": "", "commands": []}`)
+	maker.folders = []string{"Склад", "Лихви"}
+
+	// The code stands in the message.
+	out := streamedText(t, e.say(t, "s", "добави това в програмата:"+discount))
+	assert.Contains(t, out, "Ето какво ще сменя в „Склад“:\n• да смята отстъпка\n• да има и кода от разговора: `otstupka`\n")
+	assert.Contains(t, out, "Да започна ли?")
+	assert.Contains(t, e.waitingOrder(t).Change.Said[0], "return cena * (1 - procent / 100)", "the code goes with the order")
+	e.say(t, "s", "не")
+
+	// It was written earlier, and the reader found nothing to say of it.
+	e.answers(t, "s", "напиши ми функция на python за отстъпка", "Ето:"+discount)
+	out = streamedText(t, e.say(t, "s", "добави я в програмата"))
+	assert.Contains(t, out, "Ето какво ще сменя в „Склад“:\n• да има и кода от разговора: `otstupka`")
+	assert.Contains(t, reader.read[1], "return cena * (1 - procent / 100)")
+	assert.NotContains(t, reader.read[1], "new_program", "that it is a change is known")
+	assert.Contains(t, e.waitingOrder(t).Change.Said[0], "return cena * (1 - procent / 100)")
+	e.say(t, "s", "не")
+
+	// By its name, and with a verb that alone opens no door.
+	for _, m := range []string{"запиши го в Лихви", "вмъкни го към програмата Лихви"} {
+		e.answers(t, m, "напиши ми функция на python за отстъпка", "Ето:"+discount)
+		out = streamedText(t, e.say(t, m, m))
+		assert.Contains(t, out, "Ето какво ще сменя в „Лихви“", m)
+		assert.NotContains(t, out, "кода от разговора", "the list has it")
+	}
+	assert.Empty(t, maker.kept)
+	assert.Empty(t, place.ran, "it is tried in the program, not alone")
+
+	// Among the programs, or under a name none of them has, it is a new one.
+	e.answers(t, "new", "напиши ми функция на python за отстъпка", "Ето:"+discount)
+	e.say(t, "new", "сложи го в програмите")
+	require.Len(t, maker.kept, 1)
+	e.say(t, "new", "сложи го в програмата „Отстъпки“")
+	require.Len(t, maker.kept, 2)
+	assert.Equal(t, "Отстъпки", maker.kept[1].order.Name)
+}
+
+// While a proposal waits, the code goes into it; the list says so also when the reader does not.
+func TestCodeIsPutIntoTheProposalThatWaits(t *testing.T) {
+	const discount = ":\n```python\ndef otstupka(cena, procent):\n    return cena * (1 - procent / 100)\n```"
+	e, _, maker := keepTalk(t, &codePlace{report: wentWell}, `{"message": "program", "name": "Сметало", "what": "Сметало.", "wants": ["да събира"]}`, `{"message": "answers", "name": "Сметало", "what": "Сметало.", "wants": ["да събира"]}`,
+		changeReadAs("change", "Склад", `"печат на етикети"`), changeReadAs("answers", "Склад", `"печат на етикети", "да смята крайна цена"`), changeReadAs("answers", "Склад", `"печат на етикети", "да смята крайна цена", "до 50 процента"`))
+	maker.folders = []string{"Склад"}
+	e.say(t, "s", "направи ми програма сметало, която да събира")
+	assert.Contains(t, streamedText(t, e.say(t, "s", "добави и това в програмата"+discount)), "• да събира\n• да има и кода от разговора: `otstupka`")
+	assert.Contains(t, strings.Join(e.waitingOrder(t).Said, "\n"), "return cena * (1 - procent / 100)")
+	e.say(t, "s", "не")
+
+	e.say(t, "s", "добави в програмата печат на етикети")
+	assert.Contains(t, streamedText(t, e.say(t, "s", "добави това в програмата"+discount)), "• печат на етикети\n• да смята крайна цена\n")
+	assert.Contains(t, streamedText(t, e.say(t, "s", "но до 50 процента")), "• печат на етикети\n• да смята крайна цена\n• до 50 процента\n", "what the code does is not lost with a correction")
+	assert.Empty(t, maker.kept)
+}
+
+func TestCodeThatIsNotPutIn(t *testing.T) {
+	const discount = "\n```python\ndef otstupka(cena, procent):\n    return cena * (1 - procent / 100)\n```"
+	e, reader, maker := keepTalk(t, &codePlace{report: wentWell}, `{"name": "Отстъпка", "what": "Смята отстъпка.", "use": "", "commands": []}`, changeReadAs("change", "Отстъпка", `"да смята отстъпка"`))
+
+	// With no program yet there is nothing to put it in.
+	e.say(t, "none", "добави това в програмата:"+discount)
+	require.Len(t, maker.kept, 1)
+	read := len(reader.read)
+
+	long := "добави това в програмата:\n```python\n" + strings.Repeat("print('много дълъг ред с код')\n", 160) + "```"
+	assert.Contains(t, streamedText(t, e.say(t, "long", long)), "Сложи го като отделен файл, например „dobavka.py“, в папката на програмата")
+
+	e.answers(t, "ruby", "напиши ми код на Ruby за поздрав", "```ruby\nputs 1\n```")
+	assert.Contains(t, streamedText(t, e.say(t, "ruby", "добави го в програмата")), "последният код в разговора е на ruby, а програмите ти са на Python")
+
+	// Code next to an attached program: that is the program he means.
+	e.attach(t, e.userID, "file", "sklad.py", "print(1)\n")
+	assert.Contains(t, e.answers(t, "file", "добави това в програмата:"+discount, "Ето я цялата."), "Ето я цялата.")
+	assert.Len(t, maker.kept, 1)
+	assert.Len(t, reader.read, read, "nothing of these is read")
+
+	// The attached file itself is what is put in.
+	e.attach(t, e.userID, "file2", "dobavka.py", "print(1)\n")
+	assert.Contains(t, streamedText(t, e.say(t, "file2", "добави го в програмата")), "Ето какво ще сменя в „Отстъпка“")
+	require.Len(t, reader.read, read+1)
+	assert.Contains(t, reader.read[read], "print(1)")
+}
+
 func keepTalk(t *testing.T, place *codePlace, answers ...string) (e *taskRunEnv, reader *projectReader, maker *programChanger) {
 	t.Helper()
 	e, reader, maker = changeTalk(t, nil, answers...)

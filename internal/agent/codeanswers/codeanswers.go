@@ -48,8 +48,9 @@ type Answers struct {
 	Say func(ctx context.Context, status string)
 	// BookSummary proposes the summary of a book ("обобщи книгата …"); it knows the attached files of the turn.
 	BookSummary func(ctx context.Context, in Input) string
-	// CodeOfTalk finds the code of the conversation a message is about and tries it, nil for none (program_keep.go).
-	CodeOfTalk func(ctx context.Context, message string) *TalkCode
+	// CodeOfTalk finds the code of the conversation a message is about, nil for none; try: it is run once too
+	// (program_keep.go).
+	CodeOfTalk func(ctx context.Context, message string, try bool) *TalkCode
 	// PastedCode tells whether code stands in a message, and gives the words around it (program_change.go).
 	PastedCode func(message string) (words string, pasted bool)
 
