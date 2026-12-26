@@ -68,8 +68,9 @@ const (
 	// bookNotesSuffix ends the name of the file of the notes by parts; the recipe's fileSuffix
 	// ends that of the summary.
 	bookNotesSuffix = "бележки по части"
-	// briefRunes bounds the summary the report carries.
-	briefRunes = 2500
+	// briefRunes bounds the summary the report carries. An answer of bookFinalTokens is shorter: at 2500 the summary
+	// of a novel by the paid model lost its last lines, which say how the book ends (P197, 2026-12-26).
+	briefRunes = 5000
 	// briefThemes is how many lines of "Главните теми" the report carries; the file keeps them all.
 	briefThemes = 8
 )

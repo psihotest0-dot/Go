@@ -92,6 +92,8 @@ var (
 	// quotedWords are what he is to say, and no words of hers: "кажи ми „напомни ми...“ с часа и ще го запиша
 	// веднага" got the same line, for the dots of the quotation ended its sentence (P176, group 3, 2026-12-23).
 	quotedWords = regexp.MustCompile(`„[^“”\n]*[“”]|«[^»\n]*»`)
+	// codeWords are code and names from it.
+	codeWords = regexp.MustCompile("(?s)```.*?```|`[^`\n]*`")
 	// refusal: the assistant says it cannot, or has nothing to do it with.
 	refusal = regexp.MustCompile(`(?i)(?:не\s+мога|нямам|не\s+разполагам|не\s+е\s+възможно|не\s+съм\s+в\s+състояние|i\s+can['’]?t|cannot|i\s+don['’]?t\s+have|unable\s+to)`)
 	// asksTheUser: the answer asks for what it needs ("кажи ми името на файла") without a
@@ -219,6 +221,12 @@ func LeavesTheWork(answer string) bool {
 	return !strings.Contains(answer, "?") && !refusal.MatchString(answer) && !asksTheUser.MatchString(answer)
 }
 
+// ownWords is an answer without what is not said by her: code, names from it and quoted words. An analysis of a
+// document told that a message "се мести в `deleted:<id>`", and "нищо не е изтрито" went under it (P197, 2026-12-26).
+func ownWords(answer string) string {
+	return quotedWords.ReplaceAllString(codeWords.ReplaceAllString(answer, "``"), "„“")
+}
+
 // FileChange returns the correction to show under an answer that says a file was
 // written, added to or removed when it was not, or "" when there is nothing to correct.
 // wrote tells that a file tool wrote or added something in this turn. A removal is never
@@ -232,10 +240,11 @@ func FileChange(answer string, wrote, askedAboutFile bool) string {
 	if !askedAboutFile && !fileMention.MatchString(answer) {
 		return ""
 	}
+	said := ownWords(answer)
 	switch {
-	case removalClaim.MatchString(answer):
+	case removalClaim.MatchString(said):
 		return RemovalCorrection
-	case !wrote && writeClaim.MatchString(answer):
+	case !wrote && writeClaim.MatchString(said):
 		return WriteCorrection
 	}
 	return ""

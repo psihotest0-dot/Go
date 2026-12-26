@@ -26,6 +26,10 @@ func TestAClaimOfAChangeThatDidNotHappen(t *testing.T) {
 		{"English", "I saved it to notes.txt for you.", false, WriteCorrection, false},
 		{"English removal", "I deleted the file notes.txt.", false, RemovalCorrection, false},
 		{"empty", "", false, "", false},
+		{"the name of a field in an analysis, the real answer", "Изтриването на чат е в една транзакция, а нечетеното съобщение се мести в `deleted:<id>`; файлът се чете на части.", false, "", false},
+		{"names and words of the document", "Файлът има полета `created`, „removed“ и\n```sql\nselect created, deleted from files;\n```", false, "", false},
+		{"her own words next to such a name", "Полето `deleted` вече го няма: изтрих файла `стар.md`.", false, RemovalCorrection, false},
+		{"a write of the text in quotes", "Записах „deleted“ във файла `бележки.md`.", false, WriteCorrection, false},
 		{"no file named, but the message was about one and no tool ran", "Записах го веднага. Тази малка доза оптимизъм помага.", false, WriteCorrection, true},
 		{"the same words to a message about no file", "Записах го веднага. Тази малка доза оптимизъм помага.", false, "", false},
 	}

@@ -385,6 +385,16 @@ func TestTheBriefKeepsWhatYouWillLearnWhenTheThemesAreMany(t *testing.T) {
 	assert.Equal(t, few, briefOf(few), "a short summary is left as it is")
 }
 
+// The paid model writes longer lines: ten of them for a novel were 3100 characters, and the report ended before
+// the last one, which tells how the book ends (P197).
+func TestTheBriefOfANovelTellsHowItEnds(t *testing.T) {
+	line := "- " + strings.Repeat("Уенди и Питър летят над морето. ", 10)
+	novel := "Накратко: приказка за деца.\n\nКакво се случва:\n" + strings.Repeat(line+"\n", 9) + "- Накрая Джейн отлита с Питър.\n\nЗа какво кара да мислим:\n- За детството."
+	require.Greater(t, len([]rune(novel)), 3000)
+
+	assert.Equal(t, novel, cutRunes(briefOf(novel), briefRunes))
+}
+
 func TestCutRunesEndsAtALine(t *testing.T) {
 	assert.Equal(t, "short", cutRunes("short", 10))
 	assert.Equal(t, "line one\nline two\n…", cutRunes("line one\nline two\nline three", 22))
