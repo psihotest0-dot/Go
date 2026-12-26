@@ -489,6 +489,7 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 		return ""
 	}
 	turn.setKind(d.Kind)
+	wayFrom(ctx).fact(factKind+d.Kind, true)
 	if !slices.Contains(booksLiftKinds, d.Kind) || (d.EN == "" && d.BG == "") {
 		metrics.BooksLift.WithLabelValues(booksLiftNo).Inc()
 		wayFrom(ctx).no(stepBooksLift, start)

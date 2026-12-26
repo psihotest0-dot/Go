@@ -106,6 +106,10 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"none_fits":      "никоя идея не пасва на казаното",
 	"judged_no":      "моделът каза, че не пасва",
 
+	// Neither the books nor the internet have it (nothing_found.go).
+	booksMissWebEmpty:  "и в интернет няма нищо – казва го кодът",
+	booksMissWebFailed: "и търсенето в интернет не успя – казва го кодът",
+
 	// How attached code went (attachment_run.go).
 	"ran":           "пуснат е",
 	"not_run":       "не е пуснат",
@@ -148,6 +152,17 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	factAgain:    "отговорът е поискан втори път",
 	factRegen:    "„Опитай отново“",
 	factTelegram: "от Телеграм",
+
+	// The kind the gate of the books read in the message (books_lift.go).
+	factKind + "heavy_feeling": "чувство, което му тежи",
+	factKind + "life_problem":  "проблем в живота му",
+	factKind + "health":        "здравето му",
+	factKind + "knowledge":     "въпрос за знание",
+	factKind + "passing_mood":  "моментно настроение",
+	factKind + "his_day":       "как минава денят му",
+	factKind + "look_or_do":    "нещо да се види или свърши",
+	factKind + "assistant":     "за работата с Лили",
+	factKind + "small_talk":    "поздрав, благодарност или шега",
 }
 
 // wayTitle is the name of what, or what itself when it has none.

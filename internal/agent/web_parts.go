@@ -91,7 +91,11 @@ func webTexts(result any) string {
 func (o *Orchestrator) noteWebTexts(ctx context.Context, calls []openai.ToolCall, results []any) int {
 	last, turn := -1, turnFrom(ctx)
 	for i, tc := range calls {
-		if tc.Function.Name != "web_search" || results[i] == nil || turn == nil {
+		if tc.Function.Name != "web_search" || turn == nil {
+			continue
+		}
+		turn.noteWebOutcome(results[i])
+		if results[i] == nil {
 			continue
 		}
 		last = i

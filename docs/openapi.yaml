@@ -2482,7 +2482,8 @@ components:
           description: The model that wrote the answer; absent when the code answered.
         facts:
           type: array
-          description: What decided which roads were open.
+          description: >-
+            What decided which roads were open, and the kind of message the gate of the books read (`kind_…`).
           items:
             $ref: '#/components/schemas/WayFact'
         parts:

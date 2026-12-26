@@ -283,6 +283,9 @@ const (
 	factAgain    = "asked_again"
 	factRegen    = "regenerated"
 	factTelegram = "telegram"
+	// factKind begins the kind the gate of the books read in the message (booksLiftKinds, booksLiftOther).
+	// It is kept also when no book came: it says what weighs on him too (his_feelings.go).
+	factKind = "kind_"
 )
 
 // wayRecord is the passport as it is stored.

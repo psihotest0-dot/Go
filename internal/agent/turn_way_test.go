@@ -278,7 +278,11 @@ func TestEveryChoiceHasAName(t *testing.T) {
 			choices = append(choices, n.what)
 		}
 	}
-	choices = append(choices, factFiles, factTask, factBook, factExplain, factMore, factLight, factAgain, factRegen, factTelegram)
+	choices = append(choices, factFiles, factTask, factBook, factExplain, factMore, factLight, factAgain, factRegen, factTelegram,
+		booksMissWebEmpty, booksMissWebFailed)
+	for _, kind := range slices.Concat(booksLiftKinds, booksLiftOther) {
+		choices = append(choices, factKind+kind)
+	}
 	for kind := range paidTaskTools {
 		choices = append(choices, kind)
 	}
@@ -434,6 +438,22 @@ func TestThePassportOfATalk(t *testing.T) {
 	assert.GreaterOrEqual(t, rec.FirstTextMS, rec.PrepareMS)
 	assert.Regexp(t, `^[\x00-\x7F]*$`, raw, "names and numbers only: no word of the talk")
 	assert.NotContains(t, raw, "someone")
+}
+
+// The kind the gate of the books read is kept whatever became of the books: a "no" said nothing of it.
+func TestThePassportKeepsTheKindOfTheMessage(t *testing.T) {
+	e := liftEnv(t)
+	for kind, state := range map[string]string{"heavy_feeling": wayUsed, "his_day": wayNo, "no_such_kind": wayFailed} {
+		model := liftModel(t, booksLiftDecision{Kind: kind, Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
+		model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
+		o := orchestratorWith(t, e, model).WithBooksLift().WithPassports(nil)
+
+		liftChat(t, o, e, kind, liftSad)
+
+		_, rec, _ := passportOf(t, e, kind)
+		assert.Equal(t, state, stepOf(t, rec, stepBooksLift).State, kind)
+		assert.Equal(t, state != wayFailed, slices.Contains(rec.Facts, factKind+kind), "%s: %v", kind, rec.Facts)
+	}
 }
 
 // A message the code answers: the model is not asked, and the passport says who answered.

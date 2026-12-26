@@ -773,6 +773,9 @@ func (o *Orchestrator) runRounds(
 	if checkMiss {
 		turnFrom(ctx).watchBookSearch()
 	}
+	// The books have nothing on the question, as the answer before or the check of this turn says: when the
+	// internet has nothing either, the code says so (nothing_found.go).
+	noBooks := len(require) == 0 && yesAfterEmptyBooks(tools, messages)
 
 	// active are the tools on offer in this round; a group of tools joins them when the
 	// model asks for it (see toolGroup).
@@ -881,9 +884,15 @@ func (o *Orchestrator) runRounds(
 			text, next, decided := o.booksMissAnswer(ctx, question, missToWeb)
 			checkMiss = !decided
 			if next != "" {
-				thenForced = next
+				thenForced, noBooks = next, true
 			}
 			if text != "" {
+				err := say(text)
+				return assistantContent.String(), executed, err
+			}
+		}
+		if noBooks {
+			if text := o.nothingFoundAnswer(ctx); text != "" {
 				err := say(text)
 				return assistantContent.String(), executed, err
 			}

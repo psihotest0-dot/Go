@@ -14,7 +14,6 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
-	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -44,6 +43,7 @@ import (
 // round (missGoesToWeb). The prompt asks for that search, and the model often went without it: after any
 // earlier answer the road of a fact of the world is the books (14 of 15 questions, alone 8), and "Колко е
 // висока Мусала?" was answered 2994 metres, "Кой е построил Рилския манастир?" IX century (2026-12-25).
+// When the internet has nothing either, the code says that too (nothing_found.go).
 
 const (
 	// booksMissTimeout bounds the short call; past it the model answers as before.
@@ -100,6 +100,10 @@ const (
 	booksMissFailed  = "failed"  // the short call failed: the model answers
 	booksMissEarlier = "earlier" // only passages of the earlier answer: the model answers (P144)
 	booksMissWeb     = "web"     // nothing on the subject and he named no books: the internet is searched
+
+	// The internet searched after empty books gave nothing either: the code says so (nothing_found.go).
+	booksMissWebEmpty  = "web_empty"  // it had no results
+	booksMissWebFailed = "web_failed" // the search failed
 )
 
 // namesTheBooks: he speaks of what he has to read, so "nothing there" is an answer to him.
@@ -255,11 +259,16 @@ func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string, toWe
 	metrics.BooksMiss.WithLabelValues(result).Inc()
 	slog.InfoContext(ctx, "the books have nothing on the subject; the internet is offered", "passages", len(passages))
 	way.mark(stepBooksMiss, wayUsed, "", len(passages), start)
-	// A yes is for the question asked last (codeanswers/waiting.go).
-	if userID, ok := ctx.Value(api.ParsedUserIDKey).(uuid.UUID); ok {
-		o.codeAnswers().DropOtherProposals(ctx, userID, turnFrom(ctx).sessionID, "")
-	}
+	o.dropWaiting(ctx)
 	return booksMissText(subject, passages), "", true
+}
+
+// dropWaiting drops the proposals that wait before the code asks a question of its own: a yes is for the
+// question asked last (codeanswers/waiting.go).
+func (o *Orchestrator) dropWaiting(ctx context.Context) {
+	if userID, ok := ctx.Value(api.ParsedUserIDKey).(uuid.UUID); ok {
+		o.codeAnswers().DropOtherProposals(ctx, userID, turnFrom(ctx).session(), "")
+	}
 }
 
 // judgeBookPassages asks the local model which passages are about the subject of the question.
@@ -303,9 +312,9 @@ func booksMissText(subject string, passages []bookPassage) string {
 	subject = textutil.Fit(strings.Trim(strings.Join(strings.Fields(subject), " "), " .,;:!?\"'„“”«»"), booksMissSubjectRunes)
 	var b strings.Builder
 	if subject == "" {
-		b.WriteString("Търсенето в книгите ти не намери нищо по този въпрос")
+		b.WriteString(booksMissHead + " по този въпрос")
 	} else {
-		fmt.Fprintf(&b, "Търсенето в книгите ти не намери нищо за „%s“", subject)
+		fmt.Fprintf(&b, booksMissHead+" за „%s“", subject)
 	}
 	var books []string
 	seen := map[string]bool{}
@@ -352,24 +361,5 @@ func yesToWebOffer(tools []openai.Tool, messages []openai.ChatCompletionMessage)
 	if onlyTool(tools, "web_search") == nil || !asks.IsYes(withoutClosingNote(lastUserContent(messages))) {
 		return false
 	}
-	seenUser := false
-	for i := len(messages) - 1; i >= 0; i-- {
-		switch messages[i].Role {
-		case openai.ChatMessageRoleUser:
-			if seenUser {
-				return false
-			}
-			seenUser = true
-		case openai.ChatMessageRoleAssistant:
-			if !seenUser {
-				continue
-			}
-			answer := messages[i].Content
-			if at := strings.Index(answer, codeanswers.ToolLogNoteHead); at >= 0 {
-				answer = answer[:at]
-			}
-			return webOfferWords.MatchString(lastSentence(answer))
-		}
-	}
-	return false
+	return webOfferWords.MatchString(lastSentence(answerHeRepliesTo(messages)))
 }

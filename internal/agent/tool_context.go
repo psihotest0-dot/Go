@@ -84,6 +84,8 @@ type turnState struct {
 	toolTexts []string
 	// webTexts are the texts of the searches of the internet of the turn (web_parts.go, P189).
 	webTexts []string
+	// web is what those searches brought: an answer, no results, or an error (nothing_found.go).
+	web webOutcome
 	// routed is the first tool the local model chose for the message (route_by_model.go, P171);
 	// routedSet says that it chose at all - without it the words of forcedFirstTool decide.
 	routed    string
