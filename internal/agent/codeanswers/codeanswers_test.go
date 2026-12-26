@@ -27,6 +27,7 @@ func TestTheAnswersOfTheCodeKeepTheirOrder(t *testing.T) {
 		{"yes_after_notice", "bill", "a yes after a notice of the server is asked again, not taken by the bill that waited"},
 		{"yes_after_notice", "reminder", "a yes after a notice of the server is asked again, not taken by the reminder that waited"},
 		{"yes_after_notice", "task_run", "a yes after a notice of the server is asked again, not taken by the task that waited"},
+		{"task_taken_back", "program", "„не го прави“ after „Започнах“ would be read as a change of the program"},
 		{"distillation", "work_status", "„докъде стигна дистилацията“ is not a question about the work on the files"},
 		{"bill", "reminder", "„всеки месец на 1-во … плащам …“ is a standing bill, not a reminder that repeats (TestAStandingBillHasALastDay)"},
 	}

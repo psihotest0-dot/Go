@@ -20,3 +20,15 @@ func TestWhichWordsPutCodeIntoAProgramThatIsThere(t *testing.T) {
 	}
 	assert.False(t, putsInProgram("вкарай тази функция в склада", nil), "no program by that name")
 }
+
+// With no kept error these leave nothing to go by, and a repair would be a paid guess.
+func TestWhatSaysOnlyThatItBroke(t *testing.T) {
+	for text, want := range map[string]bool{
+		"програмата не тръгна": true, "програмата за склада не тръгна": true, "Складът пак не тръгва": true, "програмата за моя магазин не тръгна": true, "калкулаторът спря с грешка": true, "играта не работи": true,
+		"програмата за домашния бюджет изобщо не се отваря": true, "не тръгна": true,
+		"програмата не тръгва, като въведа 1000 лв": false, "програмата за склада спира при продажба": false, "не тръгва след новата отстъпка": false, "програмата за склада не работи с 2,50": false,
+	} {
+		assert.Equal(t, want, onlyBroke(text, "Склад"), text)
+	}
+	assert.True(t, onlyBroke("програмата за прости числа не тръгна", "Прости числа"))
+}

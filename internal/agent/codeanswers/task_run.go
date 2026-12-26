@@ -50,6 +50,12 @@ var (
 const noAddedDocumentsText = "В този разговор не е добавен нито един документ в библиотеката, а такава задача правя само върху документите, добавени тук. " +
 	"Първо ме помоли: „Добави в библиотеката: <линк>“ (може и няколко линка наведнъж), после пак ми кажи какво да направя с тях."
 
+const (
+	// beganText and alreadyText begin the answers after which a "не" is about the task that was started.
+	beganText   = "Започнах. Работя на заден план, "
+	alreadyText = "Вече работя по нея. "
+)
+
 // TaskRunWaker is the runner of the tasks (taskrun.Runner).
 type TaskRunWaker interface{ Wake() }
 
@@ -104,22 +110,12 @@ func (a *Answers) taskRunAnswer(ctx context.Context, userID uuid.UUID, session, 
 	}
 	if running != nil {
 		if asks.IsStop(message) {
-			stopped, err := a.RunPlans.StopRun(ctx, userID, session)
-			if err != nil {
-				// The model would answer "спрях" while the task goes on (the code review of 2026-11-27).
-				slog.WarnContext(ctx, "the running task could not be stopped", "err", err)
-				return "Не успях да спра задачата (грешка в базата) — тя продължава. Кажи „спри“ пак след малко."
-			}
-			if !stopped {
-				return ""
-			}
-			metrics.TaskRuns.WithLabelValues(running.Kind, "stopped").Inc()
-			return "Спрях задачата. " + planStatusText(running) + "\nФайловете, които са готови, остават в папката."
+			return a.stopRunning(ctx, userID, session, running)
 		}
 		// A yes while it runs is for a bill, a reminder or a task asked about since, when one
 		// waits (waiting.go); else it is a second yes to this task.
 		if asks.IsYes(message) && !a.proposalWaits(ctx, userID, session) {
-			return "Вече работя по нея. " + planStatusText(running)
+			return alreadyText + planStatusText(running)
 		}
 	}
 
@@ -222,6 +218,39 @@ func (a *Answers) taskRunAnswer(ctx context.Context, userID uuid.UUID, session, 
 	return proposalText(kind, names, len(steps))
 }
 
+// stopRunning stops the task the server walks in the conversation, "" when it has ended meanwhile.
+func (a *Answers) stopRunning(ctx context.Context, userID uuid.UUID, session string, running *taskplan.Plan) string {
+	stopped, err := a.RunPlans.StopRun(ctx, userID, session)
+	if err != nil {
+		// The model would answer "спрях" while the task goes on (the code review of 2026-11-27).
+		slog.WarnContext(ctx, "the running task could not be stopped", "err", err)
+		return "Не успях да спра задачата (грешка в базата) — тя продължава. Кажи „спри“ пак след малко."
+	}
+	if !stopped {
+		return ""
+	}
+	metrics.TaskRuns.WithLabelValues(running.Kind, "stopped").Inc()
+	return "Спрях задачата. " + planStatusText(running) + "\nФайловете, които са готови, остават в папката."
+}
+
+// takenBackAnswer stops a task on a "не" right after it was started. Only "спри" did, and to a "не" the model said
+// "спирам веднага" while the task, a paid one, went on (2026-12-26). A "не" after anything else is for that.
+func (a *Answers) takenBackAnswer(ctx context.Context, in Input) string {
+	if a.RunPlans == nil || in.Last == nil || !asks.TakesBack(in.Message) ||
+		!strings.HasPrefix(in.Last.Content, beganText) && !strings.HasPrefix(in.Last.Content, alreadyText) {
+		return ""
+	}
+	running, err := a.RunPlans.Running(ctx, in.UserID, in.SessionID)
+	if err != nil {
+		slog.WarnContext(ctx, "could not read the running task to stop it", "err", err)
+		return "Не успях да спра задачата (грешка в базата) — тя продължава. Кажи „спри“ пак след малко."
+	}
+	if running == nil {
+		return ""
+	}
+	return a.stopRunning(ctx, in.UserID, in.SessionID, running)
+}
+
 // startProposed starts a proposal after the person's yes, and says so.
 func (a *Answers) startProposed(ctx context.Context, userID uuid.UUID, proposed *taskplan.Plan) string {
 	started, err := a.RunPlans.Start(ctx, userID, proposed.ID)
@@ -276,7 +305,7 @@ func (a *Answers) startProposed(ctx context.Context, userID uuid.UUID, proposed 
 			took = EstimateSeconds(len(started.Steps)*taskrun.SecondsPerItem + links*ingestSecondsPerLink)
 		}
 	}
-	return fmt.Sprintf("Започнах. Работя на заден план, %s (≈ %s). Когато свърша, ще пиша тук какво е записано и какво не е станало. "+
+	return fmt.Sprintf(beganText+"%s (≈ %s). Когато свърша, ще пиша тук какво е записано и какво не е станало. "+
 		"Междувременно можеш да ме питаш „докъде стигна?“ или да кажеш „спри“.", what, took)
 }
 

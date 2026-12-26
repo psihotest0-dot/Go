@@ -126,6 +126,10 @@ var codeAnswers = []codeAnswer{
 	{"proposal_yes", func(a *Answers, ctx context.Context, in Input) string {
 		return a.proposalYesAnswer(ctx, in.UserID, in.SessionID, in.Message, in.History)
 	}},
+	// "Не" right after "Започнах …" (task_run.go). Before the programs, which would read "не го прави" as a change.
+	{"task_taken_back", func(a *Answers, ctx context.Context, in Input) string {
+		return a.takenBackAnswer(ctx, in)
+	}},
 	// "Направи ми бизнес план за …": the questions, the answers to them and the proposal (project.go). Before
 	// the bills and the reminders: the answers have amounts and days.
 	{"project", func(a *Answers, ctx context.Context, in Input) string {

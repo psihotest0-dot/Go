@@ -50,7 +50,9 @@ var (
 	// brokeWords: the program stopped, or did not start; what it does wrong otherwise leaves no error behind.
 	brokeWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:не\s+(?:(?:ми|се|ще|иска\s+да|може\s+да)\s+)*(?:тръгва|тръгна|тръгне|стартира\p{L}*|пуска|пусна|отваря|отвори|зарежда|зареди|работи|проработи|върви)|гърми|гръмва|гръмна|изгърмя\p{L}*|срив\p{L}*|счупи\p{L}*|чупи|забива|заби|спира|спря|затваря|затвори|изключва\p{L}*|греш(?:ка|ки|ката)|ерор\p{L}*|crash\p{L}*|errors?|does\s*n[o'’]t\s+(?:start|run|work|open))(?:\P{L}|$)`)
 	// besideBroke is what may stand next to them without saying more: "програмата ми пак не тръгва изобщо".
-	besideBroke = regexp.MustCompile(`(?i)^(?:програм\p{L}*|скрипт\p{L}*|тя|той|то|я|го|се|ми|си|и|а|с|че|пак|отново|още|вече|сега|днес|изобщо|въобще|нещо|някаква|дава|даде|при|пускане|стартиране|the|program|it|is)$`)
+	besideBroke = regexp.MustCompile(`(?i)^(?:програм\p{L}*|скрипт\p{L}*|калкулатор\p{L}*|игра(?:та)?|игричка\p{L}*|приложени\p{L}*|инструмент\p{L}*|страни(?:ц|чк)\p{L}*|сайт\p{L}*|моя\p{L}*|за|тя|той|то|я|го|се|ми|си|и|а|с|че|пак|отново|още|вече|сега|днес|изобщо|въобще|нещо|някаква|дава|даде|при|пускане|стартиране|the|program|it|is)$`)
+	// whichBroke is "програмата за домашния бюджет" right before the words above: it says which one, and not what is wrong.
+	whichBroke = regexp.MustCompile(`(?i)(?:програм|скрипт|калкулатор|приложени|игра)\p{L}*\s+за\s+(?:\p{L}+\s+){1,2}(?:(?:ми|пак|отново|изобщо|въобще|вече|сега|днес)\s+)*\|`)
 	// programPath is the folder of a program in a path or in a text of ours.
 	programPath = regexp.MustCompile(userfiles.ProgramsDir + `[\\/]+([^\\/"\r\n“]+)`)
 )
@@ -196,10 +198,18 @@ func withCrash(ctx context.Context, maker programChanger, userID uuid.UUID, chan
 // onlyBroke: that the program does not start is all that is said.
 func onlyBroke(text, folder string) bool {
 	name := strings.Fields(strings.ToLower(folder))
-	words := strings.FieldsFunc(brokeWords.ReplaceAllString(text, " | "), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	text = whichBroke.ReplaceAllString(brokeWords.ReplaceAllString(text, " | "), " ")
+	words := strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	return !slices.ContainsFunc(words, func(w string) bool {
-		return !besideBroke.MatchString(w) && !slices.Contains(name, strings.ToLower(w))
+		w = strings.ToLower(w)
+		return !besideBroke.MatchString(w) && !slices.ContainsFunc(name, func(n string) bool { return w == n || strings.HasPrefix(w, nameStem(n)) })
 	})
+}
+
+// nameStem is what stays of a word of a name in its forms: "складът", "калкулатора".
+func nameStem(word string) string {
+	r := []rune(word)
+	return string(r[:min(len(r), max(4, len(r)-2))])
 }
 
 // programsOf are the programs of the person, with the one that is being written now; last is the one the talk
@@ -297,10 +307,7 @@ func namedProgram(message string, folders []string) string {
 	message, found := strings.ToLower(message), ""
 	for _, folder := range folders {
 		words := strings.Fields(strings.ToLower(folder))
-		if len(words) == 0 || slices.ContainsFunc(words, func(w string) bool {
-			r := []rune(w)
-			return !strings.Contains(message, string(r[:min(len(r), max(4, len(r)-2))])) // "складът", "калкулатора"
-		}) {
+		if len(words) == 0 || slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(message, nameStem(w)) }) {
 			continue
 		}
 		if found != "" && !strings.HasPrefix(folder, found) && !strings.HasPrefix(found, folder) {

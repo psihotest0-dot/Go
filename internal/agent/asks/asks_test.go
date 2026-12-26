@@ -182,6 +182,12 @@ func TestTheShortAnswersOfThePerson(t *testing.T) {
 	for _, notStop := range []string{"спринт", "не спирай да ми пишеш, когато свършиш всичко с файловете на всички тези статии"} {
 		assert.False(t, IsStop(notStop), notStop)
 	}
+	for _, back := range []string{"не", "Не!", "не, недей", "недей", "не искам", "не го прави", "недей, отказах се", "чакай, не", "размислих", "не сега", "Не още.", "отказвам се", "няма нужда", "не, благодаря", "no"} {
+		assert.True(t, TakesBack(back), back)
+	}
+	for _, goesOn := range []string{"не е спешно", "не бързай", "не забравяй отстъпката", "не разбрах", "не знам", "не, нека е с две колони", "неща", "да", "не искам да губя данните"} {
+		assert.False(t, TakesBack(goesOn), goesOn)
+	}
 }
 
 func TestTheLinksOfAMessageAreFoundWithoutTheirPunctuation(t *testing.T) {

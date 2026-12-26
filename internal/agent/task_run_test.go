@@ -136,6 +136,33 @@ func TestTheTaskIsProposedStartedAskedAboutAndStopped(t *testing.T) {
 	assert.Empty(t, e.model.Requests, "no turn of the task asked the model")
 }
 
+// "Не" right after "Започнах …": the model said "спирам веднага" and the task went on (2026-12-26).
+func TestANoRightAfterTheStartStopsTheTask(t *testing.T) {
+	e, _, _ := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", `"отстъпка"`), changeReadAs("change", "Склад", `"отстъпка"`), changeReadAs("change", "Склад", `"отстъпка"`))
+	start := func() {
+		t.Helper()
+		e.say(t, "s", "добави отстъпка в програмата")
+		require.Contains(t, streamedText(t, e.say(t, "s", "да")), "Започнах.")
+		require.NotNil(t, e.runningPlan(t))
+	}
+	start()
+	assert.Contains(t, streamedText(t, e.say(t, "s", "не")), "Спрях задачата. Планът „промяна на „Склад““")
+	assert.Nil(t, e.runningPlan(t))
+
+	start()
+	assert.Contains(t, streamedText(t, e.say(t, "s", "да")), "Вече работя по нея.")
+	assert.Contains(t, streamedText(t, e.say(t, "s", "не го прави")), "Спрях задачата.", "it is no change of the program")
+	assert.Nil(t, e.runningPlan(t))
+
+	// Of anything else a "не" is about that.
+	start()
+	asked := len(e.model.Requests)
+	e.answers(t, "s", "не бързай", "Добре. Искаш ли да поговорим?")
+	e.answers(t, "s", "не", "Добре.")
+	assert.Len(t, e.model.Requests, asked+2, "the model answers")
+	assert.NotNil(t, e.runningPlan(t))
+}
+
 func TestAnotherMessageDropsTheProposalAndTheModelAnswers(t *testing.T) {
 	e := newTaskRunEnv(t)
 	storeTurnMessages(t, e.attachmentEnv, "tr", [2]string{"user", "добави ги"}, [2]string{"assistant", "Добавих ги."})

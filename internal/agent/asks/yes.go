@@ -16,8 +16,11 @@ var (
 	// yes word that begins a sentence of something else is none either: "Да идеш да ми купиш
 	// цигари", "Добре се справяш" (after "Да го забравя ли?" it deleted the memory), "Добре, кажи
 	// ми България…", "Може ли …?", "Go е …" (P133).
-	yesWords  = regexp.MustCompile(`(?i)^` + yesHead + `(?:[\s,.!;:—–-]+` + yesMore + `)*[\s.!…)]*(?:\p{So}\x{FE0F}?\s*)*$`)
-	noWords   = regexp.MustCompile(`(?i)^(?:не|недей|няма\s+нужда|откажи|отказ|забрави|no|nope|cancel)(?:[\s,!.]|$)`)
+	yesWords = regexp.MustCompile(`(?i)^` + yesHead + `(?:[\s,.!;:—–-]+` + yesMore + `)*[\s.!…)]*(?:\p{So}\x{FE0F}?\s*)*$`)
+	noWords  = regexp.MustCompile(`(?i)^(?:не|недей|няма\s+нужда|откажи|отказ|забрави|no|nope|cancel)(?:[\s,!.]|$)`)
+	// takenBack is the whole message: "не е спешно", "не бързай" and "не забравяй …" begin with a no and are none.
+	takenBack = regexp.MustCompile(`(?i)^(?:(?:ама|ей|чакай|изчакай|ох|опа|всъщност)[\s,.!]+)*(?:не+|недей|откажи(?:\s+се|\s+го|\s+я)?|отказвам\s+се|отказах\s+се|размислих|забрави(?:\s+го)?|зарежи(?:\s+го|\s+я)?|няма\s+нужда|no|nope|cancel(?:\s+it)?)` +
+		`(?:[\s,.!-]+(?:не+|недей|искам|сега|още|засега|за\s+сега|започвай|почвай|(?:го\s+|я\s+)?прави(?:\s+(?:го|я))?|(?:го|я)|отказах\s+се|отказвам\s+се|размислих|няма\s+нужда|благодаря|мерси|моля(?:\s+те)?|лили))*[\s.!]*$`)
 	stopWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:спри|стоп|прекрати|прекъсни|откажи\s+(?:задачата|работата)|stop|cancel)(?:[^\p{L}]|$)`)
 )
 
@@ -47,6 +50,12 @@ func IsYes(message string) bool {
 func IsNo(message string) bool {
 	m, ok := ShortReply(message)
 	return ok && noWords.MatchString(m)
+}
+
+// TakesBack tells whether the whole message takes back what was just begun: "не", "недей", "отказах се".
+func TakesBack(message string) bool {
+	m, ok := ShortReply(message)
+	return ok && takenBack.MatchString(m)
 }
 
 // IsStop tells whether a short message asks for the work to stop.

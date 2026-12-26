@@ -161,7 +161,7 @@ func TestTheErrorTheProgramKeptIsUsed(t *testing.T) {
 // "Програмата не тръгна" with no error kept: a repair would be a guess, and a paid one. She asks for one more
 // start, and "не тръгна" after it is no refusal.
 func TestWithoutAKeptErrorSheAsksForOneMoreStart(t *testing.T) {
-	e, _, maker := changeTalk(t, []string{"Лихви"}, changeReadAs("fault", "Лихви", `"програмата Лихви пак не тръгна"`), changeReadAs("fault", "Лихви", `"програмата Лихви пак не тръгна"`), changeReadAs("answers", "Лихви", `"не тръгна"`),
+	e, _, maker := changeTalk(t, []string{"Лихви"}, changeReadAs("fault", "Лихви", `"програмата Лихви пак не тръгна"`), changeReadAs("fault", "Лихви", `"програмата Лихви пак не тръгна"`), changeReadAs("answers", "Лихви", `"не тръгна"`), changeReadAs("fault", "Лихви", `"програмата за лихвите не тръгна"`),
 		changeReadAs("fault", "Лихви", `"не тръгва, като въведа 1000 лв"`))
 	out := streamedText(t, e.say(t, "s", "програмата Лихви пак не тръгна"))
 	assert.Contains(t, out, "Пусни я пак от „Пусни“")
@@ -189,6 +189,10 @@ func TestWithoutAKeptErrorSheAsksForOneMoreStart(t *testing.T) {
 	assert.Contains(t, streamedText(t, e.say(t, "s", "не")), "Добре, оставям я каквато е.")
 
 	maker.crash = nil
+	out = streamedText(t, e.say(t, "s4", "програмата за лихвите не тръгна"))
+	assert.Contains(t, out, "Пусни я пак от „Пусни“", "which one it is says nothing of the fault")
+	assert.NotContains(t, out, "DeepSeek")
+
 	out = streamedText(t, e.say(t, "s2", "програмата не тръгва, като въведа 1000 лв"))
 	assert.Contains(t, out, "• не тръгва, като въведа 1000 лв", "that is something to go by")
 	assert.Contains(t, out, "Или пусни програмата пак от „Пусни“")
