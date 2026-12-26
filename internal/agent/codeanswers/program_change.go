@@ -376,7 +376,7 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 	}
 	change.Wants = orderOf("", "", f.Wants, words).Wants
 	if code != nil {
-		change.Wants = withPutIn(change.Wants, shown, message)
+		change.Wants = withPutIn(change.Wants, shown, programs.folders, message)
 	}
 	if line := errorLine.FindAllString(message, -1); len(change.Wants) == 0 && line != nil {
 		change.Wants = []string{textutil.Fit(oneLine(line[len(line)-1]), maxProgramWant)}

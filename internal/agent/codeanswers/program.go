@@ -275,7 +275,7 @@ func (a *Answers) programReply(ctx context.Context, in Input, proposed *taskplan
 	} else {
 		kind, again, err = a.readOrder(ctx, order, message)
 		if code != nil && again != nil {
-			again.Wants = withPutIn(again.Wants, order.Wants, message)
+			again.Wants = withPutIn(again.Wants, order.Wants, []string{order.Name}, message)
 		}
 	}
 	if err == nil && kind == newProgram {

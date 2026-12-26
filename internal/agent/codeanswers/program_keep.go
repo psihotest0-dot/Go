@@ -46,7 +46,7 @@ var (
 	// onlyThat: nothing after it says which one, so it is the one of the talk ("в програмата, но до 30 процента").
 	onlyThat = regexp.MustCompile(`(?i)^["„“]?(?:моята\s+|самата\s+|тази\s+|същата\s+|my\s+|the\s+)?(?:програм(?:ата|ката|а|ка)|program)["”“]?\s*(?:[,.:;!?]|$)`)
 	// functionName is what the code to be put in is called in the proposal.
-	functionName = regexp.MustCompile(`(?m)^[ \t]*(?:async[ \t]+)?def[ \t]+(\w+)`)
+	functionName = regexp.MustCompile(`(?m)^[ \t]*(?:async[ \t]+)?def[ \t]+([\w\p{L}]+)`)
 	saysCode     = regexp.MustCompile(`(?i)(?:^|\P{L})(?:код|функци)`)
 	// keepsNot: "не го запазвай", "без да го запазиш", "запази ли го".
 	keepsNot = regexp.MustCompile(`(?i)(?:^|\P{L})(?:не\s+(?:искам|го|я|ми|си)|недей|без\s+да|преди\s+да|don['’]?t|do\s+not)(?:\P{L}|$)|(?:^|\P{L})(?:запази|направи|превърни|добави)\s+ли(?:\P{L}|$)`)
@@ -245,10 +245,27 @@ func (a *Answers) putIn(ctx context.Context, in Input, order *program.Order) (me
 	return message, code, ""
 }
 
-// withPutIn is the list with the code of the message in it, also when the model read only the words around it; before
-// is the list that was shown.
-func withPutIn(wants, before []string, message string) []string {
+// onlyPutsIn: "добави я в програмата", "добави я в Лихви" and not a word more.
+func onlyPutsIn(want string, folders []string) bool {
+	m := putsIn.FindStringSubmatchIndex(want)
+	if m == nil || m[0] > 0 {
+		return false
+	}
+	where := want[m[2]:m[3]]
+	if !onlyThat.MatchString(where) && namedProgram(where, folders) == "" {
+		return false
+	}
+	name := strings.Fields(strings.ToLower(namedProgram(where, folders)))
+	return !slices.ContainsFunc(strings.FieldsFunc(strings.ToLower(where), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), func(w string) bool {
+		return !besideBroke.MatchString(w) && !slices.ContainsFunc(name, func(n string) bool { return strings.HasPrefix(w, nameStem(n)) })
+	})
+}
+
+// withPutIn is the list with the code of the message in it, also when the model read only the words around it, and
+// without the command itself; before is the list that was shown.
+func withPutIn(wants, before, folders []string, message string) []string {
 	functions := functionName.FindAllStringSubmatch(message, 4)
+	wants = slices.DeleteFunc(slices.Clone(wants), func(w string) bool { return onlyPutsIn(w, folders) })
 	if slices.ContainsFunc(wants, func(w string) bool {
 		return !slices.Contains(before, w) && (saysCode.MatchString(w) || slices.ContainsFunc(functions, func(f []string) bool { return strings.Contains(w, f[1]) }))
 	}) {

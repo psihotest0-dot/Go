@@ -32,3 +32,21 @@ func TestWhatSaysOnlyThatItBroke(t *testing.T) {
 	}
 	assert.True(t, onlyBroke("програмата за прости числа не тръгна", "Прости числа"))
 }
+
+func TestTheListSaysWhichCodeIsPutIn(t *testing.T) {
+	const code = "добави я в програмата\n```python\ndef запиши_в_склад(имена):\n    pass\n```"
+	folders := []string{"Склад", "Лихви"}
+	named := "да има и кода от разговора: `запиши_в_склад`"
+	for _, c := range []struct{ read, want []string }{
+		{nil, []string{named}},
+		{[]string{"добави я в програмата"}, []string{named}},
+		{[]string{"добави този код в програмата Лихви"}, []string{named}},
+		{[]string{"сложи я в Склад", "да е най-много 30 процента"}, []string{"да е най-много 30 процента", named}},
+		{[]string{"добави я в програмата, но до 30 процента"}, []string{"добави я в програмата, но до 30 процента", named}},
+		{[]string{"функцията запиши_в_склад за списък"}, []string{"функцията запиши_в_склад за списък"}},
+		{[]string{"да добави функция за списък"}, []string{"да добави функция за списък"}},
+	} {
+		assert.Equal(t, c.want, withPutIn(c.read, nil, folders, code), c.read)
+	}
+	assert.Equal(t, []string{"печат", named}, withPutIn([]string{"печат"}, []string{"печат"}, folders, code))
+}
