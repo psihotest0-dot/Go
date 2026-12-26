@@ -8,10 +8,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go-monolith/internal/reminders"
 )
 
 func TestWhatTheCodeCountedStandsNextToTheQuestion(t *testing.T) {
-	now := time.Date(2026, 12, 26, 17, 10, 0, 0, time.Local)
+	now := time.Date(2026, 12, 26, 17, 10, 0, 0, reminders.Location())
 
 	note, whole := countedNote("Коя дата е във вторник?", now)
 	assert.True(t, whole)
@@ -37,7 +39,7 @@ func TestACountedDayIsNotLookedUp(t *testing.T) {
 	e := newAttachmentEnv(t)
 	o := orchestratorWith(t, e, answeringModel())
 	previous := promptClock
-	promptClock = func() time.Time { return time.Date(2026, 12, 26, 17, 10, 0, 0, time.Local) }
+	promptClock = func() time.Time { return time.Date(2026, 12, 26, 17, 10, 0, 0, reminders.Location()) }
 	t.Cleanup(func() { promptClock = previous })
 	for i, c := range []struct {
 		question string
