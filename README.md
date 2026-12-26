@@ -331,7 +331,7 @@ export EMBEDDER_URL="http://localhost:8000"
 
 go run main.go
 ```
-`docker compose up -d` starts the whole infrastructure: `db` (from `docker-compose.override.yml`, with a named volume `go_pgdata`), the FastAPI embedder, Prometheus, Grafana and `backup` (the database archive, see below). Their ports are published on `127.0.0.1` only (5432, 8000, 9090, 3000). Every service has `restart: unless-stopped`, so after a reboot (Docker Desktop must start with Windows) they come back by themselves; the backend is not one of them: `main.exe` runs on the host and has to be started by hand. You can use your own PostgreSQL instead if it has `pgvector` and `pg_trgm`.
+`docker compose up -d` starts the whole infrastructure: `db` (from `docker-compose.override.yml`, with a named volume `go_pgdata19`), the FastAPI embedder, Prometheus, Grafana and `backup` (the database archive, see below). Their ports are published on `127.0.0.1` only (5432, 8000, 9090, 3000). Every service has `restart: unless-stopped`, so after a reboot (Docker Desktop must start with Windows) they come back by themselves; the backend is not one of them: `main.exe` runs on the host and has to be started by hand. You can use your own PostgreSQL instead if it has `pgvector` and `pg_trgm`.
 
 ### Tools & Migrations
 Pending database migrations are applied when the backend starts (`AUTO_MIGRATE`, River's own tables as well). To control when that happens — for instance to take a backup first — set `AUTO_MIGRATE=false` and run:

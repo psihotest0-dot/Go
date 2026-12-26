@@ -105,5 +105,4 @@ volumes:
   pgdata:
     # Explicit name: the volume must not depend on the folder name, otherwise a
     # renamed or re-cloned checkout would silently start on an empty database.
-    # The volume of version 15, go_pgdata, is kept as the way back (P200).
     name: go_pgdata19
