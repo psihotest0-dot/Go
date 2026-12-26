@@ -14,6 +14,7 @@ import (
 	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/llm"
+	"go-monolith/internal/retrieval"
 	"go-monolith/metrics"
 )
 
@@ -413,6 +414,7 @@ func TestTheInternetIsNotSearchedInThePlaceOfHisBooks(t *testing.T) {
 		"a button":      func(turn *turnState) { turn.setMode(ModeBooks) },
 		"a pinned book": func(turn *turnState) { turn.setPinnedBook(codeanswers.SessionBook{}, true) },
 		"both sources":  func(turn *turnState) { turn.markBooksAndWeb() },
+		"his book":      func(turn *turnState) { turn.setBooksOfTalk([]retrieval.NamedFile{{}}) },
 	} {
 		_, turn := withTurn(context.Background(), "s")
 		turn.setSentToBooks()

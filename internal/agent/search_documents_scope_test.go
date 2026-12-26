@@ -146,8 +146,8 @@ func TestSearchDocumentsSearchesTheWholeLibraryWhenNoFileIsNamed(t *testing.T) {
 	assert.NotContains(t, resultMap(t, res), "searched_only_in_file")
 }
 
-// The model's own query can name the file when the user's message does not ("и какво още има
-// в него?" after the file was named earlier is not covered: only this turn's texts are read).
+// The model's own query can name the file when the user's message does not. A message that points at the book of
+// the talk ("какво пише в него?") is in book_of_talk_test.go.
 func TestSearchDocumentsReadsTheFileNameFromTheModelsQueryToo(t *testing.T) {
 	e := newToolEnv(t)
 	const question = "какво пише в него"

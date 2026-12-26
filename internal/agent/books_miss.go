@@ -107,9 +107,9 @@ var namesTheBooks = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:книг|четив
 
 // missGoesToWeb tells whether the internet is searched when the books hold nothing on the question: the
 // local model chose the books, he did not - neither in words ("според книгите", "имаш ли нещо за …") nor
-// with a button or a book the conversation is pinned to.
+// with a button, a book the conversation is pinned to or one of the talk he points at (book_of_talk.go).
 func missGoesToWeb(turn *turnState, tools []openai.Tool, message string) bool {
-	if !turn.sentToBooks() || onlyTool(tools, "web_search") == nil || turn.modeName() != "" {
+	if !turn.sentToBooks() || onlyTool(tools, "web_search") == nil || turn.modeName() != "" || len(turn.booksOfTalk()) > 0 {
 		return false
 	}
 	if _, pinned := turn.pinnedBook(); pinned || turn.isBooksAndWeb() || turn.explaining() || turn.asksMoreOfBook() {

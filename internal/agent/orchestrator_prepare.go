@@ -169,6 +169,7 @@ func (p *turnPrep) addNotes() {
 func (p *turnPrep) readMessage() {
 	p.turn.setEarlierAnswer(p.chat.EarlierAnswer)
 	p.turn.setPinnedBook(p.chat.Book, p.chat.HasBook)
+	p.readBooksOfTalk()
 	for _, f := range p.files.files {
 		p.attached = append(p.attached, f.Name)
 		if f.Inline == "" {

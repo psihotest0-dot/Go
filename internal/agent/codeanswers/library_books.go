@@ -523,6 +523,26 @@ func namedBooksText(ask booksAsked) string {
 	return b.String()
 }
 
+// BooksListed are the books an answer of the code lists, each on a line of its own (namedBooksText, shelfText).
+func BooksListed(files []retrieval.NamedFile, answer string) []retrieval.NamedFile {
+	lines := map[string]bool{}
+	for _, l := range strings.Split(answer, "\n") {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(l), "• "); ok {
+			lines[name] = true
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	var out []retrieval.NamedFile
+	for _, f := range files {
+		if lines[namedBookLine(f)] || lines[textutil.Fit(f.Book(), MaxListedNameRunes)] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // namedBookLine is one book: its title, the title in Bulgarian when it is in another language, its
 // author as a Bulgarian says the name, the language.
 func namedBookLine(f retrieval.NamedFile) string {

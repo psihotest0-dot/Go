@@ -751,6 +751,10 @@ func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID
 	named := scoped
 	if book, pinned := turnFrom(ctx).pinnedBook(); pinned && !scoped {
 		scope, scoped = []retrieval.NamedFile{book}, true
+	} else if books := turnFrom(ctx).booksOfTalk(); len(books) > 0 && !scoped {
+		// "Какво пише в нея за гнева?" after "Имаш ли книга на Сенека?" (book_of_talk.go). Only the newest
+		// answer has the word when more of it is asked for.
+		scope, scoped, named = books, true, !turnFrom(ctx).earlierAnswerOfTurn().Newest
 	}
 
 	// "Още", "продължи" right after an answer from the library: the passages that come next in its

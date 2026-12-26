@@ -13,6 +13,7 @@ import (
 	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/proposals"
+	"go-monolith/internal/retrieval"
 )
 
 // currentQueryKey stores the user message that started the current turn. Tool
@@ -216,6 +217,8 @@ type turnState struct {
 	// book is the book the conversation is pinned to, when hasBook (books_pinned.go).
 	book    codeanswers.SessionBook
 	hasBook bool
+	// talkBooks are the books of the talk the message points at without naming them (book_of_talk.go).
+	talkBooks []retrieval.NamedFile
 	// askedAgain: the turn was asked again after the person had seen its first answer (a write or
 	// a search no tool made); what is stored is not what was shown (event: replace, P101).
 	askedAgain bool
