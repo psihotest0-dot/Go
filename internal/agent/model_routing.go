@@ -16,18 +16,19 @@ import (
 // Which model answers a turn of the chat (plan item П47).
 //
 // The local model is the default. When the paid provider is on (PAID_LLM_ENABLED, see
-// llm.Paid) two kinds of turns go to the cloud:
+// llm.Paid) these turns go to the cloud:
 //
-//   - a question to the library - a book, a passage, what the library holds - unless
-//     LIBRARY_LLM=local: forcedFirstTool already tells such a turn apart. Measured on
-//     2026-11-14: the answers are as good by the owner's taste (blind, 14 questions: 6 for
-//     the local model, 5 for the paid one, 3 equal) and about 2.5 times faster;
+//   - a question to the books, unless LIBRARY_LLM=local: forcedFirstTool already tells such a turn
+//     apart. Measured on 2026-11-14: the answers are as good by the owner's taste (blind, 14 questions:
+//     6 for the local model, 5 for the paid one, 3 equal);
 //   - any turn of a conversation the owner sent to the cloud (use_paid=true in the request,
 //     the button of the client); use_paid=false keeps even a library question at home;
 //   - an explanation from the library (explain.go), when EXPLAIN_LLM=deepseek; without it such a
 //     turn stays at home even though it is a library question;
 //   - code, an answer from the internet and an attached document (P197), each by its own switch.
-//     Of these two last rows only the task goes out, without anything personal (paid_task.go).
+//
+// Only a conversation the owner sent there goes out whole. Of the other rows only the task does,
+// without anything personal (paid_task.go).
 //
 // If the paid model fails before it has done anything - no limit left for the day, no
 // network, a refusal of the provider - the same turn is asked of the local model, so the
@@ -97,14 +98,7 @@ func (o *Orchestrator) routeToPaid(ctx context.Context, messages []openai.ChatCo
 	if booksAndWebTurn(tools, lastUserContent(messages)) {
 		return false, "books_web_local"
 	}
-	// A look on the internet the person asked for is forced too (guard_lookup.go), and so is the
-	// reading of a page shown with a word (page_read.go), but neither is a question to the library:
-	// they stay where the turn is. Nor is the stub of a plan (work on many items): the work stays on
-	// the local model, the owner's decision of 2026-11-21; on 2026-11-28 a forced stub sent such turns
-	// to the cloud. Only a look at the books or at the list of them is a question to the library.
-	if forced := firstToolOf(turnFrom(ctx), tools, lastUserContent(messages)); o.libraryPaid && (forced == searchDocumentsTool || forced == listDocumentsTool) {
-		return true, "library"
-	}
+	// Work on many items stays here too, the owner's decision of 2026-11-21.
 	return false, "default"
 }
 

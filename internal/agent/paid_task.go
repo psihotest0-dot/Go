@@ -25,6 +25,9 @@ import (
 //	WEB_LLM      an answer from the internet, once the search or the page is there
 //	ANALYZE_LLM  "Анализ" and a question about the whole of an attached document, its parts included
 //	EXPLAIN_LLM  an explanation from the library (explain.go), all of them or those about health
+//	LIBRARY_LLM  any other question to the books, once the passages are there. Until 2026-12-26 such a turn
+//	             went out whole, with the rules, the diary and the talk. What the library holds (list_documents)
+//	             is answered at home.
 //
 // Only the task goes out: the message, the notes the server put next to it for the task (how the code ran, the
 // document in parts), the attached files it is about, the code of the last messages without the words around it,
@@ -33,8 +36,8 @@ import (
 // kept for the local model, which takes over when the paid one refuses (the limit of the day, no network), from
 // that request to the end of the turn.
 //
-// The query of a search is written by the local model, which knows what "а колко струва?" is about; the paid one
-// gets the message, that query and what was found.
+// The query of a search on the internet or in the books is written by the local model, which knows what "а колко
+// струва?" is about; the paid one gets the message, that query and what was found.
 //
 // What decides whether a request may go out errs on the side of home: a message that is not where it should be, or
 // a call of a tool that is not in paidTaskTools, and the local model answers.
@@ -46,6 +49,7 @@ const (
 	paidAnalysis      = "analysis_task"
 	paidExplain       = "explain"
 	paidExplainHealth = "explain_health"
+	paidLibrary       = "library"
 )
 
 // PaidTasks are the functions the paid model answers besides the explanations.
@@ -68,6 +72,7 @@ var paidTaskTools = func() map[string][]string {
 		paidAnalysis:      with(readAttachmentTool, searchDocumentsTool),
 		paidExplain:       with(searchDocumentsTool, "web_search", "web_fetch"),
 		paidExplainHealth: with(searchDocumentsTool, "web_search", "web_fetch"),
+		paidLibrary:       with(searchDocumentsTool, "web_search", "web_fetch"),
 	}
 }()
 
@@ -170,17 +175,20 @@ func (p *turnPrep) paidKind() string {
 		}
 		return o.explainKind(t)
 	}
-	if mode != "" && mode != ModeWeb || p.chat.HasBook {
-		return ""
-	}
 	first := firstToolOf(t, p.tools, message)
-	if o.paidTasks.Web && !p.ofFile && !booksAndWebTurn(p.tools, message) &&
+	booksAndWeb := booksAndWebTurn(p.tools, message)
+	plain := !p.chat.HasBook && (mode == "" || mode == ModeWeb)
+	if plain && o.paidTasks.Web && !p.ofFile && !booksAndWeb &&
 		(mode == ModeWeb || first == "web_search" || first == "web_fetch" || searchesWebAgain(p.tools, p.chat.History) || yesToWebOffer(p.tools, p.chat.History)) {
 		return paidWeb
 	}
-	if o.paidTasks.Code && mode == "" && slices.Contains(append([]string{""}, paidTaskTools[paidCode]...), first) &&
+	if plain && o.paidTasks.Code && mode == "" && slices.Contains(append([]string{""}, paidTaskTools[paidCode]...), first) &&
 		first != "web_search" && first != "web_fetch" && p.isAboutCode(message) {
 		return paidCode
+	}
+	// Also in a conversation pinned to a book: the passages say which.
+	if o.libraryPaid && first == searchDocumentsTool && (mode == "" || mode == ModeBooks) && !p.ofFile && !booksAndWeb {
+		return paidLibrary
 	}
 	return ""
 }
@@ -326,16 +334,17 @@ func (t *paidTask) request(req openai.ChatCompletionRequest) (out openai.ChatCom
 		return req, false
 	}
 	rest, looked := slices.Clone(req.Messages[t.turnLen:]), false
+	queryFromHome := t.kind == paidWeb || t.kind == paidLibrary
 	for i, m := range rest {
 		if slices.ContainsFunc(m.ToolCalls, func(c openai.ToolCall) bool { return !slices.Contains(t.tools, c.Function.Name) }) {
 			return req, false
 		}
-		if t.kind == paidWeb && len(m.ToolCalls) > 0 {
+		if queryFromHome && len(m.ToolCalls) > 0 {
 			rest[i].Content = "" // may be of the local model, which has read the conversation
 		}
 		looked = looked || m.Role == openai.ChatMessageRoleTool
 	}
-	if t.kind == paidWeb && !looked {
+	if queryFromHome && !looked {
 		return req, false // the query is written at home
 	}
 	out = req

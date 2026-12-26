@@ -117,22 +117,25 @@ func TestWhichTurnsAreTasks(t *testing.T) {
 		"какво прави това\nimport os\nfor f in os.listdir():\n  print(f)": paidCode,
 		"потърси в интернет кога е следващият мач на Левски":              paidWeb,
 		"Обясни ми какво са горутините в Go":                              paidExplain,
+		"Какво казва Марк Аврелий за смъртта":                             paidLibrary,
+		"какво пише в книгите за смъртта?":                                paidLibrary,
 
-		"добре съм, а ти?":                    "",
-		"защо си тъжна?":                      "",
-		"липсваш ми, направи го пак":          "",
-		"имам проблем в работата с шефа":      "",
-		"Запомни, че пия кафето без захар":    "",
-		"Благодаря ти, много си мила":         "",
-		"Какво казва Марк Аврелий за смъртта": "",
+		"добре съм, а ти?":                                       "",
+		"защо си тъжна?":                                         "",
+		"липсваш ми, направи го пак":                             "",
+		"имам проблем в работата с шефа":                         "",
+		"Запомни, че пия кафето без захар":                       "",
+		"Благодаря ти, много си мила":                            "",
+		"какви книги имаш за Go?":                                "",
+		"според документите и новините какво става със златото?": "",
 	} {
 		assert.Equal(t, want, kind(t, ChatRequest{SessionID: "s", Content: message}), message)
 	}
 	assert.Equal(t, paidWeb, kind(t, ChatRequest{SessionID: "s", Content: "мачовете днес", Mode: ModeWeb}), "the button")
 	assert.Empty(t, kind(t, ChatRequest{SessionID: "s", Content: "напиши ми функция", Mode: ModeFiles}))
 
-	o.WithPaidTasks(PaidTasks{}).WithExplainCloud(false)
-	for _, message := range []string{"напиши ми функция, която смята ДДС", "потърси в интернет кога е следващият мач на Левски", "Обясни ми какво са горутините в Go"} {
+	o.WithPaidTasks(PaidTasks{}).WithExplainCloud(false).WithPaidModel(o.paid, o.paidName, false)
+	for _, message := range []string{"Какво казва Марк Аврелий за смъртта", "напиши ми функция, която смята ДДС", "потърси в интернет кога е следващият мач на Левски", "Обясни ми какво са горутините в Go"} {
 		assert.Empty(t, kind(t, ChatRequest{SessionID: "s", Content: message}), "the switches are off: %s", message)
 	}
 }
@@ -159,6 +162,37 @@ func TestTheQueryOfASearchIsWrittenAtHome(t *testing.T) {
 	assert.Contains(t, sent, "мач Левски")
 	assert.Contains(t, sent, "Левски играе в събота")
 	assert.NotContains(t, sent, "def broi", "code goes with code only")
+}
+
+// A question to the books: until 2026-12-26 the whole turn went out with it, the rules, the diary and the talk.
+func TestAQuestionToTheBooksGoesOutWithItsPassagesAlone(t *testing.T) {
+	e := newAttachmentEnv(t)
+	local := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk("Търся, Тайнавода."), toolCallChunk(0, "c1", searchDocumentsTool, `{"query":"Марк Аврелий смърт"}`)}}}
+	paid := say("Че е част от природата.")
+	o := paidOrchestrator(t, e, local, paid).WithPaidTasks(PaidTasks{})
+	o.tools = &fakeToolRegistry{result: map[string]any{"text": "Смъртта е дело на природата"}}
+	const message = "Какво казва Марк Аврелий за смъртта"
+	personalTalk(t, e, "s", message)
+	before := routeCount("paid", paidLibrary)
+
+	content, prep := takeTurn(t, o, e, context.Background(), ChatRequest{SessionID: "s", Content: message})
+
+	assert.Contains(t, content, "Че е част от природата.")
+	assert.Equal(t, "deepseek", prep.turn.answeredByWhom().Provider)
+	assert.EqualValues(t, 1, routeCount("paid", paidLibrary)-before)
+	require.Len(t, local.Requests, 1)
+	assert.Contains(t, everything(t, local.Requests[0]), "Тайнавода", "the query is written with the talk")
+	require.Len(t, paid.Requests, 1)
+	sent := everything(t, paid.Requests[0])
+	for _, his := range []string{"Тайнавода", "Прегръщам", "тъжен", "def broi"} {
+		assert.NotContains(t, sent, his)
+	}
+	for _, there := range []string{message, "Марк Аврелий смърт", "Смъртта е дело на природата"} {
+		assert.Contains(t, sent, there)
+	}
+	for _, name := range toolNamesOf(paid.Requests[0]) {
+		assert.Contains(t, paidTaskTools[paidLibrary], name)
+	}
 }
 
 // An attached document goes out alone, without the other files of the conversation.
@@ -300,19 +334,23 @@ func TestARequestThatMayNotGoOut(t *testing.T) {
 	_, ok = task.request(forced)
 	assert.False(t, ok, "a round that must use a tool of the memories")
 
-	web := *task
-	web.kind, web.tools = paidWeb, paidTaskTools[paidWeb]
-	_, ok = web.request(req())
-	assert.False(t, ok, "the query is written at home")
-	out, ok = web.request(req(call("web_search"), result))
-	require.True(t, ok)
-	assert.Equal(t, "assistant: ", contents(out.Messages)[2], "the words next to the call are of the local model")
+	for kind, tool := range map[string]string{paidWeb: "web_search", paidLibrary: searchDocumentsTool} {
+		looks := *task
+		looks.kind, looks.tools = kind, paidTaskTools[kind]
+		_, ok = looks.request(req())
+		assert.False(t, ok, "the query is written at home: %s", kind)
+		out, ok = looks.request(req(call(tool), result))
+		require.True(t, ok, kind)
+		assert.Equal(t, "assistant: ", contents(out.Messages)[2], "the words next to the call are of the local model: %s", kind)
+		_, ok = looks.request(req(call(listDocumentsTool), result))
+		assert.False(t, ok, "the list of the library stays at home: %s", kind)
+	}
 }
 
 // No tool that reads or writes what is kept about him is ever in a task.
 func TestNoTaskHasAPersonalTool(t *testing.T) {
 	for kind, tools := range paidTaskTools {
-		for _, name := range []string{"search_memories", createMemoryTool, "save_global_rule", styleNoteTool, planStubTool, listFilesTool, addToLibraryTool, savePageTool} {
+		for _, name := range []string{"search_memories", createMemoryTool, "save_global_rule", styleNoteTool, planStubTool, listFilesTool, listDocumentsTool, addToLibraryTool, savePageTool} {
 			assert.NotContains(t, tools, name, kind)
 		}
 	}

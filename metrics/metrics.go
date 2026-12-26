@@ -213,7 +213,7 @@ var (
 	}, []string{"currency"})
 
 	// ChatRoutes counts the turns of the chat by the model that answered: "paid" (the reason
-	// is "library" for a question to the library, "chosen" for a conversation the owner sent to
+	// is "library" for a question to the books, "chosen" for a conversation the owner sent to
 	// the cloud, "explain" or "explain_health" for an explanation: EXPLAIN_LLM, "code_task", "web_task" and
 	// "analysis_task" for CODE_LLM, WEB_LLM and ANALYZE_LLM), "local" ("default", "chosen_local", or "fallback" after the paid model failed
 	// before it did anything) and "paid_failed" (it failed after it had begun). Counted only

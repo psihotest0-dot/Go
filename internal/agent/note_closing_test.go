@@ -338,7 +338,7 @@ func TestTheFiltersOfTheTurnDoNotSeeTheNote(t *testing.T) {
 func TestARoutingQuestionOnTheFourthReplyStillGoesToTheLibraryRoute(t *testing.T) {
 	e := newAttachmentEnv(t)
 	o := orchestratorWith(t, e, answeringModel()).WithPaidModel(answeringModel(), "deepseek-flash", true)
-	q := "имаш ли книгата Принципи на психологията"
+	q := "какво казва Марк Аврелий за смъртта"
 	storeReplies(t, e, "cn-route", 3, q)
 	prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "cn-route", Content: q}, false)
 	require.NoError(t, err)

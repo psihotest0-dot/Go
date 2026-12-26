@@ -293,8 +293,9 @@ type Config struct {
 	// PaidLLMModel (PAID_LLM_MODEL) is the model the chat uses at the paid provider (the
 	// questions to the library and a conversation sent to the cloud); empty means the cheap one.
 	PaidLLMModel string
-	// LibraryLLM (LIBRARY_LLM): "local" keeps the questions to the library on the local model
-	// even when the paid provider is on; "deepseek" or empty lets them follow it.
+	// LibraryLLM (LIBRARY_LLM): "local" keeps the questions to the books on the local model even when
+	// the paid provider is on; "deepseek" or empty lets them follow it (only the question, the query and
+	// the passages go out).
 	LibraryLLM string
 	// TelegramLLM (TELEGRAM_LLM): "local" keeps every Telegram turn on the local model, even
 	// a question to the library; "auto" or empty lets Telegram follow the same rules as the

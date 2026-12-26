@@ -61,15 +61,16 @@ func TestWithoutTheChoiceAGeneralQuestionStaysHomeAndTheStreamSaysSo(t *testing.
 
 func TestAQuestionToTheLibraryGoesToTheCloudByItselfAndHomeOnRequest(t *testing.T) {
 	t.Run("by itself", func(t *testing.T) {
-		f := newSanitizeFixture(t, "локален отговор")
+		f := newSanitizeFixture(t)
 		paid := f.withPaid("облачен отговор", true)
+		f.orchestrator.llmClient = searchThen("локален отговор")
 		rec, req := f.request(t, "/chat/stream", ChatRequest{SessionID: "s-lib", Content: libraryQuestion})
 
 		f.orchestrator.HandleStreamChat(rec, req)
 
 		assert.Contains(t, streamed(t, rec), `"provider":"deepseek"`)
 		assert.NotEmpty(t, paid.Requests)
-		assert.Empty(t, f.local().Requests)
+		assert.Equal(t, []string{"облачен отговор"}, f.storedContents(t, "s-lib", "assistant"))
 	})
 	t.Run("not when the button says home", func(t *testing.T) {
 		f := newSanitizeFixture(t, "локален отговор")

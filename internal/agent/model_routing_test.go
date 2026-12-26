@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,9 +39,25 @@ func say(text string) *llm.MockLLM {
 
 func ask(t *testing.T, o *Orchestrator, ctx context.Context, question string) (string, answeredBy, error) {
 	t.Helper()
-	ctx, _ = withTurn(ctx, "s")
-	content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: question}}, toolDefinitions(), nil)
+	ctx, turn := withTurn(ctx, "s")
+	messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: question}}
+	setLibraryTask(o, turn, messages)
+	content, _, err := o.generateResponse(ctx, messages, toolDefinitions(), nil)
 	return content, turnFrom(ctx).answeredByWhom(), err
+}
+
+// setLibraryTask gives a turn made by hand what prepareTurn gives a question to the books (paid_task.go).
+func setLibraryTask(o *Orchestrator, turn *turnState, messages []openai.ChatCompletionMessage) {
+	asked := messages[len(messages)-1].Content
+	p := &turnPrep{o: o, turn: turn, tools: toolDefinitions(), req: ChatRequest{Content: asked}, chat: chatContext{History: messages}}
+	if kind := p.paidKind(); kind != "" {
+		turn.setPaidTask(&paidTask{kind: kind, tools: paidTaskTools[kind], messages: messages, turnLen: len(messages), asked: asked})
+	}
+}
+
+// searchThen looks in the books and then says text, when it is asked for more than the query.
+func searchThen(text string) *llm.MockLLM {
+	return &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{toolCallChunk(0, "c1", searchDocumentsTool, `{"query":"смъртта"}`)}, {textChunk(text)}}}
 }
 
 func routeCount(route, reason string) float64 {
@@ -63,7 +80,7 @@ func TestWithoutAPaidModelNothingChanges(t *testing.T) {
 }
 
 func TestAQuestionToTheLibraryGoesToThePaidModel(t *testing.T) {
-	local, paid := say("локално"), say("облак")
+	local, paid := searchThen("локално"), say("облак")
 	before := routeCount("paid", "library")
 
 	content, by, err := ask(t, routed(local, paid, true), context.Background(), libraryQuestion)
@@ -71,8 +88,8 @@ func TestAQuestionToTheLibraryGoesToThePaidModel(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "облак", content)
 	assert.Equal(t, answeredBy{Provider: "deepseek", Model: "deepseek-flash"}, by)
-	assert.Empty(t, local.Requests, "the local model was not asked")
-	assert.NotEmpty(t, paid.Requests)
+	assert.Len(t, local.Requests, 1, "the local model wrote only the query")
+	assert.Len(t, paid.Requests, 1)
 	assert.EqualValues(t, 1, routeCount("paid", "library")-before)
 }
 
@@ -133,7 +150,7 @@ func TestWhenThePaidModelFailsFirstTheLocalOneAnswers(t *testing.T) {
 		"a refusal of 402": errors.New("error, status code: 402, message: Insufficient Balance"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			local := say("локално")
+			local := searchThen("локално")
 			paid := &llm.MockLLM{Error: failure}
 			before := routeCount("local", "fallback")
 
@@ -154,13 +171,13 @@ func TestAfterAToolHasRunTheTurnIsNotRepeatedOnTheLocalModel(t *testing.T) {
 		StreamScript: [][]openai.ChatCompletionStreamResponse{{toolCallChunk(0, "c1", "echo", `{}`)}, {textChunk("never")}},
 		StreamErrors: []error{nil, errors.New("the cloud went away")},
 	}
-	before := routeCount("paid_failed", "library")
+	before := routeCount("paid_failed", "chosen")
 
-	_, _, err := ask(t, routed(local, paid, true), context.Background(), libraryQuestion)
+	_, _, err := ask(t, routed(local, paid, true), WithLLMChoice(context.Background(), yes()), libraryQuestion)
 
 	require.Error(t, err)
 	assert.Empty(t, local.Requests, "the local model does not do it again")
-	assert.EqualValues(t, 1, routeCount("paid_failed", "library")-before)
+	assert.EqualValues(t, 1, routeCount("paid_failed", "chosen")-before)
 }
 
 func TestAFinishedRequestIsNotRetried(t *testing.T) {
@@ -169,22 +186,23 @@ func TestAFinishedRequestIsNotRetried(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, _, err := ask(t, routed(local, paid, true), ctx, libraryQuestion)
+	_, _, err := ask(t, routed(local, paid, true), WithLLMChoice(ctx, yes()), libraryQuestion)
 
 	require.Error(t, err)
 	assert.Empty(t, local.Requests)
 }
 
 func TestTheStreamTellsWhoAnswered(t *testing.T) {
-	local, paid := say("локално"), say("облак")
+	local, paid := searchThen("локално"), say("облак")
 	o := routed(local, paid, true)
 	req := httptest.NewRequest(http.MethodPost, "/chat/stream", nil)
-	ctx, _ := withTurn(req.Context(), "s")
+	ctx, turn := withTurn(req.Context(), "s")
+	messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: libraryQuestion}}
+	setLibraryTask(o, turn, messages)
 	req = req.WithContext(ctx)
 	rec := httptest.NewRecorder()
 
-	_, err := o.streamResponse(rec, req, "s",
-		[]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: libraryQuestion}}, toolDefinitions(), nil, nil)
+	_, err := o.streamResponse(rec, req, "s", messages, toolDefinitions(), nil, nil)
 
 	require.NoError(t, err)
 	body := rec.Body.String()
@@ -233,7 +251,7 @@ func TestATelegramTurnKeepsTheChoiceOfTheModel(t *testing.T) {
 	}{{"no choice", nil, true}, {"local", no(), false}, {"cloud", yes(), true}} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newAttachmentEnv(t)
-			local := answeringModel()
+			local := searchThen("локално")
 			paid := &llm.MockLLM{StreamChunks: []openai.ChatCompletionStreamResponse{textChunk("облак")}}
 			o := orchestratorWith(t, e, local).WithPaidModel(paid, "deepseek-flash", true)
 			t.Cleanup(o.summaryWG.Wait)
@@ -242,7 +260,10 @@ func TestATelegramTurnKeepsTheChoiceOfTheModel(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, c.cloud, len(paid.Requests) > 0, "the cloud was asked")
-			assert.Equal(t, !c.cloud, len(local.Requests) > 0, "the local model was asked")
+			answered := slices.ContainsFunc(local.Requests, func(r openai.ChatCompletionRequest) bool {
+				return r.Messages[len(r.Messages)-1].Role == openai.ChatMessageRoleTool
+			})
+			assert.Equal(t, !c.cloud, answered, "the local model read what was found")
 		})
 	}
 }
@@ -256,10 +277,20 @@ func TestTheStubOfAPlanIsNoQuestionToTheLibrary(t *testing.T) {
 	const task = "за всеки от файловете в папката си направи кратко резюме в нов отделен файл"
 	require.Equal(t, planStubTool, forcedFirstTool(tools, task))
 
-	use, reason := o.routeToPaid(context.Background(), []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: task}}, tools)
+	route := func(message string) (bool, string) {
+		ctx, turn := withTurn(context.Background(), "s")
+		messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}
+		p := &turnPrep{o: o, turn: turn, tools: tools, req: ChatRequest{Content: message}, chat: chatContext{History: messages}}
+		if kind := p.paidKind(); kind != "" {
+			turn.setPaidTask(&paidTask{kind: kind})
+		}
+		return o.routeToPaid(ctx, messages, tools)
+	}
+	use, reason := route(task)
 	assert.False(t, use)
 	assert.Equal(t, "default", reason)
 
-	use, _ = o.routeToPaid(context.Background(), []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: libraryQuestion}}, tools)
+	use, reason = route(libraryQuestion)
 	assert.True(t, use, "a question to the books still goes to the cloud where LIBRARY_LLM lets it")
+	assert.Equal(t, paidLibrary, reason)
 }
