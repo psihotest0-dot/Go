@@ -88,7 +88,11 @@ var turnRoads = []turnRoad{
 	{"his books", func(p *turnPrep) bool {
 		return p.nothingFound() && p.o.booksLiftTurn(p.req.Content, p.tools, p.ofFile, p.inTask(), p.chat.HasBook, p.turn)
 	}, func(p *turnPrep) {
-		p.noteIfAny(p.o.booksLiftFor(p.ctx, p.userID, p.req.Content, earlierUserTexts(p.chat.History), p.turn))
+		her := ""
+		if p.chat.LastAnswer != nil {
+			her = p.chat.LastAnswer.Content
+		}
+		p.noteIfAny(p.o.booksLiftFor(p.ctx, p.userID, p.req.Content, earlierUserTexts(p.chat.History), her, p.turn))
 	}},
 	// "Отмениха ми часа" with a reminder of it: she does not say that she removes it (note_future_off.go).
 	{"called off, with a reminder", func(p *turnPrep) bool {

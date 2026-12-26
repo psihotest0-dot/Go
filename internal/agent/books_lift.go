@@ -43,6 +43,7 @@ import (
 //     Since P180 (2026-12-23) the decision comes first and the text is stricter: 11 of 142, yes for 35
 //     of the 37 that need one (37 before), 0.8 s instead of 1.4 s. Of the 406 messages of his talks 34
 //     no longer get the books; their answers, blind: better without them 20, with them 4, equal 9.
+//     Since 2026-12-26 the model names the kind of the message, with her last answer before it (booksLiftKinds).
 //   - the subject is searched, not the message: a passage that lifts the answer for 21 of 45
 //     labelled messages against 8 with the message itself; the sections add a little more (24).
 //   - the passages go next to the message with a note: answer him first, then one idea in her own
@@ -88,6 +89,8 @@ const (
 	// booksLiftPassageRunes cuts a passage; booksLiftEarlierRunes cuts his messages before.
 	booksLiftPassageRunes = 700
 	booksLiftEarlierRunes = 200
+	// booksLiftHerRunes is how much of the end of her last answer the model reads.
+	booksLiftHerRunes = 300
 	// booksLiftTopicRunes cuts a subject the model wrote.
 	booksLiftTopicRunes = 120
 	// booksLiftRerankTimeout bounds the reranking of the passages (P165): measured 224 ms median
@@ -122,35 +125,52 @@ func booksLiftByMap(sections []string) bool {
 	return true
 }
 
-// booksLiftPrompt is the prompt of the measurement (gate_v4.txt of P180), word for word.
-var booksLiftPrompt = `You help an AI friend answer the owner's chat message. She has his library of books in these sections: ` + strings.Join(booksLiftSections, ", ") + `.
-Say yes ONLY when an idea or a fact from a book would truly help in the answer to THIS message, because the message itself does one of these:
-- tells of a feeling that weighs on him or of a problem in his life;
-- tells of a health complaint of his or of an illness he has or thinks he has, or asks about health;
-- asks a question of knowledge: a concept, a technology, history, money and investing, a book, an author.
-A word that could be the title of a section or of a book is not enough: he has to feel it, suffer from it or ask about it. One such thing in the middle of news about his day is enough.
-Say no when the message is:
-- about using the assistant itself (files, links, downloads, saving, reminders, bills, her tools or abilities, "try again", "start", "did you manage?");
-- a word or two that continue a task or answer her question; a call to her by name; a question about her;
-- a greeting, a thanks, praise, a joke, flirting;
-- what he does, did or will do today: work, food, rest, a film, a game, a trip, shopping, also a visit to a doctor that found nothing;
-- what he likes or what he watches; news or weather.
-Examples (not from his chat):
-"Чувствам се самотен напоследък" -> {"books": true, "sections": ["psychology"], "subject_bg": "самота и как да се справим", "subject_en": "coping with loneliness"}
-"Имам болки в кръста от седмица" -> {"books": true, "sections": ["medicine"], "subject_bg": "болки в кръста причини", "subject_en": "lower back pain causes"}
-"Как работи garbage collector-ът в Go?" -> {"books": true, "sections": ["programming"], "subject_bg": "garbage collector в Go", "subject_en": "Go garbage collector"}
-"Мисля да вложа спестяванията си в злато" -> {"books": true, "sections": ["economics"], "subject_bg": "инвестиране в злато", "subject_en": "investing in gold"}
-"Опитай пак" -> {"books": false}
-"Запиши в един файл всичко за проекта" -> {"books": false}
-"Изтегли книгата от този линк" -> {"books": false}
-"Довечера ще гледам филм за Наполеон" -> {"books": false}
-"Днес работих, после пазарувах и пак ме заболя кръстът" -> {"books": true, "sections": ["medicine"], "subject_bg": "болки в кръста", "subject_en": "lower back pain"}
-"Бях на зъболекар, всичко е наред" -> {"books": false}
-"Какво знаеш за мен?" -> {"books": false}
-Answer with JSON only, the section names exactly as in the list.
+// booksLiftKinds are the kinds of message the books are opened for, booksLiftOther those that need none.
+// The other kinds have names of their own since 2026-12-26: asked for a yes or a no the model read "само се
+// усведомявам", the answer to what he watches on TV, as awareness of himself, and "почнах да огладнявам, хваща ме
+// нервата" as stress.
+var (
+	booksLiftKinds = []string{"heavy_feeling", "life_problem", "health", "knowledge"}
+	booksLiftOther = []string{"passing_mood", "his_day", "look_or_do", "assistant", "small_talk"}
+)
 
-His two messages before (context only): %s
-His message: %s`
+// booksLiftPrompt and booksLiftOrder are the words of the measurement (books_moment_2026-12-26, gate_v9.txt as a
+// talk, "t9"). The talk goes as turns, her last answer before his words: told of it in the text of one message the
+// model still misread "усведомявам" (2 to 4 of 4), as turns never (0 of 4). On the labelled messages the needed
+// books stay (73 of 75, as before), the needless go from 21 to 12 of 225, in 0.83 s instead of 1.1.
+var booksLiftPrompt = `You help an AI friend answer the owner's chat message. She has his library of books in these sections: ` + strings.Join(booksLiftSections, ", ") + `.
+Say what KIND his message is. The books are opened only for the first four kinds:
+- "heavy_feeling": he tells of a feeling that weighs on him: loneliness, emptiness, fear, grief, shame, regret, boredom with his life;
+- "life_problem": a problem in his life, his work or with people that troubles him;
+- "health": a health complaint of his or an illness he has or thinks he has, or a question about health;
+- "knowledge": he asks a question whose answer stands in books, or wants to talk about such a subject: a concept, how a technology works, history, money and investing, a book, an author.
+The other kinds need no book:
+- "passing_mood": a mood of the moment with a plain cause: hungry, tired, sleepy, lazy, annoyed by a queue or the weather, a small mishap he laughs at;
+- "his_day": what he does, did or will do: work, food, rest, a film, a game, the news on TV, a trip, shopping, also a visit to a doctor that found nothing; what he likes or watches, and why;
+- "look_or_do": he wants something looked up now or done: the weather, the news, a price, a search in the internet, his code, his text, a photo, an attached file or "this book" read, checked or summed up; also a bare name, or news of his about a model, a game or a program he uses;
+- "assistant": about using the assistant itself (files, links, downloads, saving, reminders, bills, her tools or abilities, "try again", "start", "did you manage?"), a question about her or a call to her by name;
+- "small_talk": a greeting, a thanks, praise, a joke, flirting, a word or two that continue a task.
+A message may tell of his day and in the middle of it of a feeling that weighs on him or of an illness: then it is that kind, not "his_day".
+A short message is often his answer to the question at the end of her last answer: it speaks of what she asked about. He types quickly, so a word with a mistake is the word that fits her question. A word that could be the title of a section or of a book is not enough.
+Examples (not from his chat):
+"Чувствам се самотен напоследък" -> {"kind": "heavy_feeling", "sections": ["psychology"], "subject_bg": "самота и как да се справим", "subject_en": "coping with loneliness"}
+"Имам болки в кръста от седмица" -> {"kind": "health", "sections": ["medicine"], "subject_bg": "болки в кръста причини", "subject_en": "lower back pain causes"}
+"Как работи garbage collector-ът в Go?" -> {"kind": "knowledge", "sections": ["programming"], "subject_bg": "garbage collector в Go", "subject_en": "Go garbage collector"}
+"Мисля да вложа спестяванията си в злато" -> {"kind": "knowledge", "sections": ["economics"], "subject_bg": "инвестиране в злато", "subject_en": "investing in gold"}
+"Опитай пак" -> {"kind": "assistant"}
+"Виж ми кода и кажи какво мислиш" -> {"kind": "look_or_do"}
+"Ще вали ли утре във Варна?" -> {"kind": "look_or_do"}
+"Запиши в един файл всичко за проекта" -> {"kind": "assistant"}
+"Изтегли книгата от този линк" -> {"kind": "assistant"}
+"Довечера ще гледам филм за Наполеон" -> {"kind": "his_day"}
+"Гладен съм и съм кисел, отивам да вечерям" -> {"kind": "passing_mood"}
+"Днес работих, после пазарувах и пак ме заболя кръстът" -> {"kind": "health", "sections": ["medicine"], "subject_bg": "болки в кръста", "subject_en": "lower back pain"}
+"Бях на зъболекар, всичко е наред" -> {"kind": "his_day"}
+"Какво знаеш за мен?" -> {"kind": "assistant"}
+She asked "Какъв мач ще гледаш?", he says "без значение, само да има голове" -> {"kind": "his_day"}
+Answer with JSON only, the names exactly as in the lists.`
+
+const booksLiftOrder = "\n\n[Do not answer him. Say what kind this last message of his is, as the talk gives it its meaning: JSON only.]"
 
 // booksLiftNote opens the passages next to the message; booksLiftHealthNote is added when one of the
 // sections is medicine.
@@ -172,7 +192,7 @@ const (
 
 // booksLiftDecision is what the local model read in the message.
 type booksLiftDecision struct {
-	Books    bool     `json:"books"`
+	Kind     string   `json:"kind"`
 	Sections []string `json:"sections"`
 	BG       string   `json:"subject_bg"`
 	EN       string   `json:"subject_en"`
@@ -180,17 +200,17 @@ type booksLiftDecision struct {
 
 func booksLiftSchema() json.RawMessage {
 	// No maxItems: a bounded array made the local model loop (the themes of the memories, 2026-11-22).
-	// The server writes the fields in the order of their names, so "books" has to sort before the others;
-	// only it is required, and a "no" ends there.
+	// The server writes the fields in the order of their names, so "kind" has to sort before the others;
+	// only it is required, and a message that needs no book ends there.
 	raw, _ := json.Marshal(map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"books":      map[string]any{"type": "boolean"},
+			"kind":       map[string]any{"type": "string", "enum": slices.Concat(booksLiftKinds, booksLiftOther)},
 			"sections":   map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": booksLiftSections}},
 			"subject_bg": map[string]any{"type": "string", "maxLength": booksLiftTopicRunes},
 			"subject_en": map[string]any{"type": "string", "maxLength": booksLiftTopicRunes},
 		},
-		"required":             []string{"books"},
+		"required":             []string{"kind"},
 		"additionalProperties": false,
 	})
 	return raw
@@ -256,19 +276,30 @@ func earlierUserTexts(history []openai.ChatCompletionMessage) []string {
 	return out
 }
 
-// readForBooks asks the local model whether the books have a place in the answer to message.
-func (o *Orchestrator) readForBooks(ctx context.Context, message string, earlier []string) (booksLiftDecision, error) {
+// endOf is the end of her last answer, where her question to him stands.
+func endOf(answer string) string {
+	runes := []rune(strings.Join(strings.Fields(answer), " "))
+	return string(runes[max(0, len(runes)-booksLiftHerRunes):])
+}
+
+// readForBooks asks the local model what kind of message it is and, when the books have a place in the answer,
+// what to look for in them. her is her answer before the message.
+func (o *Orchestrator) readForBooks(ctx context.Context, message string, earlier []string, her string) (booksLiftDecision, error) {
 	if o.llmClient == nil {
 		return booksLiftDecision{}, errors.New("no local model")
 	}
-	before := strings.Join(earlier, " | ")
-	if before == "" {
-		before = "-"
+	talk := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: booksLiftPrompt}}
+	if len(earlier) > 0 {
+		talk = append(talk, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: strings.Join(earlier, " | ")})
 	}
+	if her = endOf(her); her != "" {
+		talk = append(talk, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: her})
+	}
+	talk = append(talk, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: textutil.Fit(message, 1200) + booksLiftOrder})
 	callCtx, cancel := context.WithTimeout(ctx, booksLiftTimeout)
 	defer cancel()
 	resp, err := o.llmClient.ChatWithJSONSchema(callCtx, openai.ChatCompletionRequest{
-		Messages: []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf(booksLiftPrompt, before, textutil.Fit(message, 1200))}},
+		Messages: talk,
 		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
 		MaxTokens:   120,
 		Temperature: 0.2,
@@ -283,6 +314,9 @@ func (o *Orchestrator) readForBooks(ctx context.Context, message string, earlier
 	var d booksLiftDecision
 	if err := json.Unmarshal([]byte(content), &d); err != nil {
 		return booksLiftDecision{}, fmt.Errorf("the answer is not the JSON asked for (%d characters): %w", len(content), err)
+	}
+	if !slices.Contains(booksLiftKinds, d.Kind) && !slices.Contains(booksLiftOther, d.Kind) {
+		return booksLiftDecision{}, errors.New("the answer names no kind of message")
 	}
 	d.Sections = slices.DeleteFunc(d.Sections, func(s string) bool { return !slices.Contains(booksLiftSections, s) })
 	d.BG = textutil.Fit(strings.TrimSpace(d.BG), booksLiftTopicRunes)
@@ -435,17 +469,17 @@ func booksLiftText(passages []retrieval.SearchResult, health bool) string {
 // booksLiftFor is the note with the passages for message, or "" when the books have no place in the
 // answer, nothing fits, or something failed (the turn goes on without books). The passages become
 // sources of the turn.
-func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, message string, earlier []string, turn *turnState) string {
+func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, message string, earlier []string, her string, turn *turnState) string {
 	start := time.Now()
 	message = strings.TrimSpace(withoutClosingNote(message))
-	d, err := o.readForBooks(ctx, message, earlier)
+	d, err := o.readForBooks(ctx, message, earlier, her)
 	if err != nil {
 		slog.WarnContext(ctx, "could not read whether the books fit the message; no books", "err", err)
 		metrics.BooksLift.WithLabelValues(booksLiftFailed).Inc()
 		wayFrom(ctx).failed(stepBooksLift, start)
 		return ""
 	}
-	if !d.Books || (d.EN == "" && d.BG == "") {
+	if !slices.Contains(booksLiftKinds, d.Kind) || (d.EN == "" && d.BG == "") {
 		metrics.BooksLift.WithLabelValues(booksLiftNo).Inc()
 		wayFrom(ctx).no(stepBooksLift, start)
 		return ""

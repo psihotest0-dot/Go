@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -41,11 +42,26 @@ const (
 	theRest = "и останалото от думите ти, ако нещо не се е побрало в този списък"
 )
 
+const (
+	// upToTen are the words between the order and the thing: "ми", "ми за магазина една малка".
+	upToTen = `(?:[\s,]+[\p{L}\d-]+){0,10}?[\s,„"“«]+`
+	// programThings are the things she writes as a program.
+	programThings = `(?:скрипт|програм[аку](?:\P{L}|$)|програмк|приложени[ея]|калкулатор|игра(?:\P{L}|$)|игричк|уеб\s*страниц|уебстраниц|страничк|уеб\s*сайт|уебсайт|сайт(?:\P{L}|$|че)|бесениц|инструментч)`
+)
+
 var (
-	// programWords: a message that may order a program. Whether it does the model says.
-	programWords = regexp.MustCompile(`(?is)(?:^|\P{L})(?:направ|напиш|създа|сглоб|изработ|измисл|иска[мш]|искам|трябва\s+ми|нужн\p{L}*\s+ми|можеш\s+ли)\p{L}*(?:\P{L}.{0,80}?|\s)` +
-		`(?:скрипт|програм[аку](?:\P{L}|$)|програмк|приложени[ея]|калкулатор|игра(?:\P{L}|$)|игричк|уеб\s*страниц|уебстраниц|страничк|уеб\s*сайт|уебсайт|сайт(?:\P{L}|$|че)|бесениц|инструментч)|` +
-		`\b(?:write|make|build|create|need|want)\b.{0,80}?\b(?:script|program|app|tool|game|website|web\s*page|calculator)\b`)
+	// makeWords: she is told to make a program: "направи ми програма", "напиши ми един малък скрипт", "искам да
+	// ми направиш приложение". Only the forms of an order: "направено е като … имаше една игра" and "създадохме
+	// две приложения" (his words, 2026-12-26) tell of something, and the model took the first for an order.
+	// Whether the message is one the model still says.
+	makeWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:напра(?:ви|й)(?:ш|м|те)?|направете|напиш(?:и|ете|еш|ем)|създа(?:й|йте|деш|дете|дем)|сглоб(?:и|ете|иш|им)|` +
+		`изработ(?:и|ете|иш|им)|измисл(?:и|ете|иш|им)|искам\s+да\s+(?:си\s+)?(?:направя|напиша|създам))` + upToTen + programThings)
+	// wantWords: a program is wanted: "искам скрипт, който …", "трябва ми калкулатор". The words between are
+	// looked at (ordersProgram): "искам да играя една игра" wants no program.
+	wantWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:искам|искаме|трябва\s+ми|нужн?(?:а|о|и|ен)\s+ми\s+е)(` + upToTen + `)` + programThings)
+	toDo      = regexp.MustCompile(`(?i)(?:^|\P{L})(?:да|ли)(?:\P{L}|$)`)
+	// englishOrder: the same in English.
+	englishOrder = regexp.MustCompile(`(?i)(?:\b(?:write|make|build|create)\b.{0,80}?|\b(?:need|want)\s+(?:an?|one|some)\s(?:[\w-]+\s+){0,4}?)\b(?:script|program|app|tool|game|website|web\s*page|calculator)\b`)
 	// notPython: the program is wanted in a language that is not tried here; the model answers in the chat.
 	// "в Excel" is one only right after the program: "прави таблица за Excel" is what a program does.
 	notPython = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:на|в|за|in|with|using)\s+(?:powershell|bash|shell|batch|bat|go|golang|java|javascript|js|typescript|node|c|c\+\+|c#|csharp|\.net|php|ruby|rust|kotlin|swift|vba|sql|lua|perl|matlab|autohotkey|flutter|react|wordpress)(?:[^\p{L}+#]|$)|\b(?:powershell|autohotkey|vba)\b|(?:програм|приложени|калкулатор|скрипт|инструмент|program|app|calculator|script|tool)\p{L}*\s+(?:на|в|с|in|with)\s+(?:excel|ексел)`)
@@ -175,7 +191,9 @@ func orderOf(name, what string, wants, said []string) *program.Order {
 
 // ordersProgram tells whether a message may order a program in Python.
 func ordersProgram(message string) bool {
-	return programWords.MatchString(message) && !notPython.MatchString(message) &&
+	ordered := makeWords.MatchString(message) || englishOrder.MatchString(message) ||
+		slices.ContainsFunc(wantWords.FindAllStringSubmatch(message, -1), func(m []string) bool { return !toDo.MatchString(m[1]) })
+	return ordered && !notPython.MatchString(message) &&
 		(!aProgramOfDays.MatchString(message) || softwareWords.MatchString(message))
 }
 

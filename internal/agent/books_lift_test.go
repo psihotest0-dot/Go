@@ -144,31 +144,37 @@ func liftModel(t *testing.T, d any) *llm.MockLLM {
 }
 
 func TestReadForBooksKeepsOnlyKnownSections(t *testing.T) {
-	model := liftModel(t, map[string]any{"books": true, "sections": []string{"psychology", "astrology"}, "subject_bg": "  самота  ", "subject_en": "loneliness"})
+	model := liftModel(t, map[string]any{"kind": "heavy_feeling", "sections": []string{"psychology", "astrology"}, "subject_bg": "  самота  ", "subject_en": "loneliness"})
 	o := &Orchestrator{llmClient: model}
 
-	d, err := o.readForBooks(context.Background(), "Чувствам се самотен", []string{"преди", "после"})
+	d, err := o.readForBooks(context.Background(), "Чувствам се самотен", []string{"преди", "после"}, strings.Repeat("я", booksLiftHerRunes)+"\nКак си днес?")
 
 	require.NoError(t, err)
-	assert.Equal(t, booksLiftDecision{Books: true, Sections: []string{"psychology"}, BG: "самота", EN: "loneliness"}, d)
-	prompt := model.LastRequest.Messages[0].Content
-	assert.Contains(t, prompt, "His two messages before (context only): преди | после\nHis message: Чувствам се самотен")
+	assert.Equal(t, booksLiftDecision{Kind: "heavy_feeling", Sections: []string{"psychology"}, BG: "самота", EN: "loneliness"}, d)
+	talk := model.LastRequest.Messages
+	require.Len(t, talk, 4, "the talk as it went, her question right before his words")
+	assert.Equal(t, booksLiftPrompt, talk[0].Content)
+	assert.Equal(t, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: "преди | после"}, talk[1])
+	assert.Equal(t, openai.ChatMessageRoleAssistant, talk[2].Role)
+	assert.True(t, strings.HasSuffix(talk[2].Content, "я Как си днес?"), talk[2].Content)
+	assert.Len(t, []rune(talk[2].Content), booksLiftHerRunes, "only the end of it")
+	assert.Equal(t, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: "Чувствам се самотен" + booksLiftOrder}, talk[3])
 	assert.NotNil(t, model.LastSchema)
 
-	_, err = o.readForBooks(context.Background(), "x", nil)
+	_, err = o.readForBooks(context.Background(), "x", nil, "")
 	require.NoError(t, err)
-	assert.Contains(t, model.LastRequest.Messages[0].Content, "(context only): -\n", "no messages before")
+	assert.Len(t, model.LastRequest.Messages, 2, "nothing before")
 }
 
 func TestReadForBooksFails(t *testing.T) {
-	_, err := (&Orchestrator{}).readForBooks(context.Background(), "x", nil)
+	_, err := (&Orchestrator{}).readForBooks(context.Background(), "x", nil, "")
 	require.Error(t, err, "no model")
 
 	broken := &llm.MockLLM{Response: openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{Message: openai.ChatCompletionMessage{Content: "да"}}}}}
-	_, err = (&Orchestrator{llmClient: broken}).readForBooks(context.Background(), "x", nil)
+	_, err = (&Orchestrator{llmClient: broken}).readForBooks(context.Background(), "x", nil, "")
 	require.Error(t, err, "not the JSON asked for")
 
-	_, err = (&Orchestrator{llmClient: &llm.MockLLM{}}).readForBooks(context.Background(), "x", nil)
+	_, err = (&Orchestrator{llmClient: &llm.MockLLM{}}).readForBooks(context.Background(), "x", nil, "")
 	require.Error(t, err, "no answer")
 }
 
@@ -211,7 +217,7 @@ func liftEnv(t *testing.T) *attachmentEnv {
 // the sources of the answer, the model is not forced to anything.
 func TestTheBooksLiftAMessageOfHisMood(t *testing.T) {
 	e := liftEnv(t)
-	model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
+	model := liftModel(t, booksLiftDecision{Kind: "heavy_feeling", Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
 	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
 	o := orchestratorWith(t, e, model).WithBooksLift()
 
@@ -227,6 +233,37 @@ func TestTheBooksLiftAMessageOfHisMood(t *testing.T) {
 	assert.NotContains(t, note, "Freud", "P159: the model does not see the title, so it cannot name it")
 	assert.Contains(t, out, "Freud", "the book is a source of the answer")
 	assert.Nil(t, model.Requests[0].ToolChoice)
+}
+
+// liftReader keeps what the local model was asked to read.
+type liftReader struct {
+	*llm.MockLLM
+	read []string
+}
+
+func (m *liftReader) ChatWithJSONSchema(ctx context.Context, req openai.ChatCompletionRequest, schema any) (openai.ChatCompletionResponse, error) {
+	var talk []string
+	for _, said := range req.Messages[1:] {
+		talk = append(talk, said.Role+": "+said.Content)
+	}
+	m.read = append(m.read, strings.Join(talk, "\n"))
+	return m.MockLLM.ChatWithJSONSchema(ctx, req, schema)
+}
+
+// "Само се информирам" answers her question: the local model reads the two together.
+func TestTheBooksReadHisWordsWithHerQuestion(t *testing.T) {
+	e := liftEnv(t)
+	model := &liftReader{MockLLM: liftModel(t, booksLiftDecision{Kind: "his_day"})}
+	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Какво обичаш да гледаш?")}
+	o := orchestratorWith(t, e, model.MockLLM).WithBooksLift()
+	o.llmClient = model
+	liftChat(t, o, e, "lift5", liftSad)
+
+	liftChat(t, o, e, "lift5", "само се информирам")
+
+	assert.True(t, slices.ContainsFunc(model.read, func(asked string) bool {
+		return strings.HasSuffix(asked, "assistant: Какво обичаш да гледаш?\nuser: само се информирам"+booksLiftOrder)
+	}), model.read)
 }
 
 // liftCount is the counter of the books of the conversation for event.
@@ -256,11 +293,13 @@ func TestTheBooksStayOutWhenTheyHaveNoPlace(t *testing.T) {
 		decision any
 		event    string
 	}{
-		"off":               {false, booksLiftDecision{Books: true, Sections: []string{"psychology"}, EN: "loneliness"}, ""},
-		"the model says no": {true, booksLiftDecision{Books: false, Sections: []string{"psychology"}, EN: "loneliness", BG: "самота"}, booksLiftNo},
-		"no subject":        {true, booksLiftDecision{Books: true, Sections: []string{"psychology"}}, booksLiftNo},
-		"no book of it":     {true, booksLiftDecision{Books: true, Sections: []string{"history"}, EN: "loneliness", BG: "самота"}, booksLiftEmpty},
-		"a broken answer":   {true, "да", booksLiftFailed},
+		"off":             {false, booksLiftDecision{Kind: "heavy_feeling", Sections: []string{"psychology"}, EN: "loneliness"}, ""},
+		"a passing mood":  {true, booksLiftDecision{Kind: "passing_mood", Sections: []string{"psychology"}, EN: "loneliness", BG: "самота"}, booksLiftNo},
+		"what he does":    {true, booksLiftDecision{Kind: "his_day", Sections: []string{"psychology"}, EN: "loneliness", BG: "самота"}, booksLiftNo},
+		"no such kind":    {true, booksLiftDecision{Kind: "books", Sections: []string{"psychology"}, EN: "loneliness", BG: "самота"}, booksLiftFailed},
+		"no subject":      {true, booksLiftDecision{Kind: "heavy_feeling", Sections: []string{"psychology"}}, booksLiftNo},
+		"no book of it":   {true, booksLiftDecision{Kind: "heavy_feeling", Sections: []string{"history"}, EN: "loneliness", BG: "самота"}, booksLiftEmpty},
+		"a broken answer": {true, "да", booksLiftFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := liftEnv(t)
@@ -292,7 +331,7 @@ func TestAFailedSearchLeavesTheBooksOut(t *testing.T) {
 	for _, broken := range []string{"loneliness and sadness", "самота и тъга"} {
 		t.Run(broken, func(t *testing.T) {
 			e := liftEnv(t)
-			model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
+			model := liftModel(t, booksLiftDecision{Kind: "heavy_feeling", Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
 			model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
 			o := orchestratorWith(t, e, model).WithBooksLift()
 			o.retrieval = retrieval.NewRetrievalService(e.db, &onceBrokenEmbedder{query: broken})
@@ -311,7 +350,7 @@ func TestAFailedSearchLeavesTheBooksOut(t *testing.T) {
 func TestTheBooksOfHisHealthComeWithHisDoctor(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.seedBook(t, "MedlinePlus_S.md", "medicine", "Chronic sinusitis lasts more than 12 weeks.")
-	model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"medicine"}, BG: "хроничен синузит", EN: "chronic sinusitis"})
+	model := liftModel(t, booksLiftDecision{Kind: "health", Sections: []string{"medicine"}, BG: "хроничен синузит", EN: "chronic sinusitis"})
 	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Дръж се.")}
 	o := orchestratorWith(t, e, model).WithBooksLift()
 
@@ -354,7 +393,7 @@ func TestTheMapLiftsAMessageOfHisMood(t *testing.T) {
 	freud := e.seedBook(t, "Freud.pdf", "psychology", "Loneliness and sadness ease when they are shared with someone who listens.")
 	e.seedBook(t, "Python Cookbook.pdf", "programming", "Use asyncio to run coroutines in an event loop.")
 	liftMapRule(t, e, freud, "rule", liftRule)
-	model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
+	model := liftModel(t, booksLiftDecision{Kind: "heavy_feeling", Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
 	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
 	o := orchestratorWith(t, e, model).WithBooksLift()
 	before := liftCount(t, booksLiftMap)
@@ -437,7 +476,7 @@ func TestARuleIsNotSourcedFromAnotherBook(t *testing.T) {
 	e.seedBook(t, "Freud.pdf", "psychology", "Name the sadness aloud: someone you trust listens.")
 	jung := e.seedBook(t, "Jung.pdf", "psychology")
 	liftMapRule(t, e, jung, "rule", liftRule)
-	model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
+	model := liftModel(t, booksLiftDecision{Kind: "heavy_feeling", Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
 	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
 	o := orchestratorWith(t, e, model).WithBooksLift()
 	o.retrieval = retrieval.NewRetrievalService(e.db, &ruleBlindEmbedder{text: liftRule})
@@ -468,7 +507,7 @@ func TestThePassagesComeWhenTheMapHasNoPlace(t *testing.T) {
 				book = e.seedBook(t, "Jung.pdf", "psychology")
 			}
 			liftMapRule(t, e, book, tc.kind, liftRule)
-			model := liftModel(t, booksLiftDecision{Books: true, Sections: tc.sections, BG: "самота и тъга", EN: "loneliness and sadness"})
+			model := liftModel(t, booksLiftDecision{Kind: "heavy_feeling", Sections: tc.sections, BG: "самота и тъга", EN: "loneliness and sadness"})
 			model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
 			o := orchestratorWith(t, e, model).WithBooksLift()
 
@@ -491,8 +530,12 @@ func TestTheGateDecidesBeforeItNamesTheSubject(t *testing.T) {
 		Required   []string       `json:"required"`
 	}
 	require.NoError(t, json.Unmarshal(booksLiftSchema(), &schema))
-	assert.Equal(t, "books", slices.Sorted(maps.Keys(schema.Properties))[0])
-	assert.Equal(t, []string{"books"}, schema.Required, "a no ends there")
+	assert.Equal(t, "kind", slices.Sorted(maps.Keys(schema.Properties))[0])
+	assert.Equal(t, []string{"kind"}, schema.Required, "a message that needs no book ends there")
+	for _, kind := range slices.Concat(booksLiftKinds, booksLiftOther) {
+		assert.Contains(t, booksLiftPrompt, "\n- \""+kind+"\": ", "every kind is explained")
+		assert.Contains(t, string(booksLiftSchema()), `"`+kind+`"`)
+	}
 	for name := range schema.Properties {
 		assert.Contains(t, booksLiftPrompt, `"`+name+`": `, "the examples show the fields of the schema")
 	}

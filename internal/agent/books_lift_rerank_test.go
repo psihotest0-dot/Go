@@ -168,7 +168,7 @@ func TestTheRerankerChoosesThePassagesNextToHisMessage(t *testing.T) {
 		e.seedBook(t, b.name, "medicine", b.text)
 	}
 	e.seedBook(t, "Novel.epub", "literature", "Chronic sinusitis troubled the old captain.")
-	model := liftModel(t, booksLiftDecision{Books: true, Sections: []string{"medicine"}, BG: "хроничен синузит", EN: "chronic sinusitis"})
+	model := liftModel(t, booksLiftDecision{Kind: "health", Sections: []string{"medicine"}, BG: "хроничен синузит", EN: "chronic sinusitis"})
 	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Дръж се.")}
 	r := &fakeReranker{score: []string{"CT scan", "12 weeks", "saline"}}
 	o := orchestratorWith(t, e, model).WithBooksLift().WithBooksLiftRerank(r)

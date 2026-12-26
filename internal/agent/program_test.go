@@ -142,9 +142,10 @@ func TestAnotherProgramBeginsAnew(t *testing.T) {
 
 func TestWhatIsNoOrderIsTheModels(t *testing.T) {
 	e, reader := programTalk(t, &programMaker{ready: true}, notOrder)
-	e.say(t, "s", "искаш ли да играем една игра с думи")
+	e.say(t, "s", "измисли ми една игра с думи")
 	assert.Len(t, reader.read, 1)
-	for _, m := range []string{"напиши ми скрипт на PowerShell, който чисти папката", "направи ми програма за тренировки за 3 дни", "какво е скрипт?"} {
+	for _, m := range []string{"напиши ми скрипт на PowerShell, който чисти папката", "направи ми програма за тренировки за 3 дни", "какво е скрипт?",
+		"искаш ли да играем една игра с думи", "направено е като улички, навремето имаше една игра за телефон, змия"} {
 		e.say(t, "s", m)
 	}
 	assert.Len(t, reader.read, 1, "these are not even read")
