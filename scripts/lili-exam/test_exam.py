@@ -144,6 +144,13 @@ class Reporting(unittest.TestCase):
 
 
 class Sources(unittest.TestCase):
+    def test_the_clock_the_model_was_told(self):
+        day = "Current date: Monday, 2026-12-21 (the time now stands under the user's last message)"
+        for text, clock in (("Current date and approximate time: Monday, 2026-12-21, about 09:00", "Monday, 2026-12-21, about 09:00"),
+                            (day + " … Ехо\\n\\n[Time now, not from the user: about 09:00.]", "Monday, 2026-12-21, about 09:00"),
+                            (day + " … [Note for the answer, not from the user: it is now Monday, 21.12.2026, 09:12.]", "Monday, 2026-12-21"), ("{}", "")):
+            self.assertEqual(exam.clock_of(text), clock)
+
     def test_the_agent_and_the_answers_of_the_code_have_the_clock_of_the_exam(self):
         with tempfile.TemporaryDirectory() as d:
             built = {Path(k).relative_to(exam.REPO).as_posix(): Path(v).read_text(encoding="utf-8") for k, v in exam.exam_sources(Path(d)).items()}

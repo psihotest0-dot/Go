@@ -284,6 +284,14 @@ def given_calls(messages):
             for m in messages[after:] for c in m.get("tool_calls") or [] if str(c.get("id", "")).startswith("given_")]
 
 
+def clock_of(text):
+    """The day and the hour the model was told: "Monday, 2026-12-21, about 09:00". The hour is under the message (note_hour.go),
+    in the prompt before 26.12.2026, or to the minute in the note of a pause: then only the day is here."""
+    day = re.search(r"\w+day, \d{4}-\d\d-\d\d(?:, about \d\d:00)?", text)
+    hour = re.search(r"\[Time now, not from the user(: about \d\d:00)", text)
+    return "" if not day else day[0] + ("," + hour[1][1:] if hour and "about" not in day[0] else "")
+
+
 def way_of(calls):
     """What the calls of one turn say about its way."""
     way = {"notes": [], "helpers": [], "tools": [], "rounds": 0, "system": "", "clock": "", "prompt_chars": 0}
@@ -310,8 +318,7 @@ def way_of(calls):
             way["system"] = hashlib.sha256(str(req["messages"][0]["content"]).encode()).hexdigest()[:12]
             way["prompt_chars"] = sum(len(str(m.get("content") or "")) for m in req["messages"])
             way["history"] = len(req["messages"])
-            clock = re.search(r"\w+day, \d{4}-\d\d-\d\d, about \d\d:00", json.dumps(req["messages"], ensure_ascii=False))
-            way["clock"] = clock[0] if clock else ""
+            way["clock"] = clock_of(json.dumps(req["messages"], ensure_ascii=False))
     return way
 
 
@@ -494,7 +501,7 @@ def one_message(run_dir, user, session, at, text):
     with LOCK:
         calls = [c for c in CALLS if "end" in c]
     way = way_of(calls)
-    if way["clock"] and f"{at.astimezone():%Y-%m-%d, about %H}" not in way["clock"]:
+    if way["clock"] and f"{at.astimezone():{'%Y-%m-%d, about %H' if 'about' in way['clock'] else '%Y-%m-%d'}}" not in way["clock"]:
         die(f"the clock of the server is wrong: {way['clock']} for a message of {at.astimezone()}")
     stored = answer_in_database(user, session)
     if not stored and not error:

@@ -96,4 +96,6 @@ type chatContext struct {
 	HasBook bool
 	// Curious chooses the rule of the prompt for livelier replies (note_curious.go, P173).
 	Curious bool
+	// HourBelow: the hour stands under the person's message, the prompt has only the day (note_hour.go).
+	HourBelow bool
 }

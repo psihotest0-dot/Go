@@ -34,7 +34,7 @@ SECTIONS = [
     ("### Как говорим ние двамата", "бележките за тона", True),
     ("### Моят дневник", "дневникът", True),
     ("### Базови профилни факти", "профилът", True),
-    ("Current date and approximate time", "часът", False),
+    ("Current date", "часът", False),  # the hour too, until 26.12.2026; since then it stands under the message (HOUR)
     ("### Обобщение на предишни съобщения", "резюмето на разговора", True),
     ("### Лична памет за потребителя", "намерените спомени", True),
     ("### Идеи и прозрения от книгите", "резюметата на книги", True),
@@ -43,7 +43,8 @@ SECTIONS = [
     ("ЗАДЪЛЖИТЕЛНИ ГЛОБАЛНИ ПРАВИЛА", "глобалните правила", True),
 ]
 SECTION = re.compile("(?m)^(?=" + "|".join(re.escape(start) for start, _, _ in SECTIONS) + ")")
-NOTE = re.compile(r"(?:\n\n|^)(?=\[(?:Note for the |For the assistant, |Plan of the task))")
+NOTE = re.compile(r"(?:\n\n|^)(?=\[(?:Note for the |For the assistant, |Plan of the task|Time now, not from the user))")
+HOUR = "[Time now, not from the user"  # under every message, as the date is in every prompt: no note to be taken out
 
 # Where a part stands in the request, in the order of the request.
 SYSTEM, HISTORY, CONTEXT, MESSAGE, TAIL, REQUEST = range(6)
@@ -74,7 +75,10 @@ def parts_of(request, name_of_note):
         starts = [m.start() for m in NOTE.finditer(text)] + [len(text)]
         out.append(Part("съобщението", MESSAGE, text[:starts[0]]))
         for a, b in zip(starts, starts[1:]):
-            add(out, Part(f"бележка „{name_of_note(text[a:b])}“", MESSAGE, text[a:b], removable=True))
+            if text[a:b].lstrip().startswith(HOUR):
+                add(out, Part("часът", MESSAGE, text[a:b]))
+            else:
+                add(out, Part(f"бележка „{name_of_note(text[a:b])}“", MESSAGE, text[a:b], removable=True))
     else:  # a picture is part of the message
         out.append(Part("съобщението", MESSAGE, text))
     out.append(Part("инструментите в този отговор", TAIL, messages[last + 1:]))

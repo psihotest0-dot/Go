@@ -94,8 +94,8 @@ func TestThePromptDateNamesTheWeekday(t *testing.T) {
 		16: "Monday, 2026-11-16", 17: "Tuesday, 2026-11-17", 18: "Wednesday, 2026-11-18", 19: "Thursday, 2026-11-19",
 		20: "Friday, 2026-11-20", 21: "Saturday, 2026-11-21", 22: "Sunday, 2026-11-22",
 	} {
-		morning := promptDate(time.Date(2026, 11, day, 0, 5, 0, 0, time.Local))
-		evening := promptDate(time.Date(2026, 11, day, 23, 59, 0, 0, time.Local))
+		morning := promptDate(time.Date(2026, 11, day, 0, 5, 0, 0, time.Local), false)
+		evening := promptDate(time.Date(2026, 11, day, 23, 59, 0, 0, time.Local), false)
 		assert.True(t, strings.HasPrefix(morning, want+", about "), "%s: %s", want, morning)
 		assert.True(t, strings.HasPrefix(evening, want+", about "), "%s: %s", want, evening)
 	}

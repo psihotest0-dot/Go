@@ -51,6 +51,15 @@ class Parts(unittest.TestCase):
         self.assertNotIn("дневник", text(blame.whole(blame.without(p, "дневникът", blame.SYSTEM)), "system"))
         self.assertEqual([q.name for q in p if q.removable], ["дневникът", "историята", "намерените спомени", "бележка „ahead“", "бележка „thoughts“"])
 
+    def test_the_hour_is_no_note_to_be_taken_out(self):
+        hour = "\n\n[Time now, not from the user: about 09:00.]"
+        r = request(notes=AHEAD + hour)
+        p = parts(r)
+        self.assertEqual(blame.whole(p), r)
+        self.assertEqual(blame.whole(blame.without(p, "бележка „ahead“", blame.MESSAGE)), request(notes=hour))
+        self.assertNotIn("часът", [q.name for q in p if q.removable])
+        self.assertEqual(parts(request(notes=hour))[-4].value, "Ехо", "his words alone")
+
     def test_a_part_is_put_back_where_it_was(self):
         old, new = request(notes=AHEAD + THOUGHTS + QUESTION, rules=OLD_RULES, found="x"), request(notes=AHEAD + QUESTION)
         for (name, where), want in {

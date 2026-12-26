@@ -69,7 +69,7 @@ BOUNDARIES
 {{end}}
 {{end}}
 
-Current date and approximate time: {{.CurrentDate}}
+Current date{{if not .HourBelow}} and approximate time{{end}}: {{.CurrentDate}}
 
 {{if .RollingSummary}}
 ### Обобщение на предишни съобщения:

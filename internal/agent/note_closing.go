@@ -60,6 +60,8 @@ func closingNoteFor(repliesBefore int64, userText string, hasFiles bool, every i
 // withoutClosingNote is the message without the closing note that withClosingNote added to
 // it. Whatever another note put after it stays.
 func withoutClosingNote(content string) string {
+	// The hour under every message (note_hour.go) is the last of the notes.
+	content = withoutHourNote(content)
 	// The note about pictures (note_image.go), the one about the time that has passed
 	// (note_time_gap.go) and the one about an event that has passed (note_future.go) are not the
 	// person's either.

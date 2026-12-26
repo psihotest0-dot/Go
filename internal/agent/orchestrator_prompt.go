@@ -20,15 +20,21 @@ var promptClock = time.Now
 // day is tomorrow" on a Monday it said Wednesday (2026-11-16). The
 // system prompt is the start of every request and the servers reuse the part of a request
 // that is the same as the one before it, so a date that changes every second makes every
-// turn start with a different prefix; the hour changes it once an hour, and the date stands
-// after the blocks that do not change between turns (see prompt_cache_test.go, plan item P50).
-func promptDate(t time.Time) string {
-	return t.Format("Monday, 2006-01-02") + ", about " + t.Format("15") + ":00"
+// turn start with a different prefix; the date stands after the blocks that do not change
+// between turns (see prompt_cache_test.go, plan item P50). In a talk the hour stands under the
+// person's message (hourBelow, note_hour.go) and the prompt changes once a day.
+func promptDate(t time.Time, hourBelow bool) string {
+	day := t.Format("Monday, 2006-01-02")
+	if hourBelow {
+		return day + " (the time now stands under the user's last message)"
+	}
+	return day + ", about " + t.Format("15") + ":00"
 }
 
 func buildSystemPrompt(ctx chatContext) (openai.ChatCompletionMessage, error) {
 	systemContent, err := prompts.GlobalManager.Render("chat_system.tmpl", map[string]interface{}{
-		"CurrentDate":      promptDate(promptClock()),
+		"CurrentDate":      promptDate(promptClock(), ctx.HourBelow),
+		"HourBelow":        ctx.HourBelow,
 		"Rules":            ctx.Rules,
 		"StyleNotes":       ctx.StyleNotes,
 		"Diary":            ctx.Diary,

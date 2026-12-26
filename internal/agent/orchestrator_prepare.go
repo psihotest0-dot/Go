@@ -405,6 +405,8 @@ func (p *turnPrep) finish() (preparedTurn, error) {
 		return preparedTurn{}, fmt.Errorf("failed to render the context of the turn: %w", err)
 	}
 
+	// The hour under the person's message, for the prompt cache too (note_hour.go).
+	p.chat.HourBelow = hourGoesBelow(history)
 	systemMessage, err := buildSystemPrompt(p.chat)
 	if err != nil {
 		return preparedTurn{}, fmt.Errorf("failed to render system prompt: %w", err)
@@ -414,6 +416,9 @@ func (p *turnPrep) finish() (preparedTurn, error) {
 	messages = append(messages, systemMessage)
 	messages = append(messages, history...)
 	messages = withTurnContext(messages, turnContext)
+	if last := len(messages) - 1; p.chat.HourBelow {
+		messages[last].Content = withHourNote(messages[last].Content, promptClock())
+	}
 	p.turn.setPaidTask(p.paidTask(messages))
 
 	p.o.trace(p.ctx, p.userID, p.req.SessionID, "prune", map[string]interface{}{
