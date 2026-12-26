@@ -29,10 +29,11 @@ func storeTurnMessages(t *testing.T, e *attachmentEnv, session string, messages 
 	}
 }
 
+// contents leaves the hour out: it is under the last message of every request (note_hour_test.go).
 func contents(messages []openai.ChatCompletionMessage) []string {
 	out := make([]string, 0, len(messages))
 	for _, m := range messages {
-		out = append(out, m.Role+": "+m.Content)
+		out = append(out, m.Role+": "+withoutHourNote(m.Content))
 	}
 	return out
 }

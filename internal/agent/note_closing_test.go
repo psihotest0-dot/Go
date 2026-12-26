@@ -90,10 +90,11 @@ func storeReplies(t *testing.T, e *attachmentEnv, session string, n int, last st
 	storeTurnMessages(t, e, session, [2]string{"user", last})
 }
 
+// lastMessage is the last message of the request without the hour, which is under every one (note_hour_test.go).
 func lastMessage(t *testing.T, prep preparedTurn) string {
 	t.Helper()
 	require.NotEmpty(t, prep.messages)
-	return prep.messages[len(prep.messages)-1].Content
+	return withoutHourNote(prep.messages[len(prep.messages)-1].Content)
 }
 
 func TestPrepareTurnPutsTheNoteNextToTheLastMessageOnly(t *testing.T) {
@@ -227,7 +228,7 @@ func TestTheNoteIsNeverStoredAndTheModelGetsIt(t *testing.T) {
 
 	require.NotEmpty(t, model.Requests)
 	sent := model.Requests[0].Messages
-	assert.Equal(t, "нов ход"+closingNoteQuestion, sent[len(sent)-1].Content, "the model is asked for a question on the fourth reply")
+	assert.Equal(t, "нов ход"+closingNoteQuestion, withoutHourNote(sent[len(sent)-1].Content), "the model is asked for a question on the fourth reply")
 
 	stored, err := e.db.Queries.GetMessagesBySession(context.Background(), db.GetMessagesBySessionParams{UserID: e.userID, SessionID: "cn-store", Limit: 50})
 	require.NoError(t, err)
@@ -260,7 +261,7 @@ func TestTelegramTurnGetsTheNoteToo(t *testing.T) {
 
 	require.NotEmpty(t, model.Requests)
 	sent := model.Requests[0].Messages
-	assert.Equal(t, "и после"+closingNoteQuestion, sent[len(sent)-1].Content)
+	assert.Equal(t, "и после"+closingNoteQuestion, withoutHourNote(sent[len(sent)-1].Content))
 }
 
 // The note takes room: it is counted in the history budget, so that it comes out of the

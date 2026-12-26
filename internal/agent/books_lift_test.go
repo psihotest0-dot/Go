@@ -190,13 +190,15 @@ func liftChat(t *testing.T, o *Orchestrator, e *attachmentEnv, session, message 
 	return rec.Body.String()
 }
 
+// liftLastUser is his last message in the first request, without the hour, which is under every one
+// (note_hour_test.go).
 func liftLastUser(t *testing.T, model *llm.MockLLM) string {
 	t.Helper()
 	require.NotEmpty(t, model.Requests, "the chat model was asked")
 	msgs := model.Requests[0].Messages
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].Role == openai.ChatMessageRoleUser {
-			return msgs[i].Content
+			return withoutHourNote(msgs[i].Content)
 		}
 	}
 	t.Fatal("no message of the person")
