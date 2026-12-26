@@ -261,6 +261,18 @@ type Config struct {
 	// програма, която …", internal/taskrun/program.go): "local" or empty (the default) - the local model;
 	// "deepseek" - the paid one (it needs PAID_LLM_ENABLED).
 	ProgramLLM string
+	// CodeLLM (CODE_LLM), WebLLM (WEB_LLM) and AnalyzeLLM (ANALYZE_LLM) say which model answers three kinds
+	// of messages in the chat (P197, internal/agent/paid_task.go): code ("напиши ми функция", "провери този
+	// код"), an answer from the internet, and the analysis of an attached document. "local" or empty (the
+	// default) - the local model; "deepseek" - the paid one (it needs PAID_LLM_ENABLED), which gets the task
+	// alone: no profile, memories, diary or conversation. The button of a conversation still decides first.
+	CodeLLM    string
+	WebLLM     string
+	AnalyzeLLM string
+	// BookLLM (BOOK_LLM) says which model writes the summary of a whole book of the library ("обобщи
+	// книгата …", internal/taskrun/book.go): "local" or empty (the default) - the local model; "deepseek" -
+	// the paid one (it needs PAID_LLM_ENABLED).
+	BookLLM string
 	// OracleToken is the bearer token the trading bot presents to POST
 	// /oracle/evaluate (ORACLE_TOKEN). Empty, or shorter than internal/oracle
 	// accepts, means the Oracle routes are not served at all.
@@ -306,6 +318,7 @@ func (c *Config) Validate() (warnings []string, err error) {
 	var problems []error
 	for _, setting := range []struct{ name, value string }{
 		{"ORACLE_LLM", c.OracleLLM}, {"LIBRARY_LLM", c.LibraryLLM}, {"EXPLAIN_LLM", c.ExplainLLM}, {"GUIDE_LLM", c.GuideLLM}, {"PROJECT_LLM", c.ProjectLLM}, {"PROGRAM_LLM", c.ProgramLLM},
+		{"CODE_LLM", c.CodeLLM}, {"WEB_LLM", c.WebLLM}, {"ANALYZE_LLM", c.AnalyzeLLM}, {"BOOK_LLM", c.BookLLM},
 	} {
 		switch {
 		case setting.value == "", setting.value == "local", setting.value == "deepseek":
@@ -537,6 +550,10 @@ func Load() *Config {
 		GuideLLM:              strings.ToLower(strings.TrimSpace(os.Getenv("GUIDE_LLM"))),
 		ProjectLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("PROJECT_LLM"))),
 		ProgramLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("PROGRAM_LLM"))),
+		CodeLLM:               strings.ToLower(strings.TrimSpace(os.Getenv("CODE_LLM"))),
+		WebLLM:                strings.ToLower(strings.TrimSpace(os.Getenv("WEB_LLM"))),
+		AnalyzeLLM:            strings.ToLower(strings.TrimSpace(os.Getenv("ANALYZE_LLM"))),
+		BookLLM:               strings.ToLower(strings.TrimSpace(os.Getenv("BOOK_LLM"))),
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),

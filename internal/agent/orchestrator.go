@@ -98,6 +98,8 @@ type Orchestrator struct {
 	explainCloud bool
 	// explainHealth is EXPLAIN_LLM=health: only the explanations about health go there (explain_health.go).
 	explainHealth bool
+	// paidTasks are the single functions of the chat the paid model answers (paid_task.go).
+	paidTasks PaidTasks
 	// distillation reads how far the distillation of the files is (codeanswers/distillation.go); nil: the
 	// model answers.
 	distillation codeanswers.DistillationReader

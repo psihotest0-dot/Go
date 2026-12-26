@@ -204,5 +204,5 @@ func (p *turnPrep) noteMendedBefore() {
 	if line == "" || !about || p.o.codeRuns == nil || p.turn.triedCode() != nil {
 		return
 	}
-	p.note(mendedBeforeStart + ", and he read this line under it: " + line + "\nYou see it now for the first time. When it broke there, say so and correct that. Nothing is run for this message: he has to say „пусни го“ for that. " + codeRunEnd)
+	p.noteOfTask(mendedBeforeStart + ", and he read this line under it: " + line + "\nYou see it now for the first time. When it broke there, say so and correct that. Nothing is run for this message: he has to say „пусни го“ for that. " + codeRunEnd)
 }

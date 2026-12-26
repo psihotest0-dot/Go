@@ -104,6 +104,7 @@ type Runner struct {
 	search Searcher
 	llm    llm.LLMClient
 	guide  llm.LLMClient // the paid model of the guides, nil for none (guide_model.go)
+	book   llm.LLMClient // the paid model of the summaries of books, nil for none (guide_model.go)
 	files  Files
 	links  LinkAdder
 	pages  PageReader

@@ -24,9 +24,16 @@ func NewPaid(cfg *config.Config, logger *slog.Logger) (*Paid, error) {
 	if explain == "health" { // the paid model for some of the explanations (internal/agent/explain_health.go)
 		explain = "deepseek"
 	}
-	for name, value := range map[string]string{"ORACLE_LLM": cfg.OracleLLM, "LIBRARY_LLM": cfg.LibraryLLM, "EXPLAIN_LLM": explain, "GUIDE_LLM": cfg.GuideLLM, "PROJECT_LLM": cfg.ProjectLLM, "PROGRAM_LLM": cfg.ProgramLLM} {
+	asked := false
+	for name, value := range map[string]string{
+		"ORACLE_LLM": cfg.OracleLLM, "LIBRARY_LLM": cfg.LibraryLLM, "EXPLAIN_LLM": explain, "GUIDE_LLM": cfg.GuideLLM,
+		"PROJECT_LLM": cfg.ProjectLLM, "PROGRAM_LLM": cfg.ProgramLLM, "CODE_LLM": cfg.CodeLLM, "WEB_LLM": cfg.WebLLM,
+		"ANALYZE_LLM": cfg.AnalyzeLLM, "BOOK_LLM": cfg.BookLLM,
+	} {
 		switch value {
-		case "", "local", "deepseek":
+		case "", "local":
+		case "deepseek":
+			asked = true
 		default:
 			return nil, fmt.Errorf("%s=%q is not known: use local or deepseek", name, value)
 		}
@@ -39,8 +46,8 @@ func NewPaid(cfg *config.Config, logger *slog.Logger) (*Paid, error) {
 	}
 
 	if !cfg.PaidLLMEnabled {
-		if cfg.OracleLLM == "deepseek" || cfg.LibraryLLM == "deepseek" || explain == "deepseek" || cfg.GuideLLM == "deepseek" || cfg.ProjectLLM == "deepseek" || cfg.ProgramLLM == "deepseek" {
-			logger.Warn("ORACLE_LLM / LIBRARY_LLM / GUIDE_LLM / PROJECT_LLM / PROGRAM_LLM / EXPLAIN_LLM = deepseek (or health) is ignored: PAID_LLM_ENABLED is not true, everything stays on the local model")
+		if asked {
+			logger.Warn("a setting *_LLM = deepseek (or EXPLAIN_LLM = health) is ignored: PAID_LLM_ENABLED is not true, everything stays on the local model")
 		}
 		return nil, nil
 	}
@@ -111,6 +118,16 @@ func ProgramClient(cfg *config.Config, paid *Paid, logger *slog.Logger) LLMClien
 		return nil
 	}
 	logger.Warn("the programs the person orders are written by the paid DeepSeek API")
+	return paid.Client(cfg.PaidLLMModel)
+}
+
+// BookClient is the client that writes the summaries of whole books (BOOK_LLM=deepseek), or nil: then the local
+// model writes them, as it does by default.
+func BookClient(cfg *config.Config, paid *Paid, logger *slog.Logger) LLMClient {
+	if paid == nil || cfg.BookLLM != "deepseek" {
+		return nil
+	}
+	logger.Warn("the summaries of whole books are written by the paid DeepSeek API")
 	return paid.Client(cfg.PaidLLMModel)
 }
 

@@ -122,6 +122,7 @@ var featureSteps = map[string]wayStepID{
 	"WithFuture":             stepFutureAsk,
 	"WithMemoryRaise":        stepRaise,
 	"WithPaidModel":          stepPaidModel,
+	"WithPaidTasks":          stepPaidModel,
 	"WithPassports":          "", // this
 	"WithPlaceRank":          stepPlaces,
 	"WithRelationLevels":     stepRelationLevel,
@@ -276,6 +277,9 @@ func TestEveryChoiceHasAName(t *testing.T) {
 		}
 	}
 	choices = append(choices, factFiles, factTask, factBook, factExplain, factMore, factLight, factAgain, factRegen, factTelegram)
+	for kind := range paidTaskTools {
+		choices = append(choices, kind)
+	}
 	// The reasons of the router and of a rescue, read from the source.
 	for name, pattern := range map[string]string{
 		"model_routing.go":         `return (?:true|false), "([a-z_]+)"`,

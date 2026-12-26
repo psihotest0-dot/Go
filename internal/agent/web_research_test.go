@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/taskrun"
 	"go-monolith/internal/webfetch"
@@ -69,6 +70,26 @@ const ocrResults = `{"results":[` +
 	`{"title":"Build your own OCR with Tesseract","url":"https://a.example/tesseract","site_name":"A Blog"},` +
 	`{"title":"OCR in 10 minutes","url":"https://www.youtube.com/watch?v=x","site_name":"YouTube"},` +
 	`{"title":"EasyOCR tutorial","url":"https://b.example/easyocr"}]}`
+
+type paidGuides struct{ codeanswers.TaskRunWaker }
+
+func (paidGuides) PaidGuides() bool { return true }
+
+// GUIDE_LLM=deepseek: who writes it and the price are said before the yes.
+func TestTheProposalOfAGuideNamesThePaidModel(t *testing.T) {
+	for _, model := range []string{"local", "deepseek"} {
+		t.Run(model, func(t *testing.T) {
+			e, _, _, _ := researchEnv(t, ocrResults)
+			if model == "deepseek" {
+				e.o.runner = paidGuides{e.o.runner}
+			}
+			e.say(t, "s", researchAsk)
+			out := streamedText(t, e.say(t, "s", researchFollowUp))
+			assert.Equal(t, model == "deepseek", strings.Contains(out, "Пише го DeepSeek (платеният модел)"), out)
+			assert.Contains(t, out, "Да започна ли?")
+		})
+	}
+}
 
 func TestAResearchIsProposedWithThePagesTheSearchFound(t *testing.T) {
 	e, pages, searches, reader := researchEnv(t, ocrResults)

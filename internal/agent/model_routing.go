@@ -25,7 +25,9 @@ import (
 //   - any turn of a conversation the owner sent to the cloud (use_paid=true in the request,
 //     the button of the client); use_paid=false keeps even a library question at home;
 //   - an explanation from the library (explain.go), when EXPLAIN_LLM=deepseek; without it such a
-//     turn stays at home even though it is a library question.
+//     turn stays at home even though it is a library question;
+//   - code, an answer from the internet and an attached document (P197), each by its own switch.
+//     Of these two last rows only the task goes out, without anything personal (paid_task.go).
 //
 // If the paid model fails before it has done anything - no limit left for the day, no
 // network, a refusal of the provider - the same turn is asked of the local model, so the
@@ -81,15 +83,13 @@ func (o *Orchestrator) routeToPaid(ctx context.Context, messages []openai.ChatCo
 		}
 		return false, "chosen_local"
 	}
+	// A task with a switch of its own (paid_task.go).
+	if task := turnFrom(ctx).paidTask(); task != nil {
+		return true, task.kind
+	}
 	// An explanation from the library goes where EXPLAIN_LLM says, whatever LIBRARY_LLM says
 	// (explain.go): the owner liked the local model's as much as the cloud's.
 	if turnFrom(ctx).explaining() {
-		if o.explainCloud {
-			return true, "explain"
-		}
-		if o.explainHealth && turnFrom(ctx).explainsHealth() {
-			return true, "explain_health"
-		}
 		return false, "explain_local"
 	}
 	// The books and the internet together stay at home unless the button sent the turn to the cloud
@@ -142,6 +142,10 @@ func (o *Orchestrator) generateResponse(
 			turn.setAnsweredBy(answeredBy{Provider: "local"})
 		}
 		return o.generateGuarded(ctx, finalMessages, tools, onDelta)
+	}
+
+	if task := turn.paidTask(); task != nil && reason == task.kind {
+		return o.answerTask(ctx, task, finalMessages, tools, onDelta)
 	}
 
 	paidCtx := context.WithValue(ctx, llmClientKey{}, o.paid)

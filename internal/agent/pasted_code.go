@@ -350,5 +350,5 @@ func (p *turnPrep) runPasted() {
 	p.turn.setRouted("")
 	ran := p.o.runPastedCode(p.ctx, p)
 	p.turn.setCodeRun(ran, false)
-	p.note(ran.note)
+	p.noteOfTask(ran.note)
 }

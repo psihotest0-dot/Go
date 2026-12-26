@@ -419,6 +419,6 @@ func (p *turnPrep) runCode(button bool) {
 	ran := p.o.runAttached(p.ctx, p, button)
 	p.turn.setCodeRun(ran, strings.Contains(answerBefore(p.chat.History), "▶️ "))
 	if ran != nil {
-		p.note(ran.note)
+		p.noteOfTask(ran.note)
 	}
 }

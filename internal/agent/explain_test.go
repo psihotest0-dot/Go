@@ -143,7 +143,9 @@ func TestAnExplanationGoesWhereExplainLLMSays(t *testing.T) {
 		t.Helper()
 		ctx, turn := withTurn(ctx, "s")
 		turn.setExplain("каналите в Go")
-		content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, nil, nil)
+		messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}
+		setExplainTask(o, turn, messages)
+		content, _, err := o.generateResponse(ctx, messages, nil, nil)
 		require.NoError(t, err)
 		return content, turnFrom(ctx).answeredByWhom().Provider
 	}

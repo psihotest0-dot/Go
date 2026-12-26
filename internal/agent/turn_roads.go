@@ -211,9 +211,9 @@ func (p *turnPrep) noteWhatIsKept() {
 		p.note(nothingToKeep)
 		p.turn.setRouted("")
 	} else if asked, kept := otherKind(p.req.Content); asked != "" {
-		p.note(otherKindNote(asked, kept))
-	} else {
-		p.noteIfAny(officeNote(p.req.Content, p.chat.History))
+		p.noteOfTask(otherKindNote(asked, kept))
+	} else if office := officeNote(p.req.Content, p.chat.History); office != "" {
+		p.noteOfTask(office)
 	}
 }
 
@@ -286,21 +286,21 @@ func (p *turnPrep) noteOfFiles() {
 		// A question about the whole of an attached file the conversation cannot hold: the code
 		// reads it in parts, as "Анализ" does (attachment_whole.go). No reading is forced: with the
 		// note the message is longer than a question about a file (attachmentAskMaxRunes).
-		p.note(note)
+		p.noteOfTask(note)
 		p.turn.setWholeFile(name)
 		return
 	}
 	if len(p.justShown) > 0 && p.past == "" && p.noTask() && !p.turn.isAboutAttached() {
 		// "Какво искат от мен?" right after a letter was attached (attachment_just.go). A message that
 		// names the file needs no note.
-		p.note(justAttachedNote(p.req.Content, p.justShown))
+		p.noteOfTask(justAttachedNote(p.req.Content, p.justShown))
 		p.turn.setAboutAttached(true)
 		return
 	}
 	if p.turn.isFileByModel() && len(p.hidden) == 0 && p.past == "" {
 		// "А в кои дни работят?" some messages after a price list: the text is in the prompt, and she
 		// asked which shop he means. A file that is not in the prompt is read first (readsAttachmentFirst).
-		p.note(aboutFileNote(p.req.Content, p.files.files))
+		p.noteOfTask(aboutFileNote(p.req.Content, p.files.files))
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/config"
+	"go-monolith/internal/llm"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -489,7 +490,7 @@ func splitPartsTo(lines []string, first, most int) (parts []docPart, unseen int)
 	return parts, unseen
 }
 
-// readParts has the local model write the notes on the parts after the first, as prompt says. The notes on
+// readParts has the model of the analysis (readerOfParts) write the notes on the parts after the first, as prompt says. The notes on
 // the same text are kept (partNotes): the next question about the file does not wait for them again.
 func (o *Orchestrator) readParts(ctx context.Context, name, prompt string, lines []string, parts []docPart) {
 	for i := 1; i < len(parts); i++ {
@@ -506,8 +507,7 @@ func (o *Orchestrator) readParts(ctx context.Context, name, prompt string, lines
 		}
 		// The first part goes to the answer in full; the person counts the parts as they are read.
 		sayStatus(ctx, fmt.Sprintf(statusReadingPart, i+1, len(parts), statusDetail(name)))
-		callCtx, cancel := context.WithTimeout(ctx, analyzePartTimeout)
-		resp, err := o.llmClient.Chat(callCtx, openai.ChatCompletionRequest{
+		notes, err := o.notesOfPart(ctx, openai.ChatCompletionRequest{
 			Messages: []openai.ChatCompletionMessage{
 				{Role: openai.ChatMessageRoleSystem, Content: prompt},
 				{Role: openai.ChatMessageRoleUser, Content: fmt.Sprintf("Lines %d-%d of %q (part %d of %d):\n%s", p.from, p.to, name, i+1, len(parts), text)},
@@ -519,17 +519,40 @@ func (o *Orchestrator) readParts(ctx context.Context, name, prompt string, lines
 			// (finish "length", 2026-11-26); without the cap it thought 2 500 tokens, ~40 s a part.
 			ChatTemplateKwargs: map[string]any{"enable_thinking": false},
 		})
-		cancel()
-		if err != nil || len(resp.Choices) == 0 || strings.TrimSpace(sanitizeAssistantText(resp.Choices[0].Message.Content)) == "" {
+		if notes == "" {
 			slog.WarnContext(ctx, "the notes on a part of the file could not be written", "from", p.from, "to", p.to, "err", err)
 			metrics.Analyses.WithLabelValues("part_failed").Inc()
 			p.failed = true
 			continue
 		}
-		p.notes = cutNotes(sanitizeAssistantText(resp.Choices[0].Message.Content), words)
+		p.notes = cutNotes(notes, words)
 		o.partNotes.keep(prompt, text, p.notes)
 		metrics.Analyses.WithLabelValues("part").Inc()
 	}
+}
+
+// notesOfPart asks for the notes on one part; the local model writes them when the paid one does not.
+func (o *Orchestrator) notesOfPart(ctx context.Context, req openai.ChatCompletionRequest) (string, error) {
+	readers := []llm.LLMClient{o.llmClient}
+	if reader := o.readerOfParts(ctx); reader != o.llmClient {
+		readers = []llm.LLMClient{reader, o.llmClient}
+	}
+	var err error
+	for _, reader := range readers {
+		var resp openai.ChatCompletionResponse
+		callCtx, cancel := context.WithTimeout(ctx, analyzePartTimeout)
+		resp, err = reader.Chat(callCtx, req)
+		cancel()
+		if err == nil && len(resp.Choices) > 0 {
+			if notes := strings.TrimSpace(sanitizeAssistantText(resp.Choices[0].Message.Content)); notes != "" {
+				return notes, nil
+			}
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return "", err
 }
 
 // renumber gives numbered lines (attachments.Inline counts from 1) the numbers they have in the file.

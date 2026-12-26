@@ -405,6 +405,8 @@ func run() error {
 		runner.WithLinks(toolRegistry)
 		// A research on the internet reads the pages the search found, from this machine.
 		runner.WithPages(toolRegistry).WithGuideModel(llm.GuideClient(cfg, paid, logger))
+		// The summary of a whole book of the library, by the paid model when BOOK_LLM says so (P197).
+		runner.WithBookModel(llm.BookClient(cfg, paid, logger))
 		// The plan of a business (P193): the searches are the tools', the sections are the paid model's when
 		// PROJECT_LLM says so.
 		runner.WithProjects(toolRegistry, llm.ProjectClient(cfg, paid, logger))
@@ -543,6 +545,13 @@ func run() error {
 	explainHealth := cfg.ExplainLLM == "health" && paid != nil
 	orchestrator.WithExplainCloud(explainCloud).WithExplainHealth(explainHealth)
 	logger.Info("the explanation from the library", slog.Bool("written_by_the_paid_model", explainCloud), slog.Bool("about_health_by_the_paid_model", explainHealth))
+	// The single functions of the chat the paid model answers (P197): each has its own switch, and only the task
+	// goes out.
+	if paid != nil {
+		tasks := agent.PaidTasks{Code: cfg.CodeLLM == "deepseek", Web: cfg.WebLLM == "deepseek", Analyze: cfg.AnalyzeLLM == "deepseek"}
+		orchestrator.WithPaidTasks(tasks)
+		logger.Info("the functions of the chat the paid model answers", slog.Bool("code", tasks.Code), slog.Bool("internet", tasks.Web), slog.Bool("attached_documents", tasks.Analyze))
+	}
 	oracleModel := llm.OracleClient(cfg, llmClient, paid, logger)
 	oracleService := oracle.NewService(oracleModel, oracleStore)
 	// The rows of the answers served from memory are written in the background; the shutdown

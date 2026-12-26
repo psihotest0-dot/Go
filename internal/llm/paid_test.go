@@ -180,6 +180,30 @@ func TestTheProgramsArePaidOnlyWhenTheirSwitchSaysSo(t *testing.T) {
 	assert.Contains(t, logs.String(), "is ignored")
 }
 
+// BOOK_LLM: the same for the summary of a whole book.
+func TestTheBooksArePaidOnlyWhenTheirSwitchSaysSo(t *testing.T) {
+	for setting, on := range map[string]bool{"": false, "local": false, "deepseek": true} {
+		logger, _ := capturedLogger()
+		cfg := &config.Config{PaidLLMEnabled: true, DeepSeekAPIKey: "k", BookLLM: setting}
+		paid, err := NewPaid(cfg, logger)
+		require.NoError(t, err)
+		assert.Equal(t, on, BookClient(cfg, paid, logger) != nil, setting)
+		assert.Nil(t, BookClient(cfg, nil, logger), "there is no paid model")
+		assert.Nil(t, GuideClient(cfg, paid, logger), "the guides have a switch of their own")
+	}
+}
+
+// PAID_LLM_ENABLED=false is the one brake of all the switches, and the log says that they do nothing.
+func TestTheMasterSwitchTurnsEveryFunctionOff(t *testing.T) {
+	for _, cfg := range []*config.Config{{BookLLM: "deepseek"}, {CodeLLM: "deepseek"}, {WebLLM: "deepseek"}, {AnalyzeLLM: "deepseek"}} {
+		logger, logs := capturedLogger()
+		paid, err := NewPaid(cfg, logger)
+		require.NoError(t, err)
+		assert.Nil(t, paid)
+		assert.Contains(t, logs.String(), "is ignored")
+	}
+}
+
 func TestAnUnknownSettingStopsTheStartEvenWhileOff(t *testing.T) {
 	logger, _ := capturedLogger()
 
@@ -192,6 +216,10 @@ func TestAnUnknownSettingStopsTheStartEvenWhileOff(t *testing.T) {
 			{PaidLLMEnabled: enabled, GuideLLM: "health", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, ProjectLLM: "health", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, ProgramLLM: "health", DeepSeekAPIKey: "k"},
+			{PaidLLMEnabled: enabled, CodeLLM: "cloud", DeepSeekAPIKey: "k"},
+			{PaidLLMEnabled: enabled, WebLLM: "cloud", DeepSeekAPIKey: "k"},
+			{PaidLLMEnabled: enabled, AnalyzeLLM: "cloud", DeepSeekAPIKey: "k"},
+			{PaidLLMEnabled: enabled, BookLLM: "cloud", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, TelegramLLM: "lokal", DeepSeekAPIKey: "k"},
 			{PaidLLMEnabled: enabled, TelegramLLM: "deepseek", DeepSeekAPIKey: "k"},
 		} {

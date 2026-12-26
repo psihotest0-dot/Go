@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
@@ -44,6 +45,26 @@ func rawPassages(n int) []string {
 		out[i] = fmt.Sprintf("Raw passage %d of the book about computers.", i+1)
 	}
 	return out
+}
+
+type paidBooks struct{ codeanswers.TaskRunWaker }
+
+func (paidBooks) PaidBooks() bool { return true }
+
+// BOOK_LLM=deepseek: who writes it, what goes out and the price are said before the yes.
+func TestTheProposalOfABookNamesThePaidModelAndThePrice(t *testing.T) {
+	e := newTaskRunEnv(t)
+	book := e.seedBook(t, "Introduction_To_Computer_Science_-_WEB.pdf", "programming", rawPassages(10)...)
+	e.seedSummaries(t, book, 2)
+	out := analyse(t, e.o, e.attachmentEnv, "bk0", "обобщи книгата Introduction To Computer Science")
+	assert.NotContains(t, out, "DeepSeek")
+	e.o.runner = paidBooks{e.o.runner}
+	out = analyse(t, e.o, e.attachmentEnv, "bk0", "обобщи книгата Introduction To Computer Science")
+	assert.Contains(t, out, "Пише го DeepSeek (платеният модел): при него отиват само тези бележки")
+	assert.Contains(t, out, "Струва под цент.")
+	assert.Contains(t, out, "Да започна ли?")
+	assert.Equal(t, "обикновено под цент, най-много 3 цента", bookPrice(0.009, 0.021))
+	assert.Equal(t, "обикновено около 12 цента, най-много 44", bookPrice(0.119, 0.434))
 }
 
 // The book of 2026-12-01: the button on a book the message names proposes its summary, the model is

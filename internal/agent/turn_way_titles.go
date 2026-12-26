@@ -128,6 +128,9 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"explain":         "обяснение от книгите",
 	"explain_health":  "обяснение за здраве",
 	"explain_local":   "обяснението остава тук",
+	paidCode:          "код",
+	paidWeb:           "отговор от интернет",
+	paidAnalysis:      "закачен документ",
 	"books_web_local": "книги и интернет остават тук",
 	"default":         "остава тук, както обикновено",
 

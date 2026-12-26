@@ -178,7 +178,7 @@ func (p *turnPrep) promiseOwnRun() {
 		tried.files = programFiles(all)
 	}
 	p.turn.setCodeRun(&codeRun{tried: tried}, false)
-	p.note(ownWillRun + codeRunEnd)
+	p.noteOfTask(ownWillRun + codeRunEnd)
 }
 
 // runWritten runs the code an answer wrote, for a message that asked for that, and gives the line for under it.

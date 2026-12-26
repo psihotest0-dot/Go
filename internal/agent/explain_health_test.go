@@ -83,6 +83,13 @@ func TestATurnThatExplainsHealthIsMarked(t *testing.T) {
 	}
 }
 
+// setExplainTask gives a turn made by hand what prepareTurn gives a real one (paid_task.go).
+func setExplainTask(o *Orchestrator, turn *turnState, messages []openai.ChatCompletionMessage) {
+	if kind := o.explainKind(turn); kind != "" {
+		turn.setPaidTask(&paidTask{kind: kind, messages: messages, turnLen: len(messages), asked: messages[len(messages)-1].Content})
+	}
+}
+
 func TestOnlyAnExplanationAboutHealthGoesToThePaidModel(t *testing.T) {
 	const message = "Какво е апендицит?"
 	explain := func(t *testing.T, o *Orchestrator, ctx context.Context, subject string, health bool) string {
@@ -90,7 +97,9 @@ func TestOnlyAnExplanationAboutHealthGoesToThePaidModel(t *testing.T) {
 		ctx, turn := withTurn(ctx, "s")
 		turn.setExplain(subject)
 		turn.setExplainHealth(health)
-		content, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, nil, nil)
+		messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}
+		setExplainTask(o, turn, messages)
+		content, _, err := o.generateResponse(ctx, messages, nil, nil)
 		require.NoError(t, err)
 		return content
 	}

@@ -13,6 +13,7 @@ import (
 
 	"go-monolith/internal/bookmap"
 	"go-monolith/internal/db"
+	"go-monolith/internal/llm"
 	"go-monolith/internal/taskplan"
 	"go-monolith/internal/userfiles"
 	"go-monolith/metrics"
@@ -56,8 +57,12 @@ const (
 	bookGroupParts = 10
 	// bookFinishSeconds is the time of putting the notes together, for the estimate.
 	bookFinishSeconds = 90
-	bookGroupTokens   = 900
-	bookFinalTokens   = 1400
+	// bookPartTokens and bookAnswerTokens are a part with its instructions and the lines written for it, for
+	// the price (BookDollars).
+	bookPartTokens   = 3500
+	bookAnswerTokens = 500
+	bookGroupTokens  = 900
+	bookFinalTokens  = 1400
 	// minBookLines: the summary of the whole book with fewer lines did not work.
 	minBookLines = 3
 	// bookNotesSuffix ends the name of the file of the notes by parts; the recipe's fileSuffix
@@ -122,10 +127,20 @@ func BookParts(summaries []string) []string { return bookmap.Parts(summaries) }
 // BookSeconds is the estimate of a book of parts parts.
 func BookSeconds(parts int) int { return parts*SecondsPerBookPart + bookFinishSeconds }
 
+// BookDollars is what a summary of parts parts usually costs with the paid model, and the most it may, at its
+// peak prices. A group and the summary of the whole book are counted as a part each; the most is with every part
+// asked for twice and every answer as long as it may be.
+func BookDollars(parts int) (usual, most float64) {
+	requests := float64(parts + parts/bookGroupParts + 1)
+	usual = llm.EstimateCost(llm.DefaultDeepSeekModel, 0, requests*bookPartTokens, requests*bookAnswerTokens)
+	requests += float64(parts)
+	return usual, llm.EstimateCost(llm.DefaultDeepSeekModel, 0, requests*bookPartTokens, requests*fullAnswerTokens)
+}
+
 // advanceBook does one unit of work of the summary of a book - a part, at the end a group of the
 // notes, and last the summary of the whole book - and saves the plan.
 func (r *Runner) advanceBook(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step, file db.IngestedFile) bool {
-	workCtx, cancel := context.WithTimeout(ctx, stepTimeout)
+	workCtx, cancel := context.WithTimeout(asBook(ctx), stepTimeout)
 	started := r.now()
 	var err error
 	finishing := step.Parts > 0 && step.PartsDone >= step.Parts

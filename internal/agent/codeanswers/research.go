@@ -414,7 +414,11 @@ func (a *Answers) researchAnswer(ctx context.Context, userID uuid.UUID, session,
 	metrics.TaskRuns.WithLabelValues(taskrun.KindResearch, "proposed").Inc()
 	// The "да" that follows is for the research, not for a bill or a reminder that waited.
 	a.DropOtherProposals(ctx, userID, session, ProposalTask)
-	return researchProposalText(fields, pages, spare)
+	text := researchProposalText(fields, pages, spare)
+	if paid, ok := a.Runner.(interface{ PaidGuides() bool }); ok && paid.PaidGuides() {
+		text = strings.Replace(text, "\n\nДа започна ли?", " Пише го DeepSeek (платеният модел): при него отиват само темата и текстът на страниците, около 1-2 цента.\n\nДа започна ли?", 1)
+	}
+	return text
 }
 
 // hitName is how a page found by the search is named in a list: its title, else its host. The search

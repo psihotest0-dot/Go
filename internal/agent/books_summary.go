@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -237,10 +238,27 @@ func (o *Orchestrator) proposeBookSummary(ctx context.Context, userID uuid.UUID,
 	// The "да" that follows is for the summary, not for a bill or a reminder that waited.
 	o.codeAnswers().DropOtherProposals(ctx, userID, session, codeanswers.ProposalTask)
 	slog.InfoContext(ctx, "the summary of a book is proposed", "summaries", len(texts), "parts", len(parts))
+	if writer, ok := o.runner.(interface{ PaidBooks() bool }); ok && writer.PaidBooks() {
+		usual, most := taskrun.BookDollars(len(parts))
+		note += fmt.Sprintf("Пише го DeepSeek (платеният модел): при него отиват само тези бележки, не и разговорите и спомените ти. "+
+			"Струва %s. ", bookPrice(usual, most))
+	}
 	return fmt.Sprintf("Ще направя обобщение на „%s“ от кратките бележки на дистилацията: %d бележки в %d части (≈ %s). %s"+
 		"Работя на заден план; накрая пиша обобщението тук, а цялото — с темите по части — е във файл в папката ти. "+
 		"Ако ти стига с няколко думи, питай „за какво се разказва в книгата?“. Да започна ли?",
 		book.Name, len(texts), len(parts), codeanswers.EstimateSeconds(taskrun.BookSeconds(len(parts))), note)
+}
+
+// bookPrice says what a summary costs, from the usual and the highest sum in dollars.
+func bookPrice(usual, most float64) string {
+	low, high := int(math.Ceil(usual*100)), int(math.Ceil(most*100))
+	switch {
+	case high <= 1:
+		return "под цент"
+	case low <= 1:
+		return fmt.Sprintf("обикновено под цент, най-много %d цента", high)
+	}
+	return fmt.Sprintf("обикновено около %d цента, най-много %d", low, high)
 }
 
 // distillationShare says how much of the book the distillation has covered, when it is not all of

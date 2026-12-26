@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -70,6 +71,8 @@ type turnPrep struct {
 	agenda, past string
 	// pasted is code of the conversation this message commands to run (pasted_code.go), nil for none.
 	pasted *pasted
+	// taskNotes are the notes that go out with the message when it is a task for the paid model (paid_task.go).
+	taskNotes []string
 	// reproach: the note of the relationship is a reproach, which has its own ending.
 	reproach bool
 }
@@ -352,7 +355,14 @@ func (p *turnPrep) chooseRoad() {
 
 // analyse gives the model the attached document and the books of its subject.
 func (p *turnPrep) analyse(byWords bool) {
-	p.chat.History = p.o.analyse(p.ctx, p.userID, p.req.SessionID, p.req.Content, p.files.files, byWords, p.turn, p.chat.History)
+	before := p.chat.History
+	p.chat.History = p.o.analyse(p.ctx, p.userID, p.req.SessionID, p.req.Content, p.files.files, byWords, p.turn, before)
+	if n := len(before); n > 0 && len(p.chat.History) == n {
+		// The note is the task itself (paid_task.go).
+		if note := strings.TrimPrefix(p.chat.History[n-1].Content, before[n-1].Content); note != "" {
+			p.taskNotes = append(p.taskNotes, strings.TrimSpace(note))
+		}
+	}
 }
 
 // finish cuts the history to its room and writes the request to the model.
@@ -403,6 +413,7 @@ func (p *turnPrep) finish() (preparedTurn, error) {
 	messages = append(messages, systemMessage)
 	messages = append(messages, history...)
 	messages = withTurnContext(messages, turnContext)
+	p.turn.setPaidTask(p.paidTask(messages))
 
 	p.o.trace(p.ctx, p.userID, p.req.SessionID, "prune", map[string]interface{}{
 		"total_messages": len(p.chat.History) + 1,

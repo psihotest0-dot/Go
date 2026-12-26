@@ -219,6 +219,8 @@ type turnState struct {
 	// askedAgain: the turn was asked again after the person had seen its first answer (a write or
 	// a search no tool made); what is stored is not what was shown (event: replace, P101).
 	askedAgain bool
+	// task is what of the turn goes to the paid model, nil for most turns (paid_task.go).
+	task *paidTask
 	// saidTwice: the model answered in one round and again in a later one; the later is stored
 	// (rounds_text.go).
 	saidTwice bool
