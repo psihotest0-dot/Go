@@ -161,15 +161,18 @@ WHERE c.id = ANY(sqlc.arg('chunk_ids')::uuid[]) AND c.user_id = sqlc.arg('user_i
 -- after the index scan, to the n nearest rows of that type; n is large enough
 -- that this does not matter for one user's library.
 --
--- Text side: PostgreSQL full-text search over the raw chunks, to_tsvector('simple',
--- text), served by a GIN index (migration 00020). Concept summaries are left out,
--- as on the vector side: they have their own search, and their text (English, and
--- matching the English themes that widen the query) is not the book's. ts_query is built by the caller
--- (retrieval.lexicalQuery): the significant words of the question as prefixes
--- ("столиц:* & българ:*"), which stands in for Bulgarian stemming. An empty
--- ts_query matches nothing. Trigram matching (word_similarity with "<%") was
--- tried first and measured: on 250 000 chunks the GIN index hands back a
--- hundred thousand candidates that each need a recheck, 0.5-17 s a query.
+-- Text side: BM25 over the raw chunks (pg_textsearch, migration 00061, P200): the
+-- passages with any word of the question, every word weighed by how rare it is in the
+-- library. "word_stems(text) <@> word_query($words)" is the form the index serves (7 ms on
+-- 228 000 chunks), and the WHERE clause must repeat its predicate. The operator gives the
+-- score below zero, the best first; zero means that no word was found. Every other filter
+-- (user, file status) comes after the index scan, as on the vector side. Concept summaries
+-- are left out, as there: they have their own search, and their text is not the book's.
+-- Words of nothing but signs, or that no book has, match nothing.
+--
+-- A passage only the words found gets a score of 0.5 to 1, 0.5 + 0.5 * s / (s + 40), next to
+-- the similarity of the vectors (0.8-0.9 for a near passage): the best passage of a question
+-- of one word has s = 10, of a whole sentence 30-40.
 
 -- name: SearchConceptChunks :many
 WITH nearest AS (
@@ -257,24 +260,23 @@ chunk_vector_search AS (
 ),
 text_matches AS (
     SELECT c.id, c.file_id,
-           ts_rank_cd(to_tsvector('simple', c.text), to_tsquery('simple', NULLIF(sqlc.arg('ts_query')::text, '')), 32) AS ts_score
+           -(word_stems(c.text) <@> word_query(sqlc.arg('words')::text)) AS words_score
     FROM document_chunks c
-    JOIN ingested_files f ON c.file_id = f.id
-    WHERE c.user_id = sqlc.arg('user_id')
-      AND f.status = 'completed'
-      AND f.deleted_at IS NULL
-      AND c.chunk_type = 'raw_text'
-      AND to_tsvector('simple', c.text) @@ to_tsquery('simple', NULLIF(sqlc.arg('ts_query')::text, ''))
+    WHERE c.chunk_type = 'raw_text'
+    ORDER BY word_stems(c.text) <@> word_query(sqlc.arg('words')::text)
+    LIMIT sqlc.arg('vector_limit')
 ),
--- A chunk that holds all the significant words of the question is a strong text
--- match whatever its density, so the text score starts at 0.5 and the proximity
--- of the words (ts_rank_cd, normalised to 0..1) adds up to 0.5.
 chunk_text_search AS (
     SELECT id, sim_score, rank FROM (
-        SELECT t.id, 0.5 + 0.5 * t.ts_score AS sim_score,
-               RANK() OVER (ORDER BY t.ts_score DESC) AS rank,
-               ROW_NUMBER() OVER (PARTITION BY t.file_id ORDER BY t.ts_score DESC) AS file_rank
+        SELECT t.id, 0.5 + 0.5 * t.words_score / (t.words_score + 40) AS sim_score,
+               RANK() OVER (ORDER BY t.words_score DESC) AS rank,
+               ROW_NUMBER() OVER (PARTITION BY t.file_id ORDER BY t.words_score DESC) AS file_rank
         FROM text_matches t
+        JOIN ingested_files f ON t.file_id = f.id
+        WHERE t.words_score > 0
+          AND f.user_id = sqlc.arg('user_id')
+          AND f.status = 'completed'
+          AND f.deleted_at IS NULL
     ) sub
     WHERE file_rank <= (SELECT max_per_file FROM per_file)
     ORDER BY rank
@@ -303,17 +305,25 @@ WHERE c.user_id = sqlc.arg('user_id')
 ORDER BY (COALESCE(1.0 / (60 + cvs.rank), 0.0) + COALESCE(1.0 / (60 + cts.rank), 0.0)) DESC
 LIMIT sqlc.arg('match_count');
 
+-- SearchTextChunks is the text side alone, for when the embedder does not answer.
 -- name: SearchTextChunks :many
-SELECT c.id, c.text as content, f.file_name, c.metadata,
-       CAST(0.5 + 0.5 * ts_rank_cd(to_tsvector('simple', c.text), to_tsquery('simple', NULLIF(sqlc.arg('ts_query')::text, '')), 32) AS FLOAT8) as score
-FROM document_chunks c
-JOIN ingested_files f ON c.file_id = f.id
-WHERE c.user_id = sqlc.arg('user_id')
+WITH text_matches AS (
+    SELECT c.id, c.file_id, c.text, c.metadata,
+           -(word_stems(c.text) <@> word_query(sqlc.arg('words')::text)) AS words_score
+    FROM document_chunks c
+    WHERE c.chunk_type = 'raw_text'
+    ORDER BY word_stems(c.text) <@> word_query(sqlc.arg('words')::text)
+    LIMIT sqlc.arg('candidates')
+)
+SELECT t.id, t.text AS content, f.file_name, t.metadata,
+       CAST(0.5 + 0.5 * t.words_score / (t.words_score + 40) AS FLOAT8) AS score
+FROM text_matches t
+JOIN ingested_files f ON t.file_id = f.id
+WHERE t.words_score > 0
+  AND f.user_id = sqlc.arg('user_id')
   AND f.status = 'completed'
   AND f.deleted_at IS NULL
-  AND c.chunk_type = 'raw_text'
-  AND to_tsvector('simple', c.text) @@ to_tsquery('simple', NULLIF(sqlc.arg('ts_query')::text, ''))
-ORDER BY score DESC
+ORDER BY t.words_score DESC
 LIMIT sqlc.arg('match_count');
 
 -- The search inside ONE file, for a question that names the file ("what does CLBSV2.pdf say").
@@ -339,19 +349,19 @@ WITH vector_search AS (
 ),
 text_matches AS (
     SELECT c.id,
-           ts_rank_cd(to_tsvector('simple', c.text), to_tsquery('simple', NULLIF(sqlc.arg('ts_query')::text, '')), 32) AS ts_score
+           -(word_stems(c.text) <@> word_query(sqlc.arg('words')::text)) AS words_score
     FROM document_chunks c
     WHERE c.file_id = sqlc.arg('file_id')
       AND c.user_id = sqlc.arg('user_id')
       AND c.chunk_type = 'raw_text'
-      AND to_tsvector('simple', c.text) @@ to_tsquery('simple', NULLIF(sqlc.arg('ts_query')::text, ''))
+    ORDER BY word_stems(c.text) <@> word_query(sqlc.arg('words')::text)
+    LIMIT 100
 ),
 text_search AS (
-    SELECT id, 0.5 + 0.5 * ts_score AS sim_score,
-           ROW_NUMBER() OVER (ORDER BY ts_score DESC) AS rank
+    SELECT id, 0.5 + 0.5 * words_score / (words_score + 40) AS sim_score,
+           ROW_NUMBER() OVER (ORDER BY words_score DESC) AS rank
     FROM text_matches
-    ORDER BY ts_score DESC
-    LIMIT 100
+    WHERE words_score > 0
 )
 SELECT c.id,
        c.text AS content,

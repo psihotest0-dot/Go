@@ -254,7 +254,7 @@ func TestSearchRawChunksTextFallbackRecordsOnlyTheCount(t *testing.T) {
 
 	mock.MatchExpectationsInOrder(false)
 	expectSearchTx(mock)
-	mock.ExpectQuery(`(?i)SELECT c.id, c.text as content, f.file_name`).
+	mock.ExpectQuery(`(?i)SELECT t.id, t.text AS content, f.file_name`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score"}).
 			AddRow(uuid.New(), "A chunk", "book.txt", []byte(`{"chapter":"Глава 2"}`), 0.8).
 			AddRow(uuid.New(), "Another chunk", "book.txt", []byte(`{"chapter":"Глава 2"}`), 0.7))

@@ -257,14 +257,15 @@ func observeSearch(search string, results int, nearest float64, measured bool) {
 // observeSearch).
 func (s *RetrievalService) searchChunks(ctx context.Context, search string, userID uuid.UUID, query string, themes []string, limit, perFile int, queryVec []float32) ([]SearchResult, error) {
 	var res []SearchResult
-	tsQuery := lexicalQuery(query, themes)
+	words := searchWords(query, themes)
 
 	if queryVec == nil {
 		var rows []db.SearchTextChunksRow
 		err := s.db.WithSearchSettings(ctx, func(q *db.Queries) (err error) {
 			rows, err = q.SearchTextChunks(ctx, db.SearchTextChunksParams{
 				UserID:     userID,
-				TsQuery:    tsQuery,
+				Words:      words,
+				Candidates: db.SearchVectorCandidates,
 				MatchCount: int32(limit),
 			})
 			return err
@@ -291,7 +292,7 @@ func (s *RetrievalService) searchChunks(ctx context.Context, search string, user
 			MaxDistance:         chunkMaxDistance,
 			QueryCyrillic:       queryIsCyrillic(query),
 			CrossLanguageMargin: chunkCrossLanguageMargin,
-			TsQuery:             tsQuery,
+			Words:               words,
 		})
 		return err
 	})

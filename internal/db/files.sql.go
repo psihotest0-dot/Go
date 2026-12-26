@@ -755,15 +755,18 @@ type SearchConceptChunksRow struct {
 // after the index scan, to the n nearest rows of that type; n is large enough
 // that this does not matter for one user's library.
 //
-// Text side: PostgreSQL full-text search over the raw chunks, to_tsvector('simple',
-// text), served by a GIN index (migration 00020). Concept summaries are left out,
-// as on the vector side: they have their own search, and their text (English, and
-// matching the English themes that widen the query) is not the book's. ts_query is built by the caller
-// (retrieval.lexicalQuery): the significant words of the question as prefixes
-// ("столиц:* & българ:*"), which stands in for Bulgarian stemming. An empty
-// ts_query matches nothing. Trigram matching (word_similarity with "<%") was
-// tried first and measured: on 250 000 chunks the GIN index hands back a
-// hundred thousand candidates that each need a recheck, 0.5-17 s a query.
+// Text side: BM25 over the raw chunks (pg_textsearch, migration 00061, P200): the
+// passages with any word of the question, every word weighed by how rare it is in the
+// library. "word_stems(text) <@> word_query($words)" is the form the index serves (7 ms on
+// 228 000 chunks), and the WHERE clause must repeat its predicate. The operator gives the
+// score below zero, the best first; zero means that no word was found. Every other filter
+// (user, file status) comes after the index scan, as on the vector side. Concept summaries
+// are left out, as there: they have their own search, and their text is not the book's.
+// Words of nothing but signs, or that no book has, match nothing.
+//
+// A passage only the words found gets a score of 0.5 to 1, 0.5 + 0.5 * s / (s + 40), next to
+// the similarity of the vectors (0.8-0.9 for a near passage): the best passage of a question
+// of one word has s = 10, of a whole sentence 30-40.
 func (q *Queries) SearchConceptChunks(ctx context.Context, arg SearchConceptChunksParams) ([]SearchConceptChunksRow, error) {
 	rows, err := q.db.QueryContext(ctx, searchConceptChunks,
 		arg.UserID,
@@ -813,19 +816,19 @@ WITH vector_search AS (
 ),
 text_matches AS (
     SELECT c.id,
-           ts_rank_cd(to_tsvector('simple', c.text), to_tsquery('simple', NULLIF($5::text, '')), 32) AS ts_score
+           -(word_stems(c.text) <@> word_query($5::text)) AS words_score
     FROM document_chunks c
     WHERE c.file_id = $4
       AND c.user_id = $1
       AND c.chunk_type = 'raw_text'
-      AND to_tsvector('simple', c.text) @@ to_tsquery('simple', NULLIF($5::text, ''))
+    ORDER BY word_stems(c.text) <@> word_query($5::text)
+    LIMIT 100
 ),
 text_search AS (
-    SELECT id, 0.5 + 0.5 * ts_score AS sim_score,
-           ROW_NUMBER() OVER (ORDER BY ts_score DESC) AS rank
+    SELECT id, 0.5 + 0.5 * words_score / (words_score + 40) AS sim_score,
+           ROW_NUMBER() OVER (ORDER BY words_score DESC) AS rank
     FROM text_matches
-    ORDER BY ts_score DESC
-    LIMIT 100
+    WHERE words_score > 0
 )
 SELECT c.id,
        c.text AS content,
@@ -848,7 +851,7 @@ type SearchFileChunksParams struct {
 	MatchCount int32           `json:"match_count"`
 	Embedding  pgvector.Vector `json:"embedding"`
 	FileID     uuid.UUID       `json:"file_id"`
-	TsQuery    string          `json:"ts_query"`
+	Words      string          `json:"words"`
 }
 
 type SearchFileChunksRow struct {
@@ -874,7 +877,7 @@ func (q *Queries) SearchFileChunks(ctx context.Context, arg SearchFileChunksPara
 		arg.MatchCount,
 		arg.Embedding,
 		arg.FileID,
-		arg.TsQuery,
+		arg.Words,
 	)
 	if err != nil {
 		return nil, err
@@ -947,21 +950,23 @@ chunk_vector_search AS (
 ),
 text_matches AS (
     SELECT c.id, c.file_id,
-           ts_rank_cd(to_tsvector('simple', c.text), to_tsquery('simple', NULLIF($9::text, '')), 32) AS ts_score
+           -(word_stems(c.text) <@> word_query($9::text)) AS words_score
     FROM document_chunks c
-    JOIN ingested_files f ON c.file_id = f.id
-    WHERE c.user_id = $1
-      AND f.status = 'completed'
-      AND f.deleted_at IS NULL
-      AND c.chunk_type = 'raw_text'
-      AND to_tsvector('simple', c.text) @@ to_tsquery('simple', NULLIF($9::text, ''))
+    WHERE c.chunk_type = 'raw_text'
+    ORDER BY word_stems(c.text) <@> word_query($9::text)
+    LIMIT $4
 ),
 chunk_text_search AS (
     SELECT id, sim_score, rank FROM (
-        SELECT t.id, 0.5 + 0.5 * t.ts_score AS sim_score,
-               RANK() OVER (ORDER BY t.ts_score DESC) AS rank,
-               ROW_NUMBER() OVER (PARTITION BY t.file_id ORDER BY t.ts_score DESC) AS file_rank
+        SELECT t.id, 0.5 + 0.5 * t.words_score / (t.words_score + 40) AS sim_score,
+               RANK() OVER (ORDER BY t.words_score DESC) AS rank,
+               ROW_NUMBER() OVER (PARTITION BY t.file_id ORDER BY t.words_score DESC) AS file_rank
         FROM text_matches t
+        JOIN ingested_files f ON t.file_id = f.id
+        WHERE t.words_score > 0
+          AND f.user_id = $1
+          AND f.status = 'completed'
+          AND f.deleted_at IS NULL
     ) sub
     WHERE file_rank <= (SELECT max_per_file FROM per_file)
     ORDER BY rank
@@ -1000,7 +1005,7 @@ type SearchHybridChunksParams struct {
 	MaxDistance         float64         `json:"max_distance"`
 	QueryCyrillic       bool            `json:"query_cyrillic"`
 	CrossLanguageMargin float64         `json:"cross_language_margin"`
-	TsQuery             string          `json:"ts_query"`
+	Words               string          `json:"words"`
 }
 
 type SearchHybridChunksRow struct {
@@ -1034,9 +1039,6 @@ type SearchHybridChunksRow struct {
 // result: per_file (2 for an answer, more for the pool of a reranker) when the
 // library has many files, more when it has few (a library of one book would
 // otherwise return two chunks in total).
-// A chunk that holds all the significant words of the question is a strong text
-// match whatever its density, so the text score starts at 0.5 and the proximity
-// of the words (ts_rank_cd, normalised to 0..1) adds up to 0.5.
 func (q *Queries) SearchHybridChunks(ctx context.Context, arg SearchHybridChunksParams) ([]SearchHybridChunksRow, error) {
 	rows, err := q.db.QueryContext(ctx, searchHybridChunks,
 		arg.UserID,
@@ -1047,7 +1049,7 @@ func (q *Queries) SearchHybridChunks(ctx context.Context, arg SearchHybridChunks
 		arg.MaxDistance,
 		arg.QueryCyrillic,
 		arg.CrossLanguageMargin,
-		arg.TsQuery,
+		arg.Words,
 	)
 	if err != nil {
 		return nil, err
@@ -1079,23 +1081,31 @@ func (q *Queries) SearchHybridChunks(ctx context.Context, arg SearchHybridChunks
 }
 
 const searchTextChunks = `-- name: SearchTextChunks :many
-SELECT c.id, c.text as content, f.file_name, c.metadata,
-       CAST(0.5 + 0.5 * ts_rank_cd(to_tsvector('simple', c.text), to_tsquery('simple', NULLIF($1::text, '')), 32) AS FLOAT8) as score
-FROM document_chunks c
-JOIN ingested_files f ON c.file_id = f.id
-WHERE c.user_id = $2
+WITH text_matches AS (
+    SELECT c.id, c.file_id, c.text, c.metadata,
+           -(word_stems(c.text) <@> word_query($3::text)) AS words_score
+    FROM document_chunks c
+    WHERE c.chunk_type = 'raw_text'
+    ORDER BY word_stems(c.text) <@> word_query($3::text)
+    LIMIT $4
+)
+SELECT t.id, t.text AS content, f.file_name, t.metadata,
+       CAST(0.5 + 0.5 * t.words_score / (t.words_score + 40) AS FLOAT8) AS score
+FROM text_matches t
+JOIN ingested_files f ON t.file_id = f.id
+WHERE t.words_score > 0
+  AND f.user_id = $1
   AND f.status = 'completed'
   AND f.deleted_at IS NULL
-  AND c.chunk_type = 'raw_text'
-  AND to_tsvector('simple', c.text) @@ to_tsquery('simple', NULLIF($1::text, ''))
-ORDER BY score DESC
-LIMIT $3
+ORDER BY t.words_score DESC
+LIMIT $2
 `
 
 type SearchTextChunksParams struct {
-	TsQuery    string    `json:"ts_query"`
 	UserID     uuid.UUID `json:"user_id"`
 	MatchCount int32     `json:"match_count"`
+	Words      string    `json:"words"`
+	Candidates int32     `json:"candidates"`
 }
 
 type SearchTextChunksRow struct {
@@ -1106,8 +1116,14 @@ type SearchTextChunksRow struct {
 	Score    float64         `json:"score"`
 }
 
+// SearchTextChunks is the text side alone, for when the embedder does not answer.
 func (q *Queries) SearchTextChunks(ctx context.Context, arg SearchTextChunksParams) ([]SearchTextChunksRow, error) {
-	rows, err := q.db.QueryContext(ctx, searchTextChunks, arg.TsQuery, arg.UserID, arg.MatchCount)
+	rows, err := q.db.QueryContext(ctx, searchTextChunks,
+		arg.UserID,
+		arg.MatchCount,
+		arg.Words,
+		arg.Candidates,
+	)
 	if err != nil {
 		return nil, err
 	}

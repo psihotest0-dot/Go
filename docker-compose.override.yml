@@ -1,13 +1,13 @@
 services:
   db:
-    # PostgreSQL 15 with pgvector 0.8.7 on Debian 12 (the same base and glibc as the old
-    # ankane/pgvector:v0.5.1 = PostgreSQL 15.4 + pgvector 0.5.1, so text indexes keep their order).
-    # Pinned by digest, not only by tag: the publisher re-pushes the same tag when PostgreSQL gets
-    # a minor release (0.8.7-pg15-bookworm went from 15.19 to 15.20 on 2026-11-12), so the tag alone
-    # would change the server under us at the next pull. This digest is PostgreSQL 15.20 + pgvector
-    # 0.8.7 (since 2026-12-04, P108); the same digest is in .github/workflows/go.yml. A new minor
-    # version is a decision: dump, change the digest in all four places, recreate db and backup.
-    image: pgvector/pgvector:0.8.7-pg15-bookworm@sha256:e0b617fffc06dd37323ee99873c7a8683f19f1dce34633670262b0113ce32638
+    # PostgreSQL 19.0 with pgvector 0.8.7 and pg_textsearch 1.6.1 (since 2026-12-26, P200; before it
+    # 15.20). The image is made here from docker/db/Dockerfile, where all three are pinned, and the CI
+    # makes the same one. A new minor version is a decision: dump, change the Dockerfile and the tag
+    # here (twice), `docker compose build db`, recreate db and backup. A new MAJOR version cannot read
+    # the files of the old one: a new volume and a restored dump ("Backup and Restore.md", 4).
+    image: go-db:pg19.0-vector0.8.7-textsearch1.6.1
+    build: ./docker/db
+    pull_policy: never
     restart: unless-stopped
     # Worst case: the shared_buffers that actually fill (the database is ~0.8 GB, so ~1 GB, not the
     # full 2 GB) + one maintenance_work_mem (1 GB, an index build) + the backends. If the database
@@ -24,7 +24,8 @@ services:
       # A named volume: the data survives recreating the container. (Without it
       # Docker makes a new anonymous volume per container and the old one is
       # orphaned.)
-      - pgdata:/var/lib/postgresql/data
+      # From version 18 the image keeps the data in /var/lib/postgresql/<version>/docker.
+      - pgdata:/var/lib/postgresql
     # `docker compose ps` / `up --wait` report the database as healthy only when it
     # accepts connections. (The embedder has its own HEALTHCHECK in its Dockerfile.)
     # Nothing in this file depends on either: the backend runs on the host.
@@ -49,6 +50,12 @@ services:
       - effective_cache_size=8GB
       - -c
       - max_parallel_workers_per_gather=4
+      # BM25, the search by words (migration 00061), works only when it is loaded at the start. Its
+      # cache of new passages is outside shared_buffers; the default limit of 2 GB is over mem_limit.
+      - -c
+      - shared_preload_libraries=pg_textsearch
+      - -c
+      - pg_textsearch.memory_limit=256MB
 
   # The database archive OUTSIDE Docker, the way the trading bot does it. Every
   # DB_BACKUP_INTERVAL_SECONDS (default 6 h, the first round at start) it writes a checked dump
@@ -61,8 +68,9 @@ services:
   # (the daily Windows task): the two use different folders and never prune each other.
   # What the script does, step by step: scripts/db-backup-loop.sh.
   backup:
-    # The same image (and digest) as db: its pg_dump always matches the server.
-    image: pgvector/pgvector:0.8.7-pg15-bookworm@sha256:e0b617fffc06dd37323ee99873c7a8683f19f1dce34633670262b0113ce32638
+    # The same image as db: its pg_dump always matches the server.
+    image: go-db:pg19.0-vector0.8.7-textsearch1.6.1
+    pull_policy: never
     restart: unless-stopped
     mem_limit: 512m                 # steady ~10 MB; pg_dump runs briefly
     memswap_limit: 512m
@@ -97,4 +105,5 @@ volumes:
   pgdata:
     # Explicit name: the volume must not depend on the folder name, otherwise a
     # renamed or re-cloned checkout would silently start on an empty database.
-    name: go_pgdata
+    # The volume of version 15, go_pgdata, is kept as the way back (P200).
+    name: go_pgdata19

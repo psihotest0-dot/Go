@@ -6,7 +6,7 @@ A high-performance Go monolith backing an AI Agent service, providing vector sim
 
 ## Tech Stack
 * **Language**: Go 1.26 (`go.mod` pins the toolchain, 1.26.11)
-* **Database**: PostgreSQL 15 (requires `pgvector` and `pg_trgm` extensions; the bundled image is `pgvector/pgvector:0.8.7-pg15-bookworm`, pinned by digest, PostgreSQL 15.20 with pgvector 0.8.7; an existing database is upgraded by recreating the container and running `ALTER EXTENSION vector UPDATE;` in each database that has the extension, after a full backup)
+* **Database**: PostgreSQL 19 (requires the `pgvector`, `pg_trgm` and `pg_textsearch` extensions, the last one also in `shared_preload_libraries`; the image is built from [`docker/db/Dockerfile`](docker/db/Dockerfile): PostgreSQL 19.0, pgvector 0.8.7, pg_textsearch 1.6.1, all pinned: `docker compose build db`). A database of version 15 is moved with a dump and a restore into a new volume, because a new major version cannot read the files of the old one
 * **SQL Query Builder**: `sqlc` (with `pgvector-go` overriding PostgreSQL vector types)
 * **Migrations**: `goose`
 * **Job Queue / Background Tasks**: River (PostgreSQL-backed, replacing Redis)
@@ -98,7 +98,7 @@ The pipeline implements:
 ### Vector Search
 Retrieval operates via **Hybrid Search**, combining:
 * `pgvector` cosine similarity (`<=>`, HNSW indexes)
-* a lexical side: PostgreSQL full-text search with prefix matching (`to_tsvector('simple', …)` with a GIN index) over document chunks, which stands in for Bulgarian stemming; `pg_trgm` `word_similarity` over memories
+* a lexical side: BM25 (`pg_textsearch`, migration 00061) over document chunks: the passages with any word of the question, every word weighed by how rare it is in the library. PostgreSQL has no Bulgarian stemmer, so `word_stems` keeps the first five letters of a Bulgarian word on both sides; English words go to the built-in one; `pg_trgm` `word_similarity` over memories
 
 Results are merged directly inside optimized SQL CTEs using Reciprocal Rank Fusion (RRF) with `k=60` and returned to the caller.
 

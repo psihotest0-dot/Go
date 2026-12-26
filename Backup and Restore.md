@@ -107,7 +107,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-restore.ps1 -Fresh
 > **Внимание (2026-11-28):** временната база е в **същия** контейнер `db`, в който върви живата (таван на паметта 3 GB, `shared_buffers` 2 GB, `maintenance_work_mem` 1 GB). След дълга работа буферите са пълни и изграждането на HNSW индексите при възстановяването не се побира: ядрото убива процес (OOM) и PostgreSQL прекъсва всички връзки за ~10 s (потвърдените данни не се губят — възстановява се от WAL). Докато скриптът не е поправен, проверявайте дъмпа в **отделен временен контейнер** с по-малко памет за индексите, например:
 >
 > ```powershell
-> docker run -d --name verify-tmp --network none -m 1536m --shm-size 512m -e POSTGRES_PASSWORD=verify -v "<папката с дъмпа>:/in:ro" pgvector/pgvector:0.8.7-pg15-bookworm -c shared_buffers=128MB -c maintenance_work_mem=256MB -c max_parallel_maintenance_workers=0
+> docker run -d --name verify-tmp --network none -m 1536m --shm-size 512m -e POSTGRES_PASSWORD=verify -v "<папката с дъмпа>:/in:ro" go-db:pg19.0-vector0.8.7-textsearch1.6.1 postgres -c shared_preload_libraries=pg_textsearch -c shared_buffers=128MB -c maintenance_work_mem=256MB -c max_parallel_maintenance_workers=0
 > # ~10 s, докато сървърът тръгне (docker exec verify-tmp pg_isready -U postgres -h 127.0.0.1)
 > docker exec verify-tmp pg_restore -U postgres -d postgres --no-owner --no-privileges --single-transaction --exit-on-error /in/<дъмп>.dump
 > docker rm -f -v verify-tmp
@@ -116,6 +116,8 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-restore.ps1 -Fresh
 > Същото важи за `restore.ps1`: ако падне със „server closed the connection unexpectedly“, пуснете `pg_restore` с `docker compose exec -e PGOPTIONS="-c maintenance_work_mem=256MB -c max_parallel_maintenance_workers=0" db pg_restore …`.
 
 Код на изхода: `0` — възстановяването минава и всички таблици съвпадат; `2` — възстановяването минава, но има различия (очаквано, ако дъмпът е по-стар от данните); друго — възстановяването пада. Таблицата `river_leader` е краткотраен „лиз“ на River и не се сравнява.
+
+> От версия 19 всеки дъмп съдържа и BM25 индекса (`pg_textsearch`), затова се възстановява само в сървър от образа `docker/db`, пуснат с `shared_preload_libraries=pg_textsearch`. При `pg_restore -j 2` сложете `PGOPTIONS="-c maintenance_work_mem=400MB"`: два HNSW индекса наведнъж не се побират в `/dev/shm` (1 GB).
 
 ### 1.3 Втори носител и криптиране (ръчно)
 
@@ -181,10 +183,11 @@ powershell -ExecutionPolicy Bypass -File scripts\restore.ps1 "$env:USERPROFILE\g
 
 ## 4. Къде живее базата (Docker том)
 
-* Данните на PostgreSQL са в именувания том `go_pgdata` (`docker-compose.override.yml`). Името е зададено изрично (`name: go_pgdata`), за да не зависи от името на папката: преименувано или наново клонирано репо не започва тихо с празна база.
+* Данните на PostgreSQL са в именувания том `go_pgdata19` (`docker-compose.override.yml`). Името е зададено изрично (`name: go_pgdata19`), за да не зависи от името на папката: преименувано или наново клонирано репо не започва тихо с празна база.
 * `docker compose up -d` (включително пресъздаване на контейнера при смяна на настройки или образ) **не губи** данните. `docker compose down` също ги пази, а **`docker compose down -v` изтрива тома** — не го пускайте без пресен бекъп (`scripts\backup.ps1`) и без `scripts\verify-restore.ps1 -Fresh`.
 * Не пускайте `docker volume prune`, докато не сте проверили какво ще изтрие: освен празните осиротели тома, Docker би изтрил и всеки том, който в момента няма контейнер.
 * Настройките на PostgreSQL (`shared_buffers`, `work_mem`, `maintenance_work_mem`, `effective_cache_size`, `max_parallel_workers_per_gather`) са в `command:` на услугата `db`; `shm_size: 1gb` е нужен за паралелните заявки. Проверка: `docker compose exec db psql -U postgres -c "SHOW shared_buffers"`.
+* **Нова голяма версия на PostgreSQL** не чете файловете на старата, затова се мести с дъмп: спрян бекенд → пълен дъмп → нов образ и **нов том** в `docker-compose.override.yml` → `docker compose up -d --no-deps db` → `pg_restore` → сравнение на редовете → `docker compose up -d --no-deps backup`. Така е направено 15 → 19 на 26.12.2026 (възстановяването: под минута). Томът на версия 15, `go_pgdata`, е запазен за връщане; държи го спреният контейнер `go-db15-keep`, за да не го изтрие `docker volume prune`.
 * Портовете на `db`, `embedder`, Prometheus и Grafana са публикувани само на `127.0.0.1`. Паролата на Grafana е в `.env` (`GRAFANA_ADMIN_PASSWORD`).
 * Базата за интеграционните тестове (`app_test`) е отделна база в същия сървър и **не е част от дъмпа на `postgres`**. След възстановяване на нов сървър я създайте наново: `docker compose exec db psql -U postgres -c "CREATE DATABASE app_test"` (миграциите ги пускат самите тестове).
 

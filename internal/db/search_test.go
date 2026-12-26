@@ -66,13 +66,13 @@ func (e *searchEnv) chunk(t *testing.T, owner, file uuid.UUID, index int, text, 
 	return id
 }
 
-func (e *searchEnv) hybrid(t *testing.T, tsQuery string, queryVec pgvector.Vector, matchCount int32) []db.SearchHybridChunksRow {
+func (e *searchEnv) hybrid(t *testing.T, words string, queryVec pgvector.Vector, matchCount int32) []db.SearchHybridChunksRow {
 	t.Helper()
 	var rows []db.SearchHybridChunksRow
 	require.NoError(t, e.d.WithSearchSettings(e.ctx, func(q *db.Queries) (err error) {
 		rows, err = q.SearchHybridChunks(e.ctx, db.SearchHybridChunksParams{
 			UserID: e.user.ID, MatchCount: matchCount, PerFile: 2, Embedding: queryVec,
-			VectorLimit: db.SearchVectorCandidates, MaxDistance: 0.45, TsQuery: tsQuery,
+			VectorLimit: db.SearchVectorCandidates, MaxDistance: 0.45, Words: words,
 		})
 		return err
 	}))
@@ -87,8 +87,7 @@ const (
 // similarity() scored "река Дунав граница" against a chunk holding all three
 // words at 0.11, below the 0.15 cut-off, so the text half of the hybrid search
 // returned nothing. The query vector here is far from every chunk, so only the
-// text half can find it. The prefixes stand in for stemming: "дуна:*" finds
-// "Дунав" and "грани:*" finds "границата".
+// text half can find it. The endings are cut on both sides: "граница" finds "границата".
 func TestHybridSearchFindsAChunkByItsWords(t *testing.T) {
 	e := newSearchEnv(t)
 	file := e.file(t, e.user.ID, "geo.txt", "completed", "general")
@@ -96,18 +95,45 @@ func TestHybridSearchFindsAChunkByItsWords(t *testing.T) {
 	e.chunk(t, e.user.ID, file, 1, capital, "raw_text", unitVec(2))
 	e.chunk(t, e.user.ID, file, 2, "Рецепта за баница включва сирене, яйца и кори.", "raw_text", unitVec(3))
 
-	rows := e.hybrid(t, "река:* & дуна:* & грани:*", unitVec(0), 5)
-	require.Len(t, rows, 1, "the text half must match")
+	rows := e.hybrid(t, "Къде по река Дунав е граница?", unitVec(0), 5)
+	require.NotEmpty(t, rows, "the text half must match")
 	assert.Equal(t, want, rows[0].ID)
-	assert.GreaterOrEqual(t, rows[0].Score, 0.5, "an AND match of all the words scores at least 0.5")
+	assert.GreaterOrEqual(t, rows[0].Score, 0.5, "a passage only the words found scores at least 0.5")
 
-	// All the words are required: one that is not in the chunk rules it out.
-	assert.Empty(t, e.hybrid(t, "река:* & дуна:* & океа:*", unitVec(0), 5))
-	// A word group alternative finds it again.
-	assert.Len(t, e.hybrid(t, "(океа:* & дуна:*) | (дуна:* & румъ:*)", unitVec(0), 5), 1)
+	// One of the words is enough, whatever its case.
+	rows = e.hybrid(t, "океан или ДУНАВА", unitVec(0), 5)
+	require.Len(t, rows, 1)
+	assert.Equal(t, want, rows[0].ID)
 	// Nothing to look for, nothing found; and the vectors alone are far away.
-	assert.Empty(t, e.hybrid(t, "", unitVec(0), 5))
-	assert.Empty(t, e.hybrid(t, "квантов:* & хромодинам:*", unitVec(0), 5))
+	for _, nothing := range []string{"", " ", `?! — " ' :* & |`, "квантова хромодинамика"} {
+		assert.Empty(t, e.hybrid(t, nothing, unitVec(0), 5), nothing)
+	}
+}
+
+// A rare word tells more than a common one: the passage with the one rare word is before the passages
+// with the word that is everywhere (ts_rank_cd could not tell them apart).
+func TestARareWordWeighsMoreThanACommonOne(t *testing.T) {
+	e := newSearchEnv(t)
+	for i := range 6 {
+		e.chunk(t, e.user.ID, e.file(t, e.user.ID, fmt.Sprintf("c%d.txt", i), "completed", "general"), 0,
+			fmt.Sprintf("Човекът говори за живота и за хората около него, част %d.", i), "raw_text", unitVec(10+i))
+	}
+	want := e.chunk(t, e.user.ID, e.file(t, e.user.ID, "r.txt", "completed", "general"), 0,
+		"Епиктет е бил роб в Рим, преди да стане учител.", "raw_text", unitVec(20))
+	rows := e.hybrid(t, "Какво казва Епиктет за живота на човека?", unitVec(0), 5)
+	require.NotEmpty(t, rows)
+	assert.Equal(t, want, rows[0].ID)
+}
+
+// English words go to the stemmer of PostgreSQL; the summaries of concepts are not searched by words.
+func TestTheWordsOfAnEnglishBook(t *testing.T) {
+	e := newSearchEnv(t)
+	file := e.file(t, e.user.ID, "en.txt", "completed", "general")
+	want := e.chunk(t, e.user.ID, file, 0, "There are three stages of practice.", "raw_text", unitVec(1))
+	e.chunk(t, e.user.ID, file, 1, "The stages of practice, summed up.", "concept_summary", unitVec(2))
+	rows := e.hybrid(t, "Which stage does one practise first?", unitVec(0), 5)
+	require.Len(t, rows, 1)
+	assert.Equal(t, want, rows[0].ID)
 }
 
 func TestTextOnlySearch(t *testing.T) {
@@ -116,17 +142,17 @@ func TestTextOnlySearch(t *testing.T) {
 	e.chunk(t, e.user.ID, file, 0, danube, "raw_text", unitVec(1))
 	want := e.chunk(t, e.user.ID, file, 1, capital, "raw_text", unitVec(2))
 
-	search := func(tsQuery string) []db.SearchTextChunksRow {
+	search := func(words string) []db.SearchTextChunksRow {
 		var rows []db.SearchTextChunksRow
 		require.NoError(t, e.d.WithSearchSettings(e.ctx, func(q *db.Queries) (err error) {
-			rows, err = q.SearchTextChunks(e.ctx, db.SearchTextChunksParams{UserID: e.user.ID, TsQuery: tsQuery, MatchCount: 5})
+			rows, err = q.SearchTextChunks(e.ctx, db.SearchTextChunksParams{UserID: e.user.ID, Words: words, Candidates: db.SearchVectorCandidates, MatchCount: 5})
 			return err
 		}))
 		return rows
 	}
 
-	rows := search("столиц:* & българ:*")
-	require.Len(t, rows, 1)
+	rows := search("Коя е столицата на Българите?")
+	require.NotEmpty(t, rows)
 	assert.Equal(t, want, rows[0].ID)
 	assert.GreaterOrEqual(t, rows[0].Score, 0.5)
 	assert.Empty(t, search(""), "an empty query matches nothing")
@@ -235,13 +261,13 @@ func TestTextSearchIgnoresConceptSummaries(t *testing.T) {
 	raw := e.chunk(t, e.user.ID, file, 0, danube, "raw_text", unitVec(1))
 	e.chunk(t, e.user.ID, file, 1, "Резюме: река Дунав, граница между държави", "concept_summary", unitVec(2))
 
-	rows := e.hybrid(t, "река:* & дуна:*", unitVec(0), 5)
+	rows := e.hybrid(t, "река Дунав", unitVec(0), 5)
 	require.Len(t, rows, 1, "the summary matched by text")
 	assert.Equal(t, raw, rows[0].ID)
 
 	var textOnly []db.SearchTextChunksRow
 	require.NoError(t, e.d.WithSearchSettings(e.ctx, func(q *db.Queries) (err error) {
-		textOnly, err = q.SearchTextChunks(e.ctx, db.SearchTextChunksParams{UserID: e.user.ID, TsQuery: "река:* & дуна:*", MatchCount: 5})
+		textOnly, err = q.SearchTextChunks(e.ctx, db.SearchTextChunksParams{UserID: e.user.ID, Words: "река Дунав", Candidates: db.SearchVectorCandidates, MatchCount: 5})
 		return err
 	}))
 	require.Len(t, textOnly, 1)

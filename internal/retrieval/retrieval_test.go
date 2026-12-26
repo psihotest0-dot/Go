@@ -152,7 +152,7 @@ func TestRetrieval_SearchAll_Fallback_EmptyResult(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "score"}).
 			AddRow(uuid.New(), "Text fallback fact", 0.9))
 
-	mock.ExpectQuery(`(?i)SELECT c.id, c.text as content, f.file_name`).
+	mock.ExpectQuery(`(?i)SELECT t.id, t.text AS content, f.file_name`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score"}).
 			AddRow(uuid.New(), "Text fallback chunk", "file2.txt", []byte(`{"chapter":"Глава 2"}`), 0.8))
 
@@ -187,7 +187,7 @@ func TestRetrieval_SearchAll_Fallback_Error(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "score"}).
 			AddRow(uuid.New(), "Text fallback fact", 0.9))
 
-	mock.ExpectQuery(`(?i)SELECT c.id, c.text as content, f.file_name`).
+	mock.ExpectQuery(`(?i)SELECT t.id, t.text AS content, f.file_name`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score"}).
 			AddRow(uuid.New(), "Text fallback chunk", "file2.txt", []byte(`{"chapter":"Глава 2"}`), 0.8))
 
@@ -402,7 +402,7 @@ func TestRetrieval_SearchAll_Fallback_TextSearchError(t *testing.T) {
 	mock.ExpectQuery(`(?i)SELECT m.id, m.content`).
 		WillReturnError(fmt.Errorf("text fallback fail"))
 
-	mock.ExpectQuery(`(?i)SELECT c.id, c.text as content, f.file_name`).
+	mock.ExpectQuery(`(?i)SELECT t.id, t.text AS content, f.file_name`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "file_name", "metadata", "score"}))
 
 	_, _, err = svc.SearchAll(context.Background(), userID, query, 10)
@@ -430,7 +430,7 @@ func TestRetrieval_SearchAll_Fallback_TextSearchChunksError(t *testing.T) {
 	mock.ExpectQuery(`(?i)SELECT m.id, m.content`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "content", "score"}))
 
-	mock.ExpectQuery(`(?i)SELECT c.id, c.text as content, f.file_name`).
+	mock.ExpectQuery(`(?i)SELECT t.id, t.text AS content, f.file_name`).
 		WillReturnError(fmt.Errorf("text fallback chunk fail"))
 
 	_, _, err = svc.SearchAll(context.Background(), userID, query, 10)

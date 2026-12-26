@@ -395,7 +395,7 @@ func (s *RetrievalService) SearchFileChunks(ctx context.Context, userID, fileID 
 			FileID:     fileID,
 			MatchCount: int32(limit),
 			Embedding:  pgvector.NewVector(queryVec),
-			TsQuery:    lexicalQuery(query, nil),
+			Words:      query,
 		})
 		return err
 	})
