@@ -208,10 +208,10 @@ func lengthOf(lower string) (minutes, sign int) {
 		if isHour {
 			each = 60
 		}
-		switch {
-		case count == "":
+		switch count {
+		case "":
 			minutes = each
-		case count == "половин":
+		case "половин":
 			minutes = each / 2
 		default:
 			if n, ok := numbers[count]; ok {
@@ -228,7 +228,6 @@ func lengthOf(lower string) (minutes, sign int) {
 			minutes += numberOf(more)
 		}
 		if minutes <= 0 || minutes > aDay {
-			minutes = 0
 			continue
 		}
 		if by := fromNow.FindStringSubmatch(lower[:start]); by != nil {
