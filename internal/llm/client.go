@@ -237,7 +237,7 @@ func (c *LemonadeClient) Chat(ctx context.Context, req openai.ChatCompletionRequ
 	c.setModel(ctx, &req)
 
 	err = retry(ctx, "chat", c.retryBaseDelay, func() error {
-		place, release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx), false)
+		place, release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx), askerOf(ctx))
 		if acquireErr != nil {
 			return acquireErr
 		}
@@ -308,7 +308,7 @@ func (c *LemonadeClient) ChatStream(ctx context.Context, req openai.ChatCompleti
 
 	var leased *leasedStream
 	err := retry(ctx, "stream", c.retryBaseDelay, func() error {
-		place, release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx), true)
+		place, release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx), askTalk)
 		if acquireErr != nil {
 			return acquireErr
 		}
@@ -424,7 +424,7 @@ func (c *LemonadeClient) ChatWithJSONSchema(ctx context.Context, req openai.Chat
 	}
 
 	err = retry(ctx, "json schema", c.retryBaseDelay, func() error {
-		place, release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx), false)
+		place, release, acquireErr := c.limiter.acquire(ctx, IsBackground(ctx), askerOf(ctx))
 		if acquireErr != nil {
 			return acquireErr
 		}

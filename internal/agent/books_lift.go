@@ -19,6 +19,7 @@ import (
 	"go-monolith/internal/api"
 	"go-monolith/internal/bookmap"
 	"go-monolith/internal/db"
+	"go-monolith/internal/llm"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -305,7 +306,7 @@ func (o *Orchestrator) readForBooks(ctx context.Context, message string, earlier
 	if o.llmClient == nil {
 		return booksLiftDecision{}, errors.New("no local model")
 	}
-	callCtx, cancel := context.WithTimeout(ctx, booksLiftTimeout)
+	callCtx, cancel := context.WithTimeout(llm.WithOwnPlace(ctx), booksLiftTimeout)
 	defer cancel()
 	resp, err := o.llmClient.ChatWithJSONSchema(callCtx, openai.ChatCompletionRequest{
 		Messages: booksTalk(booksLiftPrompt, message, earlier, her, booksLiftOrder),

@@ -81,7 +81,7 @@ func IsBackground(ctx context.Context) bool {
 
 type slotWaiter struct {
 	background bool
-	talk       bool
+	who        asker
 	granted    bool
 	place      int // the slot it was given, once granted
 	ready      chan struct{}
@@ -121,9 +121,9 @@ func newSlotLimiter(total, backgroundMax int) *slotLimiter {
 	return &slotLimiter{total: total, backgroundMax: backgroundMax, taken: make([]bool, total)}
 }
 
-// acquire blocks until a slot is free or ctx is done; talk is an answer of the chat. It returns the number
+// acquire blocks until a slot is free or ctx is done; who says which slot is its own. It returns the number
 // of the slot and the function that gives it back, which is safe to call more than once.
-func (l *slotLimiter) acquire(ctx context.Context, background, talk bool) (int, func(), error) {
+func (l *slotLimiter) acquire(ctx context.Context, background bool, who asker) (int, func(), error) {
 	if err := ctx.Err(); err != nil {
 		return noPlace, nil, err
 	}
@@ -134,7 +134,7 @@ func (l *slotLimiter) acquire(ctx context.Context, background, talk bool) (int, 
 	}
 
 	start := time.Now()
-	w := &slotWaiter{background: background, talk: talk, place: noPlace, ready: make(chan struct{})}
+	w := &slotWaiter{background: background, who: who, place: noPlace, ready: make(chan struct{})}
 
 	l.mu.Lock()
 	if background {
@@ -225,7 +225,7 @@ func (l *slotLimiter) grantLocked(w *slotWaiter) {
 	if w.background {
 		l.activeBG++
 	}
-	w.place = placeFor(l.taken, w.talk)
+	w.place = placeFor(l.taken, w.who)
 	l.taken[w.place] = true
 	w.granted = true
 	close(w.ready)

@@ -21,21 +21,54 @@ import (
 // rest the other one. Only when the slot of a request is taken does it go to the one that is free, as before.
 // A server with fewer slots than LLM_SLOTS chooses by itself for a number it does not have (tried).
 
+//
+// Since 2026-12-26 the question of the books, asked at 52 of 61 messages, has a slot of its own too
+// (WithOwnPlace), when the server has three: on the common one it read its own 1130 tokens of instructions anew
+// every time, on its own 50, and it took 0.80 s instead of 1.26. Asking the small questions side by side gained
+// no more than that (go-monolith-backups\measurements\third_slot_2026-12-26).
+
 // noPlace: the server chooses.
 const noPlace = -1
 
-// placeFor is the slot a request takes, one of which is free: the answers of the chat the first free one,
-// the others the last.
-func placeFor(taken []bool, talk bool) int {
-	if talk {
-		for i, t := range taken {
-			if !t {
-				return i
-			}
-		}
-		return noPlace
+// asker is whose request it is, for the choice of its slot.
+type asker int
+
+const (
+	// askRest: the background work and the small questions that are asked now and then.
+	askRest asker = iota
+	// askTalk: an answer of the chat.
+	askTalk
+	// askOften: a small question asked at nearly every message (WithOwnPlace).
+	askOften
+)
+
+type ownPlaceKey struct{}
+
+// WithOwnPlace marks the requests made with ctx as the one small question that is asked at nearly every message:
+// it has a slot of its own, where the server still remembers its instructions. For one question only: two would
+// take it from each other.
+func WithOwnPlace(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ownPlaceKey{}, true)
+}
+
+// askerOf is whose request ctx, not of an answer of the chat, belongs to.
+func askerOf(ctx context.Context) asker {
+	if own, _ := ctx.Value(ownPlaceKey{}).(bool); own {
+		return askOften
 	}
-	for i := len(taken) - 1; i >= 0; i-- {
+	return askRest
+}
+
+// placeFor is the slot a request takes, one of which is free. Its own when it is free - the first for the talk,
+// the second of three or more for the frequent question, the last for the rest - else the last free one: what
+// stands there is worth the least.
+func placeFor(taken []bool, who asker) int {
+	last := len(taken) - 1
+	own := map[asker]int{askTalk: 0, askOften: min(1, last), askRest: last}[who]
+	if own >= 0 && !taken[own] {
+		return own
+	}
+	for i := last; i >= 0; i-- {
 		if !taken[i] {
 			return i
 		}
