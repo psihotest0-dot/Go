@@ -112,15 +112,13 @@ func (o *Orchestrator) relationThoughtsNote(ctx context.Context, userID uuid.UUI
 var (
 	// apologyWords: he says he is sorry - the reproach waiting is let go, she does not make it.
 	apologyWords = regexp.MustCompile(`(?i)(?:извин(?:явай|ете|и ме|явам се)|съжалявам|прости ми|прощавай|сорка|(?:^|\s)сори(?:$|[\s.,!])|sorry|не исках да те (?:обидя|нараня))`)
-	// heavyWords: he is sad, low or venting - no reproach now; it waits for another message.
-	heavyWords = regexp.MustCompile(`(?i)(?:тъж|самот|депрес|плач|разплак|отчая|зле ми|кофти ми|гадно ми|тежко ми|не ми се живее|мъка|нещаст|умор|измор|стрес|боли ме|болен|болна|почина|погреб|загубих|ядосан|ядосана|бесен|нерви|писна ми|не издържам)`)
 )
 
 // relationReproachNote is the note of the reproach of a day he hurt her, "" for none. Only with the
 // person's switch on, and only for a day of the last two (the day before is read at night): the
 // reproach is taken once, by this turn. An apology lets it go without one; a sad or angry message
 // leaves it for the next.
-func (o *Orchestrator) relationReproachNote(ctx context.Context, userID uuid.UUID, message string, now time.Time) string {
+func (o *Orchestrator) relationReproachNote(ctx context.Context, userID uuid.UUID, message string, turn *turnState, now time.Time) string {
 	if !o.relationThoughts || o.db == nil {
 		return ""
 	}
@@ -134,7 +132,7 @@ func (o *Orchestrator) relationReproachNote(ctx context.Context, userID uuid.UUI
 	}
 	message = withoutClosingNote(message)
 	apology := apologyWords.MatchString(message)
-	if !apology && heavyWords.MatchString(message) {
+	if !apology && turn.weighsOnHim(message) {
 		return ""
 	}
 	today := personDay(now)
@@ -174,12 +172,12 @@ func personDay(now time.Time) time.Time {
 
 // relationNotes are the notes of the relationship for a message no tool takes, in their order: the
 // level, her thoughts, the reproach.
-func (o *Orchestrator) relationNotes(ctx context.Context, userID uuid.UUID, sessionID, message string, c chatContext) []string {
+func (o *Orchestrator) relationNotes(ctx context.Context, userID uuid.UUID, sessionID, message string, c chatContext, turn *turnState) []string {
 	var notes []string
 	for _, n := range []string{
 		o.relationNote(ctx, userID, sessionID, c),
 		o.relationThoughtsNote(ctx, userID),
-		o.relationReproachNote(ctx, userID, message, time.Now()),
+		o.relationReproachNote(ctx, userID, message, turn, time.Now()),
 	} {
 		if n != "" {
 			notes = append(notes, n)

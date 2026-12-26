@@ -67,8 +67,8 @@ var goingToBed = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:ще\s+(?:си\s+)?
 // curiousNote is the note that asks for a question at the end of the reply to message, "" for none.
 // history is the conversation as it is stored (before withoutStockPhrases). The caller knows that no
 // other road took the message (chatTurn).
-func (o *Orchestrator) curiousNote(message string, history []openai.ChatCompletionMessage) string {
-	if !o.curiousReplies || strings.Contains(message, "```") || heavyWords.MatchString(message) || goingToBed.MatchString(message) || !wantsQuestion(history) {
+func (o *Orchestrator) curiousNote(message string, history []openai.ChatCompletionMessage, turn *turnState) string {
+	if !o.curiousReplies || strings.Contains(message, "```") || turn.weighsOnHim(message) || goingToBed.MatchString(message) || !wantsQuestion(history) {
 		return ""
 	}
 	note := closingNoteQuestion

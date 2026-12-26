@@ -37,19 +37,19 @@ func TestTheQuestionIsNotAskedForOnASadMessageOrCode(t *testing.T) {
 	quiet := curiousTalk("Супер.", "Добре.")
 	on := (&Orchestrator{}).WithCuriousReplies()
 
-	assert.Equal(t, strings.TrimSpace(closingNoteQuestion), on.curiousNote("Ще сготвя супа", quiet))
-	assert.Equal(t, strings.TrimSpace(closingNoteLightQuestion), on.curiousNote("Добро утро", quiet), "light talk has its own")
-	assert.Empty(t, on.curiousNote("Писна ми от тая работа", quiet))
-	assert.Empty(t, on.curiousNote("Виж това ```go\nx := 1\n```", quiet))
-	assert.Empty(t, on.curiousNote("Ще сготвя супа", curiousTalk("Супер.", "Каква супа?")))
-	assert.Empty(t, (&Orchestrator{}).curiousNote("Ще сготвя супа", quiet), "off")
+	assert.Equal(t, strings.TrimSpace(closingNoteQuestion), on.curiousNote("Ще сготвя супа", quiet, nil))
+	assert.Equal(t, strings.TrimSpace(closingNoteLightQuestion), on.curiousNote("Добро утро", quiet, nil), "light talk has its own")
+	assert.Empty(t, on.curiousNote("Писна ми от тая работа", quiet, nil))
+	assert.Empty(t, on.curiousNote("Виж това ```go\nx := 1\n```", quiet, nil))
+	assert.Empty(t, on.curiousNote("Ще сготвя супа", curiousTalk("Супер.", "Каква супа?"), nil))
+	assert.Empty(t, (&Orchestrator{}).curiousNote("Ще сготвя супа", quiet, nil), "off")
 	for _, night := range []string{
 		"Ще си лягам, че едвам гледам", "Лека нощ, до утре", "Ще хапна и ще лягам след това", "Лягам си, утре ще продължим", "Отивам да спя", "време е да лягам",
 	} {
-		assert.Empty(t, on.curiousNote(night, quiet), night)
+		assert.Empty(t, on.curiousNote(night, quiet, nil), night)
 	}
 	for _, story := range []string{"Вчера си легнах късно, днес едвам гледам", "Заспал съм и спах чак до вечерта", "Полегнах малко следобед"} {
-		assert.NotEmpty(t, on.curiousNote(story, quiet), story)
+		assert.NotEmpty(t, on.curiousNote(story, quiet, nil), story)
 	}
 }
 

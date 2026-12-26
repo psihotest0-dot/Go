@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -49,7 +50,9 @@ const thinkAheadMinRunes = 12
 // thinkAheadWords: words of a plan or of something just set going.
 var thinkAheadWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ще|утре|довечера|вдругиден|отивам|тръгвам|излизам|смятам\s+да|реших\s+да|мисля\s+да|планирам|каня\s+се|сложих|пуснах|оставих|купих|поръчах|записах\s+се|наех|започвам|напускам|напусна)(?:[^\p{L}]|$)`)
 
-// thinkAheadFeelings: a message about how he feels is listened to, never thought ahead of.
+// thinkAheadFeelings: a message about how he feels is listened to, never thought ahead of. The small annoyances
+// are here too, which the kind of the message calls a passing mood; the kind is asked next to them
+// (thinkAheadTurn).
 var thinkAheadFeelings = regexp.MustCompile(`(?i)(?:тъж|тежк|тежи|ядос|нерв|стрес|омръз|неспокой|тормоз|депрес|самот|страх|страшно|притесн|уморен|изморих|изморен|писна|мъчно|боли|плач|разстро|побърк|мразя|гадно|кофти|дразн)`)
 
 // thinkAheadToHer: "ще ти…" is about her, not a plan of his.
@@ -102,7 +105,8 @@ func (o *Orchestrator) thinkAheadTurn(message string, tools []openai.Tool, hasFi
 		return false
 	}
 	message = strings.TrimSpace(withoutClosingNote(message))
-	return !isLightTalk(message) && firstToolOf(turn, tools, message) == "" && thinkAheadCandidate(message)
+	return !isLightTalk(message) && firstToolOf(turn, tools, message) == "" && thinkAheadCandidate(message) &&
+		!slices.Contains(heavyKinds, turn.kindRead())
 }
 
 // readPlan asks the local model whether message tells a plan to think ahead of.

@@ -209,7 +209,7 @@ func (o *Orchestrator) raiseTurn(message string, history []openai.ChatCompletion
 		return false
 	}
 	message = strings.TrimSpace(withoutClosingNote(message))
-	return message != "" && !heavyWords.MatchString(message) && firstToolOf(turn, tools, message) == "" &&
+	return message != "" && !turn.weighsOnHim(message) && firstToolOf(turn, tools, message) == "" &&
 		!searchesWebAgain(tools, history) && !yesToWebOffer(tools, history)
 }
 

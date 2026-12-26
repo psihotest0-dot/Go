@@ -125,7 +125,7 @@ var turnRoads = []turnRoad{
 		if p.o.curiousReplies {
 			p.way.no(stepCurious, time.Time{})
 		}
-		p.noteIfAny(p.o.curiousNote(p.req.Content, p.chat.History))
+		p.noteIfAny(p.o.curiousNote(p.req.Content, p.chat.History, p.turn))
 	}},
 	// In a talk she must not copy the sentences of her old answers (copied_sentences.go, P179).
 	{"her own old sentences", func(p *turnPrep) bool { return p.nothingFound() && p.justTalk() }, func(p *turnPrep) {
@@ -314,7 +314,7 @@ func (p *turnPrep) noteRelation() {
 			p.way.no(s, time.Time{})
 		}
 	}
-	for _, note := range p.o.relationNotes(p.ctx, p.userID, p.req.SessionID, p.req.Content, p.chat) {
+	for _, note := range p.o.relationNotes(p.ctx, p.userID, p.req.SessionID, p.req.Content, p.chat, p.turn) {
 		p.note(note)
 		p.reproach = p.reproach || strings.HasPrefix(note, relationReproachNoteStart)
 	}

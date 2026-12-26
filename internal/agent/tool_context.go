@@ -107,6 +107,8 @@ type turnState struct {
 	told bool
 	// goneMemories: the texts of the memories that gave their place to a new one (memory_kept.go).
 	goneMemories []string
+	// kind is what kind of message the gate of the books read (his_feelings.go); "" when it was not asked.
+	kind string
 	// billWaits: the message asks about a bill that waits for a yes (note_waiting_bill.go).
 	billWaits bool
 	// askedWhose: the model was asked once whose the fact is (memory_follow.go).
