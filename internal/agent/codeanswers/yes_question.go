@@ -8,7 +8,8 @@ import (
 // The questions of the code that wait for "да" or "не" (P100): a bill ("Да я запиша ли?"), a
 // standing bill ("Да я запиша ли в базата? Кажи „да“ или „не“."), a reminder ("Така ли? Кажи „да“ и
 // ще го запиша…"), a task the server walks ("Да започна ли?"), the internet after the books had
-// nothing ("Да потърся ли в интернет?"), a memory to forget ("Да го забравя ли?", P103), a waiting proposal or bill ("кажи „да“, … или „не“"). In
+// nothing ("Да потърся ли в интернет?"), a memory to forget ("Да го забравя ли?", P103), a waiting proposal or bill ("кажи „да“, … или „не“"),
+// the code of a project that would go to the paid model (code_project.go). In
 // Telegram the answer to them was typed; a client can put two buttons under such an answer, each
 // of which sends the word, and the turn goes on as if it had been written.
 //
@@ -27,5 +28,5 @@ func AwaitsYes(answer string) bool {
 	if r := []rune(answer); len(r) > awaitsYesTailRunes {
 		answer = string(r[len(r)-awaitsYesTailRunes:])
 	}
-	return awaitsYesQuestion.MatchString(answer)
+	return strings.HasSuffix(answer, projectConsent) || awaitsYesQuestion.MatchString(answer)
 }

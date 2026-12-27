@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/codeproject"
 	"go-monolith/internal/llm"
 )
@@ -101,12 +102,14 @@ func TestAProjectIsAnsweredAboutOnlyAfterAYes(t *testing.T) {
 	assert.Contains(t, out, "Закачил си проекта „Клиент“ (1 файл, 7 реда)")
 	assert.Contains(t, out, "Първият въпрос струва около 0,2 цента, следващите – около 0,2")
 	assert.True(t, strings.HasSuffix(strings.TrimSpace(out), consentTail))
+	assert.True(t, codeanswers.AwaitsYes(out), "the buttons of the clients")
 	assert.Empty(t, paid.asked, "nothing goes out before the yes")
 
 	body := e.say(t, "s", "да")
 	out = streamedText(t, body)
 	assert.Contains(t, out, badgeAnswer, "the yes answers the question it was asked about")
 	assert.Contains(t, out, "📁 По кода на „Клиент“, прочетен на ")
+	assert.False(t, codeanswers.AwaitsYes(out))
 	assert.Contains(t, body, "deepseek", "the client is told who answered")
 	require.Len(t, paid.asked, 2)
 	assert.Contains(t, paid.asked[0].Messages[0].Content, "## badge.py (7 lines)\nBadge:5, Badge.refresh:6")
