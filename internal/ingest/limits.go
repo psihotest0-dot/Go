@@ -139,6 +139,14 @@ func (b *textBuilder) WriteString(s string) error {
 	return nil
 }
 
+// word writes s, with a space before it when apart, unless the line has just begun.
+func (b *textBuilder) word(s string, apart bool) error {
+	if apart && b.sb.Len() > 0 && b.trailing == 0 {
+		s = " " + s
+	}
+	return b.WriteString(s)
+}
+
 // Newline ends the current line, unless there is nothing yet or it is already ended.
 func (b *textBuilder) Newline() error {
 	if b.sb.Len() == 0 || b.trailing >= 1 {

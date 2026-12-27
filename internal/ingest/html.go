@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
@@ -63,6 +64,16 @@ func isBlockElement(tag string) bool {
 		return true
 	}
 	return false
+}
+
+// inlineElements stand inside a line, and may stand inside a word: "<span>В</span>ече" is one word. Every
+// other tag parts the words on its two sides. <sup> is not here for what stands before it: the number of a
+// note does not belong to the word it follows.
+var inlineElements = map[string]bool{
+	"a": true, "abbr": true, "acronym": true, "b": true, "bdi": true, "bdo": true, "big": true, "cite": true,
+	"code": true, "data": true, "del": true, "dfn": true, "em": true, "font": true, "i": true, "ins": true,
+	"kbd": true, "mark": true, "q": true, "s": true, "samp": true, "small": true, "span": true, "strike": true,
+	"strong": true, "sub": true, "time": true, "tt": true, "u": true, "var": true, "wbr": true,
 }
 
 func isSkippedElement(tag string) bool {
@@ -210,14 +221,54 @@ type htmlText struct {
 	tb     *textBuilder
 	page   *webPage
 	inMain bool
+
+	space  bool // a space or a tag that parts words came after the last text
+	tagged bool // an inline tag came after it
+	ended  bool // the last tag was the end of an inline element
+	beside bool // two inline elements with nothing between them, the end of one and the start of the next
+	last   rune // the last letter written
 }
 
-func (h *htmlText) write(s string) error {
-	if err := h.tb.WriteString(s); err != nil {
+// tag notes a tag that is not inside a skipped element.
+func (h *htmlText) tag(name string, end bool) {
+	switch {
+	case !inlineElements[name] && !(end && name == "sup"):
+		h.space = true
+	case !end && h.ended:
+		// "<a>Начало</a><a>Контакти</a>": the style sets them apart. In a book two other elements side by side
+		// may be what a converter cut a word into.
+		h.beside = true
+		h.space = h.space || h.page != nil || name == "a"
+	}
+	h.tagged, h.ended = true, end
+}
+
+// text writes the text of a token, apart from the last one unless both are of one word. Until 2026-12-27 a
+// space came after every token: "<span>В</span>ече" was read as "В ече", and "<b>дума</b>," as "дума ,".
+func (h *htmlText) text(raw string) error {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		h.space = h.space || raw != ""
+		return nil
+	}
+	first, _ := utf8.DecodeRuneInString(raw)
+	next, _ := utf8.DecodeRuneInString(s)
+	apart := h.space || unicode.IsSpace(first)
+	if h.page != nil && h.tagged && !apart {
+		// On a page an element may be set apart by its style alone ("<span>Публикувано</span>12.12.2026"): only
+		// what plainly goes on is joined.
+		apart = !strings.ContainsRune(".,;:!?)»“”%", next) && !(unicode.IsLetter(h.last) && unicode.IsLower(next))
+	}
+	// "…and Decoding</span><span>Signals and…": two titles, not a word.
+	apart = apart || h.beside && unicode.IsLower(h.last) && unicode.IsUpper(next)
+	end, _ := utf8.DecodeLastRuneInString(raw)
+	h.space, h.tagged, h.ended, h.beside = unicode.IsSpace(end), false, false, false
+	h.last, _ = utf8.DecodeLastRuneInString(s)
+	if err := h.tb.word(s, apart); err != nil {
 		return err
 	}
 	if h.inMain {
-		return h.page.main.WriteString(s)
+		return h.page.main.word(s, apart)
 	}
 	return nil
 }
@@ -252,6 +303,11 @@ func (h *htmlText) paragraph() error {
 // small tags needs gigabytes, the token stream needs a few kilobytes. A block
 // element breaks the text where it starts and where it ends, so a document
 // that leaves out the closing </p> still gets its paragraphs apart.
+//
+// After <title>, <script>, <style> and a few more the tokenizer takes all the text up
+// to their end tag as it is. It does so after "<title/>" too, which in the XHTML of a
+// book is the whole element: with no end tag to come, the chapter went into the library
+// with all its tags (2026-12-27).
 func writeHTMLText(ctx context.Context, r io.Reader, tb *textBuilder, page *webPage) error {
 	decoded, err := newHTMLReader(r)
 	if err != nil {
@@ -292,15 +348,16 @@ func writeHTMLText(ctx context.Context, r io.Reader, tb *textBuilder, page *webP
 			if skipDepth > 0 {
 				continue
 			}
-			if text := strings.TrimSpace(string(z.Text())); text != "" {
-				if err := out.write(text + " "); err != nil {
-					return err
-				}
+			if err := out.text(string(z.Text())); err != nil {
+				return err
 			}
 
 		case html.StartTagToken, html.SelfClosingTagToken:
 			name, hasAttr := z.TagName()
 			tag := string(name)
+			if tt == html.SelfClosingTagToken {
+				z.NextIsNotRawText()
+			}
 			if tag == "title" && tt == html.StartTagToken {
 				inTitle = true
 			}
@@ -314,6 +371,7 @@ func writeHTMLText(ctx context.Context, r io.Reader, tb *textBuilder, page *webP
 			if page != nil {
 				attrs = tagAttrs(z, hasAttr)
 			}
+			out.tag(tag, false)
 			switch {
 			case tt == html.SelfClosingTagToken && (isSkippedElement(tag) || page != nil && chromeTags[tag]):
 				// Nothing inside, nothing to skip.
@@ -354,6 +412,7 @@ func writeHTMLText(ctx context.Context, r io.Reader, tb *textBuilder, page *webP
 				}
 				continue
 			}
+			out.tag(tag, true)
 			if isBlockElement(tag) {
 				if err := out.paragraph(); err != nil {
 					return err

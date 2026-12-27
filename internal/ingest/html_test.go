@@ -128,3 +128,44 @@ func TestNestedChromeAndNestedMainAreCountedRight(t *testing.T) {
 	assert.Contains(t, text, "After the inner main.", "the main region ends where its own tag ends")
 	assert.NotContains(t, text, "Outside the main.")
 }
+
+func chapterText(t *testing.T, chapter string) string {
+	t.Helper()
+	tb := newTextBuilder()
+	require.NoError(t, writeHTMLText(context.Background(), strings.NewReader(chapter), tb, nil))
+	return strings.TrimSpace(tb.String())
+}
+
+// In the XHTML of a book "<title/>" is the whole element. The tokenizer takes what follows it for the text of
+// the title, up to an end tag that never comes: the chapter went into the library with its tags.
+func TestAnEmptyElementOfAChapterDoesNotSwallowIt(t *testing.T) {
+	for _, empty := range []string{`<title/>`, `<script src="a.js"/>`, `<style/>`, `<title></title>`, `<iframe src="x"/>`} {
+		text := chapterText(t, `<html xmlns="http://www.w3.org/1999/xhtml"><head>`+empty+`</head><body><h1>Глава 1</h1><p>Беше <b>тъмна</b> нощ.</p></body></html>`)
+		assert.Equal(t, "Глава 1\n\nБеше тъмна нощ.", text, empty)
+	}
+	// What is not empty is skipped as before.
+	assert.Equal(t, "Текст", chapterText(t, `<html><head><script>var a = "<p>код</p>";</script><style>p{}</style></head><body><p>Текст</p></body></html>`))
+}
+
+// A tag inside a word does not cut it, and none stands between a word and its comma.
+func TestATagInsideAWordDoesNotCutIt(t *testing.T) {
+	for chapter, want := range map[string]string{
+		`<p><span class="cap">В</span>ече <b>знаеше</b>, че</p>`:            "Вече знаеше, че",
+		`<p><span>ня</span><span>кой</span> <i>друг</i> <i>път</i></p>`:     "някой друг път",
+		`<p><span>Coding and Decoding</span><span>Signals</span></p>`:       "Coding and Decoding Signals",
+		`<p>H<sub>2</sub>O и дума<sup>1</sup>, после</p>`:                   "H2O и дума 1, после",
+		"<p>един\n<em>два</em>\n три<br/>четири</p><p>пет</p>":              "един два три\nчетири\n\nпет",
+		`<table><tr><td>ток</td><td>47,18</td></tr></table>`:                "ток 47,18",
+		`<p>виж<!-- бележка -->те <a href="#1">Math</a><a>CrossRef</a></p>`: "вижте Math CrossRef",
+	} {
+		assert.Equal(t, want, chapterText(t, chapter), chapter)
+	}
+
+	// On a page the style alone may set two elements apart; only what plainly goes on is joined.
+	for page, want := range map[string]string{
+		`<p><span>В</span>ече <a>тук</a>, <a>Начало</a><a>контакти</a></p>`:            "Вече тук, Начало контакти",
+		`<p><span>Публикувано</span>12.12.2026<span>Автор</span><span>Иван</span></p>`: "Публикувано 12.12.2026 Автор Иван",
+	} {
+		assert.Equal(t, want, extractPage(t, `<html><body>`+page+`</body></html>`), page)
+	}
+}
