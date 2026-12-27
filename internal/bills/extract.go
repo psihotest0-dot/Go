@@ -186,6 +186,8 @@ var (
 	cardWords   = regexp.MustCompile(`(?i)(?:кредитн\p{L}*\s+карт|kreditkarte|credit\s*card)`)
 	amountShape = regexp.MustCompile(`^\d{1,3}(?:[.\s]?\d{3})*(?:,\d{2})?$|^\d+(?:\.\d{2})?$`)
 	digitsOnly  = regexp.MustCompile(`[^\d]`)
+	// noCents: an amount with no cents, "85" or "1.234".
+	noCents = regexp.MustCompile(`^\d{1,3}(?:[.,\s]?\d{3})*$|^\d+$`)
 )
 
 // Verify keeps of the model's fields what the text of the document holds; problem is "" when the
@@ -312,12 +314,17 @@ func parseAmount(s string) (int64, bool) {
 }
 
 // amountInText: the amount, as the model wrote it or with the other decimal mark, is in the text
-// as a number of its own ("47,18" is not found in "147,18").
+// as a number of its own: "47,18" is not found in "147,18", nor "85" in "85,20" (the cents were left out; until
+// 2026-12-27 that passed) - but it is in "85,00".
 func amountInText(amount, text string) bool {
 	a := strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(amount), "€"), "EUR"))
 	a = strings.TrimSpace(a)
 	for _, form := range []string{a, strings.ReplaceAll(a, ",", "."), strings.ReplaceAll(a, ".", ",")} {
-		re := regexp.MustCompile(`(?:^|[^\d.,])` + regexp.QuoteMeta(form) + `(?:[^\d]|[.,](?:[^\d]|$)|$)`)
+		cents := ""
+		if noCents.MatchString(form) {
+			cents = `(?:[.,]00)?`
+		}
+		re := regexp.MustCompile(`(?:^|[^\d.,])` + regexp.QuoteMeta(form) + cents + `(?:[^\d.,]|[.,](?:[^\d]|$)|$)`)
 		if re.MatchString(text) {
 			return true
 		}

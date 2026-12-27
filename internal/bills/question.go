@@ -102,7 +102,7 @@ var (
 	lastMonth = regexp.MustCompile(`(?i)(?:миналия|предишния|last|previous)\s+(?:месец|month)`)
 	thisYear  = regexp.MustCompile(`(?i)(?:тази|тая|текущата|this)\s+(?:година|year)|(?:от\s+началото\s+на\s+годината)`)
 	lastYear  = regexp.MustCompile(`(?i)(?:миналата|предишната|last|previous)\s+(?:година|year)|лани`)
-	yearWord  = regexp.MustCompile(`(?:^|[^\d])(20\d{2})(?:[^\d]|$)`)
+	yearWord  = regexp.MustCompile(`\b20\d{2}\b`)
 	// rangeWord between two months: from the first to the second ("от януари до март").
 	rangeWord = regexp.MustCompile(`(?i)(?:^|[^\p{L}])до(?:[^\p{L}]|$)`)
 	// comparesMonths is the whole of "Сравни ноември с октомври": the monthly report and the help offered
@@ -172,6 +172,54 @@ func monthPeriod(year int, m time.Month) Period {
 	from := reminders.Day{Year: year, Month: m, Day: 1}
 	to := reminders.Day{Year: year, Month: m, Day: daysInMonth(year, m)}
 	return Period{From: from, To: to, Label: monthNamesBG[m] + " " + strconv.Itoa(year)}
+}
+
+// yearsOf are the years a total or a list names, in order, as Period and Also: "за 2025 и 2026".
+func yearsOf(years []Period) (Period, []Period) {
+	sorted := slices.SortedFunc(slices.Values(years), func(a, b Period) int { return a.From.Year - b.From.Year })
+	sorted = slices.CompactFunc(sorted, func(a, b Period) bool { return a.From == b.From })
+	labels := make([]string, len(sorted))
+	for i, y := range sorted {
+		labels[i] = y.Label
+	}
+	first := sorted[0]
+	first.Label = joinAnd(labels)
+	return first, sorted[1:]
+}
+
+// aYear is a year a message names, and where.
+type aYear struct{ year, at int }
+
+// yearsNamed are the years m names, in the order it names them.
+func yearsNamed(m string) []aYear {
+	var out []aYear
+	for _, at := range yearWord.FindAllStringIndex(m, -1) {
+		y, _ := strconv.Atoi(m[at[0]:at[1]])
+		out = append(out, aYear{y, at[0]})
+	}
+	return out
+}
+
+// yearsOfMonths are the years of the months (their places in the message), 0 for each when it names no year.
+// With a year for every month they go two by two ("ноември 2025 с ноември 2026"); else a month takes the first
+// year after it ("януари и февруари 2026"), or the last one before it ("през 2025, ноември и декември"). The
+// first year of the message was once the year of them all: November 2025 was compared with itself (2026-12-27).
+func yearsOfMonths(months [][]int, years []aYear) []int {
+	out := make([]int, len(months))
+	if len(years) == 0 {
+		return out
+	}
+	for i, m := range months {
+		if len(years) == len(months) {
+			out[i] = years[i].year
+			continue
+		}
+		out[i] = years[len(years)-1].year
+		if at := slices.IndexFunc(years, func(y aYear) bool { return y.at > m[2] }); at >= 0 {
+			out[i] = years[at].year
+		}
+	}
+	return out
 }
 
 // monthsOf are the months a total or a list names as Period and Also: from the first to the last
@@ -282,23 +330,53 @@ func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 	// The periods the message names, in the order it names them.
 	var periods []Period
 	months := monthWord.FindAllStringSubmatchIndex(m, -1)
-	year := today.Year
-	if y := yearWord.FindStringSubmatch(m); y != nil {
-		year, _ = strconv.Atoi(y[1])
-	}
-	for _, idx := range months {
-		name := strings.ToLower(m[idx[2]:idx[3]])
-		mon := monthsBG[name]
-		y := year
-		if yearWord.FindStringSubmatch(m) == nil && mon > today.Month {
-			// "през декември" said in November is the last one.
-			y = today.Year - 1
+	years := yearsNamed(m)
+	// "Ноември" said in November or later is this year's, "през декември" said in November the last one.
+	newest := func(mon time.Month) Period {
+		if mon > today.Month {
+			return monthPeriod(today.Year-1, mon)
 		}
-		periods = append(periods, monthPeriod(y, mon))
+		return monthPeriod(today.Year, mon)
+	}
+	monthAt := func(i int) time.Month { return monthsBG[strings.ToLower(m[months[i][2]:months[i][3]])] }
+	if len(months) == 1 && len(years) > 1 {
+		// "ноември 2025 и 2026": the month in each of them.
+		for _, y := range years {
+			periods = append(periods, monthPeriod(y.year, monthAt(0)))
+		}
+	} else {
+		for i, y := range yearsOfMonths(months, years) {
+			if y == 0 {
+				periods = append(periods, newest(monthAt(i)))
+			} else {
+				periods = append(periods, monthPeriod(y, monthAt(i)))
+			}
+		}
+	}
+	if q.Ask == AskCompare && len(months) == 2 && len(years) == 1 && periods[0] == periods[1] {
+		// "сравни ноември с ноември 2025": the one with no year of its own is the newest.
+		without := 0
+		if years[0].at < months[1][2] {
+			without = 1
+		}
+		if p := newest(monthAt(without)); p != periods[1-without] {
+			periods[without] = p
+		} else {
+			periods[without] = monthPeriod(p.From.Year-1, p.From.Month)
+		}
 	}
 	if len(periods) == 0 {
 		switch {
-		case thisMonth.MatchString(m):
+		case q.Ask == AskCompare && len(years) == 1 && (thisYear.MatchString(m) || lastYear.MatchString(m)):
+			// "сравни сметките тази година с 2024": the first is the one said in words.
+			other := today.Year
+			if !thisYear.MatchString(m) {
+				other--
+			}
+			periods = append(periods, yearPeriod(other), yearPeriod(years[0].year))
+		case q.Ask == AskCompare && thisMonth.MatchString(m) && lastYear.MatchString(m):
+			periods = append(periods, monthPeriod(today.Year, today.Month), monthPeriod(today.Year-1, today.Month))
+		case thisMonth.MatchString(m) && !(q.Ask == AskCompare && lastMonth.MatchString(m)):
 			periods = append(periods, monthPeriod(today.Year, today.Month))
 		case lastMonth.MatchString(m):
 			prev := reminders.Day{Year: today.Year, Month: today.Month, Day: 1}.AddDays(-1)
@@ -307,8 +385,10 @@ func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 			periods = append(periods, yearPeriod(today.Year-1))
 		case thisYear.MatchString(m):
 			periods = append(periods, yearPeriod(today.Year))
-		case yearWord.MatchString(m):
-			periods = append(periods, yearPeriod(year))
+		default:
+			for _, y := range years {
+				periods = append(periods, yearPeriod(y.year))
+			}
 		}
 	}
 
@@ -354,7 +434,11 @@ func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 		}
 	default:
 		switch {
-		case len(periods) > 1 && len(months) == len(periods):
+		case len(periods) > 1 && len(months) == 0:
+			q.Period, q.Also = yearsOf(periods)
+		case len(periods) > 1 && len(months) == 1:
+			q.Period, q.Also = monthsOf(periods, false)
+		case len(periods) > 1:
 			// "за януари и февруари" was answered for January alone (the code review of 2026-11-27).
 			span := rangeWord.MatchString(m[months[0][1]:months[len(months)-1][0]])
 			q.Period, q.Also = monthsOf(periods, span)

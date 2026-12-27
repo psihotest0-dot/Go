@@ -1257,3 +1257,28 @@ func TestProposalsNobodyAnsweredAreForgottenAfterAWeek(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, standing)
 }
+
+// "Сумата е 100 лева" said of a bill in euro changed the number and left the euro: 100,00 € were kept (the
+// reading of the code of 2026-12-27).
+func TestTheCurrencyOfACorrectedAmountIsKeptToo(t *testing.T) {
+	e := newBillEnv(t)
+	ctx := context.Background()
+	e.reads(t, madeUpFields)
+	_, err := e.svc.Read(ctx, e.userID, e.session, "snimka.jpg", []byte("%PDF-1.4 club"))
+	require.NoError(t, err)
+	out := e.say(t, "Сумата е 100 лева")
+	assert.Contains(t, out, "Сума: "+bills.Money(10000, "BGN"))
+	out = e.say(t, "да")
+	assert.Contains(t, out, "Записах сметката ✅")
+	assert.Contains(t, out, bills.Money(10000, "BGN"))
+
+	e.readsStanding(t, bills.StandingFields{Kind: "rent", Summary: "Наем"})
+	require.Contains(t, e.say(t, "запиши че всеки месец на 1-во число плащам по 640 евро за квартира"), "Постоянна сметка:")
+	out = e.say(t, "сумата е 700 лева, да")
+	assert.Contains(t, out, "Записах постоянната сметка ✅")
+	kept, err := e.svc.KeptStanding(ctx, e.userID)
+	require.NoError(t, err)
+	require.Len(t, kept, 1)
+	assert.Equal(t, "BGN", kept[0].Currency)
+	assert.EqualValues(t, 70000, kept[0].Cents)
+}

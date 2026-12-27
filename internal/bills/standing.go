@@ -504,7 +504,7 @@ func (s *Service) ProposeStanding(ctx context.Context, userID uuid.UUID, session
 	}
 	if st.RemindBefore != 1 || st.Until != nil {
 		if _, err := q.UpdateProposedStanding(ctx, db.UpdateProposedStandingParams{ID: row.ID, UserID: userID, AmountCents: st.Cents,
-			Payment: st.Payment, RemindDaysBefore: int32(st.RemindBefore), Day: int32(st.Day), Month: int32(st.Month), Until: untilParam(st.Until)}); err != nil {
+			Payment: st.Payment, RemindDaysBefore: int32(st.RemindBefore), Day: int32(st.Day), Month: int32(st.Month), Until: untilParam(st.Until), Currency: st.Currency}); err != nil {
 			return "Не успях да запазя сметката (грешка в базата). Опитай пак след малко.", true
 		}
 	}

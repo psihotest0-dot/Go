@@ -141,14 +141,14 @@ WHERE user_id = $1 AND status = 'kept' AND standing_id IS NOT NULL AND kind = $2
 DELETE FROM bills WHERE id = $1 AND user_id = $2;
 
 -- name: UpdateProposedBill :one
--- The person's answer to the proposal changes it: the due day, the amount, the way it is paid, the
--- days of its reminder.
-UPDATE bills SET due_date = $3, amount_cents = $4, payment = $5, remind_days_before = $6, updated_at = now()
+-- The person's answer to the proposal changes it: the due day, the amount and its currency, the way it is
+-- paid, the days of its reminder.
+UPDATE bills SET due_date = $3, amount_cents = $4, payment = $5, remind_days_before = $6, currency = $7, updated_at = now()
 WHERE id = $1 AND user_id = $2 AND status = 'proposed'
 RETURNING *;
 
 -- name: UpdateProposedStanding :one
-UPDATE standing_bills SET amount_cents = $3, payment = $4, remind_days_before = $5, day = $6, month = $7, until = sqlc.narg(until)::date, updated_at = now()
+UPDATE standing_bills SET amount_cents = $3, payment = $4, remind_days_before = $5, day = $6, month = $7, currency = $8, until = sqlc.narg(until)::date, updated_at = now()
 WHERE id = $1 AND user_id = $2 AND status = 'proposed'
 RETURNING *;
 

@@ -103,6 +103,50 @@ func TestTheQuestionsAboutTheBills(t *testing.T) {
 	}
 }
 
+// Two years in one question: the first was the year of everything, so November 2025 was compared with itself
+// and January 2026 was summed as January 2025 (the full read of the code, 2026-12-27).
+func TestTheYearsOfAQuestion(t *testing.T) {
+	today := reminders.Day{Year: 2026, Month: 12, Day: 27}
+	for _, c := range []struct{ msg, period, other string }{
+		{"сравни ноември 2025 с ноември 2026", "ноември 2025", "ноември 2026"},
+		{"сравни сметките за ноември 2026 и 2025", "ноември 2026", "ноември 2025"},
+		{"сравни сметките за ноември с ноември 2025", "ноември 2026", "ноември 2025"},
+		{"сравни сметките за ноември 2025 с ноември", "ноември 2025", "ноември 2026"},
+		{"сравни сметките за декември 2026 с декември", "декември 2026", "декември 2025"},
+		{"сравни сметките за октомври и ноември 2025", "октомври 2025", "ноември 2025"},
+		{"сравни сметките за 2025 с 2026", "2025 г.", "2026 г."},
+		{"сравни сметките за 2025-2026", "2025 г.", "2026 г."},
+		{"сравни сметките тази година с 2024", "2026 г.", "2024 г."},
+		{"сравни сметките за 2025", "2025 г.", "2024 г."},
+		{"сравни сметките този месец с миналия месец", "декември 2026", "ноември 2026"},
+		{"сравни сметките този месец с миналата година", "декември 2026", "декември 2025"},
+		{"сравни сметките тази година с миналата година", "2026 г.", "2025 г."},
+	} {
+		q, ok := ReadQuestion(c.msg, today)
+		require.True(t, ok, c.msg)
+		assert.Equal(t, AskCompare, q.Ask, c.msg)
+		require.NotNil(t, q.Other, c.msg)
+		assert.Equal(t, [2]string{c.period, c.other}, [2]string{q.Period.Label, q.Other.Label}, c.msg)
+	}
+	for _, c := range []struct {
+		msg, label string
+		also       int
+	}{
+		{"колко платих за декември 2025 и януари 2026", "декември 2025 – януари 2026", 0},
+		{"колко платих за януари и март 2025", "януари 2025 и март 2025", 1},
+		{"колко платих за ноември, декември 2025 и март 2026", "ноември – декември 2025 и март 2026", 1},
+		{"колко платих през 2025 за ноември и декември", "ноември – декември 2025", 0},
+		{"колко платих за ноември 2025 и 2026", "ноември 2025 и ноември 2026", 1},
+		{"колко платих за ток през 2026 и 2025", "2025 г. и 2026 г.", 1},
+		{"колко платих за ток през 2025", "2025 г.", 0},
+	} {
+		q, ok := ReadQuestion(c.msg, today)
+		require.True(t, ok, c.msg)
+		assert.Equal(t, c.label, q.Period.Label, c.msg)
+		assert.Len(t, q.Also, c.also, c.msg)
+	}
+}
+
 // "Колко платих за ремонта на колата?" is no question about the bills of the car (P196, 2026-12-25).
 func TestATotalOfSomethingThatIsNoBill(t *testing.T) {
 	today := reminders.Day{Year: 2026, Month: 12, Day: 26}

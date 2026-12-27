@@ -1182,7 +1182,7 @@ func (q *Queries) UpcomingStandingPayments(ctx context.Context, arg UpcomingStan
 }
 
 const updateProposedBill = `-- name: UpdateProposedBill :one
-UPDATE bills SET due_date = $3, amount_cents = $4, payment = $5, remind_days_before = $6, updated_at = now()
+UPDATE bills SET due_date = $3, amount_cents = $4, payment = $5, remind_days_before = $6, currency = $7, updated_at = now()
 WHERE id = $1 AND user_id = $2 AND status = 'proposed'
 RETURNING id, user_id, session_id, issuer, kind, amount_cents, currency, invoice_date, due_date, paid_date, payment, repeat, summary, file_name, file_hash, status, reminder_id, created_at, updated_at, standing_id, remind_days_before
 `
@@ -1194,10 +1194,11 @@ type UpdateProposedBillParams struct {
 	AmountCents      int64        `json:"amount_cents"`
 	Payment          string       `json:"payment"`
 	RemindDaysBefore int32        `json:"remind_days_before"`
+	Currency         string       `json:"currency"`
 }
 
-// The person's answer to the proposal changes it: the due day, the amount, the way it is paid, the
-// days of its reminder.
+// The person's answer to the proposal changes it: the due day, the amount and its currency, the way it is
+// paid, the days of its reminder.
 func (q *Queries) UpdateProposedBill(ctx context.Context, arg UpdateProposedBillParams) (Bill, error) {
 	row := q.db.QueryRowContext(ctx, updateProposedBill,
 		arg.ID,
@@ -1206,6 +1207,7 @@ func (q *Queries) UpdateProposedBill(ctx context.Context, arg UpdateProposedBill
 		arg.AmountCents,
 		arg.Payment,
 		arg.RemindDaysBefore,
+		arg.Currency,
 	)
 	var i Bill
 	err := row.Scan(
@@ -1235,7 +1237,7 @@ func (q *Queries) UpdateProposedBill(ctx context.Context, arg UpdateProposedBill
 }
 
 const updateProposedStanding = `-- name: UpdateProposedStanding :one
-UPDATE standing_bills SET amount_cents = $3, payment = $4, remind_days_before = $5, day = $6, month = $7, until = $8::date, updated_at = now()
+UPDATE standing_bills SET amount_cents = $3, payment = $4, remind_days_before = $5, day = $6, month = $7, currency = $8, until = $9::date, updated_at = now()
 WHERE id = $1 AND user_id = $2 AND status = 'proposed'
 RETURNING id, user_id, session_id, issuer, kind, amount_cents, currency, day, month, payment, summary, status, created_at, updated_at, remind_days_before, until
 `
@@ -1248,6 +1250,7 @@ type UpdateProposedStandingParams struct {
 	RemindDaysBefore int32        `json:"remind_days_before"`
 	Day              int32        `json:"day"`
 	Month            int32        `json:"month"`
+	Currency         string       `json:"currency"`
 	Until            sql.NullTime `json:"until"`
 }
 
@@ -1260,6 +1263,7 @@ func (q *Queries) UpdateProposedStanding(ctx context.Context, arg UpdateProposed
 		arg.RemindDaysBefore,
 		arg.Day,
 		arg.Month,
+		arg.Currency,
 		arg.Until,
 	)
 	var i StandingBill

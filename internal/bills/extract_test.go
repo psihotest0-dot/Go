@@ -66,6 +66,29 @@ func TestAmountsAndDatesInTheirShapes(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// The model left the cents out ("85" of "85,20"), and the sum went into the bills.
+func TestAnAmountWithoutItsCentsIsNotInTheText(t *testing.T) {
+	for amount, text := range map[string]string{
+		"85":       "Gesamtbetrag: 85,20 €",
+		"1.234":    "Обща сума 1.234,50 лв.",
+		"47,18":    "Сума 147,18 €",
+		"12":       "Дата 12.05.2026",
+		"1.234,50": "Обща сума 1.234,55",
+	} {
+		assert.False(t, amountInText(amount, text), "%s in %s", amount, text)
+	}
+	for amount, text := range map[string]string{
+		"85":       "Gesamtbetrag: 85,00 €",
+		"85,00":    "Gesamtbetrag: 85.00 EUR",
+		"47,18":    "Сума за плащане 47,18.",
+		"1.234":    "Обща сума 1.234 €, платима до 5.12.",
+		"1.234,50": "Обща сума: 1.234,50",
+		"90":       "Наем 90,- €",
+	} {
+		assert.True(t, amountInText(amount, text), "%s in %s", amount, text)
+	}
+}
+
 func TestAPaidReceiptIsPaid(t *testing.T) {
 	text := "Rechnungsbetrag in Höhe von 86,40 € bis zum 21.05.25. Wir haben den Betrag am 07.05.2025 dankend erhalten."
 	b, problem := Verify(Fields{IsBill: true, Issuer: "Praxis", Kind: "doctor", Amount: "86,40", PaidDate: "07.05.2025", Payment: Transfer, Repeat: "once"}, text)

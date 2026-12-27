@@ -257,7 +257,7 @@ func (s *Service) CorrectBill(ctx context.Context, userID uuid.UUID, session str
 		p.RemindBefore = *c.RemindBefore
 	}
 	row, err := s.q.UpdateProposedBill(ctx, db.UpdateProposedBillParams{ID: p.ID, UserID: userID, DueDate: nullDate(p.DueDate),
-		AmountCents: p.Cents, Payment: p.Payment, RemindDaysBefore: int32(p.RemindBefore)})
+		AmountCents: p.Cents, Payment: p.Payment, RemindDaysBefore: int32(p.RemindBefore), Currency: p.Currency})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "Тази сметка вече е записана (или отказана)."
 	}
@@ -290,6 +290,9 @@ func (s *Service) CorrectStanding(ctx context.Context, userID uuid.UUID, session
 	}
 	if c.Cents > 0 {
 		p.Cents = c.Cents
+		if c.Currency != "" {
+			p.Currency = c.Currency
+		}
 	}
 	if c.Payment != "" {
 		p.Payment = c.Payment
@@ -301,7 +304,7 @@ func (s *Service) CorrectStanding(ctx context.Context, userID uuid.UUID, session
 		p.Until = dayPtr(c.Until)
 	}
 	row, err := s.q.UpdateProposedStanding(ctx, db.UpdateProposedStandingParams{ID: p.ID, UserID: userID, AmountCents: p.Cents,
-		Payment: p.Payment, RemindDaysBefore: int32(p.RemindBefore), Day: int32(p.Day), Month: int32(p.Month), Until: untilParam(p.Until)})
+		Payment: p.Payment, RemindDaysBefore: int32(p.RemindBefore), Day: int32(p.Day), Month: int32(p.Month), Until: untilParam(p.Until), Currency: p.Currency})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "Тази сметка вече е записана (или отказана)."
 	}
