@@ -6,10 +6,15 @@
 //	go run ./cmd/rechunk -apply -file <id>     # these books
 //	go run ./cmd/rechunk -apply -vectors-from <url of a copy of the database where it was done>
 //	go run ./cmd/rechunk -clean [-apply] [-file <id>] [-vectors-from <url>]
+//	go run ./cmd/rechunk -originals -file <id> [-apply]
 //
 // With -clean nothing is cut: what the pages of the books repeat around their text (the title at the top, the
 // stamp of a site) is left out of the passages, which stay where they are, and the summaries made of an index
 // alone are hidden.
+//
+// With -originals the text of the books is read from the uploaded files again, for when it was read badly and is
+// read better now (the words an EPUB had split, 2026-12-27), and cut as a new one; cmd/reingest would throw
+// their summaries away. A book whose original has another text is left alone.
 //
 // Make a backup first (scripts\backup.ps1): the old passages are deleted. It needs neither the originals nor the
 // backend, which may run meanwhile; a book is replaced at once, in one transaction, and a run that was
@@ -18,6 +23,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -29,6 +35,7 @@ import (
 
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
+	"go-monolith/internal/ingest"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/rechunk"
 )
@@ -42,6 +49,7 @@ func run() error {
 	batch := flag.Int("batch", 64, "passages per request to the embedding service")
 	vectorsFrom := flag.String("vectors-from", "", "URL of a copy of the database where the books were cut already: its vectors are taken")
 	clean := flag.Bool("clean", false, "only leave out what the pages of the books repeat around their text")
+	originals := flag.Bool("originals", false, "read the text of the books from their originals again (needs -file)")
 	flag.Parse()
 
 	var ids []uuid.UUID
@@ -79,6 +87,18 @@ func run() error {
 			return err
 		}
 	}
+	if *originals {
+		if len(ids) == 0 || *clean {
+			return errors.New("-originals needs the books with -file and goes without -clean")
+		}
+		manager := ingest.NewManager()
+		if opts.Vectors == nil {
+			opts.Vectors = rechunk.VectorsOf(database) // those of the passages that stay as they are
+		}
+		opts.Text = func(ctx context.Context, file uuid.UUID) (string, error) {
+			return original(ctx, database, manager, file)
+		}
+	}
 	if *clean {
 		report, err := rechunk.Clean(ctx, database, embedder, opts)
 		logger.Info("done", slog.Bool("applied", *apply), slog.Any("report", report))
@@ -87,6 +107,20 @@ func run() error {
 	report, err := rechunk.Books(ctx, database, embedder, opts)
 	logger.Info("done", slog.Bool("applied", *apply), slog.Any("report", report))
 	return err
+}
+
+// original is the text of an uploaded file, read again.
+func original(ctx context.Context, database *db.Database, manager *ingest.Manager, id uuid.UUID) (string, error) {
+	file, err := database.Queries.GetIngestedFileByID(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	f, err := os.Open(file.LocalPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return manager.Extract(ctx, file.FileName, f)
 }
 
 func main() {

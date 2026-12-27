@@ -3,7 +3,8 @@
 // tested: it replaces every passage of a library.
 //
 // It needs no original: the passages in the database are windows over the extracted text, each
-// beginning with the last characters of the one before, so the text is put together again from them.
+// beginning with the last characters of the one before, so the text is put together again from them. When the
+// text itself was read badly (Options.Text), it is read from the original again.
 // The summaries of the concepts stay as they are; what pointed at an old passage (the summaries, the
 // sources of earlier answers) points at the new one that holds its text.
 package rechunk
@@ -33,6 +34,9 @@ import (
 const (
 	// batchTimeout bounds the embedding of one batch.
 	batchTimeout = 5 * time.Minute
+	// mostOther is the share of the stored passages that may not be found in a text that was read again: the
+	// summaries stay, so it has to be the same text.
+	mostOther = 0.02
 	// mostLost is the share of the letters of a book that may be missing from its new passages (tables of
 	// contents made of dots); a book that would lose more is left as it is.
 	mostLost = 0.01
@@ -53,6 +57,9 @@ type Options struct {
 	// Vectors gives the vectors a book already has somewhere else, by the text they were made of
 	// (VectorsOf); nil makes them all.
 	Vectors func(ctx context.Context, file uuid.UUID) (map[string]pgvector.Vector, error)
+	// Text reads the text of a book from its original again, for the books whose words were read badly; nil puts it
+	// together from the passages. The summaries stay here too, so it is for the same text read better.
+	Text func(ctx context.Context, file uuid.UUID) (string, error)
 	// Log receives a line per book; nil discards them.
 	Log *slog.Logger
 }
@@ -129,7 +136,18 @@ func one(ctx context.Context, d *db.Database, e llm.Embedder, opts Options, f fi
 		}
 	}
 	text, joints := join(old)
-	if len(old) == 0 || (len(old) > 1 && 2*joints < len(old)) {
+	if opts.Text != nil {
+		if text, err = opts.Text(ctx, f.id); err != nil {
+			return fmt.Errorf("failed to read its text again: %w", err)
+		}
+		other := notIn(text, old)
+		log = log.With("not_found", other, "letters_new", place(text, old))
+		if len(old) == 0 || float64(other) > mostOther*float64(len(old)) {
+			log.Warn("the book stays as it is: its original has another text", "before", len(old))
+			r.Refused++
+			return nil
+		}
+	} else if len(old) == 0 || (len(old) > 1 && 2*joints < len(old)) {
 		// Hardly a passage begins with the end of the one before: the book was cut at paragraphs already.
 		// (Of the parts of a long paragraph some do: a sentence of 50 or 100 characters is repeated.)
 		r.Same++
@@ -142,7 +160,7 @@ func one(ctx context.Context, d *db.Database, e llm.Embedder, opts Options, f fi
 	}
 	lost := place(text, fresh)
 	log = log.With("before", len(old), "after", len(fresh), "gaps", len(old)-1-joints, "lost", lost)
-	if len(old) == 1 && len(fresh) == 1 && fresh[0].text == old[0].text {
+	if slices.EqualFunc(old, fresh, func(a, b passage) bool { return a.text == b.text }) {
 		r.Same++
 		return nil
 	}
@@ -267,6 +285,22 @@ func place(text string, ps []passage) (lost int) {
 		at = max(at, to)
 	}
 	return lost + letters(src[at:])
+}
+
+// notIn is how many of the passages have no part in the text: neither their beginning, nor their middle, nor their
+// end. Spaces do not count, so a word that was split in two is the same word.
+func notIn(text string, ps []passage) int {
+	const mark = 40
+	src, n := string(bare(text)), 0
+	for _, p := range ps {
+		b := bare(p.text)
+		size := min(mark, len(b))
+		there := func(at int) bool { return strings.Contains(src, string(b[at:at+size])) }
+		if !there(0) && !there((len(b)-size)/2) && !there(len(b)-size) {
+			n++
+		}
+	}
+	return n
 }
 
 // find is the index of the s in text that is nearest to near, up to back before it and ahead after it, or -1.

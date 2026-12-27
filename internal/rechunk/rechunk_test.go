@@ -317,6 +317,60 @@ func TestABookIsCutAgain(t *testing.T) {
 	assert.Contains(t, emb.texts[0], "Chunk 3]")
 }
 
+// An EPUB was read with its words split at every tag; read again it is the same text with whole words. The
+// summaries and the sources of the answers go with it. A file with another text is left alone.
+func TestABookIsReadAgainFromItsOriginal(t *testing.T) {
+	e := newEnv(t)
+	text := book(120)
+	split := strings.ReplaceAll(text, "градината", "гра дината")
+	stored := ingest.Passages(split)
+	file, old := e.book(t, stored...)
+	n := len(old)
+	about, err := json.Marshal(map[string]any{"source_chunk_ids": old[10:15]})
+	require.NoError(t, err)
+	e.chunk(t, file, n, ingest.ChunkTypeConcept, "обобщение", string(about))
+	answer := e.message(t, "["+e.source(old[n-1])+"]")
+	want := ingest.Passages(text)
+	give := func(text string, err error) Options {
+		return Options{Files: []uuid.UUID{file}, Apply: true, Text: func(_ context.Context, id uuid.UUID) (string, error) {
+			assert.Equal(t, file, id)
+			return text, err
+		}}
+	}
+
+	_, err = Books(e.ctx, e.d, &fakeEmbedder{}, give("", errors.New("no such file")))
+	require.ErrorContains(t, err, "no such file")
+	r, err := Books(e.ctx, e.d, &fakeEmbedder{}, give(strings.Repeat("Съвсем друга книга за морето и за корабите по него. ", 900), nil))
+	require.NoError(t, err)
+	assert.Equal(t, Report{Refused: 1}, r)
+	raw, _ := e.stored(t, file)
+	require.Len(t, raw, n)
+
+	r, err = Books(e.ctx, e.d, &fakeEmbedder{}, give(text, nil))
+	require.NoError(t, err)
+	assert.Equal(t, Report{Cut: 1, Before: n, After: len(want), Embedded: len(want), Summaries: 1, Messages: 1}, r)
+	raw, summaries := e.stored(t, file)
+	require.Len(t, raw, len(want))
+	for i, c := range raw {
+		assert.Equal(t, want[i], c.Text)
+	}
+	var meta struct {
+		Source []uuid.UUID `json:"source_chunk_ids"`
+	}
+	require.NoError(t, json.Unmarshal(summaries[0].Metadata, &meta))
+	require.NotEmpty(t, meta.Source)
+	texts := map[uuid.UUID]string{}
+	for _, c := range raw {
+		texts[c.ID] = c.Text
+	}
+	assert.Contains(t, texts[meta.Source[0]], strings.ReplaceAll(stored[10], "гра дината", "градината")[:60])
+	assert.Equal(t, raw[len(raw)-1].ID.String(), e.sources(t, answer)[0]["chunk_id"])
+
+	r, err = Books(e.ctx, e.d, &fakeEmbedder{}, give(text, nil))
+	require.NoError(t, err)
+	assert.Equal(t, Report{Same: 1}, r)
+}
+
 func TestABookOfOnePassage(t *testing.T) {
 	e := newEnv(t)
 	short, _ := e.book(t, "Един абзац.")
