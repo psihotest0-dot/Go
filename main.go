@@ -236,9 +236,9 @@ func (s *server) openLogs() {
 	logFile := newLogFile("backend.log", s.cfg.LogMaxMB)
 	s.onClose(func() { logFile.Close() })
 
-	// The Prometheus scrapes ask /metrics every 15 s, and the "Бот" tab of the client
-	// reads /oracle/decisions every 10 s, and the bot pings /oracle/ping (api.polledPaths); their "incoming request"
-	// lines go to their own file, which is emptied at METRICS_LOG_MAX_MB, instead of
+	// The Prometheus scrapes ask /metrics every 15 s, the "Бот" tab of the client reads
+	// /oracle/decisions and the client looks for a new message every 10 s, and the bot pings
+	// /oracle/ping (polled in api/middleware.go); their "incoming request" lines go to their own file, which is emptied at METRICS_LOG_MAX_MB, instead of
 	// burying backend.log.
 	metricsLog := logfile.NewTruncating("metrics.log", int64(s.cfg.MetricsLogMaxMB)<<20)
 	s.onClose(func() { metricsLog.Close() })
@@ -735,7 +735,12 @@ func (s *server) startOracle() {
 	oracleHandler := oracle.NewHandler(s.oracleService, s.oracleStore, s.cfg.OracleToken)
 	oracleHandler.RegisterReadRoutes(s.protectedMux)
 	// What the trading bot does (Р4, Ф8): the page of the state and "какво прави ботът?".
-	s.tradingBot = oracle.NewBot(s.oracleStore, oracleHandler.Watch(), oracle.TokenUsable(s.cfg.OracleToken), s.started, reminders.Location())
+	gauges, err := oracle.ParseGaugeSources(s.cfg.BotMetrics)
+	if err != nil {
+		s.logger.Warn("a page of the trading bot's metrics is left out", slog.Any("error", err))
+	}
+	s.tradingBot = oracle.NewBot(s.oracleStore, oracleHandler.Watch(), oracle.TokenUsable(s.cfg.OracleToken), s.started, reminders.Location()).
+		WithGauges(gauges)
 	s.orchestrator.WithBot(s.tradingBot)
 	switch {
 	case oracle.TokenUsable(s.cfg.OracleToken):

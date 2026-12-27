@@ -76,7 +76,7 @@ func (h *Handler) bearer(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		h.watch.Seen(time.Now())
+		h.watch.Seen(callerOf(r), time.Now())
 		next.ServeHTTP(w, r)
 	})
 }
@@ -122,6 +122,7 @@ func (h *Handler) evaluate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.Caller = callerOf(r)
 	requestID, _ := r.Context().Value(api.RequestIDKey).(string)
 	res, err := h.svc.Evaluate(r.Context(), req, raw, requestID)
 	switch {

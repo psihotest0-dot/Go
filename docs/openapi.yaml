@@ -707,7 +707,8 @@ paths:
         the local model (Lemonade's `/health`, else `/models`), the embedder, the background
         jobs (River: running, waiting, waiting for another try, given up in 24 h), Telegram,
         the trading bot (Ф8: when it last called the Oracle with its token - its health check
-        pings `/oracle/ping` every minute, five minutes without a call is a problem; `off`
+        pings `/oracle/ping` every minute, five minutes without a call is a problem, of one of
+        its containers too (`X-Oracle-Caller`); `off`
         without a usable `ORACLE_TOKEN` - and the newest answer of the Oracle with the counts of
         its day, the bot's own test questions left out; no trades),
         the paid model (spent today against the daily limit) and the newest automatic backup
@@ -2093,8 +2094,8 @@ paths:
         The verdict belongs to the `signal_id`, not to the `mode`: the same signal
         asked in the other mode is answered from the first call (`cached: true`).
         Such a call leaves a light journal row of its own mode (`served_from`), so
-        the journal shows a signal in every mode that asked about it; only one is
-        written for a signal and a mode. The metrics carry the mode of the call
+        the journal shows a signal under everybody that asked about it; only one is
+        written for a signal, a mode and a caller. The metrics carry the mode of the call
         (`oracle_requests_total`, `oracle_verdicts_total`, `oracle_latency_seconds`:
         `shadow`, `active`, or `none` when the body did not say or was refused).
 
@@ -2103,6 +2104,8 @@ paths:
         as a `HOLD`, never as a yes.
       security:
       - OracleBearer: []
+      parameters:
+      - $ref: '#/components/parameters/OracleCaller'
       requestBody:
         required: true
         description: At most 64 KB. Fields this API does not know are ignored.
@@ -2167,6 +2170,8 @@ paths:
         For the bot's `doctor` and `health` checks. It does not call the model.
       security:
       - OracleBearer: []
+      parameters:
+      - $ref: '#/components/parameters/OracleCaller'
       responses:
         '200':
           description: The route is on and the token is accepted
@@ -2233,6 +2238,18 @@ components:
       scheme: bearer
       description: The value of `ORACLE_TOKEN` (at least 32 characters). Only the trading bot has it.
   parameters:
+    OracleCaller:
+      name: X-Oracle-Caller
+      in: header
+      required: false
+      description: >-
+        The name of the program that calls (`trader`, `observer`, `paper3`,
+        `fractional`): the containers of the bot share one token. It goes to the
+        journal and to the page of the state; the model never sees it. A value that
+        does not fit the pattern is a call without a name, not an error.
+      schema:
+        type: string
+        pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
     UserId:
       name: X-User-ID
       in: header
@@ -2512,11 +2529,17 @@ components:
             `cache` (the verdict was given a moment ago for the same signal) or
             `joined` (the call waited for the one that was on its way). The
             verdict, reason, model and `prompt_version` are those of the answer it
-            repeats; `mode` is the mode of THIS call; attempts, tokens and latency
-            are 0; `request_id` and the stored request are this call's. At most one
-            such row exists for a signal and a mode, and none when the mode already
-            has a row of a call that reached the model. Absent on a row the model
-            was asked for.
+            repeats; `mode` and `caller` are those of THIS call; attempts, tokens and
+            latency are 0; `request_id` and the stored request are this call's. At most
+            one such row exists for a signal, a mode and a caller, and none when that
+            caller already has a row of a call that reached the model in the mode.
+            Absent on a row the model was asked for.
+        caller:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
+          description: >-
+            The program that asked, by the name it gave in `X-Oracle-Caller`. Absent
+            when it gave none, and on the rows from before migration 65.
     OracleDecisionList:
       type: object
       properties:
@@ -3439,6 +3462,23 @@ components:
                 enum: [ok, problem, "off"]
               detail:
                 type: string
+        code:
+          type: object
+          description: >-
+            The commit the running program was built from; absent when it was built
+            outside git.
+          required: [commit, committed_at, uncommitted]
+          properties:
+            commit:
+              type: string
+              description: The first seven characters of the hash
+            committed_at:
+              type: string
+              format: date-time
+              description: When the commit was made, not when the program was built
+            uncommitted:
+              type: boolean
+              description: There were changes that are in no commit
     SessionBook:
       type: object
       required:

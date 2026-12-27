@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -357,23 +358,65 @@ func TestDBStoreWritesOneLightRowWhenCallsRace(t *testing.T) {
 }
 
 // The unique index is what holds when two calls pass the "no row yet" check together.
-func TestTheSchemaAllowsOneServedRowPerSignalAndMode(t *testing.T) {
+func TestTheSchemaAllowsOneServedRowPerSignalModeAndCaller(t *testing.T) {
 	_, database, prefix := openStore(t)
 	ctx := context.Background()
 
-	insert := func(signalID, mode string, servedFrom any) error {
+	insert := func(signalID, mode, caller string, servedFrom any) error {
 		_, err := database.SqlDB.ExecContext(ctx, `
-			INSERT INTO oracle_evaluations (signal_id, symbol, mode, status, verdict, attempts, served_from, request)
-			VALUES ($1, 'KO', $2, 'answered', 'HOLD', 0, $3, '{}')`, signalID, mode, servedFrom)
+			INSERT INTO oracle_evaluations (signal_id, symbol, mode, caller, status, verdict, attempts, served_from, request)
+			VALUES ($1, 'KO', $2, $3, 'answered', 'HOLD', 0, $4, '{}')`, signalID, mode, caller, servedFrom)
 		return err
 	}
-	require.NoError(t, insert(prefix+"u", "active", "cache"))
-	assert.Error(t, insert(prefix+"u", "active", "joined"), "a second served row of the same signal and mode")
-	require.NoError(t, insert(prefix+"u", "shadow", "cache"), "another mode is another row")
-	require.NoError(t, insert(prefix+"u2", "active", "cache"), "another signal is another row")
+	require.NoError(t, insert(prefix+"u", "active", "", "cache"))
+	assert.Error(t, insert(prefix+"u", "active", "", "joined"), "a second served row of the same signal, mode and caller")
+	require.NoError(t, insert(prefix+"u", "shadow", "", "cache"), "another mode is another row")
+	require.NoError(t, insert(prefix+"u2", "active", "", "cache"), "another signal is another row")
+	require.NoError(t, insert(prefix+"u", "active", "paper3", "cache"), "another caller is another row")
+	assert.Error(t, insert(prefix+"u", "active", "paper3", "joined"))
 	// The rows the model was asked for are not limited: a HOLD is asked again and again.
-	require.NoError(t, insert(prefix+"u", "active", nil))
-	require.NoError(t, insert(prefix+"u", "active", nil))
+	require.NoError(t, insert(prefix+"u", "active", "", nil))
+	require.NoError(t, insert(prefix+"u", "active", "", nil))
+
+	for _, bad := range []string{"Paper3", "paper 3", "-paper3", "a23456789012345678901234567890123"} {
+		assert.Error(t, insert(prefix+"bad", "active", bad, nil), "not a name: %q", bad)
+	}
+}
+
+func TestDBStoreKeepsWhoAsked(t *testing.T) {
+	store, _, prefix := openStore(t)
+	ctx := context.Background()
+	before := time.Now().Add(-time.Minute)
+
+	first := answered(prefix, "c", "KO", VerdictApprove)
+	first.Mode, first.Caller = ModeActive, "test-paper3"
+	_, err := store.Save(ctx, first)
+	require.NoError(t, err)
+	for caller, want := range map[string]bool{"test-fractional": true, "test-paper3": false} {
+		light := served(prefix, "c", ModeActive, ServedFromCache)
+		light.Caller = caller
+		wrote, err := store.SaveServed(ctx, light)
+		require.NoError(t, err)
+		assert.Equal(t, want, wrote, caller)
+	}
+
+	rows, err := store.List(ctx, ListFilter{Limit: 200})
+	require.NoError(t, err)
+	got := map[string]string{} // caller -> where the verdict came from
+	for _, r := range rows {
+		if r.SignalID == prefix+"c" {
+			got[r.Caller] = r.ServedFrom
+		}
+	}
+	assert.Equal(t, map[string]string{"test-paper3": "", "test-fractional": ServedFromCache}, got)
+
+	names, err := store.CallersSince(ctx, before)
+	require.NoError(t, err)
+	assert.Subset(t, names, []string{"test-fractional", "test-paper3"})
+	assert.NotContains(t, names, "", "a row without a name names nobody")
+	names, err = store.CallersSince(ctx, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, names)
 }
 
 func TestTheSchemaGuardsTheShapeOfAServedRow(t *testing.T) {

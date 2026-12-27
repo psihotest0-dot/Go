@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/buildinfo"
 	"go-monolith/internal/db"
 	"go-monolith/internal/dbtest"
 	"go-monolith/metrics"
@@ -63,6 +65,22 @@ func TestThePageOfTheStateRunsEveryCheck(t *testing.T) {
 		{Name: "c", State: StateProblem, Detail: "проверката се провали (виж лога)"},
 		{Name: "d", State: StateOff, Detail: "изключен"},
 	}, out.Checks)
+}
+
+// The page names the code that runs: whether a change is live was read by hand from the start of the
+// process and the log of git (2026-12-27). A program built outside git has no line.
+func TestThePageOfTheStateNamesTheCommit(t *testing.T) {
+	at := time.Date(2026, 12, 27, 17, 41, 56, 0, time.UTC)
+	s := NewStatus(time.Now())
+	s.code = codeDTO(buildinfo.Info{Commit: "0095ae1f943105c62fb3a25035e69e759ec31389", CommittedAt: at, Uncommitted: true})
+	raw, err := json.Marshal(s.Run(context.Background()))
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"code":{"commit":"0095ae1","committed_at":"2026-12-27T17:41:56Z","uncommitted":true}`)
+
+	s.code = codeDTO(buildinfo.Info{})
+	raw, err = json.Marshal(s.Run(context.Background()))
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), `"code"`)
 }
 
 // Between the openings of the page the services are watched for the alerts: only the checks with a key,

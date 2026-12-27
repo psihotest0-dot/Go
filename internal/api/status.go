@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"go-monolith/internal/buildinfo"
 	"go-monolith/internal/db"
 	"go-monolith/metrics"
 )
@@ -53,11 +54,29 @@ type SystemStatusDTO struct {
 	StartedAt time.Time     `json:"started_at"`
 	CheckedAt time.Time     `json:"checked_at"`
 	Checks    []StatusCheck `json:"checks"`
+	Code      *CodeDTO      `json:"code,omitempty"` // absent when the program was built outside git
+}
+
+// CodeDTO is the commit the running program was built from: whether a change is live used to be
+// read from the start time of the process and the log of git.
+type CodeDTO struct {
+	Commit      string    `json:"commit"` // the first seven characters, as git log shows it
+	CommittedAt time.Time `json:"committed_at"`
+	Uncommitted bool      `json:"uncommitted"` // there were changes that are in no commit
+}
+
+// codeDTO is the commit as the page shows it; nil for none.
+func codeDTO(b buildinfo.Info) *CodeDTO {
+	if len(b.Commit) < 7 {
+		return nil
+	}
+	return &CodeDTO{Commit: b.Commit[:7], CommittedAt: b.CommittedAt, Uncommitted: b.Uncommitted}
 }
 
 // Status is the page of the state of the system.
 type Status struct {
 	started time.Time
+	code    *CodeDTO
 	checks  []Check
 	timeout time.Duration
 	now     func() time.Time
@@ -66,7 +85,7 @@ type Status struct {
 // NewStatus returns the page with its checks, in the order they are shown; started is when the
 // server started.
 func NewStatus(started time.Time, checks ...Check) *Status {
-	return &Status{started: started, checks: checks, timeout: statusCheckTimeout, now: time.Now}
+	return &Status{started: started, code: codeDTO(buildinfo.Read()), checks: checks, timeout: statusCheckTimeout, now: time.Now}
 }
 
 // Register adds GET /system/status to a mux whose requests already carry the user.
@@ -86,7 +105,7 @@ func (s *Status) Run(ctx context.Context) SystemStatusDTO {
 		}()
 	}
 	wg.Wait()
-	return SystemStatusDTO{StartedAt: s.started, CheckedAt: s.now(), Checks: out}
+	return SystemStatusDTO{StartedAt: s.started, CheckedAt: s.now(), Checks: out, Code: s.code}
 }
 
 // runOne runs one check; one that does not answer in time, or panics, is a problem.

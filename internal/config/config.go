@@ -287,6 +287,10 @@ type Config struct {
 	// /oracle/evaluate (ORACLE_TOKEN). Empty, or shorter than internal/oracle
 	// accepts, means the Oracle routes are not served at all.
 	OracleToken string
+	// BotMetrics (BOT_METRICS) names the /metrics pages of the trading bot that "какво прави
+	// ботът?" reads the open positions from: "paper3=http://127.0.0.1:9103/metrics", more of them
+	// with commas (oracle.ParseGaugeSources). Empty: the answer says nothing of positions.
+	BotMetrics string
 	// OracleLLM (ORACLE_LLM) says which model answers the Oracle: "local" (the default,
 	// the same model as the chat) or "deepseek" (the paid API; it needs DEEPSEEK_API_KEY).
 	// Lower case, "" when not set. OracleLLMModel (ORACLE_LLM_MODEL) names the model at the
@@ -571,6 +575,7 @@ func Load() *Config {
 
 		TelegramAllowedChatIDs: parseChatIDs(os.Getenv("TELEGRAM_ALLOWED_CHAT_IDS")),
 		OracleToken:            strings.TrimSpace(os.Getenv("ORACLE_TOKEN")),
+		BotMetrics:             strings.TrimSpace(os.Getenv("BOT_METRICS")),
 		OracleLLM:              strings.ToLower(strings.TrimSpace(os.Getenv("ORACLE_LLM"))),
 		OracleLLMModel:         strings.TrimSpace(os.Getenv("ORACLE_LLM_MODEL")),
 		DeepSeekAPIKey:         strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")),

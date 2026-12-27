@@ -2,11 +2,11 @@
 INSERT INTO oracle_evaluations (
     request_id, signal_id, symbol, mode, status, verdict, reason, model,
     attempts, finish_reason, prompt_tokens, completion_tokens, latency_ms, error, request,
-    prompt_version
+    prompt_version, caller
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8,
     $9, $10, $11, $12, $13, $14, $15,
-    $16
+    $16, $17
 )
 RETURNING id, created_at;
 
@@ -16,7 +16,7 @@ RETURNING id, created_at;
 -- name: ListOracleEvaluations :many
 SELECT id, created_at, request_id, signal_id, symbol, mode, status, verdict, reason,
        model, attempts, finish_reason, prompt_tokens, completion_tokens, latency_ms, error,
-       prompt_version, signal_version, served_from
+       prompt_version, signal_version, served_from, caller
 FROM oracle_evaluations
 WHERE (sqlc.arg(symbol)::text = '' OR symbol = sqlc.arg(symbol))
   AND (sqlc.arg(before_id)::bigint = 0 OR id < sqlc.arg(before_id))
@@ -52,21 +52,32 @@ ORDER BY newest.mode;
 
 -- The light row of a call that did not reach the model (migration 33): the verdict of an
 -- earlier call, repeated to another caller. It is written only when the signal has no row
--- in the mode of this call yet; the unique index on (signal_id, mode) of the served rows
--- settles two calls that arrive at once. The number of rows written is 0 or 1.
+-- of this caller in the mode of this call yet; the unique index on (signal_id, mode, caller) of
+-- the served rows (migration 65) settles two calls that arrive at once. The number of rows
+-- written is 0 or 1.
 -- name: CreateServedOracleEvaluation :execrows
 INSERT INTO oracle_evaluations (
     request_id, signal_id, symbol, mode, status, verdict, reason, model,
     attempts, finish_reason, prompt_tokens, completion_tokens, latency_ms, error, request,
-    prompt_version, served_from
+    prompt_version, served_from, caller
 )
 SELECT
     sqlc.arg(request_id)::text, sqlc.arg(signal_id)::text, sqlc.arg(symbol)::text, sqlc.arg(mode)::text,
     'answered', sqlc.arg(verdict)::text, sqlc.arg(reason)::text, sqlc.arg(model)::text,
     0, '', 0, 0, 0, '', sqlc.arg(request)::jsonb,
-    sqlc.arg(prompt_version)::text, sqlc.arg(served_from)::text
+    sqlc.arg(prompt_version)::text, sqlc.arg(served_from)::text, sqlc.arg(caller)::text
 WHERE NOT EXISTS (
     SELECT 1 FROM oracle_evaluations
     WHERE signal_id = sqlc.arg(signal_id)::text AND mode = sqlc.arg(mode)::text
+      AND caller = sqlc.arg(caller)::text
 )
-ON CONFLICT (signal_id, mode) WHERE served_from IS NOT NULL DO NOTHING;
+ON CONFLICT (signal_id, mode, caller) WHERE served_from IS NOT NULL DO NOTHING;
+
+-- The programs that asked since a moment, by the name they gave (migration 65), for the page of
+-- the state: one that asked this week and does not call any more has stopped.
+-- name: OracleCallersSince :many
+SELECT DISTINCT caller
+FROM oracle_evaluations
+WHERE created_at >= sqlc.arg(since)::timestamptz
+  AND caller <> ''
+ORDER BY caller;

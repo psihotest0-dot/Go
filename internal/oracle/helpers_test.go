@@ -130,7 +130,7 @@ func (m *memStore) Save(_ context.Context, e Evaluation) (Evaluation, error) {
 	return e, nil
 }
 
-// SaveServed does what the database does: a row only when the signal has none in the mode.
+// SaveServed does what the database does: a row only when the signal has none of the caller in the mode.
 func (m *memStore) SaveServed(ctx context.Context, e Evaluation) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -141,7 +141,7 @@ func (m *memStore) SaveServed(ctx context.Context, e Evaluation) (bool, error) {
 		return false, context.DeadlineExceeded
 	}
 	for _, r := range m.rows {
-		if r.SignalID == e.SignalID && r.Mode == e.Mode {
+		if r.SignalID == e.SignalID && r.Mode == e.Mode && r.Caller == e.Caller {
 			return false, nil
 		}
 	}

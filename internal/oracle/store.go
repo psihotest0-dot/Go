@@ -14,8 +14,8 @@ type Store interface {
 	// Save writes one row and returns it with its id and time.
 	Save(ctx context.Context, e Evaluation) (Evaluation, error)
 	// SaveServed writes the light row of a call that did not reach the model (e.ServedFrom
-	// says where its verdict came from), unless the signal already has a row in e.Mode. It
-	// reports whether a row was written.
+	// says where its verdict came from), unless the signal already has a row of e.Caller in
+	// e.Mode. It reports whether a row was written.
 	SaveServed(ctx context.Context, e Evaluation) (bool, error)
 	// List returns the newest rows first, at most f.Limit of them.
 	List(ctx context.Context, f ListFilter) ([]Evaluation, error)
@@ -58,6 +58,7 @@ func (s *DBStore) Save(ctx context.Context, e Evaluation) (Evaluation, error) {
 		Error:            e.Error,
 		Request:          request,
 		PromptVersion:    e.PromptVersion,
+		Caller:           e.Caller,
 	})
 	if err != nil {
 		return e, fmt.Errorf("save the oracle evaluation: %w", err)
@@ -83,6 +84,7 @@ func (s *DBStore) SaveServed(ctx context.Context, e Evaluation) (bool, error) {
 		Request:       request,
 		PromptVersion: e.PromptVersion,
 		ServedFrom:    e.ServedFrom,
+		Caller:        e.Caller,
 	})
 	if err != nil {
 		return false, fmt.Errorf("save the served oracle evaluation: %w", err)
@@ -105,6 +107,15 @@ func (s *DBStore) DaySummary(ctx context.Context, since, until time.Time) ([]Mod
 		})
 	}
 	return out, nil
+}
+
+// CallersSince names the programs that asked since the moment (bot.go).
+func (s *DBStore) CallersSince(ctx context.Context, since time.Time) ([]string, error) {
+	names, err := s.q.OracleCallersSince(ctx, since)
+	if err != nil {
+		return nil, fmt.Errorf("name the callers of the oracle: %w", err)
+	}
+	return names, nil
 }
 
 func (s *DBStore) List(ctx context.Context, f ListFilter) ([]Evaluation, error) {
@@ -138,6 +149,7 @@ func (s *DBStore) List(ctx context.Context, f ListFilter) ([]Evaluation, error) 
 			PromptVersion:    r.PromptVersion,
 			SignalVersion:    r.SignalVersion.String,
 			ServedFrom:       r.ServedFrom.String,
+			Caller:           r.Caller,
 		})
 	}
 	return out, nil

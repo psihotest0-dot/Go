@@ -112,6 +112,17 @@ var polledPaths = map[string]bool{
 	"/oracle/ping":      true,
 }
 
+// polled tells whether r is such a request. The client also asks every 10 s whether there is a new
+// message anywhere: GET /messages for the newest one, with no conversation. It was 35 % of the
+// lines of backend.log (2026-12-27); a read of a conversation stays in the main log.
+func polled(r *http.Request) bool {
+	if r.URL.Path == "/messages" && r.Method == http.MethodGet {
+		q := r.URL.Query()
+		return q.Get("limit") == "1" && !q.Has("session_id")
+	}
+	return polledPaths[r.URL.Path]
+}
+
 // MiddlewareOption changes how Middleware logs.
 type MiddlewareOption func(*middlewareConfig)
 
@@ -120,8 +131,8 @@ type middlewareConfig struct {
 }
 
 // WithMetricsLogger sends the "incoming request" line of every request to a polled
-// path (polledPaths: /metrics, /oracle/decisions and /oracle/ping) to l instead of the main
-// logger, so the polling does not bury the real traffic.
+// path (polled: /metrics, /oracle/decisions, /oracle/ping and the client's look for a new
+// message) to l instead of the main logger, so the polling does not bury the real traffic.
 func WithMetricsLogger(l *slog.Logger) MiddlewareOption {
 	return func(c *middlewareConfig) { c.metricsLogger = l }
 }
@@ -184,7 +195,7 @@ func Middleware(logger *slog.Logger, opts ...MiddlewareOption) func(http.Handler
 			)
 
 			accessLogger := reqLogger
-			if polledPaths[r.URL.Path] && cfg.metricsLogger != nil {
+			if cfg.metricsLogger != nil && polled(r) {
 				accessLogger = cfg.metricsLogger.With(
 					slog.String("request_id", reqID),
 					slog.String("user_id", userID),

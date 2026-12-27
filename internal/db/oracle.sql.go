@@ -16,11 +16,11 @@ const createOracleEvaluation = `-- name: CreateOracleEvaluation :one
 INSERT INTO oracle_evaluations (
     request_id, signal_id, symbol, mode, status, verdict, reason, model,
     attempts, finish_reason, prompt_tokens, completion_tokens, latency_ms, error, request,
-    prompt_version
+    prompt_version, caller
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8,
     $9, $10, $11, $12, $13, $14, $15,
-    $16
+    $16, $17
 )
 RETURNING id, created_at
 `
@@ -42,6 +42,7 @@ type CreateOracleEvaluationParams struct {
 	Error            string          `json:"error"`
 	Request          json.RawMessage `json:"request"`
 	PromptVersion    string          `json:"prompt_version"`
+	Caller           string          `json:"caller"`
 }
 
 type CreateOracleEvaluationRow struct {
@@ -67,6 +68,7 @@ func (q *Queries) CreateOracleEvaluation(ctx context.Context, arg CreateOracleEv
 		arg.Error,
 		arg.Request,
 		arg.PromptVersion,
+		arg.Caller,
 	)
 	var i CreateOracleEvaluationRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
@@ -77,18 +79,19 @@ const createServedOracleEvaluation = `-- name: CreateServedOracleEvaluation :exe
 INSERT INTO oracle_evaluations (
     request_id, signal_id, symbol, mode, status, verdict, reason, model,
     attempts, finish_reason, prompt_tokens, completion_tokens, latency_ms, error, request,
-    prompt_version, served_from
+    prompt_version, served_from, caller
 )
 SELECT
     $1::text, $2::text, $3::text, $4::text,
     'answered', $5::text, $6::text, $7::text,
     0, '', 0, 0, 0, '', $8::jsonb,
-    $9::text, $10::text
+    $9::text, $10::text, $11::text
 WHERE NOT EXISTS (
     SELECT 1 FROM oracle_evaluations
     WHERE signal_id = $2::text AND mode = $4::text
+      AND caller = $11::text
 )
-ON CONFLICT (signal_id, mode) WHERE served_from IS NOT NULL DO NOTHING
+ON CONFLICT (signal_id, mode, caller) WHERE served_from IS NOT NULL DO NOTHING
 `
 
 type CreateServedOracleEvaluationParams struct {
@@ -102,12 +105,14 @@ type CreateServedOracleEvaluationParams struct {
 	Request       json.RawMessage `json:"request"`
 	PromptVersion string          `json:"prompt_version"`
 	ServedFrom    string          `json:"served_from"`
+	Caller        string          `json:"caller"`
 }
 
 // The light row of a call that did not reach the model (migration 33): the verdict of an
 // earlier call, repeated to another caller. It is written only when the signal has no row
-// in the mode of this call yet; the unique index on (signal_id, mode) of the served rows
-// settles two calls that arrive at once. The number of rows written is 0 or 1.
+// of this caller in the mode of this call yet; the unique index on (signal_id, mode, caller) of
+// the served rows (migration 65) settles two calls that arrive at once. The number of rows
+// written is 0 or 1.
 func (q *Queries) CreateServedOracleEvaluation(ctx context.Context, arg CreateServedOracleEvaluationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createServedOracleEvaluation,
 		arg.RequestID,
@@ -120,6 +125,7 @@ func (q *Queries) CreateServedOracleEvaluation(ctx context.Context, arg CreateSe
 		arg.Request,
 		arg.PromptVersion,
 		arg.ServedFrom,
+		arg.Caller,
 	)
 	if err != nil {
 		return 0, err
@@ -130,7 +136,7 @@ func (q *Queries) CreateServedOracleEvaluation(ctx context.Context, arg CreateSe
 const listOracleEvaluations = `-- name: ListOracleEvaluations :many
 SELECT id, created_at, request_id, signal_id, symbol, mode, status, verdict, reason,
        model, attempts, finish_reason, prompt_tokens, completion_tokens, latency_ms, error,
-       prompt_version, signal_version, served_from
+       prompt_version, signal_version, served_from, caller
 FROM oracle_evaluations
 WHERE ($1::text = '' OR symbol = $1)
   AND ($2::bigint = 0 OR id < $2)
@@ -164,6 +170,7 @@ type ListOracleEvaluationsRow struct {
 	PromptVersion    string         `json:"prompt_version"`
 	SignalVersion    sql.NullString `json:"signal_version"`
 	ServedFrom       sql.NullString `json:"served_from"`
+	Caller           string         `json:"caller"`
 }
 
 // The newest first, a page at a time: before_id 0 starts at the newest, and the
@@ -198,10 +205,44 @@ func (q *Queries) ListOracleEvaluations(ctx context.Context, arg ListOracleEvalu
 			&i.PromptVersion,
 			&i.SignalVersion,
 			&i.ServedFrom,
+			&i.Caller,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const oracleCallersSince = `-- name: OracleCallersSince :many
+SELECT DISTINCT caller
+FROM oracle_evaluations
+WHERE created_at >= $1::timestamptz
+  AND caller <> ''
+ORDER BY caller
+`
+
+// The programs that asked since a moment, by the name they gave (migration 65), for the page of
+// the state: one that asked this week and does not call any more has stopped.
+func (q *Queries) OracleCallersSince(ctx context.Context, since time.Time) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, oracleCallersSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var caller string
+		if err := rows.Scan(&caller); err != nil {
+			return nil, err
+		}
+		items = append(items, caller)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

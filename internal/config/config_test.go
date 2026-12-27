@@ -49,6 +49,17 @@ func TestLoadOracleToken(t *testing.T) {
 	}
 }
 
+func TestLoadBotMetrics(t *testing.T) {
+	t.Setenv("BOT_METRICS", "")
+	if got := Load().BotMetrics; got != "" {
+		t.Fatalf("unset BOT_METRICS = %q, want empty (the answer says nothing of positions)", got)
+	}
+	t.Setenv("BOT_METRICS", " paper3=http://127.0.0.1:9103/metrics\r\n")
+	if got := Load().BotMetrics; got != "paper3=http://127.0.0.1:9103/metrics" {
+		t.Fatalf("BOT_METRICS = %q, want it trimmed", got)
+	}
+}
+
 func TestLoadMaxUploadBytes(t *testing.T) {
 	tests := []struct {
 		name string

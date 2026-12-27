@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -14,12 +15,17 @@ import (
 
 // What the trading bot does, as the backend sees it (Р4, Ф8): when it last called (its containers
 // ping /oracle/ping from their health check every minute), and what the Oracle answered it. It is
-// read by the page of the state (Flet's tab "Състояние") and by "какво прави ботът?" in the chat.
+// read by the page of the state (Flet's tab "Състояние") and by "какво прави ботът?" in the chat,
+// which adds what the bot holds now (gauges.go).
 // The trades and their results are the bot's: the backend has none, and the page does not guess.
 
 // botSilentAfter: the bot's containers ping every minute, so five minutes without a call means
 // they do not run (or cannot reach the backend).
 const botSilentAfter = 5 * time.Minute
+
+// botCallersWithin: a program that asked in the last week is expected to call. A week holds the
+// longest stretch without a question: a weekend with the holidays around it.
+const botCallersWithin = 7 * 24 * time.Hour
 
 // botRecentRows is how many of the newest answers the chat lists; botScanRows how many rows are
 // read to find them (the probes of the bot's own check are left out).
@@ -42,24 +48,6 @@ const (
 	BotOff     = "off"     // the Oracle's routes are off (no usable ORACLE_TOKEN)
 )
 
-// Watch remembers when the bot last called with the right token. It lives in memory: after a
-// restart the next call comes within a minute.
-type Watch struct {
-	last atomic.Int64 // UnixNano; 0 = no call since the start
-}
-
-// Seen notes a call at t.
-func (w *Watch) Seen(t time.Time) { w.last.Store(t.UnixNano()) }
-
-// LastCall is the time of the last call; false for none since the start.
-func (w *Watch) LastCall() (time.Time, bool) {
-	n := w.last.Load()
-	if n == 0 {
-		return time.Time{}, false
-	}
-	return time.Unix(0, n), true
-}
-
 // ModeDay is what one mode ("shadow", "active") of the bot asked in a day: the questions, the
 // signals they were about and the newest verdict of each signal.
 type ModeDay struct {
@@ -71,6 +59,7 @@ type ModeDay struct {
 type botStore interface {
 	List(ctx context.Context, f ListFilter) ([]Evaluation, error)
 	DaySummary(ctx context.Context, since, until time.Time) ([]ModeDay, error)
+	CallersSince(ctx context.Context, since time.Time) ([]string, error)
 }
 
 // BotState is the state of the bot at a moment.
@@ -79,6 +68,9 @@ type BotState struct {
 	RouteOn  bool
 	Started  time.Time // when the server started
 	LastCall time.Time // zero for none since the start
+	// Callers are the programs of the bot that called since the start or asked this week; empty
+	// while none of them gives its name.
+	Callers []CallerState
 	// Recent are the newest answers, the newest first, without the probes; Day is the local day of
 	// the newest and Modes the counts of that day.
 	Recent []Evaluation
@@ -94,12 +86,41 @@ type Bot struct {
 	started time.Time
 	loc     *time.Location
 	now     func() time.Time
+	gauges  []GaugeSource
+	client  *http.Client
 }
 
 // NewBot returns the reader. routeOn says whether the Oracle's routes are on; loc is the time
 // zone of the days and the clock times.
 func NewBot(store botStore, watch *Watch, routeOn bool, started time.Time, loc *time.Location) *Bot {
-	return &Bot{store: store, watch: watch, routeOn: routeOn, started: started, loc: loc, now: time.Now}
+	return &Bot{store: store, watch: watch, routeOn: routeOn, started: started, loc: loc, now: time.Now,
+		client: &http.Client{Timeout: gaugeTimeout}}
+}
+
+// WithGauges gives the reader the /metrics pages of the bot (BOT_METRICS); without any the answer
+// says nothing of positions.
+func (b *Bot) WithGauges(sources []GaugeSource) *Bot {
+	b.gauges = sources
+	return b
+}
+
+// positions reads every page at once; one that does not answer has its error.
+func (b *Bot) positions(ctx context.Context) []PositionsState {
+	out := make([]PositionsState, len(b.gauges))
+	var wg sync.WaitGroup
+	for i, src := range b.gauges {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p, err := readPositions(ctx, b.client, src)
+			if err != nil {
+				slog.WarnContext(ctx, "could not read what the bot holds", "err", err)
+			}
+			out[i] = PositionsState{Name: src.Name, Positions: p, Err: err}
+		}()
+	}
+	wg.Wait()
+	return out
 }
 
 // State reads the state now.
@@ -107,6 +128,11 @@ func (b *Bot) State(ctx context.Context) (BotState, error) {
 	s := BotState{Now: b.now(), RouteOn: b.routeOn, Started: b.started}
 	if last, ok := b.watch.LastCall(); ok {
 		s.LastCall = last
+	}
+	asked, err := b.store.CallersSince(ctx, s.Now.Add(-botCallersWithin))
+	s.Callers = b.watch.Callers(asked)
+	if err != nil {
+		return s, err
 	}
 	rows, err := b.store.List(ctx, ListFilter{Limit: botScanRows})
 	if err != nil {
@@ -131,16 +157,55 @@ func (b *Bot) State(ctx context.Context) (BotState, error) {
 }
 
 // Liveness says whether the bot calls: BotAlive, BotSilent, BotWaiting or BotOff.
-func (s BotState) Liveness() string {
+func (s BotState) Liveness() string { return s.livenessOf(s.LastCall) }
+
+// livenessOf is the same for a program that last called at last.
+func (s BotState) livenessOf(last time.Time) string {
 	switch {
 	case !s.RouteOn:
 		return BotOff
-	case !s.LastCall.IsZero() && s.Now.Sub(s.LastCall) <= botSilentAfter:
+	case !last.IsZero() && s.Now.Sub(last) <= botSilentAfter:
 		return BotAlive
-	case s.LastCall.IsZero() && s.Now.Sub(s.Started) < botSilentAfter:
+	case last.IsZero() && s.Now.Sub(s.Started) < botSilentAfter:
 		return BotWaiting
 	}
 	return BotSilent
+}
+
+// callersLine names the programs of the bot that call and those that stopped; stopped says there
+// is one. It is "" while none gives its name, and when the whole bot is silent (callLine says it).
+func (s BotState) callersLine(loc *time.Location) (line string, stopped bool) {
+	if l := s.Liveness(); l == BotOff || l == BotSilent {
+		return "", false
+	}
+	var alive, waiting, silent []string
+	for _, c := range s.Callers {
+		switch s.livenessOf(c.LastCall) {
+		case BotAlive:
+			alive = append(alive, c.Name)
+		case BotWaiting:
+			waiting = append(waiting, c.Name)
+		case BotSilent:
+			since := "откакто сървърът тръгна в " + s.Started.In(loc).Format("15:04")
+			if !c.LastCall.IsZero() {
+				since = "от " + ago(s.Now.Sub(c.LastCall))
+			}
+			silent = append(silent, fmt.Sprintf("%s (%s)", c.Name, since))
+		}
+	}
+	var parts []string
+	for _, p := range []struct {
+		words string
+		names []string
+	}{{"обаждат се ", alive}, {"още чакам ", waiting}, {"⚠️ не се обажда ", silent}} {
+		if len(p.names) > 0 {
+			parts = append(parts, p.words+strings.Join(p.names, ", "))
+		}
+	}
+	if len(parts) == 0 {
+		return "", false
+	}
+	return "контейнери: " + strings.Join(parts, "; "), len(silent) > 0
 }
 
 // callLine says in words when the bot last called.
@@ -168,6 +233,10 @@ func (b *Bot) Check() api.Check {
 			slog.WarnContext(ctx, "the system status: the bot's journal", "err", err)
 		}
 		detail := s.callLine(b.loc)
+		callers, stopped := s.callersLine(b.loc)
+		if callers != "" {
+			detail += "; " + callers
+		}
 		if err != nil {
 			detail += "; дневникът на Оракула не се прочете (виж лога)"
 		} else if len(s.Recent) > 0 {
@@ -185,7 +254,7 @@ func (b *Bot) Check() api.Check {
 		case BotSilent:
 			return api.StateProblem, detail
 		}
-		if err != nil {
+		if err != nil || stopped {
 			return api.StateProblem, detail
 		}
 		return api.StateOK, detail
@@ -198,6 +267,12 @@ func (b *Bot) Answer(ctx context.Context) string {
 	var out strings.Builder
 	out.WriteString("🤖 Трейдинг ботът, както го вижда бекендът:\n")
 	out.WriteString("• " + upperFirst(s.callLine(b.loc)) + "\n")
+	if callers, _ := s.callersLine(b.loc); callers != "" {
+		out.WriteString("• " + upperFirst(callers) + "\n")
+	}
+	for _, p := range b.positions(ctx) {
+		out.WriteString("• " + upperFirst(p.line(s.Now, b.loc)) + "\n")
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "could not read the Oracle's journal for the answer", "err", err)
 		out.WriteString("• Дневникът на Оракула не се прочете — опитай пак след малко.\n")
@@ -211,7 +286,7 @@ func (b *Bot) Answer(ctx context.Context) string {
 		}
 		out.WriteString("\nПоследните му въпроси:\n")
 		for _, r := range s.Recent {
-			fmt.Fprintf(&out, "• %s %s (%s) — %s", r.CreatedAt.In(b.loc).Format("02.01 15:04"), r.Symbol, modeWord(r.Mode), verdictWord(r))
+			fmt.Fprintf(&out, "• %s %s (%s) — %s", r.CreatedAt.In(b.loc).Format("02.01 15:04"), r.Symbol, askedBy(r), verdictWord(r))
 			if reason := strings.TrimSpace(r.Reason); reason != "" && r.Status == StatusAnswered {
 				out.WriteString(": " + cutRunes(reason, botReasonRunes))
 			}
@@ -280,6 +355,14 @@ func modeWord(mode string) string {
 		return "без режим"
 	}
 	return mode
+}
+
+// askedBy is the mode of a question and the program that asked it: "активен режим, paper3".
+func askedBy(e Evaluation) string {
+	if e.Caller == "" {
+		return modeWord(e.Mode)
+	}
+	return modeWord(e.Mode) + ", " + e.Caller
 }
 
 // verdictWord is the verdict in words; a call the model did not answer is "без отговор".

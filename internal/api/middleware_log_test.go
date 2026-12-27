@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -100,4 +101,30 @@ func TestMiddlewareSendsTheJournalPollingToTheMetricsLog(t *testing.T) {
 	assert.NotContains(t, mainBuf.String(), "/oracle/decisions", "the polling must not reach the main log")
 	assert.Contains(t, mainBuf.String(), `"path":"/oracle/evaluate"`)
 	assert.NotContains(t, mainBuf.String(), "/oracle/ping", "the availability check must not reach the main log")
+}
+
+// The client looks for a new message every 10 s: 35 % of the lines of backend.log. Reading a
+// conversation is real traffic.
+func TestMiddlewareSendsTheLookForANewMessageToTheMetricsLog(t *testing.T) {
+	for target, polling := range map[string]bool{
+		"GET /messages?limit=1":                    true,
+		"GET /messages?limit=1&session_id=abc":     false,
+		"GET /messages?limit=1&session_id=":        false,
+		"GET /messages?limit=50":                   false,
+		"GET /messages":                            false,
+		"POST /messages?limit=1":                   false,
+		"GET /messages/search?limit=1":             false,
+		"GET /messages?session_id=abc&limit=1&x=1": false,
+	} {
+		mainLogger, mainBuf := newBufferLogger()
+		metricsLogger, metricsBuf := newBufferLogger()
+		handler := Middleware(mainLogger, WithMetricsLogger(metricsLogger))(
+			http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+
+		method, path, _ := strings.Cut(target, " ")
+		serveLogged(t, handler, method, path)
+
+		assert.Equal(t, polling, metricsBuf.Len() > 0, target)
+		assert.Equal(t, !polling, mainBuf.Len() > 0, target)
+	}
 }

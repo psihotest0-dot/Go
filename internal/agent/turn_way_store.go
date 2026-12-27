@@ -8,7 +8,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/api"
+	"go-monolith/internal/buildinfo"
 	"go-monolith/internal/db"
 )
 
@@ -34,18 +34,8 @@ func (o *Orchestrator) WithPassports(settings []string) *Orchestrator {
 // codeVersion is the version of the running program: the commit go build stamped into it and the
 // settings.
 func codeVersion(settings []string) db.CodeVersion {
-	v := db.CodeVersion{Settings: settings}
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, s := range info.Settings {
-			switch s.Key {
-			case "vcs.revision":
-				v.Commit = s.Value
-			case "vcs.modified":
-				v.Uncommitted = s.Value == "true"
-			}
-		}
-	}
-	return withVersionID(v)
+	build := buildinfo.Read()
+	return withVersionID(db.CodeVersion{Settings: settings, Commit: build.Commit, Uncommitted: build.Uncommitted})
 }
 
 // withVersionID gives v the hash of the rest of it.

@@ -146,6 +146,7 @@ func (s *Service) ask(ctx context.Context, req *Request, raw []byte, requestID s
 		SignalID:  req.Signal.SignalID,
 		Symbol:    req.Signal.Symbol,
 		Mode:      req.Mode,
+		Caller:    req.Caller,
 		Request:   raw,
 	}
 
@@ -173,7 +174,7 @@ func (s *Service) ask(ctx context.Context, req *Request, raw []byte, requestID s
 	metrics.OracleVerdicts.WithLabelValues(answer.Verdict, mode).Inc()
 	slog.InfoContext(ctx, "oracle evaluated",
 		slog.String("signal_id", ev.SignalID), slog.String("symbol", ev.Symbol),
-		slog.String("verdict", ev.Verdict), slog.String("mode", ev.Mode),
+		slog.String("verdict", ev.Verdict), slog.String("mode", ev.Mode), slog.String("caller", ev.Caller),
 		slog.String("finish_reason", ev.FinishReason), slog.Int("attempts", ev.Attempts),
 		slog.Int("prompt_tokens", ev.PromptTokens), slog.Int("completion_tokens", ev.CompletionTokens),
 		slog.Int64("latency_ms", elapsed.Milliseconds()))
@@ -281,15 +282,16 @@ func (s *Service) journal(ctx context.Context, ev Evaluation) {
 // journalServed writes the light row of a call that was answered from memory or from a
 // question already on its way (migration 33), in the background: the answer to the bot does
 // not wait for the database, so the latency and the availability of the route are what they
-// were without the row. The row is written only when the signal has no row yet in the mode of
-// this call, which is the case when the bot asks one signal in two modes and the first
-// caller's mode is not this one. A row that is lost is logged and costs nothing else.
+// were without the row. The row is written only when the signal has no row yet of this caller in
+// the mode of this call, which is the case when two programs of the bot ask about one signal and
+// this one is not the first. A row that is lost is logged and costs nothing else.
 func (s *Service) journalServed(ctx context.Context, req *Request, raw []byte, res Result, from string) {
 	ev := Evaluation{
 		RequestID:     res.RequestID,
 		SignalID:      req.Signal.SignalID,
 		Symbol:        req.Signal.Symbol,
 		Mode:          req.Mode,
+		Caller:        req.Caller,
 		Status:        StatusAnswered,
 		Verdict:       res.Verdict,
 		Reason:        res.Reason,
@@ -306,7 +308,8 @@ func (s *Service) journalServed(ctx context.Context, req *Request, raw []byte, r
 		defer cancel()
 		if _, err := s.store.SaveServed(jctx, ev); err != nil {
 			slog.WarnContext(ctx, "failed to journal a served oracle evaluation",
-				slog.String("signal_id", ev.SignalID), slog.String("mode", ev.Mode), slog.Any("error", err))
+				slog.String("signal_id", ev.SignalID), slog.String("mode", ev.Mode),
+				slog.String("caller", ev.Caller), slog.Any("error", err))
 		}
 	}()
 }

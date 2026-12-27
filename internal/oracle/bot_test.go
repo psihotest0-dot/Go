@@ -22,6 +22,14 @@ type botFake struct {
 	since      time.Time
 	until      time.Time
 	summarized bool
+	// callers are the programs the journal names, callersSince since when it was asked.
+	callers      []string
+	callersSince time.Time
+}
+
+func (f *botFake) CallersSince(_ context.Context, since time.Time) ([]string, error) {
+	f.callersSince = since
+	return f.callers, nil
 }
 
 func (f *botFake) List(_ context.Context, lf ListFilter) ([]Evaluation, error) {
@@ -87,7 +95,7 @@ func TestTheStateLeavesTheProbesOutAndCountsTheDayOfTheNewestAnswer(t *testing.T
 		row(friday.Add(-time.Hour), "MSFT", ModeActive, StatusAnswered, VerdictApprove, "Добре."),
 	}}
 	watch := &Watch{}
-	watch.Seen(now.Add(-30 * time.Second))
+	watch.Seen("", now.Add(-30*time.Second))
 
 	s, err := botAt(store, watch, now).State(context.Background())
 
@@ -121,7 +129,7 @@ func TestTheCheckOfTheStatePage(t *testing.T) {
 
 	t.Run("alive", func(t *testing.T) {
 		watch := &Watch{}
-		watch.Seen(now.Add(-time.Minute))
+		watch.Seen("", now.Add(-time.Minute))
 		state, detail := botAt(store, watch, now).Check().Run(context.Background())
 		assert.Equal(t, api.StateOK, state)
 		assert.Contains(t, detail, "обажда се — последно преди 1 мин, в 11:59")
@@ -132,7 +140,7 @@ func TestTheCheckOfTheStatePage(t *testing.T) {
 
 	t.Run("silent", func(t *testing.T) {
 		watch := &Watch{}
-		watch.Seen(now.Add(-3 * time.Hour))
+		watch.Seen("", now.Add(-3*time.Hour))
 		state, detail := botAt(store, watch, now).Check().Run(context.Background())
 		assert.Equal(t, api.StateProblem, state)
 		assert.Contains(t, detail, "не се е обаждал от 3 ч (последно в 13.12 09:00) — контейнерите на бота вървят ли?")
@@ -154,7 +162,7 @@ func TestTheCheckOfTheStatePage(t *testing.T) {
 
 	t.Run("the journal cannot be read", func(t *testing.T) {
 		watch := &Watch{}
-		watch.Seen(now.Add(-time.Minute))
+		watch.Seen("", now.Add(-time.Minute))
 		state, detail := botAt(&botFake{listErr: errors.New("down")}, watch, now).Check().Run(context.Background())
 		assert.Equal(t, api.StateProblem, state)
 		assert.Contains(t, detail, "дневникът на Оракула не се прочете")
@@ -162,7 +170,7 @@ func TestTheCheckOfTheStatePage(t *testing.T) {
 
 	t.Run("no answers yet", func(t *testing.T) {
 		watch := &Watch{}
-		watch.Seen(now.Add(-time.Minute))
+		watch.Seen("", now.Add(-time.Minute))
 		state, detail := botAt(&botFake{}, watch, now).Check().Run(context.Background())
 		assert.Equal(t, api.StateOK, state)
 		assert.Contains(t, detail, "още няма оценки")
@@ -181,7 +189,7 @@ func TestTheAnswerToWhatTheBotDoes(t *testing.T) {
 		modes: []ModeDay{{Mode: ModeShadow, Questions: 1, Signals: 1, Veto: 1}, {Mode: ModeActive, Questions: 1, Signals: 1, Failed: 1}},
 	}
 	watch := &Watch{}
-	watch.Seen(now.Add(-time.Minute))
+	watch.Seen("", now.Add(-time.Minute))
 
 	answer := botAt(store, watch, now).Answer(context.Background())
 
