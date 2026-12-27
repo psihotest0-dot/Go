@@ -18,7 +18,9 @@ counterpart of scripts/backup.sh:
   database only holds extracted text and vectors: the files are the only source
   for a re-ingest (task 18 of the project plan);
 * it keeps dated copies of the settings of the Flet client, which hold the user_id
-  (scripts/backup-flet-settings.ps1).
+  (scripts/backup-flet-settings.ps1);
+* it copies the other projects named in BACKUP_PROJECTS and BACKUP_SQLITE of .env
+  (scripts/backup-projects.ps1).
 
 .PARAMETER BackupDir
 Where the dumps go. Defaults to <repo>\backups.
@@ -38,7 +40,7 @@ run can never delete your last full dump (and the other way round).
 
 .PARAMETER SkipStorage
 Do not copy the storage directory, nor the assistant's own files (see FilesDir), nor the
-settings of the Flet client (see FletDir).
+settings of the Flet client (see FletDir), nor the other projects (BACKUP_PROJECTS).
 
 .PARAMETER StorageDir
 The uploaded files. Defaults to <repo>\storage (the backend stores uploads in
@@ -259,6 +261,16 @@ if (-not $SkipStorage) {
         & (Join-Path $PSScriptRoot "backup-flet-settings.ps1") -BackupDir $BackupDir -FletDir $FletDir
     } catch {
         Write-Warning "The settings of the Flet client were not copied: $($_.Exception.Message)"
+    }
+}
+
+# The other projects of this computer (BACKUP_PROJECTS, BACKUP_SQLITE in .env). The same here: only a warning.
+if (-not $SkipStorage) {
+    try {
+        & (Join-Path $PSScriptRoot "backup-projects.ps1") -BackupDir $BackupDir `
+            -Projects "$env:BACKUP_PROJECTS" -Sqlite "$env:BACKUP_SQLITE"
+    } catch {
+        Write-Warning "The other projects were not copied: $($_.Exception.Message)"
     }
 }
 
