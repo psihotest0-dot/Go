@@ -94,6 +94,8 @@ func Read(message string, now time.Time, loc *time.Location) (lines []string, wh
 	return countHours(lower, now.In(loc))
 }
 
+// countDays counts the days a question asks about: a line for today and one for each day or feast it names;
+// nil when it asks for none.
 func countDays(lower string, today reminders.Day) []string {
 	feast := whenIs.MatchString(lower)
 	asks := whichDay.MatchString(lower) || howMany.MatchString(lower) || howLong.MatchString(lower) || isItThatDay.MatchString(lower)
@@ -457,6 +459,7 @@ var (
 	}()
 )
 
+// feast is a day of the year with a name: how it is said and when it is.
 type feast struct {
 	name  string
 	words *regexp.Regexp

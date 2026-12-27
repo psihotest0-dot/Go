@@ -30,12 +30,15 @@ import (
 // uses the first ones and ignores the rest.
 const sampleChunks = 30
 
+// fileRow is a file of the library with the category it has now.
 type fileRow struct {
 	id       uuid.UUID
 	name     string
 	category string
 }
 
+// run works out the category of every file again from its stored vectors and shows the differences; with
+// -apply it writes them.
 func run() error {
 	apply := flag.Bool("apply", false, "write the new categories (without it only the differences are shown)")
 	flag.Parse()

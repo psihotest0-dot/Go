@@ -27,6 +27,7 @@ import (
 // maxSnippetRunes caps the source snippet returned with a message.
 const maxSnippetRunes = 600
 
+// API serves the messages, the memories and the files.
 type API struct {
 	db       *db.Database
 	embedder llm.Embedder
@@ -79,6 +80,7 @@ func (a *API) MetricsHandler(w http.ResponseWriter, r *http.Request) {
 	promhttp.Handler().ServeHTTP(w, r)
 }
 
+// CreateMessageHandler stores one message of a conversation, without an answer (POST /messages).
 func (a *API) CreateMessageHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		slog.WarnContext(r.Context(), "method not allowed", slog.String("method", r.Method), slog.String("path", r.URL.Path))
@@ -151,6 +153,8 @@ func parseMessagesLimit(raw string) (int32, error) {
 	return int32(limit), nil //nolint:gosec // G109: 1..maxMessagesLimit, checked above
 }
 
+// GetMessagesHandler gives a page of messages, oldest first, with their sources and ratings (GET /messages):
+// of one conversation, older than "before", or the newest of all when no conversation is named.
 func (a *API) GetMessagesHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		slog.WarnContext(r.Context(), "method not allowed", slog.String("method", r.Method), slog.String("path", r.URL.Path))
@@ -360,6 +364,7 @@ func (a *API) notedOfAnswers(ctx context.Context, userID uuid.UUID, msgs []db.Me
 	return out
 }
 
+// CreateMemoryHandler stores a memory with its vector; one that holds a secret is refused (POST /memories).
 func (a *API) CreateMemoryHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		slog.WarnContext(r.Context(), "method not allowed", slog.String("method", r.Method), slog.String("path", r.URL.Path))
@@ -471,6 +476,7 @@ func (a *API) CreateMemoryHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(toMemoryDTO(mem))
 }
 
+// GetMemoriesHandler lists the memories of the user, of one status when it is given (GET /memories).
 func (a *API) GetMemoriesHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		slog.WarnContext(r.Context(), "method not allowed", slog.String("method", r.Method), slog.String("path", r.URL.Path))
@@ -522,6 +528,7 @@ func memoryIDSegment(path string) (string, bool) {
 	return id, true
 }
 
+// MemoryByIDHandler changes or deletes one memory (PUT, DELETE /memories/{id}).
 func (a *API) MemoryByIDHandler(w http.ResponseWriter, r *http.Request) {
 	idStr, ok := memoryIDSegment(r.URL.Path)
 	if !ok {

@@ -26,6 +26,7 @@ type Embedder interface {
 	EmbedTexts(ctx context.Context, texts []string, isQuery bool) ([][]float32, error)
 }
 
+// HTTPEmbedder makes vectors with the embedding service and keeps them in the cache of the database.
 type HTTPEmbedder struct {
 	baseURL string
 	db      *db.Database
@@ -62,10 +63,12 @@ func (c *HTTPEmbedder) WithTimeout(d time.Duration) *HTTPEmbedder {
 	return c
 }
 
+// EmbedRequest is what the embedding service is sent.
 type EmbedRequest struct {
 	Texts []string `json:"texts"`
 }
 
+// EmbedResponse is what the embedding service answers: the vectors in the order of the texts.
 type EmbedResponse struct {
 	Model   string      `json:"model"`
 	Dim     int         `json:"dim"`
@@ -131,6 +134,8 @@ func checkEmbedResponse(r EmbedResponse) error {
 	return nil
 }
 
+// EmbedTexts gives a vector for each text, from the cache when it has it; a query and a passage of the same
+// words have different ones.
 func (c *HTTPEmbedder) EmbedTexts(ctx context.Context, texts []string, isQuery bool) ([][]float32, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

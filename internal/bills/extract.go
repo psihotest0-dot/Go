@@ -89,6 +89,7 @@ Fields:
 The text of the document:
 `
 
+// schema is the form a bill is read into.
 func schema() json.RawMessage {
 	str := func(n int) map[string]any { return map[string]any{"type": "string", "maxLength": n} }
 	raw, _ := json.Marshal(map[string]any{

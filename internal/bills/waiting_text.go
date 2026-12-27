@@ -24,6 +24,7 @@ const (
 	askOfWaitingRunes = 120
 )
 
+// waitingText is the name and the text of a bill that waits for the person's answer.
 type waitingText struct{ name, text string }
 
 // waitingTexts are the texts of the waiting bills by conversation; the zero value is ready.

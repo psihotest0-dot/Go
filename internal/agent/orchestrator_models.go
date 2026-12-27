@@ -67,6 +67,8 @@ type ChatRequest struct {
 	Replaced string `json:"-"`
 }
 
+// chatContext is what a turn knows besides the message itself: memories, sources, rules, notes, the history
+// and the summary.
 type chatContext struct {
 	Memories []string
 	Sources  []api.SourceInfo

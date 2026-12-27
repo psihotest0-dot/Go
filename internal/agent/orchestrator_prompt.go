@@ -31,6 +31,7 @@ func promptDate(t time.Time, hourBelow bool) string {
 	return day + ", about " + t.Format("15") + ":00"
 }
 
+// buildSystemPrompt renders the system message of a turn from the template and what the turn knows.
 func buildSystemPrompt(ctx chatContext) (openai.ChatCompletionMessage, error) {
 	systemContent, err := prompts.GlobalManager.Render("chat_system.tmpl", map[string]interface{}{
 		"CurrentDate":      promptDate(promptClock(), ctx.HourBelow),
@@ -60,6 +61,8 @@ func limitDescription(maxResults int) string {
 	return fmt.Sprintf("The number of results to return (default and maximum: %d).", maxResults)
 }
 
+// toolDefinitions are the tools every request of the chat offers; the groups (files, plan, library) are
+// defined in files of their own.
 func toolDefinitions() []openai.Tool {
 	return []openai.Tool{
 		{

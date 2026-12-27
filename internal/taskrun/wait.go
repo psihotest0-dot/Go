@@ -21,6 +21,7 @@ const maxLeft = 5
 // errModelAway ends the work on a step.
 var errModelAway = errors.New("моделът не отговаря, задачата го чака")
 
+// stepKey keeps in the context the step that is being done, so that it can be left when the model goes away.
 type stepKey struct{}
 
 // oneStep is the work of one pass on one plan: its context, and what ends it early.

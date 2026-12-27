@@ -201,6 +201,8 @@ func (r *Request) userMessage() string {
 	return b.String()
 }
 
+// formatNews writes an article on one line: when, from whom, its headline and summary, and how many other
+// stocks it names.
 func formatNews(n NewsItem) string {
 	var parts []string
 	if n.PublishedAt != "" {
@@ -226,6 +228,7 @@ func formatNews(n NewsItem) string {
 // barFieldOrder is the order a bar is read in; a field it does not name follows, sorted.
 var barFieldOrder = []string{"start", "open", "high", "low", "close", "volume"}
 
+// formatBar writes a bar on one line, the known fields first and in a fixed order.
 func formatBar(bar map[string]any) string {
 	var parts []string
 	seen := map[string]bool{}

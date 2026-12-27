@@ -88,6 +88,8 @@ func (tm *TemplateManager) Render(name string, data interface{}) (string, error)
 	return buf.String(), nil
 }
 
+// getTemplate gives a template, read again when its file in the override folder has changed; without such a
+// file the one compiled in.
 func (tm *TemplateManager) getTemplate(name string) (*template.Template, error) {
 	// Only look on disk when an override directory is configured; filepath.Join
 	// with an empty base would otherwise read from the working directory.

@@ -337,6 +337,8 @@ func (a *Answers) keepProgramOrder(ctx context.Context, userID uuid.UUID, sessio
 	return err
 }
 
+// proposeProgram keeps the order of a program, or of a change in one, until the "да" and gives the text that
+// asks for it; the other proposals of the conversation are dropped.
 func (a *Answers) proposeProgram(ctx context.Context, in Input, order *program.Order, paid bool) string {
 	order.Others, order.Paid = 0, paid
 	if maker, ok := a.Runner.(programChanger); ok && order.Change != nil {
@@ -363,6 +365,8 @@ func wanted(order *program.Order) []string {
 	return order.Wants
 }
 
+// programProposalText says how the order of a new program was understood, how it will be made, for how much
+// and how long, and asks for the "да".
 func programProposalText(order *program.Order, paid bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Ето как разбрах „%s“: %s.", order.Name, order.What)

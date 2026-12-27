@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// key is the type of the names under which this package keeps values in the context of a request.
 type key int
 
 const (
@@ -66,6 +67,7 @@ func methodLabel(method string) string {
 	return "OTHER"
 }
 
+// responseWriter remembers the status of the answer for the log and the metrics.
 type responseWriter struct {
 	http.ResponseWriter
 	status int
@@ -126,6 +128,7 @@ func polled(r *http.Request) bool {
 // MiddlewareOption changes how Middleware logs.
 type MiddlewareOption func(*middlewareConfig)
 
+// middlewareConfig is what the options of Middleware set.
 type middlewareConfig struct {
 	metricsLogger *slog.Logger
 }
@@ -165,6 +168,7 @@ func logFinished(l *slog.Logger, r *http.Request, status int, elapsed time.Durat
 		slog.Int("status", status), slog.Int64("duration_ms", elapsed.Milliseconds()), slog.Bool("slow", slow))
 }
 
+// Middleware gives every request an id, logs it, counts it and times it.
 func Middleware(logger *slog.Logger, opts ...MiddlewareOption) func(http.Handler) http.Handler {
 	var cfg middlewareConfig
 	for _, opt := range opts {
@@ -319,6 +323,8 @@ func (k *knownUsers) add(id uuid.UUID, now time.Time) {
 	}
 }
 
+// newUserMiddleware lets only requests with a valid X-User-ID through, puts the user in their context and
+// creates one seen for the first time.
 func newUserMiddleware(users userUpserter) func(http.Handler) http.Handler {
 	known := newKnownUsers()
 

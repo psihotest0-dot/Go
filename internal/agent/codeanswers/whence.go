@@ -247,6 +247,8 @@ func (a *Answers) whenceSources(ctx context.Context, userID uuid.UUID, last *db.
 	return a.whenceSourcesOf(ctx, userID, ChunkIDsOf(*last))
 }
 
+// whenceSourcesOf tells from which books the sources of an answer are, those that gave passages apart from
+// those that gave summaries, and how many memories were among them.
 func (a *Answers) whenceSourcesOf(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) (passageBooks, summaryBooks []string, memories int) {
 	if len(ids) == 0 || a.DB == nil {
 		return nil, nil, 0

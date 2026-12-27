@@ -31,11 +31,13 @@ type RelationDTO struct {
 	Thoughts []RelationThoughtDTO `json:"thoughts"`
 }
 
+// RelationPictureDTO is what she thinks of the person as a whole, and the day it was made.
 type RelationPictureDTO struct {
 	MadeOn string `json:"made_on"`
 	Text   string `json:"text"`
 }
 
+// RelationThoughtDTO is one thought about the person, with its day.
 type RelationThoughtDTO struct {
 	Day  string `json:"day"`
 	Text string `json:"text"`
@@ -65,6 +67,8 @@ func relationUserOf(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	return userID, ok
 }
 
+// relationHandler gives the state of the relationship: its level and since when, the switch of the
+// reproaches, the picture and the thoughts.
 func (a *API) relationHandler(w http.ResponseWriter, r *http.Request, enabled bool) {
 	userID, ok := relationUserOf(w, r)
 	if !ok {
@@ -113,6 +117,7 @@ func (a *API) relationHandler(w http.ResponseWriter, r *http.Request, enabled bo
 	}
 }
 
+// relationReproachHandler turns the reproaches on or off.
 func (a *API) relationReproachHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := relationUserOf(w, r)
 	if !ok {
@@ -133,6 +138,7 @@ func (a *API) relationReproachHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// relationResetHandler starts the relationship anew, from today.
 func (a *API) relationResetHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := relationUserOf(w, r)
 	if !ok {

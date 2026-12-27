@@ -1030,6 +1030,7 @@ var standingPaymentText = map[string]string{
 	Unknown:     "не каза как се плаща — ако се тегли автоматично, кажи го в молбата („… изтегля се автоматично“)",
 }
 
+// standingProposalText shows a standing bill as it was understood and asks whether to keep it.
 func standingProposalText(st Standing, today reminders.Day, withReminders bool) string {
 	var b strings.Builder
 	b.WriteString("Постоянна сметка:\n")

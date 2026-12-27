@@ -6,6 +6,7 @@ import (
 	"strings"
 )
 
+// TextExtractor reads files that are text already.
 type TextExtractor struct{}
 
 func NewTextExtractor() *TextExtractor {
@@ -16,6 +17,7 @@ func (e *TextExtractor) Name() string {
 	return "TextExtractor"
 }
 
+// Supports tells whether the type or the extension is one of plain text, Markdown, CSV, JSON, YAML or a log.
 func (e *TextExtractor) Supports(mimeType, ext string) bool {
 	if strings.HasPrefix(mimeType, "text/plain") ||
 		strings.HasPrefix(mimeType, "text/markdown") ||

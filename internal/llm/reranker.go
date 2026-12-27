@@ -27,12 +27,14 @@ func NewReranker(baseURL, model string) *Reranker {
 	return &Reranker{url: BaseURL(baseURL) + "/rerank", model: model, client: &http.Client{}}
 }
 
+// rerankRequest is what the reranker is sent.
 type rerankRequest struct {
 	Model     string   `json:"model"`
 	Query     string   `json:"query"`
 	Documents []string `json:"documents"`
 }
 
+// rerankResponse is the answer of the reranker: the score of each document by its place in the request.
 type rerankResponse struct {
 	Results []struct {
 		Index          int     `json:"index"`

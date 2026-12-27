@@ -91,6 +91,7 @@ func pdfToolVersion(path string) string {
 	return strings.TrimSpace(line)
 }
 
+// PDFExtractor reads a PDF with Poppler, and the pages without text with OCR.
 type PDFExtractor struct {
 	pdftotext string
 	pdftoppm  string
@@ -228,6 +229,8 @@ func pdfDeadline(pages int) time.Duration {
 	return pdfBaseTimeout + time.Duration(pages)*pdfPerPageTimeout
 }
 
+// Extract gives the text of a PDF page by page: its own text where there is enough of it, else what OCR
+// reads; broken words are joined over the whole document.
 func (e *PDFExtractor) Extract(ctx context.Context, r io.Reader) (string, error) {
 	// pdftotext and pdftoppm need a file, and a 100 MB scan should not be held in
 	// memory as well, so the upload is copied straight to disk.

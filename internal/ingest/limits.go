@@ -83,6 +83,7 @@ func newCappedReader(r io.Reader, budget *byteBudget, tooBig error) *cappedReade
 	return &cappedReader{r: r, budget: budget, tooBig: tooBig}
 }
 
+// Read gives the bytes of the file until the shared allowance is used up; more of them is the error tooBig.
 func (c *cappedReader) Read(p []byte) (int, error) {
 	if c.budget.left <= 0 {
 		// The allowance is used up: more data is an error, EOF is fine.

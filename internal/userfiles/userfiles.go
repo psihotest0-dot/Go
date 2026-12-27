@@ -110,6 +110,7 @@ func DefaultLimits() Limits {
 	}
 }
 
+// withDefaults fills the limits that are not set.
 func (l Limits) withDefaults() Limits {
 	d := DefaultLimits()
 	if l.MaxFileBytes <= 0 {
@@ -297,6 +298,7 @@ func (s *Store) Listing(userID uuid.UUID) ([]Info, int64, error) {
 	return files, u.bytes, err
 }
 
+// usage is how many files a person has and how many bytes they take with their previous versions.
 type usage struct {
 	files int
 	bytes int64
@@ -537,6 +539,7 @@ func (s *Store) CreatePage(userID uuid.UUID, name, content string) (Info, error)
 	return s.create(userID, name, content)
 }
 
+// create writes a new file; it never replaces one.
 func (s *Store) create(userID uuid.UUID, name, content string) (Info, error) {
 	if err := ValidateName(name); err != nil {
 		return Info{}, err

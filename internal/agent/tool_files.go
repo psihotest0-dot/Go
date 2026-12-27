@@ -55,6 +55,8 @@ func filesStubDefinition() openai.Tool {
 	}}
 }
 
+// fileToolDefinitions are the tools for the person's folder of files: list, read, write, append and save a
+// page.
 func fileToolDefinitions() []openai.Tool {
 	object := func(props map[string]any, required ...string) map[string]any {
 		schema := map[string]any{"type": "object", "properties": props}
@@ -207,6 +209,8 @@ func (r *DefaultToolRegistry) libraryElsewhere(ctx context.Context, userID uuid.
 		"if the user means one of them, %s names them and %s reads them.", len(docs), listDocumentsTool, searchDocumentsTool)
 }
 
+// executeListFiles gives the model the names, sizes and days of the files, and says that their text is not
+// there, so that it is not made up.
 func (r *DefaultToolRegistry) executeListFiles(ctx context.Context, userID uuid.UUID) (interface{}, error) {
 	list, err := r.files.List(userID)
 	if err != nil {
@@ -229,6 +233,8 @@ func (r *DefaultToolRegistry) executeListFiles(ctx context.Context, userID uuid.
 	return result, nil
 }
 
+// executeReadFile gives the model a part of a file or the places that have what it looks for; it refuses in a
+// message that used the web.
 func (r *DefaultToolRegistry) executeReadFile(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	name, ok := stringArg(args, "name")
 	if !ok {
@@ -303,6 +309,8 @@ func (r *DefaultToolRegistry) executeReadFile(ctx context.Context, userID uuid.U
 	return result, nil
 }
 
+// executeWriteFile writes a new file at once; replacing one, or writing after text from outside was read,
+// waits for the person's yes.
 func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	const example = `{"name": "notes.md", "content": "<the text>"}`
 	name, ok := stringArg(args, "name")
@@ -391,6 +399,8 @@ func (r *DefaultToolRegistry) noFileToAppend(ctx context.Context, userID uuid.UU
 	return map[string]interface{}{"status": statusNotFound, "message": message}
 }
 
+// executeAppendFile adds text to the end of a file that is there; after text from outside was read it waits
+// for the person's yes.
 func (r *DefaultToolRegistry) executeAppendFile(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	const example = `{"name": "notes.md", "content": "<the text to add>"}`
 	name, ok := stringArg(args, "name")

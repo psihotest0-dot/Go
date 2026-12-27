@@ -260,6 +260,7 @@ type Proposal struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
+// toProposal turns a row into a proposal with a text the person can read.
 func toProposal(row db.PendingAction) (Proposal, error) {
 	p := Proposal{
 		ID:              row.ID,
@@ -511,6 +512,8 @@ func (s *Service) ProposeMemory(ctx context.Context, userID uuid.UUID, sessionID
 	return s.propose(ctx, userID, sessionID, KindCreateMemory, payload, external)
 }
 
+// propose stores a proposal that waits for the person; the old ones nobody answered go first, and only
+// MaxPending may wait.
 func (s *Service) propose(ctx context.Context, userID uuid.UUID, sessionID, kind string, payload any, external []string) (Proposal, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -639,6 +642,7 @@ func (s *Service) claim(ctx context.Context, userID uuid.UUID, id int64, status 
 	return db.PendingAction{}, ErrNotPending
 }
 
+// apply does what an approved proposal says: saves the rule or the memory, or writes the file.
 func (s *Service) apply(ctx context.Context, userID uuid.UUID, row db.PendingAction) error {
 	switch row.Kind {
 	case KindSaveRule, KindSaveStyleNote:

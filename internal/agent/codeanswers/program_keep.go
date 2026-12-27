@@ -338,6 +338,8 @@ func keptReadme(order *program.Order, use string) string {
 	return text
 }
 
+// keptText tells what was kept as a program, how its try went, where it is and how it is started, and what
+// the person should know before that.
 func keptText(code *TalkCode, what, use, folder, path, page string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Готово: запазих %s като програма „%s“: %s.", code.Of, folder, what)

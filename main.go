@@ -53,6 +53,8 @@ import (
 	"go-monolith/internal/webfetch"
 )
 
+// LevelFilterHandler writes every record into the log file, and only the errors and the lines about the start
+// on the console too.
 type LevelFilterHandler struct {
 	fileHandler   slog.Handler
 	stdoutHandler slog.Handler
@@ -167,6 +169,8 @@ func (s *server) close() {
 	}
 }
 
+// run starts the server: it only names the parts of the start in their order, since a part may use what those
+// before it made, and serves until it is told to stop.
 func run() error {
 	s := &server{started: time.Now()}
 	// One signal-aware context for the whole process: Ctrl+C / SIGTERM cancels

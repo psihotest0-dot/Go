@@ -408,6 +408,8 @@ type taskStream struct {
 	begun  bool
 }
 
+// Recv gives the next piece of the answer; when the paid model fails before anything useful came, the local
+// one answers instead, once.
 func (s *taskStream) Recv() (openai.ChatCompletionStreamResponse, error) {
 	resp, err := s.Stream.Recv()
 	if err == nil {

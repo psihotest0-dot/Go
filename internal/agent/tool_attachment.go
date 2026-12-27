@@ -21,6 +21,8 @@ const readAttachmentTool = "read_attachment"
 // questionArg is what the code looks for in a long attached file: the parts nearest to a question.
 const questionArg = "question"
 
+// attachmentToolDefinition is the tool that reads a file attached to the conversation or looks for something
+// in it.
 func attachmentToolDefinition() openai.Tool {
 	return openai.Tool{
 		Type: openai.ToolTypeFunction,
@@ -57,6 +59,8 @@ func attachmentToolDefinition() openai.Tool {
 	}
 }
 
+// executeReadAttachment gives the model lines of an attached file: those that have what it looks for, those
+// that answer a question (asked so only by the code), or a part from a line on.
 func (r *DefaultToolRegistry) executeReadAttachment(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	name, ok := stringArg(args, "name")
 	if !ok {

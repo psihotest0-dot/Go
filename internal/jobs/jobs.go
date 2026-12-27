@@ -24,10 +24,12 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
+// MemoryConsolidationPeriodicArgs asks for a look at whose messages have not been read for facts yet.
 type MemoryConsolidationPeriodicArgs struct{}
 
 func (MemoryConsolidationPeriodicArgs) Kind() string { return "memory_consolidation_periodic" }
 
+// MemoryConsolidationPeriodicWorker queues the reading of new messages for every person who has some.
 type MemoryConsolidationPeriodicWorker struct {
 	river.WorkerDefaults[MemoryConsolidationPeriodicArgs]
 	dbClient *db.Database
@@ -37,6 +39,8 @@ func NewMemoryConsolidationPeriodicWorker(dbClient *db.Database) *MemoryConsolid
 	return &MemoryConsolidationPeriodicWorker{dbClient: dbClient}
 }
 
+// Work queues one job for each such person and removes the messages of deleted chats that have been read
+// since.
 func (w *MemoryConsolidationPeriodicWorker) Work(ctx context.Context, job *river.Job[MemoryConsolidationPeriodicArgs]) error {
 	slog.Info("MemoryConsolidationPeriodicWorker started")
 
@@ -119,6 +123,7 @@ func memoryConsolidationInsertOpts() *river.InsertOpts {
 	}
 }
 
+// MemoryConsolidationArgs names the person whose new messages are read for facts.
 type MemoryConsolidationArgs struct {
 	UserID uuid.UUID `json:"user_id"`
 }
@@ -129,6 +134,7 @@ func (MemoryConsolidationArgs) Kind() string { return "memory_consolidation" }
 // job. The job is queued again every five minutes while messages are waiting.
 const consolidationMessagesPerRun = 20
 
+// MemoryConsolidationWorker finds the facts in a person's new messages and keeps them as memories.
 type MemoryConsolidationWorker struct {
 	river.WorkerDefaults[MemoryConsolidationArgs]
 	dbClient  *db.Database
@@ -169,6 +175,8 @@ type Fact struct {
 	IsExplicitChange bool   `json:"is_explicit_change"`
 }
 
+// Work reads the quiet conversations of a person, a window at a time, and keeps the facts found; a lock lets
+// one such job run for a person.
 func (w *MemoryConsolidationWorker) Work(ctx context.Context, job *river.Job[MemoryConsolidationArgs]) error {
 	slog.Info("MemoryConsolidationWorker started", "user_id", job.Args.UserID)
 
@@ -398,6 +406,7 @@ func personName(ctx context.Context, database *db.Database, userID uuid.UUID) st
 	return ""
 }
 
+// analyzeMessage asks the model for the facts in one message.
 func (w *MemoryConsolidationWorker) analyzeMessage(ctx context.Context, userID uuid.UUID, content string) ([]Fact, error) {
 	systemPrompt, err := prompts.GlobalManager.Render("memory_reflector.tmpl", map[string]any{"Name": w.knownName(ctx, userID)})
 	if err != nil {
@@ -442,10 +451,12 @@ func parseFacts(resp openai.ChatCompletionResponse) ([]Fact, error) {
 	return facts, nil
 }
 
+// EmbeddingCacheGCArgs asks for the cleaning of the cache of vectors.
 type EmbeddingCacheGCArgs struct{}
 
 func (EmbeddingCacheGCArgs) Kind() string { return "embedding_cache_gc" }
 
+// EmbeddingCacheGCWorker removes from the cache the vectors not used for long.
 type EmbeddingCacheGCWorker struct {
 	river.WorkerDefaults[EmbeddingCacheGCArgs]
 	dbClient *db.Database
@@ -455,6 +466,7 @@ func NewEmbeddingCacheGCWorker(dbClient *db.Database) *EmbeddingCacheGCWorker {
 	return &EmbeddingCacheGCWorker{dbClient: dbClient}
 }
 
+// Work deletes the old vectors in portions until none is left.
 func (w *EmbeddingCacheGCWorker) Work(ctx context.Context, job *river.Job[EmbeddingCacheGCArgs]) error {
 	slog.Info("EmbeddingCacheGCWorker started")
 

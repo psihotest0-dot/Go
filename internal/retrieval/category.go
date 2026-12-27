@@ -37,6 +37,8 @@ func NewCategoryManager(ctx context.Context, embedder llm.Embedder) (*CategoryMa
 	return cm, nil
 }
 
+// initializeCentroids makes the middle vector of every category from a few sentences in Bulgarian and
+// English; a file gets the category whose middle is nearest.
 func (cm *CategoryManager) initializeCentroids(ctx context.Context) error {
 	categories := map[string][]string{
 		"medicine": {

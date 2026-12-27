@@ -32,6 +32,7 @@ type sessionLocks struct {
 	m  map[string]*sessionLock
 }
 
+// sessionLock lets one turn at a time work in a conversation.
 type sessionLock struct {
 	// token holds one value while a turn owns the conversation.
 	token chan struct{}

@@ -157,6 +157,8 @@ func (r *Runner) dataStarts(ctx context.Context, change *program.Change, data []
 	return starts
 }
 
+// chooseStarts asks the model how the old program is started over a copy of the person's data, to compare the
+// new one with it.
 func (r *Runner) chooseStarts(ctx context.Context, was, data []program.File) ([]program.Start, error) {
 	var text strings.Builder
 	fmt.Fprintf(&text, "Today is %s.\nFILES THE PERSON HAS IN ITS FOLDER:", r.now().Format("2006-01-02"))

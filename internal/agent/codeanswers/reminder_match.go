@@ -74,6 +74,8 @@ func matchingReminders(active []reminders.Reminder, message string) (best []remi
 	return remindersNamed(active, names)
 }
 
+// remindersNamed are the reminders that have the most of the wanted words; whole tells whether they have all
+// of them.
 func remindersNamed(active []reminders.Reminder, want []string) (best []reminders.Reminder, whole bool) {
 	bestScore := 0
 	for _, r := range active {

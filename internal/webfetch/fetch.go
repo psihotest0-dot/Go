@@ -404,6 +404,8 @@ func (f *Fetcher) fetchFile(ctx context.Context, rawURL string, kind Kind, name 
 	return f.fetchFileOnce(ctx, rawURL, kind, name, true)
 }
 
+// fetchFileOnce downloads the file behind a link; with followRefresh a page that only sends the browser on is
+// followed, once.
 func (f *Fetcher) fetchFileOnce(ctx context.Context, rawURL string, kind Kind, name string, followRefresh bool) (*Document, error) {
 	if err := f.allowed(rawURL); err != nil {
 		return nil, err

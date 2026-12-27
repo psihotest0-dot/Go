@@ -103,6 +103,7 @@ func planStubDefinition() openai.Tool {
 	}}
 }
 
+// planToolDefinitions are the two tools of the plan of a task: one makes it, the other marks its steps.
 func planToolDefinitions() []openai.Tool {
 	step := map[string]any{
 		"type": "object",
@@ -190,6 +191,8 @@ func (r *DefaultToolRegistry) executePlanStub() (interface{}, error) {
 	}, nil
 }
 
+// executePlanSet makes the plan of the task from the goal and the steps of the model, and tells it in words
+// what is wrong with them.
 func (r *DefaultToolRegistry) executePlanSet(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	const example = `{"goal": "<the task>", "steps": [{"text": "<step>", "tool": "add_to_library"}]}`
 	goal, ok := stringArg(args, "goal")
@@ -249,6 +252,7 @@ func withTool(tool string) string {
 	return " with " + tool
 }
 
+// executePlanUpdate marks a step of the plan; "done" is refused while the tool of the step has not succeeded.
 func (r *DefaultToolRegistry) executePlanUpdate(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	const example = `{"step": 1, "status": "done"}`
 	step := intArg(args, "step", 0)

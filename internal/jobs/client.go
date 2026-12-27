@@ -37,6 +37,8 @@ type Options struct {
 	BookMoments bool
 }
 
+// NewRiverClient makes the queue of the background work with all its workers and what is started on a
+// schedule.
 func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Database, llmClient llm.LLMClient, embedder llm.Embedder, catMgr *retrieval.CategoryManager, opts Options) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, NewMemoryConsolidationPeriodicWorker(database))

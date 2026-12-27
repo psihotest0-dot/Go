@@ -20,12 +20,15 @@ import (
 	"go-monolith/metrics"
 )
 
+// Database is the connection to PostgreSQL: the pool, the same pool for database/sql, and the queries made by
+// sqlc.
 type Database struct {
 	Pool    *pgxpool.Pool
 	SqlDB   *sql.DB
 	Queries *Queries
 }
 
+// Connect opens the pool and checks that the database answers.
 func Connect(ctx context.Context, connString string) (*Database, error) {
 	config, err := pgxpool.ParseConfig(connString)
 	if err != nil {
@@ -129,6 +132,7 @@ func PendingMigrations(connString string) (MigrationStatus, error) {
 	return status, nil
 }
 
+// RunMigrations applies the migrations that wait.
 func RunMigrations(connString string) error {
 	db, err := sql.Open("pgx", connString)
 	if err != nil {

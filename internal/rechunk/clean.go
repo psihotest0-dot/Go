@@ -64,6 +64,8 @@ type cleaned struct {
 	vector    pgvector.Vector
 }
 
+// cleanOne leaves out of the passages of one book what its pages repeat, and puts right the kind of those
+// that are something else.
 func cleanOne(ctx context.Context, d *db.Database, e llm.Embedder, opts Options, f file, r *CleanReport, log *slog.Logger) error {
 	chunks, err := d.Queries.GetDocumentChunksByFile(ctx, db.GetDocumentChunksByFileParams{FileID: f.id, UserID: f.user})
 	if err != nil {
@@ -123,6 +125,7 @@ func cleanOne(ctx context.Context, d *db.Database, e llm.Embedder, opts Options,
 	return nil
 }
 
+// vectorsOfCleaned gives the changed passages their vectors.
 func vectorsOfCleaned(ctx context.Context, e llm.Embedder, opts Options, f file, changed []cleaned, r *CleanReport) error {
 	ps := make([]passage, len(changed))
 	at := make([]int, len(changed))

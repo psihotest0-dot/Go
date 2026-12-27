@@ -8,7 +8,7 @@
 
 ## [main.go](../main.go)
 
-- **`LevelFilterHandler`**
+- **`LevelFilterHandler`** — writes every record into the log file, and only the errors and the lines about the start on the console too.
 - `LevelFilterHandler.Enabled(ctx, level)`
 - `LevelFilterHandler.Handle(ctx, r)`
 - `LevelFilterHandler.WithAttrs(attrs)`
@@ -17,7 +17,7 @@
 - **`server`** — what run puts together.
 - `server.onClose(f)` — keeps what is to be closed at the end of the process.
 - `server.close()` — closes it, the last opened first.
-- `run()`
+- `run()` — starts the server: it only names the parts of the start in their order, since a part may use what those before it made, and serves until it is told to stop.
 - `server.readSettings()` — reads .env and the settings.
 - `server.openLogs()` — opens the log files and makes the logger of the whole server.
 - `server.checkSettings()` — stops a start with settings that do not agree.
@@ -56,15 +56,19 @@
 
 ## [cmd/bookmap-import/main.go](../cmd/bookmap-import/main.go)
 
-- `run()`
+- `run()` — reads the answers about the books from the file of -map, checks them and saves them with their vectors; with -dry it only checks.
 - `main()`
 
 ## [cmd/functions/main.go](../cmd/functions/main.go)
 
-- `main()`
+- **`unsaid`** — a type or a function without a comment.
+- `unsaid.needsWords()` — tells whether it may not stay so.
+- `unsaid.String()`
+- `main()` — writes the list, and ends with an error when a name that needs a comment has none.
+- `withoutNeeded(without)` — the names that have to get a comment.
 - `projectRoot()` — the nearest folder upwards that has a go.mod.
-- `wholeText(root)` — what docs/functions.md has to be now, and the names nothing is said of, as file: name.
-- `fileText(name, src)` — the part of the list about one file, "" for a file that was generated or declares nothing to list, and the names in it nothing is said of.
+- `wholeText(root)` — what docs/functions.md has to be now, and the names nothing is said of.
+- `fileText(path, src)` — the part of the list about one file, "" for a file that was generated or declares nothing to list, and the names in it nothing is said of.
 - `signature(fn)` — Type.name(what, it, takes), without the types.
 - `receiver(expr)` — the name of the type a method belongs to, without its star and its type parameters.
 - `said(name, comment)` — the first sentence of a comment, on one line and as Markdown.
@@ -72,31 +76,31 @@
 
 ## [cmd/migrate/main.go](../cmd/migrate/main.go)
 
-- `run()`
+- `run()` — shows the version of the database and the migrations that wait, and applies them unless -status is given.
 - `main()`
 
 ## [cmd/recategorize/main.go](../cmd/recategorize/main.go)
 
-- **`fileRow`**
-- `run()`
+- **`fileRow`** — a file of the library with the category it has now.
+- `run()` — works out the category of every file again from its stored vectors and shows the differences; with -apply it writes them.
 - `firstVectors(ctx, database, fileID)` — reads the vectors of the first chunks of a file, in reading order.
 - `main()`
 
 ## [cmd/rechunk/main.go](../cmd/rechunk/main.go)
 
-- `run()`
+- `run()` — reads the flags and does one of the works described above: cut again, -clean or -originals.
 - `original(ctx, database, manager, id)` — the text of an uploaded file, read again.
 - `main()`
 
 ## [cmd/reembed/main.go](../cmd/reembed/main.go)
 
-- `run()`
+- `run()` — makes the vectors of the memories, the passages and the maps of the books again, where another model made them or, with -force, everywhere.
 - `main()`
 
 ## [cmd/reingest/main.go](../cmd/reingest/main.go)
 
-- `run()`
-- `listFiles(ctx, database)`
+- `run()` — lists the files (-list) or queues them to be ingested again (-file, -all); the running backend does the work.
+- `listFiles(ctx, database)` — prints every file that is not deleted: its state, how many passages and summaries it has and whether its original is in storage.
 - `originalState(path)` — says whether the uploaded file of a row is still in storage.
 - `main()`
 
@@ -153,7 +157,7 @@
 - **`shownMistake`** — what the card of an answer needs to mark it: the choices, what the server took his message for ("" when it did not read it), and the mark there is.
 - `showMistake(m, rec)`
 - `readKind(rec)` — the kind of the message the passport of its answer keeps, "" for none.
-- **`mistakeRequest`**
+- **`mistakeRequest`** — the body of the request that marks an answer as a mistake: what was wrong and of which kind the message was.
 - `Orchestrator.HandleMistake(w, r)` — keeps what the user marked as wrong in an answer of theirs; both "" take it back.
 
 ## [internal/agent/answer_retries.go](../internal/agent/answer_retries.go)
@@ -230,7 +234,7 @@
 - `ThingsToAddTo(message)` — the nouns for something written that a message puts something in: "списъка".
 - `SpeaksOf(text, nouns)` — tells whether a text has one of the nouns, in any form.
 - **`writtenThing`** — such a thing in a message: "списъка", about "пазаруване" or "".
-- `writtenThings(message, beforeNoun, orAfter)`
+- `writtenThings(message, beforeNoun, orAfter)` — the written things the message names ("плана", "the list") next to a word beforeNoun or, with orAfter, ownAfter asks for, each with what it is about when the message says it.
 - `fileOf(noun, about, known)` — the one file whose name has the noun; about, what the thing is about, chooses among several and refuses a file about something else: "списъка за пазаруване" is "списък.txt" or "покупки.txt", not "списък задачи.txt".
 - `allDigits(s)`
 
@@ -304,7 +308,7 @@
 
 - `hourAfter(message)` — the hour, in minutes of the day, after which a message asks for something.
 - `hoursAfterNote(message, files)` — the sentence with the hours of a timetable after the one the message names, "" for any other message or text.
-- **`hourInText`**
+- **`hourInText`** — an hour written in a line: its words, its minutes since midnight and where in the line it stands.
 - `hoursOf(line)` — the hours of a line, in their order.
 
 ## [internal/agent/attachment_just.go](../internal/agent/attachment_just.go)
@@ -324,7 +328,7 @@
 - `isASCIILetter(c)`
 - **`place`** — where a name stands in a file: the line of its definition and of its first use, 0 for none, and on how many lines it is.
 - `place.from(uses)` — the line to read from: a question about the uses of a name starts with a use.
-- `placeIn(f, name)`
+- `placeIn(f, name)` — looks for a name in an attached file: how many lines have it, where it is defined and where it is first used; a plain word is also looked for inside longer names.
 - `placeCalls(names, uses, files, hidden)` — the readings of the places of the attached files a message names, nil when it names none.
 - `Orchestrator.attachmentPlaceCalls(ctx, userID, session, message, hidden, attached)` — the calls of placeCalls for a message of a conversation with attached files.
 - `Orchestrator.attachmentQuestionCall(ctx, userID, session, message, hidden, attached)` — reads the parts of a long attached document nearest to a question about it, nil for any other message.
@@ -425,7 +429,7 @@
 - **`passageReranker`** — scores passages against a query (llm.Reranker).
 - `booksLiftByMap(sections)` — tells whether the ideas for sections come from the map.
 - **`booksLiftDecision`** — what the local model read in the message.
-- `booksLiftSchema()`
+- `booksLiftSchema()` — the form of the answer of the books gate: the kind of the message and, when a book may help, the sections and the subject in both languages.
 - `Orchestrator.WithBooksLift()` — turns the books of the conversation on (BOOKS\_LIFT\_ENABLED).
 - `Orchestrator.WithBooksLiftRerank(r)` — lets a reranker choose the passages next to the message (P165, BOOKS\_LIFT\_RERANK\_MODEL).
 - `init()`
@@ -449,7 +453,7 @@
 ## [internal/agent/books_miss.go](../internal/agent/books_miss.go)
 
 - `booksMissSchema()`
-- **`booksMissVerdict`**
+- **`booksMissVerdict`** — the model's word on the passages found: what the question is about and which passages are about it.
 - **`bookPassage`** — a passage a search of the books gave the turn.
 - `missGoesToWeb(turn, tools, message)` — tells whether the internet is searched when the books hold nothing on the question: the local model chose the books, he did not - neither in words ("според книгите", "имаш ли нещо за …") nor with a button, a book the conversation is pinned to or one of the talk he points at (book\_of\_talk.go).
 - `booksMissTurn(turn, tools, message)` — tells whether the passages of this turn's search are checked: the person named the books as the source ("според книгите …", the button "Книги"), the internet can be searched, and the turn is none of the recipes that answer otherwise - the books and the news together (books\_web.go) and the words of a book (passageQuoteNote).
@@ -634,7 +638,7 @@
 ## [internal/agent/claims/numbers.go](../internal/agent/claims/numbers.go)
 
 - **`Evidence`** — what the numbers of an answer may come from.
-- **`numberKind`**
+- **`numberKind`** — what a number in an answer stands for: a sum, a percent, degrees, an hour, how often something is done or a phone.
 - `numberWith(before, after)`
 - **`said`** — one number of an answer.
 - **`Checked`** — the sums of money, the hours, the degrees, the percents and the telephones of an answer, as it writes them.
@@ -759,7 +763,7 @@
 - `Answers.distillationAnswer(ctx, userID, message, history)` — the answer of the code to how far the distillation is, "" for any other message.
 - `namedInDistillation(files, message)` — the files the question names after the word ("докъде стигна дистилацията на handbook gardening"), as in "закачи книгата …": every word is in the name of the file.
 - **`distillationGroups`** — the files by what is happening to them.
-- `groupDistillation(files)`
+- `groupDistillation(files)` — sorts the files by how far their summaries are; the waiting ones in the order the worker takes them, the finished ones newest first.
 - `distillationText(files, now)` — the answer about all the files.
 - `listFiles(b, head, files, line)` — writes a head with the number of the files and a line for each, the first ones.
 - `distillationFileText(f, files, now)` — what is known of one file: "„X“ — 312 от 529 части (59 %), последната в 22:30".
@@ -821,7 +825,7 @@
 - **`attachedFiles`** — the files attached to a conversation (attachments.Service).
 - **`savable`** — a file the person may mean.
 - `Answers.librarySaveAnswer(ctx, in)` — puts the files a message asks for into the library; "" when it asks for none.
-- `Answers.librarySave(ctx, in, attached)`
+- `Answers.librarySave(ctx, in, attached)` — puts the files the message asks for, attached or of her folder, into the library, or says how it is done; "" leaves the message to the model.
 - `notForLibrary(other, files)` — says why nothing went into the library; "" leaves the message to the model.
 - `Answers.savables(ctx, in, attached)` — the files the person may mean: the one that waits for a yes, the folder's (the newest first), the attached ones.
 - `answerBefore(history)` — the answer the message follows, "" for none.
@@ -906,9 +910,9 @@
 - `Answers.programAnswer(ctx, in)` — the answer of the code about a program the person orders: its proposal, the yes and the no; "" when the message is about something else.
 - `Answers.programReply(ctx, in, proposed, order, code)` — the answer to a message while the proposal of a program waits; code is what the message commands to put into it, nil for no such command (putIn).
 - `Answers.keepProgramOrder(ctx, userID, session, order)`
-- `Answers.proposeProgram(ctx, in, order, paid)`
+- `Answers.proposeProgram(ctx, in, order, paid)` — keeps the order of a program, or of a change in one, until the "да" and gives the text that asks for it; the other proposals of the conversation are dropped.
 - `wanted(order)` — the list the person was shown.
-- `programProposalText(order, paid)`
+- `programProposalText(order, paid)` — says how the order of a new program was understood, how it will be made, for how much and how long, and asks for the "да".
 
 ## [internal/agent/codeanswers/program_change.go](../internal/agent/codeanswers/program_change.go)
 
@@ -939,7 +943,7 @@
 - `tellMeWhat(order)` — asks for what is to be done, when only "не работи" or "имам идея" was said.
 - `Answers.stillNothing(ctx, in, order)` — answers "да" to tellMeWhat: the person may have started the program again meanwhile, so its folder is looked at once more; with nothing there it says what is waited for, and not the same text again.
 - `oneTick(text)` — a text that can stand between two "`".
-- `changeProposalText(order, paid)`
+- `changeProposalText(order, paid)` — says how a change or a fault of a program that is there was understood, and asks for the "да"; without a wish it asks what to change.
 
 ## [internal/agent/codeanswers/program_examples.go](../internal/agent/codeanswers/program_examples.go)
 
@@ -958,7 +962,7 @@
 - `sum.added()`
 - `sum.multiplied()`
 - `sum.signed()`
-- `sum.single()`
+- `sum.single()` — reads one member of a sum: a number, brackets, or min(, max( and sqrt( with what is in them.
 
 ## [internal/agent/codeanswers/program_help.go](../internal/agent/codeanswers/program_help.go)
 
@@ -984,13 +988,13 @@
 - `withPutIn(wants, before, folders, message)` — the list with the code of the message in it, also when the model read only the words around it, and without the command itself; before is the list that was shown.
 - `Answers.describeCode(ctx, message, code)` — names the code and says how it is used.
 - `keptReadme(order, use)` — the README of the program: its first line says what it is (taskrun.WhatItIs).
-- `keptText(code, what, use, folder, path, page)`
+- `keptText(code, what, use, folder, path, page)` — tells what was kept as a program, how its try went, where it is and how it is started, and what the person should know before that.
 
 ## [internal/agent/codeanswers/project.go](../internal/agent/codeanswers/project.go)
 
 - **`readCost`** — a cost as the model reads it.
 - **`projectFields`** — what the model reads in the person's words.
-- `projectSchema(kinds...)`
+- `projectSchema(kinds...)` — the form the idea of a project is read into: what the message is, the name, the customers, the prices and the costs.
 - `Answers.askJSON(ctx, system, user, schema, maxTokens, out)` — one short call of the local model with a schema.
 - `Answers.askJSONAfter(ctx, system, talk, user, schema, maxTokens, out)` — askJSON with an example of a talk before the message.
 - `Answers.readProject(ctx, before, message)` — reads the person's words so far and the newest message into an idea; kind is what the newest message is. before is the idea of the talk, nil for the first message.
@@ -1007,7 +1011,7 @@
 - `Answers.keepProject(ctx, userID, session, idea, searches)`
 - `Answers.nextOfProject(ctx, in, idea, ask)` — asks the questions once (ask), and then proposes the plan with what there is.
 - `projectQuestionsText(idea, questions, first)`
-- `projectProposalText(idea, searches, paid)`
+- `projectProposalText(idea, searches, paid)` — says how the idea was understood, the sums and what is still unknown, what will be searched for and who writes it, and asks for the "да".
 
 ## [internal/agent/codeanswers/proposal_yes.go](../internal/agent/codeanswers/proposal_yes.go)
 
@@ -1046,7 +1050,7 @@
 - `ReminderDesk.hasTelegram(ctx, userID, session)` — tells whether a reminder of the conversation reaches the person's Telegram too.
 - `ReminderDesk.list(ctx, userID, now)` — the answer to "какви напомняния имам?".
 - `changesFromList(history, message)` — tells whether "промени 2 — в 10:30" answers the list of the reminders or the choice of toChange that the code gave last.
-- `listText(active, now, loc)`
+- `listText(active, now, loc)` — the list of the active reminders, the first reminderListed of them, each with when it comes next.
 - `removesFromList(history, message)` — tells whether a short "махни 2" answers the list of the reminders (or the choice between some of them) that the code gave last in this conversation.
 - `ReminderDesk.remove(ctx, userID, message, justKept, now)` — the answer to "махни напомнянето за тока" and "махни 2". justKept is the text of the reminder the last answer kept: "махни го" and "махни напомнянето" right after it are for that one.
 - `ReminderDesk.cancel(ctx, userID, r)`
@@ -1070,7 +1074,7 @@
 - `sameName(a, b)` — tells whether two words are one in another form: by their first five letters, or as a noun with another ending.
 - `hasName(words, name)`
 - `matchingReminders(active, message)` — the reminders that have the most words of the message; whole tells that every word of the message that names a reminder is in them.
-- `remindersNamed(active, want)`
+- `remindersNamed(active, want)` — the reminders that have the most of the wanted words; whole tells whether they have all of them.
 - `NamesEntry(message, text)` — tells whether the message has a word that names the text of an entry ("зъболекар").
 
 ## [internal/agent/codeanswers/reminder_offer.go](../internal/agent/codeanswers/reminder_offer.go)
@@ -1235,7 +1239,7 @@
 - `questionBeforeLast(history)` — the message of the person that the last answer answered, "" for none.
 - `Answers.whenceOf(ctx, userID, last)` — tells where an answer came from, from its record and its sources.
 - `Answers.whenceSources(ctx, userID, last)` — the books of the passages an answer rested on, the books of the summaries the server put into its prompt, and how many memories it had, from the stored sources.
-- `Answers.whenceSourcesOf(ctx, userID, ids)`
+- `Answers.whenceSourcesOf(ctx, userID, ids)` — tells from which books the sources of an answer are, those that gave passages apart from those that gave summaries, and how many memories were among them.
 - `PlacesText(places)` — the places of one book: a chapter is named once, with all its pages.
 
 ## [internal/agent/codeanswers/whence_conversation.go](../internal/agent/codeanswers/whence_conversation.go)
@@ -1536,10 +1540,10 @@
 
 ## [internal/agent/model_routing.go](../internal/agent/model_routing.go)
 
-- **`llmChoiceKey`**
+- **`llmChoiceKey`** — keeps in the context of a turn whether the person chose the paid or the local model for it.
 - `WithLLMChoice(ctx, usePaid)` — records the owner's choice for this request: true - the cloud, false - the local model, nil - no choice (the library questions follow LIBRARY\_LLM).
 - `llmChoice(ctx)` — the choice recorded by WithLLMChoice, if there is one.
-- **`llmClientKey`**
+- **`llmClientKey`** — keeps in the context of a turn the model that answers it when that is not the usual one.
 - `Orchestrator.clientFor(ctx)` — the client that serves this request: the one the router chose, or the default one.
 - `Orchestrator.WithPaidModel(client, name, library)` — gives the orchestrator the paid model of the chat: name is its name for the clients, library says whether the questions to the library go to it on their own.
 - `Orchestrator.routeToPaid(ctx, messages, tools)` — decides whether this turn goes to the paid model, and why.
@@ -1700,7 +1704,7 @@
 - `Orchestrator.HandleStreamChat(w, r)` — handles incoming chat messages and streams the response.
 - `Orchestrator.streamTo(w, r)` — the stream of a turn that came over HTTP: the answer goes to w as Server-Sent Events.
 - `Orchestrator.reportTurnFailure(ctx, out, err, sessionID)` — tells the client of a stream that its turn failed.
-- **`RegenerateRequest`**
+- **`RegenerateRequest`** — the body of the request for another answer to the last question of a conversation.
 - `Orchestrator.HandleRegenerate(w, r)` — handles regenerating the last assistant response.
 - `Orchestrator.refuseBusy(ctx, out, err, sessionID)` — answers a request that waited for its conversation and ran out of time.
 - **`ChatTurn`** — the outcome of a chat turn run without HTTP.
@@ -1715,7 +1719,7 @@
 - **`promptBudget`** — distributes a token budget over the dynamic sections of the system prompt.
 - `newPromptBudget(total)`
 - `promptBudget.take(items, maxItemChars)` — truncates every item to maxItemChars characters and returns the longest prefix that still fits into the remaining token budget.
-- `shouldSkipRetrieval(query)`
+- `shouldSkipRetrieval(query)` — tells that a message is too small to search for: empty, only a courtesy, or under seven characters without a word of a question.
 - `earlierUserMessages(history)` — the person's messages before the one of this turn, the most recent first (at most retrieval.EarlierMessagesForMemories). history is the newest first, and its first message of the person is the one of this turn (it is stored before the turn is prepared; with regenerate the answer being replaced comes before it).
 - `withoutProfileMemories(retrieved, profile)` — returns the retrieved memories that are not among the profile facts.
 - `Orchestrator.loadContextWithLimits(ctx, userID, req, lim)` — gathers what the prompt of a turn holds (memories, profile, rules, notes, history) within the token budgets given: a turn with attached files has less room for the history and the retrieved context (see planAttachments).
@@ -1757,7 +1761,7 @@
 ## [internal/agent/orchestrator_models.go](../internal/agent/orchestrator_models.go)
 
 - **`ChatRequest`** — defines the expected payload for the stream chat endpoint.
-- **`chatContext`**
+- **`chatContext`** — what a turn knows besides the message itself: memories, sources, rules, notes, the history and the summary.
 
 ## [internal/agent/orchestrator_persist.go](../internal/agent/orchestrator_persist.go)
 
@@ -1770,7 +1774,7 @@
 - `Orchestrator.storeAnswer(ctx, userID, sessionID, content, toolCalls, sources, toolLog)` — saves the finished answer.
 - `Orchestrator.replaceAnswer(ctx, userID, sessionID, replaced, content, toolCalls, sources, toolLog)` — swaps the answers in replaced (their ids, read when the regeneration started) for a new one in one transaction.
 - `Orchestrator.trace(ctx, userID, sessionID, step, details)` — writes a diagnostic step.
-- `Orchestrator.writeTrace(ctx, userID, sessionID, step, details)`
+- `Orchestrator.writeTrace(ctx, userID, sessionID, step, details)` — keeps one step of a turn, with its details as JSON, in the traces of the conversation.
 
 ## [internal/agent/orchestrator_prepare.go](../internal/agent/orchestrator_prepare.go)
 
@@ -1792,9 +1796,9 @@
 ## [internal/agent/orchestrator_prompt.go](../internal/agent/orchestrator_prompt.go)
 
 - `promptDate(t, hourBelow)` — the date of the system prompt: the weekday, the day and the hour ("Monday, 2026-11-16, about 16:00"), not the minute and the second - the model says "около 16:00" when asked the time, where "16:00" alone it gave as the exact time (measured 2026-11-16, 3 of 3).
-- `buildSystemPrompt(ctx)`
+- `buildSystemPrompt(ctx)` — renders the system message of a turn from the template and what the turn knows.
 - `limitDescription(maxResults)` — what the model is told about the "limit" argument of a search tool.
-- `toolDefinitions()`
+- `toolDefinitions()` — the tools every request of the chat offers; the groups (files, plan, library) are defined in files of their own.
 
 ## [internal/agent/orchestrator_request.go](../internal/agent/orchestrator_request.go)
 
@@ -1806,7 +1810,7 @@
 
 - `longestMarker(markers)`
 - `firstMarker(text, markers)` — returns the earliest of the markers in text: where it starts and where it ends, or -1.
-- **`streamFilter`**
+- **`streamFilter`** — takes out of a streamed answer what is not for the person: the thinking, tool calls written as text and a copied record of the tools.
 - `streamFilter.Process(chunk)` — appends chunk to the internal buffer and returns the content that is safe to forward to the client.
 - `streamFilter.Flush()`
 - `streamFilter.Reset()` — releases the buffered content so the filter does not retain it once the stream is over, whether it finished or failed.
@@ -1825,7 +1829,7 @@
 
 ## [internal/agent/outside_queue.go](../internal/agent/outside_queue.go)
 
-- **`pendingText`**
+- **`pendingText`** — a text for a person that waits until somebody can send it: for whom, in which conversation and since when.
 - **`outsideQueue`** — holds the texts that came while nobody was set to send them.
 - `outsideQueue.clock()`
 - `Orchestrator.holdOutside(userID, session, text)` — keeps a text until a notifier is set; when one was set meanwhile it is returned to send at once.
@@ -1889,7 +1893,7 @@
 - `taskClient.ChatStream(ctx, req)`
 - `taskClient.goHome(ctx, req, why)` — gives the rest of the turn to the local model.
 - **`taskStream`** — a stream of the paid model that may still go home: until it has brought something.
-- `taskStream.Recv()`
+- `taskStream.Recv()` — gives the next piece of the answer; when the paid model fails before anything useful came, the local one answers instead, once.
 - `Orchestrator.answerTask(ctx, task, messages, tools, onDelta)` — runs a turn that is a task.
 - `Orchestrator.readerOfParts(ctx)` — who reads a long attached document part by part: the paid model when the analysis is its.
 
@@ -1935,18 +1939,18 @@
 
 ## [internal/agent/places/chapters.go](../internal/agent/places/chapters.go)
 
-- `init()`
+- `init()` — fills numberWords with the words for the first twenty chapters and for the last one, in Bulgarian and English.
 - `chapterNumber(s)` — the number a word or digits say, 0 for none.
-- `romanNumber(s)`
+- `romanNumber(s)` — reads a Roman number written with I, V, X and a leading L; 0 for anything else.
 - `ChapterAsked(message)` — the chapter, section or part a message names by its number ("глава 5", "третата глава", "5-та глава", "chapter V"): its kind and number, LastChapter for the last one.
-- **`heading`**
+- **`heading`** — a line that looks like the title of a chapter, and the number in it.
 - `headingsOf(lines, kind)` — the headings with a number of a text: those of the kind asked for, else of any kind, else the bare numbers ("V.", "5.
 - `Chapter(lines, kind, n)` — where a chapter of a text stands, its lines counted from 1; ok is false when no heading has that number.
 
 ## [internal/agent/places/labels.go](../internal/agent/places/labels.go)
 
 - `PartAsked(message)` — ChapterAsked, and "писмо 12", "урок 3", "unit 4" of a book.
-- **`labelled`**
+- **`labelled`** — a numbered heading of a label: its kind (chapter, part, letter, …) and its number.
 - `numbersOf(label)` — the numbered headings of a label.
 - `ChapterByLabels(labels, kind, n)` — where a chapter of a book is among its passages, whose labels these are: the first and the last of them, counted from 0. ok is false when no label has the number; numbered tells whether the labels have such chapters at all.
 - `ChapterOfBook(lines, kind, n)` — Chapter in the text of a book: only when the numbers in it are those of its chapters.
@@ -2045,7 +2049,7 @@
 ## [internal/agent/session_lock.go](../internal/agent/session_lock.go)
 
 - **`sessionLocks`** — lets one conversation (a person and a session id) have one turn at a time.
-- **`sessionLock`**
+- **`sessionLock`** — lets one turn at a time work in a conversation.
 - `sessionLocks.lock(ctx, userID, sessionID, waiting)` — waits until the conversation is free and returns the function that frees it; call that on every path out of the turn (defer). waiting, if not nil, is called once, before the wait begins, and only when the conversation is taken.
 
 ## [internal/agent/status_events.go](../internal/agent/status_events.go)
@@ -2066,7 +2070,7 @@
 - `streamOut.done()` — ends the stream with "\[DONE]".
 - `streamOut.end()` — makes every later frame a no-op; the handler calls it before it returns, so work that outlives the turn (a goroutine that still holds its context) never writes to a finished response.
 - `streamOut.failure(status, message)` — reports a failure of a turn: as an HTTP status while the response has not begun, as the terminal "error" frame once it has (a "queued" or a "status" frame went out).
-- **`streamOutKey`**
+- **`streamOutKey`** — keeps in the context of a turn the stream to its client.
 - `withStreamOut(ctx, out)` — puts the turn's stream in ctx, for the statuses of the work the turn does.
 - `streamOutFrom(ctx)` — the stream withStreamOut put in ctx, nil outside a streamed turn.
 - `sayStatus(ctx, text)` — tells the person what the turn does now; nothing when nobody asked.
@@ -2162,8 +2166,8 @@
 
 ## [internal/agent/tool_attachment.go](../internal/agent/tool_attachment.go)
 
-- `attachmentToolDefinition()`
-- `DefaultToolRegistry.executeReadAttachment(ctx, userID, args)`
+- `attachmentToolDefinition()` — the tool that reads a file attached to the conversation or looks for something in it.
+- `DefaultToolRegistry.executeReadAttachment(ctx, userID, args)` — gives the model lines of an attached file: those that have what it looks for, those that answer a question (asked so only by the code), or a part from a line on.
 - `DefaultToolRegistry.attachedNames(ctx, userID, sessionID)`
 
 ## [internal/agent/tool_context.go](../internal/agent/tool_context.go)
@@ -2206,7 +2210,7 @@
 
 - `filesGroup()` — the group of the file tools.
 - `filesStubDefinition()` — the wording is the one measured (91 % of the requests that need files, 0 of 36 that do not): the examples are what makes it get the plain reads and listings.
-- `fileToolDefinitions()`
+- `fileToolDefinitions()` — the tools for the person's folder of files: list, read, write, append and save a page.
 - `DefaultToolRegistry.WithFiles(store)` — lets the file tools work on the folder of the user's files.
 - `untrustedForFiles(turn)` — tells whether the turn has read text the user did not write: a web page, a book passage, an attached file, a file of the folder.
 - `fileOp(op, result)`
@@ -2214,12 +2218,12 @@
 - `DefaultToolRegistry.fileNames(userID)` — lists up to 20 names for a message to the model.
 - `DefaultToolRegistry.executeFilesUnlock()`
 - `DefaultToolRegistry.libraryElsewhere(ctx, userID, name)` — the sentence that points from the folder to the library: the documents whose name holds every word of name (without its extension), or how many documents there are; "" when the library has none (or cannot be read: the hint is only a help).
-- `DefaultToolRegistry.executeListFiles(ctx, userID)`
-- `DefaultToolRegistry.executeReadFile(ctx, userID, args)`
-- `DefaultToolRegistry.executeWriteFile(ctx, userID, args)`
+- `DefaultToolRegistry.executeListFiles(ctx, userID)` — gives the model the names, sizes and days of the files, and says that their text is not there, so that it is not made up.
+- `DefaultToolRegistry.executeReadFile(ctx, userID, args)` — gives the model a part of a file or the places that have what it looks for; it refuses in a message that used the web.
+- `DefaultToolRegistry.executeWriteFile(ctx, userID, args)` — writes a new file at once; replacing one, or writing after text from outside was read, waits for the person's yes.
 - `DefaultToolRegistry.losesText(userID, name, next)` — tells whether a new text of a file would lose what is in it now.
 - `DefaultToolRegistry.noFileToAppend(ctx, userID)` — what the model is told when the file it wants to add to is not there.
-- `DefaultToolRegistry.executeAppendFile(ctx, userID, args)`
+- `DefaultToolRegistry.executeAppendFile(ctx, userID, args)` — adds text to the end of a file that is there; after text from outside was read it waits for the person's yes.
 - `DefaultToolRegistry.proposeWrite(ctx, userID, tool, mode, name, content)` — leaves a write for the user to confirm and tells the model so.
 
 ## [internal/agent/tool_forced.go](../internal/agent/tool_forced.go)
@@ -2258,7 +2262,7 @@
 
 ## [internal/agent/tool_library_add.go](../internal/agent/tool_library_add.go)
 
-- `addToLibraryDefinition()`
+- `addToLibraryDefinition()` — the tool that downloads documents behind links into the library.
 - **`documentFetcher`** — downloads the document behind a link (webfetch.Fetcher).
 - **`libraryAdder`** — puts a document into the library of a user (api.LibraryAdder).
 - `NewLibraryFetcher(maxBytes)` — the fetcher of add\_to\_library: the limit is the largest document, and the names that are not public ones are refused before any request, with the same rules as web\_fetch (webfetch.ValidateURL).
@@ -2268,7 +2272,7 @@
 - `Orchestrator.offersLibraryAdd(urls)` — tells whether a turn offers add\_to\_library: the person wrote a link in the conversation.
 - **`addRow`** — a line of the table the model gets.
 - `pageForABook(message, doc)` — tells whether a person who wrote message and asked for a book got a web page: the list of its chapters, its description ("Добавих книгата" for the contents of a book in 24 pages, P190).
-- `DefaultToolRegistry.executeAddToLibrary(ctx, userID, args)`
+- `DefaultToolRegistry.executeAddToLibrary(ctx, userID, args)` — downloads the documents behind links the person wrote and queues them for the library, each with a row that says how it went; a link the person did not write is refused.
 - `DefaultToolRegistry.addOne(ctx, userID, link, name, row)` — fetches one link and adds what it holds, and writes the outcome in row. name is the title the user gave the document, "" for the name the page gives it.
 - `namedByPerson(message, name)` — tells whether the words of a name are in the message, in their order.
 - `DefaultToolRegistry.refuse(ctx, link, row, err)` — writes why a link was not added in row, and counts it.
@@ -2331,7 +2335,7 @@
 - `refusedPlanCall(ctx, err)` — counts a refused call of a plan tool in the turn; the one that reaches planMaxRefusals withdraws the tools (nextTools) and says so to the model.
 - `planGroup()` — the group of the plan tools.
 - `planStubDefinition()`
-- `planToolDefinitions()`
+- `planToolDefinitions()` — the two tools of the plan of a task: one makes it, the other marks its steps.
 - `toolTokens(tools...)` — estimates what the definitions of tools cost in a request.
 - `planStubTokens()` — what the stub costs in every request when the plan is on.
 - `DefaultToolRegistry.WithPlans(store)` — lets the plan tools work on the plans of the conversations.
@@ -2339,9 +2343,9 @@
 - `planEvent(event)`
 - `planError(tool, err)` — turns what the plan refused into what the model sees.
 - `DefaultToolRegistry.executePlanStub()`
-- `DefaultToolRegistry.executePlanSet(ctx, userID, args)`
+- `DefaultToolRegistry.executePlanSet(ctx, userID, args)` — makes the plan of the task from the goal and the steps of the model, and tells it in words what is wrong with them.
 - `withTool(tool)`
-- `DefaultToolRegistry.executePlanUpdate(ctx, userID, args)`
+- `DefaultToolRegistry.executePlanUpdate(ctx, userID, args)` — marks a step of the plan; "done" is refused while the tool of the step has not succeeded.
 - `Orchestrator.withPlanNote(ctx, userID, sessionID, c)` — puts the plan of the conversation, when one is in progress, next to the last message of the person, in the copy the model reads (never stored, like the closing note).
 - `planEvidence(tool, args, res, size)` — says what a successful call of a tool is worth to a plan: whether it is evidence at all (a search that found nothing, a file that was not there, a link that was refused are not), and the line that says what it did. size is the length of the result the model got.
 - `Orchestrator.recordPlanEvidence(ctx, tool, args, res, size)` — writes what a tool just did in the ledger of the plan in progress, so that a step can be marked done on it.
@@ -2367,21 +2371,21 @@
 - `searchLimitArg(args, maxResults)` — reads the optional "limit" of a search tool, capped at maxResults.
 - `searchQueryArg(ctx, tool, args)` — resolves the text a search tool must run.
 - `webAfterFilesError(ctx, tool)` — refuses a web tool in a turn that read a file of the user's folder: text from a page or a book could ask the model to send what it read out through the query or the address (plan item P44).
-- `DefaultToolRegistry.executeWebSearch(ctx, args)`
-- `DefaultToolRegistry.executeWebFetch(ctx, args)`
+- `DefaultToolRegistry.executeWebSearch(ctx, args)` — searches the internet through the paid service; the turn is marked as one that has read text from outside.
+- `DefaultToolRegistry.executeWebFetch(ctx, args)` — reads a page: from this machine first, then an archived copy when the page is gone, then the paid service.
 - `pendingApprovalResult(p)` — what the model is told when a write was turned into a proposal: it must not claim the thing is saved.
 - `proposalError(tool, err)` — turns the errors of the proposals package into what the model sees: a call it can fix or an expected refusal, not a server failure.
 - `DefaultToolRegistry.executeSaveGlobalRule(ctx, userID, args)` — never writes the rule.
 - `DefaultToolRegistry.executeSaveStyleNote(ctx, userID, args)` — never writes the note either: like a rule it is in every prompt, so it only becomes one when the user confirms.
 - `DefaultToolRegistry.executeCreateMemory(ctx, userID, args)` — saves the fact.
 - `importanceArg(args)` — reads the optional importance of create\_memory.
-- `DefaultToolRegistry.executeSearchMemories(ctx, userID, args)`
+- `DefaultToolRegistry.executeSearchMemories(ctx, userID, args)` — finds the memories nearest to a query, and what was said earlier in the conversation outside the window of the history.
 - `DefaultToolRegistry.memoryDays(ctx, userID, found)` — the day the person said each memory ("неделя, 13.12.2026"), for the results of search\_memories (P179, package G): without it the model made a date up.
 - `mergePassages(limit, lists...)` — joins the results of two searches of one question, best score first.
 - `inTurns(limit, lists...)` — takes the best passage of each list in turn, then the second of each, and so on, up to limit: the passages of several files a message named, each file in the answer (P111).
 - `DefaultToolRegistry.attachedCodeSubject(ctx, userID, query)` — the subject of the attached file of code a query only names (codeSubject), or "".
 - `scopeName(f)` — the name of a searched file for the model: the title and the author of its card, or the name of the file.
-- `DefaultToolRegistry.executeSearchDocuments(ctx, userID, args)`
+- `DefaultToolRegistry.executeSearchDocuments(ctx, userID, args)` — searches the library.
 
 ## [internal/agent/tool_repeat.go](../internal/agent/tool_repeat.go)
 
@@ -2404,7 +2408,7 @@
 - `pageForFile(title, source, text, day)` — the text of a page as the file holds it.
 - `pageFileName(given, title)` — the name of the file of a page: the one the model gave (with .md when it has no extension), or one made from the title.
 - `DefaultToolRegistry.freeName(userID, name)` — name, or name with " (2)", " (3)"... before its extension when it is taken.
-- `DefaultToolRegistry.executeSavePage(ctx, userID, args)`
+- `DefaultToolRegistry.executeSavePage(ctx, userID, args)` — reads a page and proposes to keep its text as a file of the person's folder; the file is written after the person's yes.
 - `DefaultToolRegistry.pageText(ctx, pageURL)` — the title, the text and the address of a page: from this machine first, from the paid API when that gives nothing (as web\_fetch), and from its copy in the Wayback Machine when neither can read it (web\_wayback.go); archived is then what the model is to be told of the copy.
 
 ## [internal/agent/turn_context.go](../internal/agent/turn_context.go)
@@ -2459,7 +2463,7 @@
 - **`wayRound`** — one request to the model that writes the answer.
 - **`wayTool`** — one call of a tool.
 - **`turnWay`** — collects the passport while the turn runs.
-- **`wayKey`**
+- **`wayKey`** — keeps in the context of a turn the passport that is being collected.
 - `withWay(ctx)` — starts the passport of a turn.
 - `wayFrom(ctx)` — the passport of the turn, nil outside one.
 - `turnWay.mark(id, state, what, n, since)` — keeps what a step did. since is when it began (the zero time: not measured).
@@ -2614,7 +2618,7 @@
 
 ## [internal/api/api.go](../internal/api/api.go)
 
-- **`API`**
+- **`API`** — serves the messages, the memories and the files.
 - **`NotedLinesFunc`** — gives, by the id of a message of the person, the line "📅 Запомних …" of the event noted from it.
 - `API.WithNotedLines(f)` — lets the history show again the line "📅 Запомних …" under the answer to a message that told an event of the future (P154).
 - `New(db, embedder)`
@@ -2622,14 +2626,14 @@
 - `API.uploadLimitBytes()`
 - `API.HealthzHandler(w, r)`
 - `API.MetricsHandler(w, r)`
-- `API.CreateMessageHandler(w, r)`
+- `API.CreateMessageHandler(w, r)` — stores one message of a conversation, without an answer (POST /messages).
 - `parseMessagesLimit(raw)` — resolves the "limit" query parameter into a usable page size, falling back to defaultMessagesLimit when it is absent.
-- `API.GetMessagesHandler(w, r)`
+- `API.GetMessagesHandler(w, r)` — gives a page of messages, oldest first, with their sources and ratings (GET /messages): of one conversation, older than "before", or the newest of all when no conversation is named.
 - `API.notedOfAnswers(ctx, userID, msgs)` — gives the line "📅 Запомних …" to the answer that follows a message of the person which told an event kept (P154), by the id of the answer, as the stream showed it under that answer. msgs are oldest first.
-- `API.CreateMemoryHandler(w, r)`
-- `API.GetMemoriesHandler(w, r)`
+- `API.CreateMemoryHandler(w, r)` — stores a memory with its vector; one that holds a secret is refused (POST /memories).
+- `API.GetMemoriesHandler(w, r)` — lists the memories of the user, of one status when it is given (GET /memories).
 - `memoryIDSegment(path)` — returns the {id} of /memories/{id}.
-- `API.MemoryByIDHandler(w, r)`
+- `API.MemoryByIDHandler(w, r)` — changes or deletes one memory (PUT, DELETE /memories/{id}).
 
 ## [internal/api/archive.go](../internal/api/archive.go)
 
@@ -2649,18 +2653,18 @@
 
 ## [internal/api/dto.go](../internal/api/dto.go)
 
-- **`MemoryDTO`**
-- `toMemoryDTO(m)`
+- **`MemoryDTO`** — a memory as the clients get it.
+- `toMemoryDTO(m)` — turns a row into a memory for the clients; an empty column is null.
 - `RoundDistance(d)` — keeps three decimals, the precision the limits are given in.
-- **`SourceInfo`**
+- **`SourceInfo`** — one source under an answer: a passage of a book, a summary or a memory.
 - `SourceInfo.At(p)` — the source with the place of its passage in the book.
 - `historicSourceScore(c, sourceType)` — the Score and ScoreType the history shows for a stored source.
 - **`DBChunkInfo`** — a source as it is stored with the answer.
-- **`MessageDTO`**
+- **`MessageDTO`** — a message as the clients get it.
 - `toMessageDTO(m)`
-- **`IngestedFileDTO`**
+- **`IngestedFileDTO`** — a file of the library as the clients get it.
 - `fileEmbeddingStatus(status, chunkCount)` — derives the embedding status from the ingest status and the stored chunk count.
-- `toIngestedFileDTO(f, chunkCount)`
+- `toIngestedFileDTO(f, chunkCount)` — turns a row and the number of its passages into a file for the clients.
 
 ## [internal/api/errors.go](../internal/api/errors.go)
 
@@ -2673,16 +2677,16 @@
 - `parseFilePath(path)` — extracts the file id from a files path and reports whether the path addresses the category sub-resource.
 - `parseFileRequest(w, r)` — resolves the file id addressed by r and answers the request with 400 when the path is not a valid files path.
 - `API.fileChunkCount(ctx, fileID, userID)` — returns how many embedded chunks belong to the file.
-- `API.CreateFileHandler(riverClient)`
+- `API.CreateFileHandler(riverClient)` — takes an uploaded file, keeps it on disk and queues it for ingest; the same content twice is a 409 (POST /v1/files).
 - **`registerError`** — a failure of registerUpload, with the text the server logs for it.
 - `registerError.Error()`
 - `registerError.Unwrap()`
 - `fileLookupFailed(w, r, fileID, err)` — answers a file that could not be read by its id: 404 when there is none, 500 when the database failed (the code review of 2026-11-27: every failure was a 404).
 - `API.registerUpload(ctx, riverClient, userID, upload)` — records a spooled upload as a file of the user and queues its ingest, or returns the file the user already has with the same content (existing is true, and nothing is recorded: the caller removes the spooled copy).
 - `API.createFileWithJob(ctx, riverClient, file)` — records a file and queues its ingest, both or neither.
-- `API.GetFilesHandler(w, r)`
-- `API.FileByIDHandler(w, r)`
-- `API.FileCategoryHandler(w, r)`
+- `API.GetFilesHandler(w, r)` — lists the files of the user's library (GET /v1/files).
+- `API.FileByIDHandler(w, r)` — gives or deletes one file; the file of another user is a 404 (GET, DELETE /v1/files/{id}).
+- `API.FileCategoryHandler(w, r)` — sets the category of a file by hand (PATCH /v1/files/{id}/category).
 
 ## [internal/api/hostcheck.go](../internal/api/hostcheck.go)
 
@@ -2713,21 +2717,21 @@
 
 ## [internal/api/middleware.go](../internal/api/middleware.go)
 
-- **`key`**
+- **`key`** — the type of the names under which this package keeps values in the context of a request.
 - **`routeRecorder`** — remembers which mux pattern handled a request.
 - `RecordRoute(mux)` — wraps a ServeMux so that Middleware can label metrics with the matched route pattern.
 - `methodLabel(method)` — bounds the method label: HTTP accepts any token as a method.
-- **`responseWriter`**
+- **`responseWriter`** — remembers the status of the answer for the log and the metrics.
 - `responseWriter.WriteHeader(code)`
 - `responseWriter.Unwrap()`
 - `responseWriter.Flush()`
 - `RecoveryMiddleware(logger)`
 - `polled(r)` — tells whether r is such a request.
 - **`MiddlewareOption`** — changes how Middleware logs.
-- **`middlewareConfig`**
+- **`middlewareConfig`** — what the options of Middleware set.
 - `WithMetricsLogger(l)` — sends the "incoming request" line of every request to a polled path (polled: /metrics, /oracle/decisions, /oracle/ping and the client's look for a new message) to l instead of the main logger, so the polling does not bury the real traffic.
 - `logFinished(l, r, status, elapsed)` — writes the "request finished" line that "incoming request" cannot: the status and the time.
-- `Middleware(logger, opts...)`
+- `Middleware(logger, opts...)` — gives every request an id, logs it, counts it and times it.
 - `UserMiddleware(pool)`
 - **`userUpserter`** — makes sure a users row exists before rows referencing it are written.
 - **`poolUserUpserter`** — implements userUpserter on top of a pgx pool.
@@ -2736,25 +2740,25 @@
 - `newKnownUsers()`
 - `knownUsers.contains(id, now)` — reports whether id was recorded and has not expired yet.
 - `knownUsers.add(id, now)` — records id as known until now+userCacheTTL, evicting expired entries and, if that is not enough, the entries closest to expiry.
-- `newUserMiddleware(users)`
+- `newUserMiddleware(users)` — lets only requests with a valid X-User-ID through, puts the user in their context and creates one seen for the first time.
 
 ## [internal/api/ratings.go](../internal/api/ratings.go)
 
 - `API.RegisterRatingRoutes(mux)` — adds the rating of an answer to a mux whose requests already carry the user:
-- **`rateRequest`**
+- **`rateRequest`** — the body of a rating: 1, -1, or 0 to take it back.
 - `API.RateAnswerHandler(w, r)` — keeps the 👍 (1) or 👎 (-1) of an answer of the user, or takes it back (0).
 - `RatingLabel(rating)` — the label of a rating in the metric: up, down or cleared.
 
 ## [internal/api/relation.go](../internal/api/relation.go)
 
 - **`RelationDTO`** — the relationship as the app shows it (P163): the level and since when, the switch of the reproaches, her picture of him and her thoughts (in English, as she writes them).
-- **`RelationPictureDTO`**
-- **`RelationThoughtDTO`**
+- **`RelationPictureDTO`** — what she thinks of the person as a whole, and the day it was made.
+- **`RelationThoughtDTO`** — one thought about the person, with its day.
 - `API.RegisterRelationRoutes(mux, enabled)` — adds the endpoints of the relationship to a mux whose requests already carry the user:
 - `relationUserOf(w, r)`
-- `API.relationHandler(w, r, enabled)`
-- `API.relationReproachHandler(w, r)`
-- `API.relationResetHandler(w, r)`
+- `API.relationHandler(w, r, enabled)` — gives the state of the relationship: its level and since when, the switch of the reproaches, the picture and the thoughts.
+- `API.relationReproachHandler(w, r)` — turns the reproaches on or off.
+- `API.relationResetHandler(w, r)` — starts the relationship anew, from today.
 
 ## [internal/api/rules.go](../internal/api/rules.go)
 
@@ -2799,7 +2803,7 @@
 - `Status.Run(ctx)` — runs every check at once and waits for all of them, each for its time limit at most.
 - `Status.runOne(ctx, c)` — runs one check; one that does not answer in time, or panics, is a problem.
 - `Status.Watch(ctx, every)` — looks at the checks with a Key every so often and tells the metrics, until ctx ends.
-- `Status.watchOnce(ctx)`
+- `Status.watchOnce(ctx)` — runs the checks that have a gauge once and sets it: 1 for ok, 0 for a problem, none for what is turned off.
 - `Status.handler(w, r)`
 - `DatabaseCheck(d)` — pings the database.
 - `ModelCheck(baseURL, client)` — asks the local model's server (Lemonade, at baseURL ".../v1") which model it holds.
@@ -2865,7 +2869,7 @@
 - `hashOf(content)`
 - `info(id, name, bytes, lines, version, created, updated)`
 - `Service.Add(ctx, userID, sessionID, name, content)` — attaches a file to a session.
-- `Service.add(ctx, userID, sessionID, name, content)`
+- `Service.add(ctx, userID, sessionID, name, content)` — attaches a text to a conversation, as a new file or as the next version of the one with its name; what nobody has opened for long is removed first.
 - `Service.List(ctx, userID, sessionID)` — describes the files attached to a session, newest first, without reading them.
 - `Service.Files(ctx, userID, sessionID)` — returns the files attached to a session with their content, newest first.
 - `Service.Find(ctx, userID, sessionID, name)` — returns the file with that name in the session.
@@ -2882,10 +2886,10 @@
 ## [internal/attachments/http.go](../internal/attachments/http.go)
 
 - `Service.RegisterRoutes(mux)` — adds the attachment endpoints to a mux whose requests already carry the user (api.UserMiddleware):
-- **`addRequest`**
-- `Service.addHandler(w, r)`
-- `Service.listHandler(w, r)`
-- `Service.deleteHandler(w, r)`
+- **`addRequest`** — the body of an attachment: the conversation, the name and the text of the file.
+- `Service.addHandler(w, r)` — attaches a file to a conversation.
+- `Service.listHandler(w, r)` — lists the files attached to a conversation.
+- `Service.deleteHandler(w, r)` — takes an attached file away.
 - `writeJSON(w, status, v)`
 
 ## [internal/attachments/view.go](../internal/attachments/view.go)
@@ -2912,7 +2916,7 @@
 ## [internal/bills/accounts.go](../internal/bills/accounts.go)
 
 - **`Sum`** — the bills of a period: their total, how many, and the same by kind.
-- `sumOf(bills)`
+- `sumOf(bills)` — adds up bills in euro, all and by kind; those in a currency that is not turned into euro are only counted, the unpaid ones are listed.
 - `Sum.kindsByAmount()` — the kinds of a sum, the largest first.
 - `Service.between(ctx, userID, p, kind)` — the kept bills of a period, of one kind when kind is not "".
 - `Service.allKept(ctx, userID, kind)` — the kept bills of every time, of one kind when kind is not "", the earliest first.
@@ -2920,19 +2924,19 @@
 - `Service.maybeOf(ctx, userID, q)` — tells whether one of the kept bills may be about q.Thing: a word of it is in who the bill is from or in what it is for, or the message names a kind there are bills of.
 - **`repeatLine`** — one payment of the answer by how often they come.
 - `newRepeatLine(text, cents, currency)` — a line of the payments in euro; a payment of another currency is named and left out of the sums.
-- `Service.repeatText(ctx, userID)`
+- `Service.repeatText(ctx, userID)` — lists what is paid every month, quarter and year, from the standing bills and the kept ones, with what it makes together.
 - `oneLineDate(b)` — the day of a bill: its due day, else its own day.
 - `Service.whereText(ctx, userID, count, standing)` — says where the bills are kept: in the database, by the code, with the latest of them.
 - `kindLabel(kind)`
-- `Service.answer(ctx, userID, q, today)`
+- `Service.answer(ctx, userID, q, today)` — the text to a question about the bills: the unpaid ones, two periods compared, a list or a total.
 - `countWord(n)`
 - `totalText(q, s)`
-- `listText(q, s)`
+- `listText(q, s)` — the numbered list of the bills of a question, the first listedBills of them, with their sum.
 - `writeUnpaid(b, unpaid)`
 - `unpaidText(unpaid, q, today)` — lists the unpaid bills the question asks for.
 - `dayOfTime(t)`
 - `change(now, before)` — "+12,40 € (+18 %)" or "−3,10 € (−5 %)".
-- `compareText(q, a, b)`
+- `compareText(q, a, b)` — puts the sums of two periods side by side, all and by kind, and says the difference.
 
 ## [internal/bills/correction.go](../internal/bills/correction.go)
 
@@ -2973,7 +2977,7 @@
 ## [internal/bills/extract.go](../internal/bills/extract.go)
 
 - **`Fields`** — what the model reads in a bill.
-- `schema()`
+- `schema()` — the form a bill is read into.
 - **`Extractor`** — asks the model for the fields of a bill.
 - `NewExtractor(client)` — returns an extractor that asks client (the local model: a bill holds an address and an account, and is not sent to the paid one).
 - `Extractor.Extract(ctx, text)` — reads the fields of the document's text.
@@ -2991,8 +2995,8 @@
 
 - `Service.RegisterRoutes(mux)` — adds POST /v1/bills: a multipart form with "file" (the PDF or the picture of a bill) and "session\_id" (the conversation the answer goes into).
 - **`standingReminderRequest`** — the body of POST /v1/bills/standing/{id}/reminder.
-- `Service.standingReminderHandler(w, r)`
-- `Service.uploadHandler(w, r)`
+- `Service.standingReminderHandler(w, r)` — turns the reminder of a standing bill on or off.
+- `Service.uploadHandler(w, r)` — reads an uploaded bill and writes what was read, with the question whether to keep it, into the conversation (POST /v1/bills).
 
 ## [internal/bills/list.go](../internal/bills/list.go)
 
@@ -3016,7 +3020,7 @@
 - **`Period`** — a span of days, From and To included, and how the answer names it.
 - **`Question`** — a question about the bills as the code read it.
 - `thingPaidFor(m)` — what the message asks the price of when that is no kind of a bill, "" for none.
-- **`kindWord`**
+- **`kindWord`** — a word by which a question names a kind of bills.
 - `monthPeriod(year, m)`
 - `yearsOf(years)` — the years a total or a list names, in order, as Period and Also: "за 2025 и 2026".
 - **`aYear`** — a year a message names, and where.
@@ -3048,7 +3052,7 @@
 - `Service.WithAttachments(attach)` — lets the text of an upload that is no bill be attached to the conversation, so that "какво пише?" has something to read (2026-11-24 and 25: a photo of a reference book and of bank papers got "не прилича на сметка" and nothing else; the model could not see the text).
 - `Service.attachText(ctx, userID, session, name, text)` — attaches the text the code read from an upload and says so, "" when it could not.
 - `Service.Read(ctx, userID, session, name, data)` — reads an uploaded bill and answers with what it found and the question whether to keep it; the upload and the answer are written into the conversation, so that the person's "да" in the chat keeps it (Answer).
-- `Service.read(ctx, userID, session, name, data)`
+- `Service.read(ctx, userID, session, name, data)` — reads a file as a bill, keeps it as proposed and gives the text that asks whether to keep it, or says why it cannot be read or that it is kept already.
 - `dropWaitingTask(ctx, q, userID, session)` — forgets a task over many documents that waits for its yes in the conversation (agent/codeanswers/waiting.go: a "да" is for the question asked last, and an upload asks a new one).
 - `countDroppedTask(kind)` — counts a task dropped by dropWaitingTask, once its transaction is committed.
 - `Service.readerFor(name, data)` — picks the reader of a file by its name and its first bytes.
@@ -3110,7 +3114,7 @@
 - `untilParam(d)` — the last day for the database.
 - `standingWithoutDates(m)` — the message with its dates blanked out, as long as it was.
 - `standingLine(st)` — "Beispiel Spiele Club (абонаменти), 14,00 € всеки месец на 28-о число".
-- `standingProposalText(st, today, withReminders)`
+- `standingProposalText(st, today, withReminders)` — shows a standing bill as it was understood and asks whether to keep it.
 - `Service.StandingLines(ctx, userID)` — the lines of the standing bills for the answers about the bills, "" when none.
 - `standingTotals(all, today)` — the sum of the monthly and of the yearly standing bills that are not over, by the code: asked "сметни какви са месечните" after the list, the model said a sum 50 € too high (2026-12-01, 18:39).
 - `countBills(n)` — "1 сметка", "5 сметки".
@@ -3134,7 +3138,7 @@
 
 ## [internal/bills/waiting_text.go](../internal/bills/waiting_text.go)
 
-- **`waitingText`**
+- **`waitingText`** — the name and the text of a bill that waits for the person's answer.
 - **`waitingTexts`** — the texts of the waiting bills by conversation; the zero value is ready.
 - `waitingTexts.put(session, name, text)`
 - `waitingTexts.forget(session)`
@@ -3160,7 +3164,7 @@
 - `Idea.aDay(units)`
 - `Idea.fits(units)` — tells whether so many units a month can be made.
 - **`open`** — the things nobody has said, by the question that asks for them.
-- `Idea.open()`
+- `Idea.open()` — the questions about what the idea does not say yet, each with the names of what is missing.
 - `Idea.Questions()` — what is asked before the plan, at most five, the numbers with digits; "" when all is said.
 - `Idea.Missing()` — the things nobody has said.
 
@@ -3205,7 +3209,7 @@
 ## [internal/bookmap/moment.go](../internal/bookmap/moment.go)
 
 - **`Moment`** — whom a rule is for and, for him, what he would say when it helps ("" when the model wrote none: such a rule is not used).
-- `momentSchema()`
+- `momentSchema()` — the form of the answer about the moments of rules: for each its number, whom it is for and what such a person would say.
 - `ReadMoments(ctx, client, rules)` — asks the local model whom each rule is for and its moment.
 - `readMoments(ctx, client, rules)` — one request; a rule without an answer has no ForWhom.
 
@@ -3266,7 +3270,7 @@
 - `Store.RegisterRoutes(mux)` — adds the endpoints to a mux whose requests already carry the user (api.UserMiddleware):
 - `sessionOf(w, r)`
 - `Store.getHandler(w, r)`
-- `Store.putHandler(w, r)`
+- `Store.putHandler(w, r)` — attaches a project of code to a conversation, or replaces the one that is there.
 - `Store.deleteHandler(w, r)`
 - `internalError(w, r, what, err)`
 - `writeProject(w, r, info)`
@@ -3311,10 +3315,10 @@
 - **`Button`** — one button of a window that was pressed.
 - **`Call`** — one call of what the file defines.
 - **`Report`** — what happened.
-- **`example`**
+- **`example`** — one start of the code: its arguments and what is typed in.
 - **`chosen`** — an example as the model gives it: what is typed line by line, or it leaves lines out.
 - `chosen.example(main)` — what main is started with.
-- **`spec`**
+- **`spec`** — what the closed place is told to run: the file, its starts, the calls, whether it opens a window and for how long.
 - `Runnable(name)` — tells whether a file can be run here: Python, by its name.
 - `Entry(files, main)` — the file to start when the person asked about main and named none: the one that uses it, up to the file nobody uses.
 - `Runner.Again(ctx, files, main, words, check, like, say)` — runs the corrected code as the code before it was run, so that the two can be compared: with the same examples. like is the report of that run; when it came to no examples, they are chosen now, as Try does.
@@ -3339,12 +3343,12 @@
 - `Same(a, b)` — tells whether two texts are the same code: comments on lines of their own and empty lines do not count.
 - `bare(code)`
 - `Dedent(lines)` — takes away the blanks every line begins with: code copied out of a list or a function.
-- **`kind`**
+- **`kind`** — what a piece of a Python file is.
 - **`piece`** — a statement at the left end of the code with all that belongs to it.
-- `pieceOf(line)`
+- `pieceOf(line)` — tells what a line at the left edge of a Python file begins.
 - `pieces(code)` — parts code into its statements.
 - **`nesting`** — what is still open at the end of a line: brackets and a long text.
-- `nesting.read(line)`
+- `nesting.read(line)` — follows the brackets and the quotes of a line, to know whether the next one goes on with it.
 - `join(all)`
 - `piece.cut()` — tells whether a part of the piece was left out: "...", "# останалото е същото".
 - `piece.body()` — what a class holds, and the blanks before it.
@@ -3388,7 +3392,7 @@
 ## [internal/config/config.go](../internal/config/config.go)
 
 - `IsFileCategory(name)` — reports whether name is one of FileCategories.
-- **`Config`**
+- **`Config`** — every setting of the server, read once at the start.
 - `Config.Validate()` — checks the settings that must agree with each other, right after Load and before anything starts (plan item P98). err holds every problem that stops the start, all of them at once: an unknown model name, where a typo must not choose a model, and the paid model without its key. warnings are the combinations that quietly do not work as written (more background slots than slots).
 - `ocrPlaces(raw)` — reads DEEPSEEK\_OCR\_PLACES: the names, trimmed and in lower case; empty is all of them.
 - `parseChatIDs(raw)` — reads a comma, semicolon or space separated list of Telegram chat ids.
@@ -3398,7 +3402,7 @@
 - `filesDir()` — FILES\_DIR, or Lili-files in the home folder when it is not set.
 - `boolEnv(name, def)`
 - `floatEnv(name, def, lo, hi)` — reads a number from lo to hi from the environment.
-- `Load()`
+- `Load()` — reads the settings from the environment; a value that makes no sense is logged and its default is used.
 
 ## [internal/config/switched_on.go](../internal/config/switched_on.go)
 
@@ -3406,20 +3410,20 @@
 
 ## [internal/daycount/clock.go](../internal/daycount/clock.go)
 
-- **`clock`**
-- `countHours(lower, now)`
+- **`clock`** — an hour named in the message, in minutes since midnight.
+- `countHours(lower, now)` — counts the hours a question asks about, a line for each; whole tells whether they answer all of it.
 - `withLength(c, length, at)` — counts an hour and a length together.
 - `whenText(minute, at, since)` — how far an hour is from now, of today, and of the day next to it when today's is far off.
-- `clocksOf(lower)`
+- `clocksOf(lower)` — the hours the message names, at most maxClocks.
 - `lengthOf(lower)` — the length a message names, in minutes; sign tells "след …" (1) and "преди …" (-1) from now.
 - `clockText(minute)`
-- `lengthText(minutes)`
+- `lengthText(minutes)` — writes a length of time: "2 часа и 15 минути".
 
 ## [internal/daycount/daycount.go](../internal/daycount/daycount.go)
 
 - **`point`** — a day the message names, with where its words stand.
 - `Read(message, now, loc)` — what the code counted for a message, a line each, in Bulgarian: nil for a message that asks to count nothing. whole tells that the lines are all the answer needs, and nothing has to be looked up: "Сложих пилето в 12:20, колко време се пече?" is no such question.
-- `countDays(lower, today)`
+- `countDays(lower, today)` — counts the days a question asks about: a line for today and one for each day or feast it names; nil when it asks for none.
 - `spanNextTo(lower)` — a length of days a message names on its own: "имам 14 дни да ги върна".
 - `spokenDays(lower, today)` — the days named by a word or a number of days from today.
 - `ofDay(name, adjective)` — the adjective of a day of the week in its gender: "минал вторник", "минала сряда".
@@ -3436,7 +3440,7 @@
 - `spanText(n)` — a number of days, with its weeks when there are two or more.
 - `btoi(b)`
 - `numberOf(s)`
-- **`feast`**
+- **`feast`** — a day of the year with a name: how it is said and when it is.
 - `feast.notAfter(words)`
 - `fixed(name, words, month, day)`
 - `byEaster(name, words, days)`
@@ -3461,12 +3465,12 @@
 
 ## [internal/db/database.go](../internal/db/database.go)
 
-- **`Database`**
-- `Connect(ctx, connString)`
+- **`Database`** — the connection to PostgreSQL: the pool, the same pool for database/sql, and the queries made by sqlc.
+- `Connect(ctx, connString)` — opens the pool and checks that the database answers.
 - `Database.Close()` — releases both connection handles.
 - **`MigrationStatus`** — how far the database is from the migration files.
 - `PendingMigrations(connString)` — compares the database with the migration files without changing the schema.
-- `RunMigrations(connString)`
+- `RunMigrations(connString)` — applies the migrations that wait.
 - `GenerateHash(content)` — generates a SHA256 hash for the given content.
 - `CheckMemorySecret(ctx, path, content)` — refuses a memory text that holds a secret.
 - `Database.CreateMemoryWithCheck(ctx, params)` — creates a memory after checking if it already exists by content hash.
@@ -3542,7 +3546,7 @@
 - **`WayCounts`** — the counts of one person's answers since a moment.
 - `Total(by)` — the sum of the results of a tool, or of the states of a step.
 - `Database.CountWays(ctx, userID, since)` — counts what the answers of the user since the given moment did.
-- `Database.countInto(ctx, out, query, userID, since)`
+- `Database.countInto(ctx, out, query, userID, since)` — runs one query of the counts and puts its rows where their group says.
 - `put(into, name, how, t)`
 - **`WayLine`** — an answer in the list of the map: what was asked and who answered.
 - `Database.Ways(ctx, userID, kind, id, limit)` — the newest answers of the user with a passport, the newest first: all of them for kind "", else those in which the tool was called, the code answered or the step did its work (or could not).
@@ -3644,7 +3648,7 @@
 
 ## [internal/ingest/checkpoint.go](../internal/ingest/checkpoint.go)
 
-- **`checkpointKey`**
+- **`checkpointKey`** — keeps in the context the folder where the pages read so far are saved.
 - `WithCheckpointDir(ctx, dir)` — lets a long extraction keep its progress in dir.
 - `checkpointDirFrom(ctx)`
 - `ClearCheckpoint(dir)` — deletes saved progress.
@@ -3681,12 +3685,12 @@
 
 ## [internal/ingest/docx.go](../internal/ingest/docx.go)
 
-- **`DOCXExtractor`**
+- **`DOCXExtractor`** — reads the text of a Word document.
 - `NewDOCXExtractor()`
 - `DOCXExtractor.Name()`
 - `DOCXExtractor.Supports(mimeType, ext)`
 - `DOCXExtractor.Extract(ctx, r)` — reads word/document.xml as a stream of tokens.
-- `writeDOCXText(ctx, r, tb)`
+- `writeDOCXText(ctx, r, tb)` — writes the text of the document as it stands: paragraphs on lines, the cells of a row next to each other, without the fallback copies.
 
 ## [internal/ingest/encoding.go](../internal/ingest/encoding.go)
 
@@ -3694,27 +3698,27 @@
 - `decodeUTF16(b, order)`
 - `PageReader(r)` — gives a page as UTF-8 text, as the text of the page is read (PageText): for a reader of its head (the title), which would otherwise see a page in Windows-1251 as broken text (P176).
 - `newHTMLReader(r)` — returns r re-encoded as UTF-8, honouring a BOM or a \<meta charset>/\<?xml encoding?> declaration.
-- `detectHTMLEncoding(sample, truncated)`
+- `detectHTMLEncoding(sample, truncated)` — tells how an HTML page is encoded: by its byte order mark, by what it declares, else UTF-8 when the sample reads so and Windows-1251 when not.
 - `declaresCharset(head)` — tells whether a \<meta> may declare the encoding, which charset has then read.
 - `looksLikeUTF8(sample, truncated)` — reports whether sample is valid UTF-8.
 
 ## [internal/ingest/epub.go](../internal/ingest/epub.go)
 
-- **`EPUBExtractor`**
+- **`EPUBExtractor`** — reads the text of an EPUB book in the order of its spine.
 - `NewEPUBExtractor()`
 - `EPUBExtractor.Name()`
 - `EPUBExtractor.Supports(mimeType, ext)`
 - `EPUBExtractor.Extract(ctx, r)` — returns the chapters in reading order.
 - `isHTMLName(name)`
 - `archiveOrderChapters(a)`
-- **`epubContainer`**
-- **`epubPackage`**
+- **`epubContainer`** — META-INF/container.xml: where the package of the book is.
+- **`epubPackage`** — the package of a book: its files and the order in which they are read.
 - `decodeXMLEntry(a, f, v)`
 - `epubSpine(a)` — returns the readable chapters of the book in spine order, or nil when the container, the package file or the spine cannot be used.
 
 ## [internal/ingest/extractor.go](../internal/ingest/extractor.go)
 
-- **`Extractor`**
+- **`Extractor`** — takes the text out of one kind of files.
 
 ## [internal/ingest/gutenberg.go](../internal/ingest/gutenberg.go)
 
@@ -3751,7 +3755,7 @@
 - **`byteBudget`** — a number of bytes that may still be read.
 - **`cappedReader`** — reads from r while the budget lasts and fails with tooBig, instead of silently truncating, when the source has more.
 - `newCappedReader(r, budget, tooBig)`
-- `cappedReader.Read(p)`
+- `cappedReader.Read(p)` — gives the bytes of the file until the shared allowance is used up; more of them is the error tooBig.
 - `sanitizeText(s)` — makes extracted text storable in PostgreSQL: it rejects both invalid UTF-8 and NUL bytes, and a single one fails the whole INSERT.
 - **`textBuilder`** — collects extracted text up to a byte ceiling, so that an archive that expands without bound fails with ErrTextTooLarge instead of exhausting memory.
 - `newTextBuilder()`
@@ -3763,12 +3767,12 @@
 
 ## [internal/ingest/manager.go](../internal/ingest/manager.go)
 
-- **`Manager`**
+- **`Manager`** — picks the extractor of a file and keeps the limits on what it reads.
 - **`Option`** — customises a Manager.
 - `WithLimits(l)` — replaces the default input and output limits.
 - `WithPhotos()` — reads a picture as a phone photo of a page first (ImageOCRExtractor.WithPhotoCleanup): the paperclip and the documents sent to Telegram (P164) get photos from the phone.
 - `WithCloud(r)` — reads the pictures and the scanned pages of PDFs in the cloud too (cloud\_ocr.go, P172); nil (the cloud's OCR is not on in this place) changes nothing.
-- `NewManager(opts...)`
+- `NewManager(opts...)` — makes a manager with the extractors of all kinds the library takes.
 - `Manager.Extract(ctx, filename, r)` — returns the text of a file.
 - `Manager.finish(text)` — applies the checks that hold for every format.
 
@@ -3800,7 +3804,7 @@
 - `letterAt(s, i, dir)` — tells whether the rune just before i (dir -1) or at i (dir +1) is a letter.
 - `onlyDigits(s)`
 - **`cloudIndex`** — what the cloud's text holds: its words, and its numbers as digits, joined so that a number Tesseract split ("42.530, 75") is still found in the cloud's one ("42.530,75").
-- `newCloudIndex(text)`
+- `newCloudIndex(text)` — notes the words and the numbers of the cloud's text, to tell what of the local text it has.
 - `cloudIndex.hasNumber(digits)` — tells whether the cloud's text has the number: a short one (two digits: "17" is in too many longer ones) as a number of its own, a longer one also inside one of the cloud's numbers.
 - `cloudIndex.missingLine(l)` — tells whether a line of Tesseract is missing from the cloud's text, and whether it should go back in (see the consts above).
 - `overlap(tess, cloud)` — how many of the words and numbers of a line of Tesseract a line of the cloud has.
@@ -3818,7 +3822,7 @@
 - **`headingAt`** — a heading and its line.
 - `headingAt.holds()` — for how many characters a heading holds.
 - **`outline`** — what is known of every line of a book.
-- `outlineOf(lines)`
+- `outlineOf(lines)` — finds the chapters of a text from its headings, and which of its lines are a list, an index or front matter.
 - `NumberedSection(chapter)` — tells whether a passage stands in a section with a number ("1.4 The Brain") whose chapter was not found: that is the book itself, also before the first chapter that was.
 - `joinLabels(hs)`
 - `markdownHeadings(lines)` — the headings of a text that is written in Markdown (nil for another): the second and the third level; the first is the title of the file, the fourth is a line or two of text.
@@ -3872,7 +3876,7 @@
 
 - `resolvePDFTool(envVar, name)` — returns the executable to run for a Poppler/Xpdf tool: the path in envVar when set, else an installed Poppler (Windows), else the bare name that exec resolves through PATH.
 - `pdfToolVersion(path)` — returns the first line of `<tool> -v`, which the Poppler and Xpdf tools print to stderr.
-- **`PDFExtractor`**
+- **`PDFExtractor`** — reads a PDF with Poppler, and the pages without text with OCR.
 - `PDFExtractor.WithCloud(r)` — the extractor whose scanned pages are read in the cloud too (cloud\_ocr.go); a page with text of its own is never sent. nil leaves Tesseract alone.
 - `PDFExtractor.WithOCRLanguages(langs)` — the extractor whose scanned pages are recognised in langs ("deu+eng+bul" for the German bills).
 - `PDFExtractor.WithoutOCR()` — the extractor that takes only the text a PDF has: the pages that are scans stay out.
@@ -3884,7 +3888,7 @@
 - `PDFExtractor.pageCount(ctx, pdfPath)` — asks pdfinfo how many pages the document has.
 - `PDFExtractor.PageCount(ctx, pdfPath)` — how many pages the PDF at pdfPath has, by pdfinfo; false when it cannot say.
 - `pdfDeadline(pages)` — how long extracting a document of the given size may take.
-- `PDFExtractor.Extract(ctx, r)`
+- `PDFExtractor.Extract(ctx, r)` — gives the text of a PDF page by page: its own text where there is enough of it, else what OCR reads; broken words are joined over the whole document.
 - **`ocrOutcome`** — the result of recognising a set of pages.
 - `PDFExtractor.ocrPages(ctx, pdfPath, pages, store)` — recognises the given pages with up to e.concurrency workers and returns the text by page number.
 - `PDFExtractor.recogniseOne(ctx, pdfPath, page)` — runs the OCR of one page, holding one of the process-wide slots.
@@ -3946,16 +3950,16 @@
 
 ## [internal/ingest/text.go](../internal/ingest/text.go)
 
-- **`TextExtractor`**
+- **`TextExtractor`** — reads files that are text already.
 - `NewTextExtractor()`
 - `TextExtractor.Name()`
-- `TextExtractor.Supports(mimeType, ext)`
+- `TextExtractor.Supports(mimeType, ext)` — tells whether the type or the extension is one of plain text, Markdown, CSV, JSON, YAML or a log.
 - `TextExtractor.Extract(ctx, r)`
 
 ## [internal/ingest/unread.go](../internal/ingest/unread.go)
 
 - **`Unread`** — collects the parts one extraction left out.
-- **`unreadKey`**
+- **`unreadKey`** — keeps in the context where the parts that could not be read are noted.
 - `WithUnread(ctx, u)` — has an extraction made with ctx tell u what it left out.
 - `unreadFrom(ctx)`
 - `Unread.add(f)`
@@ -3968,12 +3972,12 @@
 
 ## [internal/ingest/xlsx.go](../internal/ingest/xlsx.go)
 
-- **`XLSXExtractor`**
+- **`XLSXExtractor`** — reads the sheets of an Excel file.
 - `NewXLSXExtractor()`
 - `XLSXExtractor.Name()`
 - `XLSXExtractor.Supports(mimeType, ext)`
 - `XLSXExtractor.Extract(ctx, r)` — renders every sheet as text, one line per row.
-- `writeSheet(ctx, f, sheet, tb)`
+- `writeSheet(ctx, f, sheet, tb)` — writes a sheet row by row, each cell with the name of its column from the first row that is not empty.
 - `rowText(header, cols)` — renders one row as "Header: value; Header: value".
 - `openError(err)` — turns excelize's errors into the ones the worker knows how to treat.
 
@@ -4013,7 +4017,7 @@
 ## [internal/jobs/client.go](../internal/jobs/client.go)
 
 - **`Options`** — turn on the jobs that are behind a flag.
-- `NewRiverClient(ctx, pool, database, llmClient, embedder, catMgr, opts)`
+- `NewRiverClient(ctx, pool, database, llmClient, embedder, catMgr, opts)` — makes the queue of the background work with all its workers and what is started on a schedule.
 - `periodicJobs(opts)` — the jobs River inserts by itself; the ones behind a flag only while it is on.
 
 ## [internal/jobs/collector.go](../internal/jobs/collector.go)
@@ -4022,8 +4026,8 @@
 - `NewStateCollector(db)` — creates the collector; register it with prometheus.MustRegister.
 - `StateCollector.Describe(ch)`
 - `StateCollector.Collect(ch)`
-- `StateCollector.collectJobs(ctx, ch)`
-- `StateCollector.collectFiles(ctx, ch)`
+- `StateCollector.collectJobs(ctx, ch)` — gives the number of jobs by kind and state and the age of the oldest waiting one; false when the database could not be read.
+- `StateCollector.collectFiles(ctx, ch)` — gives the number of files of the library by status; false when the database could not be read.
 
 ## [internal/jobs/diary.go](../internal/jobs/diary.go)
 
@@ -4060,7 +4064,7 @@
 
 ## [internal/jobs/distillation.go](../internal/jobs/distillation.go)
 
-- **`DistillationWorkerArgs`**
+- **`DistillationWorkerArgs`** — names the file whose summaries are to be made.
 - `DistillationWorkerArgs.Kind()`
 - `parseDistillationReply(resp)` — returns the summary in the model's reply, or an error that says why the reply is unusable: no choice at all (used to be skipped without a trace), JSON that does not parse (a reply cut off by max\_tokens), or an empty summary (it would be embedded and stored as an empty concept).
 - `replyLogFields(resp)` — describes a reply for the log: why it ended (finish\_reason "length" means it was cut off at max\_tokens), how long it was, and its start.
@@ -4070,11 +4074,11 @@
 - `worthDistilling(rawChunks, conceptChunks)` — reports whether a job that runs has work in the file: a batch without a summary, in a file long enough to be distilled.
 - `distillationInsertOpts()` — allows one distillation job per file at a time.
 - `EnqueueIncompleteDistillations(ctx, client, database)` — queues a distillation job for every completed, not deleted file whose summaries are below the target - after a restart that interrupted a job, or for files ingested before distillation existed.
-- **`DistillationWorker`**
+- **`DistillationWorker`** — makes the summaries of a book, a batch of passages at a time.
 - `NewDistillationWorker(dbClient, llmClient, embedder)`
-- **`DistillationSchema`**
+- **`DistillationSchema`** — the form of the model's answer: a summary and its themes.
 - `DistillationWorker.Timeout(job)`
-- `DistillationWorker.Work(ctx, job)`
+- `DistillationWorker.Work(ctx, job)` — makes the summaries the file does not have yet; those already stored are not made again, so a run that was cut goes on where it was.
 
 ## [internal/jobs/distillation_notice.go](../internal/jobs/distillation_notice.go)
 
@@ -4112,9 +4116,9 @@
 
 ## [internal/jobs/ingest.go](../internal/jobs/ingest.go)
 
-- **`IngestFileArgs`**
+- **`IngestFileArgs`** — names the file to be ingested.
 - `IngestFileArgs.Kind()`
-- **`IngestFileWorker`**
+- **`IngestFileWorker`** — turns an uploaded file into passages with vectors.
 - `IngestFileWorker.Timeout(job)`
 - `ocrCheckpointDir(fileID)` — where the OCR of a file keeps its finished pages between attempts.
 - `NewIngestFileWorker(dbClient, embedder, catMgr)`
@@ -4123,41 +4127,41 @@
 - `IngestFileWorker.markFileFailed(fileID, userID, err)`
 - `ingestResult(ctx, err)` — names how an ingest attempt ended, for the metrics.
 - `IngestFileWorker.Work(ctx, job)`
-- `IngestFileWorker.work(ctx, job)`
+- `IngestFileWorker.work(ctx, job)` — reads the text of the file, cuts it into passages, embeds and stores them in place of the old ones; what no retry can mend cancels the job.
 - `IngestFileWorker.releaseOriginal(file)` — decides what happens to the uploaded file once its ingest has succeeded.
 - `originalExists(path)` — reports whether the uploaded file of an ingest is still in storage.
 
 ## [internal/jobs/jobs.go](../internal/jobs/jobs.go)
 
-- **`MemoryConsolidationPeriodicArgs`**
+- **`MemoryConsolidationPeriodicArgs`** — asks for a look at whose messages have not been read for facts yet.
 - `MemoryConsolidationPeriodicArgs.Kind()`
-- **`MemoryConsolidationPeriodicWorker`**
+- **`MemoryConsolidationPeriodicWorker`** — queues the reading of new messages for every person who has some.
 - `NewMemoryConsolidationPeriodicWorker(dbClient)`
-- `MemoryConsolidationPeriodicWorker.Work(ctx, job)`
+- `MemoryConsolidationPeriodicWorker.Work(ctx, job)` — queues one job for each such person and removes the messages of deleted chats that have been read since.
 - `MemoryConsolidationPeriodicWorker.purgeRetired(ctx)` — removes the messages of deleted chats that were waiting to be read for memories (see db.Database.DeleteSession) and have been read since.
 - `uniqueWhileInFlightStates()` — the set of job states in which an already existing job suppresses a new one with the same args (a memory\_consolidation job for the same user, a distillation\_worker job for the same file).
 - `memoryConsolidationInsertOpts()` — deduplicates consolidation jobs per user while the previous one is still in flight.
-- **`MemoryConsolidationArgs`**
+- **`MemoryConsolidationArgs`** — names the person whose new messages are read for facts.
 - `MemoryConsolidationArgs.Kind()`
-- **`MemoryConsolidationWorker`**
+- **`MemoryConsolidationWorker`** — finds the facts in a person's new messages and keeps them as memories.
 - `MemoryConsolidationWorker.clock()` — the time of the worker's clock.
 - `MemoryConsolidationWorker.Timeout(job)`
 - `NewMemoryConsolidationWorker(dbClient, llmClient, embedder)`
 - **`Fact`** — one fact the reflector found in a message.
-- `MemoryConsolidationWorker.Work(ctx, job)`
+- `MemoryConsolidationWorker.Work(ctx, job)` — reads the quiet conversations of a person, a window at a time, and keeps the facts found; a lock lets one such job run for a person.
 - `MemoryConsolidationWorker.servicesAway(ctx, err)` — tells whether a failed analysis says nothing of the message: the embedder was not reached, or the local model does not answer the smallest question either.
 - `MemoryConsolidationWorker.markAnalyzed(ctx, msgID, userID)` — records that a message needs no further analysis.
 - `MemoryConsolidationWorker.countFailedAnalysis(ctx, msgID)` — counts one failed attempt.
 - `MemoryConsolidationWorker.knownName(ctx, userID)` — the person's name, when a fact of the kind "name" is remembered, or "".
 - `PersonName(ctx, database, userID)` — personName for the chat (memory\_follow.go of the agent).
 - `personName(ctx, database, userID)` — the name of the person from the remembered fact "name", or "" (the reflector and the diary job, diary.go).
-- `MemoryConsolidationWorker.analyzeMessage(ctx, userID, content)`
+- `MemoryConsolidationWorker.analyzeMessage(ctx, userID, content)` — asks the model for the facts in one message.
 - `parseFacts(resp)` — reads the facts of the model's answer (a JSON array, maybe in a code fence).
-- **`EmbeddingCacheGCArgs`**
+- **`EmbeddingCacheGCArgs`** — asks for the cleaning of the cache of vectors.
 - `EmbeddingCacheGCArgs.Kind()`
-- **`EmbeddingCacheGCWorker`**
+- **`EmbeddingCacheGCWorker`** — removes from the cache the vectors not used for long.
 - `NewEmbeddingCacheGCWorker(dbClient)`
-- `EmbeddingCacheGCWorker.Work(ctx, job)`
+- `EmbeddingCacheGCWorker.Work(ctx, job)` — deletes the old vectors in portions until none is left.
 
 ## [internal/jobs/log_excerpt.go](../internal/jobs/log_excerpt.go)
 
@@ -4301,7 +4305,7 @@
 - `LemonadeClient.setModel(ctx, req)`
 - `countTokens(usage)` — adds the usage reported by the server to the token counters.
 - `observe(start, resp, err)` — records latency and token usage of a finished call.
-- `LemonadeClient.Chat(ctx, req)`
+- `LemonadeClient.Chat(ctx, req)` — asks the local model and waits for the whole answer; every try takes a slot.
 - `brokenChunk(err)` — marks the JSON errors of go-openai's reading of a chunk as ErrBrokenChunk.
 - **`leasedStream`** — keeps the model slot until the stream is finished: on EOF or on Close, whichever comes first.
 - `leasedStream.Recv()`
@@ -4311,7 +4315,7 @@
 - `schemaWrapper.MarshalJSON()`
 - `SchemaJSON(v)` — a schema as it is sent; a map is an error.
 - `LemonadeClient.postChat(ctx, body)` — sends one raw chat completion request and decodes the answer.
-- `LemonadeClient.ChatWithJSONSchema(ctx, req, schema)`
+- `LemonadeClient.ChatWithJSONSchema(ctx, req, schema)` — Chat with an answer in the form of schema, without thinking.
 - `LemonadeClient.Spend()` — the guard of the daily limit of a paid client (nil for the local one).
 
 ## [internal/llm/deepseek.go](../internal/llm/deepseek.go)
@@ -4321,7 +4325,7 @@
 - `deepSeekRequestBody(raw)` — turns a request built for the local server into one DeepSeek accepts.
 - **`deepSeekTransport`** — rewrites the chat requests to the dialect of DeepSeek and counts the tokens of the replies.
 - `newDeepSeekTransport(spend)`
-- `deepSeekTransport.RoundTrip(req)`
+- `deepSeekTransport.RoundTrip(req)` — sends a request to DeepSeek in the form it takes, only while the daily limit allows it, and notes what it cost.
 - `requestModel(body)` — the model named in a request body ("" if it names none).
 - `statusClass(code)`
 - **`usageBody`** — passes the reply on and, when it is closed, counts the tokens it reports.
@@ -4336,16 +4340,16 @@
 ## [internal/llm/embedder.go](../internal/llm/embedder.go)
 
 - **`Embedder`** — defines the interface for embedding texts
-- **`HTTPEmbedder`**
+- **`HTTPEmbedder`** — makes vectors with the embedding service and keeps them in the cache of the database.
 - `NewHTTPEmbedder(database)` — creates the client of the embedding service named by EMBEDDER\_URL.
 - `HTTPEmbedder.WithTimeout(d)` — sets the limit of one EmbedTexts call (config.EmbedderTimeout).
-- **`EmbedRequest`**
-- **`EmbedResponse`**
+- **`EmbedRequest`** — what the embedding service is sent.
+- **`EmbedResponse`** — what the embedding service answers: the vectors in the order of the texts.
 - `cacheKey(model, prefixedText)` — the key of a text in embedding\_cache.
 - `hashContent(content)`
 - `HTTPEmbedder.CheckModel(ctx)` — asks the service which model it runs and reports a mismatch with config.DefaultEmbedModel (ErrEmbedderModel).
 - `checkEmbedResponse(r)` — rejects an answer from the wrong model or of the wrong size.
-- `HTTPEmbedder.EmbedTexts(ctx, texts, isQuery)`
+- `HTTPEmbedder.EmbedTexts(ctx, texts, isQuery)` — gives a vector for each text, from the cache when it has it; a query and a passage of the same words have different ones.
 - `HTTPEmbedder.readCache(ctx, keys)` — looks the keys up in one query.
 - **`embedTransportError`** — a failure to talk to the service at all: the connection was refused, dropped or cut before a whole answer arrived.
 - `embedTransportError.Error()`
@@ -4359,17 +4363,17 @@
 
 ## [internal/llm/limiter.go](../internal/llm/limiter.go)
 
-- **`backgroundKey`**
+- **`backgroundKey`** — marks a context as one of background work (WithBackground).
 - `WithBackground(ctx)` — marks ctx as belonging to background work (rolling summary, memory consolidation, distillation).
-- **`callTimeoutKey`**
+- **`callTimeoutKey`** — keeps in the context how long one call may take (WithCallTimeout).
 - `WithCallTimeout(ctx, d)` — bounds each request to the model made with ctx to d, counted from the moment it has its slot: the wait behind the chat for a slot is not the model hanging (P80, the analysis of 2026-12-03 - a hung server held a batch of the distillation for the 90 minutes of its job).
 - `CallTimeout(ctx)` — the bound WithCallTimeout put on ctx, 0 for none.
 - `callContext(ctx)` — ctx bounded by its CallTimeout, for one request that has its slot.
-- **`slotWaitNoticeKey`**
+- **`slotWaitNoticeKey`** — keeps in the context what is called when a request has to wait for a slot (WithSlotWaitNotice).
 - `WithSlotWaitNotice(ctx, notice)` — has notice called, once, when a request made with ctx has waited for a slot of the model for slotWaitNoticeAfter: the chat says "the model is busy" while the turn waits behind other work.
 - `slotWaitNotice(ctx)`
 - `IsBackground(ctx)` — reports whether ctx was marked with WithBackground.
-- **`slotWaiter`**
+- **`slotWaiter`** — a request that waits for a slot of the model.
 - **`slotLimiter`** — hands out the model's parallel slots.
 - `newSlotLimiter(total, backgroundMax)` — builds a limiter with total slots, backgroundMax of which may be used by background work.
 - `slotLimiter.acquire(ctx, background, who)` — blocks until a slot is free or ctx is done; who says which slot is its own.
@@ -4381,15 +4385,15 @@
 ## [internal/llm/mock.go](../internal/llm/mock.go)
 
 - **`MockRoundTripper`** — a custom http.RoundTripper that simulates responses without spinning up a real HTTP server.
-- `MockRoundTripper.RoundTrip(req)`
+- `MockRoundTripper.RoundTrip(req)` — answers as the model's server would, with the prepared pieces, the prepared answer or the prepared error.
 - **`MockLLM`** — a mock implementation of LLMClient for testing.
 - `MockLLM.Chat(ctx, req)` — records the request and returns the configured response or error.
 - `MockLLM.ChatStream(ctx, req)` — records the request and uses the mock round tripper to simulate a stream.
 - `MockLLM.ChatWithJSONSchema(ctx, req, schema)` — records the request and schema, and returns the configured response or error.
 - **`MockEmbedder`** — implements Embedder interface with deterministic vector generation.
-- `MockEmbedder.EmbedTexts(ctx, texts, isQuery)`
+- `MockEmbedder.EmbedTexts(ctx, texts, isQuery)` — gives the same text the same vector, made of its hash.
 - **`MockEmbedderWithConfig`** — Add simple config struct wrapper
-- `MockEmbedderWithConfig.EmbedTexts(ctx, texts, isQuery)`
+- `MockEmbedderWithConfig.EmbedTexts(ctx, texts, isQuery)` — gives vectors of the size that was set, or the error or the empty answer.
 
 ## [internal/llm/paid.go](../internal/llm/paid.go)
 
@@ -4409,21 +4413,21 @@
 ## [internal/llm/places.go](../internal/llm/places.go)
 
 - **`asker`** — whose request it is, for the choice of its slot.
-- **`ownPlaceKey`**
+- **`ownPlaceKey`** — marks a context of WithOwnPlace.
 - `WithOwnPlace(ctx)` — marks the requests made with ctx as the one small question that is asked at nearly every message: it has a slot of its own, where the server still remembers its instructions.
 - `askerOf(ctx)` — whose request ctx, not of an answer of the chat, belongs to.
 - `placeFor(taken, who)` — the slot a request takes, one of which is free.
-- **`placeKey`**
+- **`placeKey`** — keeps in the context the slot of withPlace.
 - `withPlace(ctx, place)` — has the requests made with ctx name the slot of the server they go to.
 - **`placeTransport`** — writes the slot of withPlace into the body of a request, as "id\_slot" of llama-server.
-- `placeTransport.RoundTrip(req)`
+- `placeTransport.RoundTrip(req)` — writes the slot of the context into the body of the request; one without a slot goes on as it is.
 
 ## [internal/llm/reranker.go](../internal/llm/reranker.go)
 
 - **`Reranker`** — scores passages against a query with a cross-encoder that Lemonade serves at /v1/rerank (plan item P165: bge-reranker-v2-m3-GGUF, loaded and pinned beside the chat model).
 - `NewReranker(baseURL, model)` — the client of the reranking model named model on the local model's server (LLM\_BASE\_URL, Lemonade's default when empty).
-- **`rerankRequest`**
-- **`rerankResponse`**
+- **`rerankRequest`** — what the reranker is sent.
+- **`rerankResponse`** — the answer of the reranker: the score of each document by its place in the request.
 - `Reranker.Rerank(ctx, query, documents)` — gives the score of each document for query, in the order of documents (higher fits better; the scale is the model's own, often below zero).
 
 ## [internal/llm/retry.go](../internal/llm/retry.go)
@@ -4511,8 +4515,8 @@
 - `Handler.RegisterReadRoutes(mux)` — adds the journal to mux, which sits behind the user check.
 - `Handler.bearer(next)` — lets a request through only with "Authorization: Bearer \<token>".
 - `Handler.ping(w, r)`
-- `Handler.evaluate(w, r)`
-- **`decisionsResponse`**
+- `Handler.evaluate(w, r)` — answers one question of the trading bot with a verdict, or with the status that tells why there is none (POST /oracle/evaluate).
+- **`decisionsResponse`** — a page of the journal, the newest first.
 - `Handler.decisions(w, r)` — lists the journal, newest first.
 - `intParam(raw, def, lo, hi)` — parses a whole number in \[lo, hi]; an empty value is def.
 - `methodNotAllowed(w, allowed)`
@@ -4534,8 +4538,8 @@
 - `Request.normalize()` — checks the fields the Oracle depends on and cleans every text that reaches the model.
 - `cleanText(s, limit)` — returns s as one line of plain characters of at most limit runes: control, zero-width and direction characters are dropped or turned into spaces, addresses and tags are removed, backticks become quotes, white space is collapsed, and a text that is cut ends with an ellipsis.
 - `Request.userMessage()` — renders the facts for the model.
-- `formatNews(n)`
-- `formatBar(bar)`
+- `formatNews(n)` — writes an article on one line: when, from whom, its headline and summary, and how many other stocks it names.
+- `formatBar(bar)` — writes a bar on one line, the known fields first and in a fixed order.
 - `writeFact(b, name, value)`
 - `writeMap(b, m)`
 - `sortedKeys(m)`
@@ -4555,10 +4559,10 @@
 - `Service.journalServed(ctx, req, raw, res, from)` — writes the light row of a call that was answered from memory or from a question already on its way (migration 33), in the background: the answer to the bot does not wait for the database, so the latency and the availability of the route are what they were without the row.
 - `Service.WaitJournal()` — waits until the rows journalServed writes in the background are written: the shutdown waits for them before it closes the database (P74).
 - **`verdictCache`** — remembers the verdict of a signal for a while.
-- **`cacheEntry`**
+- **`cacheEntry`** — a kept verdict and until when it holds.
 - `newVerdictCache()`
 - `verdictCache.get(key, now)`
-- `verdictCache.put(key, res, now)`
+- `verdictCache.put(key, res, now)` — keeps a verdict, a HOLD for a shorter time; a full cache loses what is over and then the one that ends first.
 
 ## [internal/oracle/spend.go](../internal/oracle/spend.go)
 
@@ -4570,11 +4574,11 @@
 - **`ListFilter`** — selects a page of the journal.
 - **`DBStore`** — keeps the journal in the oracle\_evaluations table.
 - `NewDBStore(q)` — returns the journal stored in PostgreSQL.
-- `DBStore.Save(ctx, e)`
-- `DBStore.SaveServed(ctx, e)`
+- `DBStore.Save(ctx, e)` — writes an evaluation into the journal and gives it back with its id and time.
+- `DBStore.SaveServed(ctx, e)` — writes that a verdict was given again without asking the model; false when the journal has that already.
 - `DBStore.DaySummary(ctx, since, until)` — counts the questions, the signals and their newest verdicts of \[since, until), by mode (bot.go).
 - `DBStore.CallersSince(ctx, since)` — names the programs that asked since the moment (bot.go).
-- `DBStore.List(ctx, f)`
+- `DBStore.List(ctx, f)` — gives a page of the journal, the newest first.
 
 ## [internal/oracle/types.go](../internal/oracle/types.go)
 
@@ -4671,9 +4675,9 @@
 - **`Place`** — a line of the program an error went through.
 - **`Data`** — how a changed program went over a copy of the data of the person.
 - `ForTrial(was, files, data, starts)` — the files of a trial: the program as it was, as it would be after the change, and the copy of the data.
-- **`trialStart`**
+- **`trialStart`** — one start of the trial: the arguments and what is typed in.
 - `trialStarts(starts)`
-- **`ended`**
+- **`ended`** — how a start ended: in which way, with what error and at which places.
 - `ended.well()`
 - `Data.Read(output)` — puts the output of TrialCommand in d, over what a trial before it has left there.
 
@@ -4685,13 +4689,13 @@
 - `TemplateNames()` — lists every embedded template, sorted by name.
 - `TemplateManager.Preload(names...)` — loads the specified templates, returning an error if any fail to load.
 - `TemplateManager.Render(name, data)` — executes the given template by name.
-- `TemplateManager.getTemplate(name)`
+- `TemplateManager.getTemplate(name)` — gives a template, read again when its file in the override folder has changed; without such a file the one compiled in.
 
 ## [internal/proposals/http.go](../internal/proposals/http.go)
 
 - `Service.RegisterRoutes(mux)` — adds the proposal endpoints to a mux whose requests already carry the user (api.UserMiddleware):
 - `Service.listHandler(w, r)`
-- `Service.decideHandler(decide)`
+- `Service.decideHandler(decide)` — makes the handler of an approval or a refusal, which differ only in decide.
 - `writeJSON(w, status, v)`
 
 ## [internal/proposals/proposals.go](../internal/proposals/proposals.go)
@@ -4707,7 +4711,7 @@
 - **`ApplyError`** — an approved proposal cannot be applied as it stands (the file it wanted to make is there now, the file it wanted to change is gone, there is no room).
 - `ApplyError.Error()`
 - **`Proposal`** — a proposal as the API and the bots show it.
-- `toProposal(row)`
+- `toProposal(row)` — turns a row into a proposal with a text the person can read.
 - `writeSummary(p)` — the one line a file write is shown as: what is done to which file, and the beginning of the text, so that the user can decide.
 - **`Service`** — stores and decides proposals.
 - `NewService(database, r)` — creates a Service.
@@ -4721,12 +4725,12 @@
 - `Service.ProposeStyleNote(ctx, userID, sessionID, key, value, external)` — leaves a save\_style\_note proposal: an observation of how the user likes to be talked to.
 - `Service.proposeRuleOf(ctx, userID, sessionID, kind, ruleKind, key, value, external)` — leaves a proposal of a line of global\_rules of the kind ruleKind (a rule or a note on how to talk): both are in every prompt, so both wait for the user.
 - `Service.ProposeMemory(ctx, userID, sessionID, content, importance, external)` — leaves a create\_memory proposal.
-- `Service.propose(ctx, userID, sessionID, kind, payload, external)`
+- `Service.propose(ctx, userID, sessionID, kind, payload, external)` — stores a proposal that waits for the person; the old ones nobody answered go first, and only MaxPending may wait.
 - `Service.Pending(ctx, userID)` — lists the open proposals of a user, oldest first.
 - `Service.Reject(ctx, userID, id)` — closes a proposal without applying it.
 - `Service.Approve(ctx, userID, id)` — applies a proposal: the rule or the note is saved, the memory is created.
 - `Service.claim(ctx, userID, id, status)` — moves an open proposal to status, or says why it cannot.
-- `Service.apply(ctx, userID, row)`
+- `Service.apply(ctx, userID, row)` — does what an approved proposal says: saves the rule or the memory, or writes the file.
 - `Service.applyWrite(userID, p)` — writes the file of an approved proposal.
 - `Service.checkRuleRoom(ctx, userID, kind, key)` — fails when saving key as a row of kind (RuleKindRule or RuleKindStyle) would exceed the limit of that kind (MaxActiveRules, MaxStyleNotes).
 
@@ -4735,8 +4739,8 @@
 - **`CleanReport`** — says what a cleaning did, or would do.
 - `Clean(ctx, d, e, opts)` — leaves out of the stored passages what the pages of their books repeat around the text (ingest.WithoutRepeated), as it is left out of a new book when it is cut.
 - **`cleaned`** — a passage that changes.
-- `cleanOne(ctx, d, e, opts, f, r, log)`
-- `vectorsOfCleaned(ctx, e, opts, f, changed, r)`
+- `cleanOne(ctx, d, e, opts, f, r, log)` — leaves out of the passages of one book what its pages repeat, and puts right the kind of those that are something else.
+- `vectorsOfCleaned(ctx, e, opts, f, changed, r)` — gives the changed passages their vectors.
 - `writeCleaned(ctx, d, f, changed, placed)` — writes the changes of a book and returns how many summaries it hid.
 
 ## [internal/rechunk/rechunk.go](../internal/rechunk/rechunk.go)
@@ -4744,9 +4748,9 @@
 - **`Options`** — tune a run.
 - **`Report`** — says what a run did, or would do.
 - `Books(ctx, d, e, opts)` — cuts the stored books again and returns what it did.
-- **`file`**
-- `finished(ctx, d, only)`
-- `one(ctx, d, e, opts, f, r, log)`
+- **`file`** — a book of the library.
+- `finished(ctx, d, only)` — the books that are ingested whole, or only those of them that are asked for.
+- `one(ctx, d, e, opts, f, r, log)` — cuts one book again; a book that is cut well already or whose text is not the same is left alone.
 - **`passage`** — one passage with the place of its text among the letters (bare) of the book.
 - `join(ps)` — puts the text of a book together from its passages, sets the place of each, and returns how many of them begin with the end of the one before.
 - `letters(rs)`
@@ -4832,7 +4836,7 @@
 - `Routes.Register(mux)` — adds the endpoints to a mux whose requests already carry the user.
 - `Routes.removed(w, r)` — lists the reminders taken away in the last RestoreDays that can still come.
 - `Routes.restore(w, r)` — brings back one reminder taken away: 204, or 404 when there is none such (never taken away, its time has passed, or of someone else).
-- `Routes.list(w, r)`
+- `Routes.list(w, r)` — gives the active reminders of the person.
 - `Routes.cancel(w, r)` — removes one kept reminder of the user: 204, or 404 when there is none such (cancelled already, sent for the last time, or of someone else).
 
 ## [internal/reminders/runner.go](../internal/reminders/runner.go)
@@ -4928,7 +4932,7 @@
 
 - **`CategoryManager`** — holds one centroid per file category and chooses the category of a file (Classify).
 - `NewCategoryManager(ctx, embedder)`
-- `CategoryManager.initializeCentroids(ctx)`
+- `CategoryManager.initializeCentroids(ctx)` — makes the middle vector of every category from a few sentences in Bulgarian and English; a file gets the category whose middle is nearest.
 - **`Classification`** — how a file's category was decided.
 - `CategoryManager.Classify(vectors)` — chooses the category of a file from the vectors of its chunks: each of the first categorySampleChunks chunks votes for the category whose centroid is nearest.
 - `CategoryManager.GetCentroid(category)`
@@ -4978,9 +4982,9 @@
 
 ## [internal/retrieval/retrieval.go](../internal/retrieval/retrieval.go)
 
-- **`RetrievalService`**
+- **`RetrievalService`** — searches the memories and the books, and stores memories.
 - `NewRetrievalService(database, embedder)`
-- `RetrievalService.CreateMemory(ctx, userID, content, importance, status, metadata)`
+- `RetrievalService.CreateMemory(ctx, userID, content, importance, status, metadata)` — stores a memory with its vector.
 - `RetrievalService.NearestMemories(ctx, userID, fact, limit)` — the memories in force closest in meaning to a fact about the person, the closest first.
 - **`SearchResult`** — We return unified results now
 - `RetrievalService.embedQuery(ctx, query)` — embeds a search query.
@@ -4988,7 +4992,7 @@
 - `observeSearch(search, results, nearest, measured)` — records a finished search in the quality metrics under the label search (metrics.RetrievalSearch\*; empty for a search that is not measured): how many results it returned, and the distance of the nearest one when the vector half measured it (measured is false when none of the results came from it).
 - `RetrievalService.searchChunks(ctx, search, userID, query, themes, limit, perFile, queryVec)` — runs the hybrid chunk search, or the text-only search when queryVec is nil.
 - `RetrievalService.searchConcepts(ctx, userID, queryVec)` — returns the concept-summary chunks closer to queryVec than conceptMaxDistance along with the themes recorded in their metadata.
-- `RetrievalService.SearchAll(ctx, userID, query, limit)`
+- `RetrievalService.SearchAll(ctx, userID, query, limit)` — searches the memories and the books for a message at the same time; the summaries stand among the passages.
 - `mergeConcepts(concepts, chunks)` — puts concept results ahead of chunks, dropping chunks that the concept search already returned.
 - `CosineSimilarity(a, b)` — the cosine of the angle between a and b; 0 when either has no length.
 - `RetrievalService.SearchForContext(ctx, userID, query, earlier, limit)` — finds the memories for the message of a turn (earlier: the person's earlier messages in the conversation, the most recent first, used for a short message - see memory\_query.go).
@@ -5104,15 +5108,15 @@
 
 ## [internal/taskrun/guide_model.go](../internal/taskrun/guide_model.go)
 
-- **`guideKey`**
-- **`bookKey`**
+- **`guideKey`** — marks the context of a step of a guide (asGuide).
+- **`bookKey`** — marks the context of a step of the summary of a book (asBook).
 - `Runner.WithBookModel(paid)` — lets paid write the summaries of whole books; nil: the model of the other tasks does.
 - `Runner.PaidBooks()` — tells whether the summaries of books are written by a paid model.
 - `asBook(ctx)` — marks the requests of ctx as those of the summary of a book.
 - `Runner.WithGuideModel(paid)` — lets paid write the guides; nil: the model of the other tasks does.
 - `Runner.PaidGuides()` — tells whether the guides are written by a paid model.
 - `asGuide(ctx)` — marks the requests of ctx as those of a guide.
-- **`projectKey`**
+- **`projectKey`** — keeps in the context who writes a section of a plan of a business or a program: its projectPen.
 - **`projectPen`** — who writes a section of a plan of a business (project.go) or a program (program.go): the paid model, nil for none; local counts the answers the local one gave. whole: the last answer was ended by the model and not by the limit of its length. paidTokens bounds the answer of the paid model, 0: the bound of the request.
 - `projectPen.ended(resp)` — keeps how the answer resp ended.
 - `Runner.chat(ctx, req)` — sends one request to the model of the task.
@@ -5176,7 +5180,7 @@
 - `Runner.overTheData(ctx, p, part)` — tries a changed program over a copy of the data of the person; more: the model changed something because of it, and the checks are to be run again.
 - `Runner.tryData(ctx, part, data)` — runs the two versions over the copy.
 - `Runner.dataStarts(ctx, change, data)` — the starts both versions are tried with: the bare one, the one the program broke at, and those that show what is kept.
-- `Runner.chooseStarts(ctx, was, data)`
+- `Runner.chooseStarts(ctx, was, data)` — asks the model how the old program is started over a copy of the person's data, to compare the new one with it.
 - `dataRemark(part, data)` — what the model that writes is told of the trial, "" when there is nothing to tell.
 - `dataLine(part)` — says how the new version went over the copy of the data, "" when there are none.
 - `dataLeft(part)` — says what became of the data of the person, at the end of the report.
@@ -5210,7 +5214,7 @@
 - `ProjectSteps(idea, searches)` — the steps of the plan of idea.
 - `ProjectIdea(p)` — the idea of a plan of a business, nil for any other plan.
 - `Runner.advanceProject(ctx, p, step)` — does one step of the plan of a business and saves it.
-- `Runner.projectStep(ctx, p, step)`
+- `Runner.projectStep(ctx, p, step)` — does one step of a business plan: the books, the internet, the review or the writing of a section.
 - `Runner.projectBooks(ctx, p, step, idea)` — the notes of the books nearest to what a plan is made of.
 - `Runner.projectWeb(ctx, p, step)` — the notes of the pages of one search.
 - `factsEvidence(facts, one, many)`
@@ -5252,7 +5256,7 @@
 
 ## [internal/taskrun/research.go](../internal/taskrun/research.go)
 
-- `init()`
+- `init()` — adds the recipe of a guide made from pages of the internet.
 - **`PageReader`** — reads the text of a page of the internet for a research (agent.DefaultToolRegistry): from this machine, else its copy in the Wayback Machine.
 - `Runner.WithPages(p)` — lets the runner walk a research on the internet: p reads its pages.
 - `Runner.advanceResearch(ctx, p, step)` — reads one page of a research, adds its section to the file, and saves the plan.
@@ -5319,7 +5323,7 @@
 
 ## [internal/taskrun/wait.go](../internal/taskrun/wait.go)
 
-- **`stepKey`**
+- **`stepKey`** — keeps in the context the step that is being done, so that it can be left when the model goes away.
 - **`oneStep`** — the work of one pass on one plan: its context, and what ends it early.
 - `Runner.step(ctx, p)` — does the next step of p, unless the plan waits for the model.
 - `Runner.goOnWaiting(ctx)` — lets the plans that wait for the model go on when it answers again.
@@ -5340,18 +5344,18 @@
 - **`chatProcessor`** — answers one user turn; \*agent.Orchestrator implements it.
 - **`proposalDesk`** — where the user decides on the writes the model proposed (a global rule, a memory); \*proposals.Service implements it.
 - **`userStore`** — maps Telegram chats to backend users.
-- **`pgUserStore`**
+- **`pgUserStore`** — keeps in the database which person a chat belongs to.
 - `pgUserStore.LinkedUser(ctx, chatID)`
 - `pgUserStore.UpsertUser(ctx, id)`
 - `pgUserStore.LinkChat(ctx, chatID, userID)`
-- **`Bot`**
-- `newBot(s, processor, store, desk, allowedChatIDs)`
-- `NewBot(token, allowedChatIDs, orch, database, desk, localOnly)`
+- **`Bot`** — the Telegram bot: it takes the messages of the allowed chats to the assistant and brings back the answers.
+- `newBot(s, processor, store, desk, allowedChatIDs)` — makes a bot around its parts, for Telegram itself or for a test.
+- `NewBot(token, allowedChatIDs, orch, database, desk, localOnly)` — connects to Telegram with the token and makes the bot; localOnly keeps it off the paid model.
 - `usePaidFor(localOnly)` — the choice every turn tells the model router: nothing by default (the router decides), false - the local model - when TELEGRAM\_LLM=local.
 - `newAPI(token, endpoint)` — connects to the Bot API.
 - `Run(ctx, token, allowedChatIDs, orch, database, desk, localOnly)` — connects to Telegram and serves updates until ctx is cancelled.
 - `Bot.generateDeterministicUUID(chatID)`
-- `Bot.Start(ctx)`
+- `Bot.Start(ctx)` — serves the messages and the buttons until ctx ends, then waits for the turns that are under way.
 - `Bot.dispatch(ctx, msg)` — hands a message to a goroutine of its own.
 - `Bot.admitStranger(msg)` — decides what a message from a chat that is not allowed costs.
 - `Bot.recoverTurn(chatID)` — stops a panic in one conversation from taking the whole backend down: the goroutine of a turn is not covered by the HTTP recovery middleware or by River.
@@ -5442,11 +5446,11 @@
 - `newRedactingClient(next, token)`
 - `redactingClient.Do(req)`
 - **`libraryLogger`** — routes the library's own log lines (tgbotapi.SetLogger) to slog at WARN, so they land in backend.log rather than raw on stderr, without the token and without the same line every 3 seconds during an outage.
-- **`seenLine`**
+- **`seenLine`** — when a line was last logged and how many times it was held back since.
 - `newLibraryLogger(token)`
 - `libraryLogger.Println(v...)`
 - `libraryLogger.Printf(format, v...)`
-- `libraryLogger.log(line)`
+- `libraryLogger.log(line)` — writes a line of the library without the token; the same line again within libraryLogRepeatWindow is only counted.
 
 ## [internal/telegram/throttle.go](../internal/telegram/throttle.go)
 
@@ -5508,12 +5512,12 @@
 ## [internal/userfiles/http.go](../internal/userfiles/http.go)
 
 - `Store.RegisterRoutes(mux)` — adds the endpoints with which the user sees and clears the files the assistant keeps.
-- **`listResponse`**
-- **`fileResponse`**
+- **`listResponse`** — the list of the files with what they take and the limits.
+- **`fileResponse`** — the text of a file or of its previous version.
 - `requestUser(w, r)`
 - `fail(w, r, what, err)` — answers a failed call: a bad name is the caller's, a missing file is a 404, the rest is the server's.
-- `Store.listHandler(w, r)`
-- `Store.getHandler(w, r)`
+- `Store.listHandler(w, r)` — lists the files of the person's folder.
+- `Store.getHandler(w, r)` — gives the text of a file, the previous version with ?version=previous.
 - `Store.deleteHandler(w, r)`
 - `writeJSON(w, status, v)`
 
@@ -5524,8 +5528,8 @@
 - `Store.ToLibrary(ctx, userID, name)` — puts the text of a file of the folder into the library.
 - `Store.TextToLibrary(ctx, userID, name, text)` — puts a text that is in no file of the folder into the library under a name.
 - `Store.WithLibrary(a)` — lets the files of the folder be added to the library.
-- **`libraryResponse`**
-- `Store.libraryHandler(w, r)`
+- **`libraryResponse`** — the document of the library a file became.
+- `Store.libraryHandler(w, r)` — puts a file of the folder into the library; one whose text is there already is a 200 instead of a 201.
 
 ## [internal/userfiles/names.go](../internal/userfiles/names.go)
 
@@ -5570,7 +5574,7 @@
 
 - **`Limits`** — bound what one user can keep.
 - `DefaultLimits()` — 64 KB a file, 200 files, 20 MB together, 4 000 bytes a reading.
-- `Limits.withDefaults()`
+- `Limits.withDefaults()` — fills the limits that are not set.
 - **`Info`** — describes a file.
 - **`Part`** — a piece of a file, whole lines.
 - **`Store`** — the folder of all users.
@@ -5585,7 +5589,7 @@
 - `checkText(content)` — not empty, valid UTF-8, no control characters but tab and line breaks.
 - `Store.List(userID)` — returns the files the model may use, by name.
 - `Store.Listing(userID)` — List and the bytes of Usage from one reading of the folder (the list of the HTTP route).
-- **`usage`**
+- **`usage`** — how many files a person has and how many bytes they take with their previous versions.
 - `usageOf(root)` — counts what the user has: the number of files and, in bytes, the files and the previous versions together.
 - `scan(root)` — reads the folder once: the files the model may use, by name (List), and what the user has (usageOf).
 - `sweep(root)` — removes the temporary files a write that died halfway left behind.
@@ -5597,7 +5601,7 @@
 - `Store.readCap()` — the most that is read of one file: the larger of a file the owner put in the folder by hand (readCapFactor times what the model may write) and a page saved whole.
 - `Store.Create(userID, name, content)` — writes a new file.
 - `Store.CreatePage(userID, name, content)` — writes a new file with the whole text of a page, which the server took from the web (the tool save\_page, after the user confirmed it): it may be as large as MaxPageBytes, within the room of the folder.
-- `Store.create(userID, name, content)`
+- `Store.create(userID, name, content)` — writes a new file; it never replaces one.
 - `Store.Replace(userID, name, content)` — puts new text in place of the whole file.
 - `Store.Append(userID, name, text)` — adds text to the end of a file that exists.
 - `Store.Previous(userID, name)` — returns the version a Replace took the place of, if there is one.
@@ -5631,7 +5635,7 @@
 - `Fetcher.Fetch(ctx, rawURL)` — downloads the document at rawURL:
 - `Fetcher.fetch(ctx, rawURL, origin, fileAt)` — Fetch; fileAt is where a file the page names (as written on the page) is taken from: the address it gives on the page itself, or its copy in the Wayback Machine (Archived). origin is the address the links of the page are read against (the original site of a copy); nil: the page's own.
 - `Fetcher.fetchFile(ctx, rawURL, kind, name)` — downloads a file of the kind that a page named; a body that is not of the kind (a login page, a viewer) is refused.
-- `Fetcher.fetchFileOnce(ctx, rawURL, kind, name, followRefresh)`
+- `Fetcher.fetchFileOnce(ctx, rawURL, kind, name, followRefresh)` — downloads the file behind a link; with followRefresh a page that only sends the browser on is followed, once.
 - `Fetcher.pdfDocument(resp, body, name)` — wraps the body of a response that is a PDF.
 - `Fetcher.fileDocument(resp, body, kind, name)` — wraps the body of a response that is a file of the kind.
 - `asError(err)` — the \*Error in err, or nil.
@@ -5708,5 +5712,5 @@
 
 ## [metrics/metrics.go](../metrics/metrics.go)
 
-- `init()`
+- `init()` — makes the series that alerts and panels read exist at zero from the start.
 - `OracleMode(mode)` — turns the mode of a request ("shadow", "active", or "" when it did not say) into the label of the Oracle series.

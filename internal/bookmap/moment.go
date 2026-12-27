@@ -68,6 +68,8 @@ type Moment struct {
 	Says    string
 }
 
+// momentSchema is the form of the answer about the moments of rules: for each its number, whom it is for and
+// what such a person would say.
 func momentSchema() json.RawMessage {
 	// No maxItems: a bounded array made the local model loop (the themes of the memories, 2026-11-22).
 	raw, _ := json.Marshal(map[string]any{

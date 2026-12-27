@@ -213,6 +213,7 @@ func (s *streamOut) failure(status int, message string) {
 	http.Error(s.w, message, status)
 }
 
+// streamOutKey keeps in the context of a turn the stream to its client.
 type streamOutKey struct{}
 
 // withStreamOut puts the turn's stream in ctx, for the statuses of the work the turn does. A wait

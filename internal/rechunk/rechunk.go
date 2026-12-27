@@ -98,11 +98,13 @@ func Books(ctx context.Context, d *db.Database, e llm.Embedder, opts Options) (R
 	return r, nil
 }
 
+// file is a book of the library.
 type file struct {
 	id, user uuid.UUID
 	name     string
 }
 
+// finished are the books that are ingested whole, or only those of them that are asked for.
 func finished(ctx context.Context, d *db.Database, only []uuid.UUID) ([]file, error) {
 	rows, err := d.SqlDB.QueryContext(ctx, `
 		SELECT id, user_id, file_name FROM ingested_files
@@ -124,6 +126,7 @@ func finished(ctx context.Context, d *db.Database, only []uuid.UUID) ([]file, er
 	return out, rows.Err()
 }
 
+// one cuts one book again; a book that is cut well already or whose text is not the same is left alone.
 func one(ctx context.Context, d *db.Database, e llm.Embedder, opts Options, f file, r *Report, log *slog.Logger) error {
 	chunks, err := d.Queries.GetDocumentChunksByFile(ctx, db.GetDocumentChunksByFileParams{FileID: f.id, UserID: f.user})
 	if err != nil {

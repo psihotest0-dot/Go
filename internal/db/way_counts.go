@@ -117,6 +117,7 @@ WHERE m.user_id = $1 AND w.created_at >= $2`, userID, since).Scan(&out.Answers, 
 	return out, nil
 }
 
+// countInto runs one query of the counts and puts its rows where their group says.
 func (d *Database) countInto(ctx context.Context, out *WayCounts, query string, userID uuid.UUID, since time.Time) error {
 	rows, err := d.SqlDB.QueryContext(ctx, query, userID, since)
 	if err != nil {

@@ -230,6 +230,7 @@ func observe(start time.Time, resp openai.ChatCompletionResponse, err error) {
 	}
 }
 
+// Chat asks the local model and waits for the whole answer; every try takes a slot.
 func (c *LemonadeClient) Chat(ctx context.Context, req openai.ChatCompletionRequest) (resp openai.ChatCompletionResponse, err error) {
 	start := time.Now()
 	defer func() { observe(start, resp, err) }()
@@ -393,6 +394,7 @@ func (c *LemonadeClient) postChat(ctx context.Context, body []byte) (openai.Chat
 	return resp, nil
 }
 
+// ChatWithJSONSchema is Chat with an answer in the form of schema, without thinking.
 func (c *LemonadeClient) ChatWithJSONSchema(ctx context.Context, req openai.ChatCompletionRequest, schema interface{}) (resp openai.ChatCompletionResponse, err error) {
 	start := time.Now()
 	defer func() { observe(start, resp, err) }()

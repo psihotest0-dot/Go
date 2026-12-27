@@ -98,6 +98,7 @@ type userStore interface {
 	LinkChat(ctx context.Context, chatID int64, userID uuid.UUID) error
 }
 
+// pgUserStore keeps in the database which person a chat belongs to.
 type pgUserStore struct {
 	pool *pgxpool.Pool
 }
@@ -124,6 +125,8 @@ func (s pgUserStore) LinkChat(ctx context.Context, chatID int64, userID uuid.UUI
 	return err
 }
 
+// Bot is the Telegram bot: it takes the messages of the allowed chats to the assistant and brings back the
+// answers.
 type Bot struct {
 	// api is only needed by Start; the handlers use sender.
 	api       *tgbotapi.BotAPI
@@ -190,6 +193,7 @@ type Bot struct {
 	wg sync.WaitGroup
 }
 
+// newBot makes a bot around its parts, for Telegram itself or for a test.
 func newBot(s sender, processor chatProcessor, store userStore, desk proposalDesk, allowedChatIDs []int64) *Bot {
 	allowed := make(map[int64]struct{}, len(allowedChatIDs))
 	for _, id := range allowedChatIDs {
@@ -216,6 +220,7 @@ func newBot(s sender, processor chatProcessor, store userStore, desk proposalDes
 	}
 }
 
+// NewBot connects to Telegram with the token and makes the bot; localOnly keeps it off the paid model.
 func NewBot(token string, allowedChatIDs []int64, orch *agent.Orchestrator, database *db.Database, desk *proposals.Service, localOnly bool) (*Bot, error) {
 	if token == "" {
 		return nil, fmt.Errorf("telegram token is empty")
@@ -321,6 +326,7 @@ func (b *Bot) generateDeterministicUUID(chatID int64) uuid.UUID {
 	return uuid.NewSHA1(namespace, data)
 }
 
+// Start serves the messages and the buttons until ctx ends, then waits for the turns that are under way.
 func (b *Bot) Start(ctx context.Context) {
 	slog.Info("Starting Telegram bot", slog.String("username", b.api.Self.UserName))
 	b.sendMenu()

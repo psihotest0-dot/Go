@@ -23,6 +23,7 @@ import (
 	"go-monolith/metrics"
 )
 
+// DistillationWorkerArgs names the file whose summaries are to be made.
 type DistillationWorkerArgs struct {
 	FileID uuid.UUID `json:"file_id"`
 }
@@ -182,6 +183,7 @@ func EnqueueIncompleteDistillations(ctx context.Context, client *river.Client[pg
 	slog.Info("Startup distillation scan complete", "enqueued", enqueued, "candidates", len(fileIDs))
 }
 
+// DistillationWorker makes the summaries of a book, a batch of passages at a time.
 type DistillationWorker struct {
 	river.WorkerDefaults[DistillationWorkerArgs]
 	dbClient  *db.Database
@@ -203,6 +205,7 @@ func NewDistillationWorker(dbClient *db.Database, llmClient llm.LLMClient, embed
 	}
 }
 
+// DistillationSchema is the form of the model's answer: a summary and its themes.
 type DistillationSchema struct {
 	Summary string   `json:"summary"`
 	Themes  []string `json:"themes"`
@@ -212,6 +215,8 @@ func (w *DistillationWorker) Timeout(job *river.Job[DistillationWorkerArgs]) tim
 	return 90 * time.Minute // Large documents may take time
 }
 
+// Work makes the summaries the file does not have yet; those already stored are not made again, so a run that
+// was cut goes on where it was.
 func (w *DistillationWorker) Work(ctx context.Context, job *river.Job[DistillationWorkerArgs]) error {
 	slog.Info("DistillationWorker started", "file_id", job.Args.FileID)
 

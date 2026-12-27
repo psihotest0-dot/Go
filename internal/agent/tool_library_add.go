@@ -56,6 +56,7 @@ const (
 	addRefused   = "not_added"
 )
 
+// addToLibraryDefinition is the tool that downloads documents behind links into the library.
 func addToLibraryDefinition() openai.Tool {
 	return openai.Tool{
 		Type: openai.ToolTypeFunction,
@@ -186,6 +187,8 @@ func pageForABook(message string, doc *webfetch.Document) bool {
 	return doc.Kind == webfetch.KindHTML && doc.Words < bookPageWords && saysABook.MatchString(withoutLinks(message))
 }
 
+// executeAddToLibrary downloads the documents behind links the person wrote and queues them for the library,
+// each with a row that says how it went; a link the person did not write is refused.
 func (r *DefaultToolRegistry) executeAddToLibrary(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	if r.fetcher == nil || r.adder == nil {
 		return nil, fmt.Errorf("unknown tool: %s", addToLibraryTool)

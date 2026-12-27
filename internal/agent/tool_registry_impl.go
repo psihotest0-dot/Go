@@ -269,6 +269,8 @@ func webAfterFilesError(ctx context.Context, tool string) error {
 		"tell the user to ask for the web search in a separate message"}
 }
 
+// executeWebSearch searches the internet through the paid service; the turn is marked as one that has read
+// text from outside.
 func (r *DefaultToolRegistry) executeWebSearch(ctx context.Context, args map[string]interface{}) (interface{}, error) {
 	if err := webAfterFilesError(ctx, "web_search"); err != nil {
 		return nil, err
@@ -293,6 +295,8 @@ func (r *DefaultToolRegistry) executeWebSearch(ctx context.Context, args map[str
 	return result, nil
 }
 
+// executeWebFetch reads a page: from this machine first, then an archived copy when the page is gone, then
+// the paid service.
 func (r *DefaultToolRegistry) executeWebFetch(ctx context.Context, args map[string]interface{}) (interface{}, error) {
 	if err := webAfterFilesError(ctx, "web_fetch"); err != nil {
 		return nil, err
@@ -550,6 +554,8 @@ func importanceArg(args map[string]interface{}) (int, error) {
 	return n, nil
 }
 
+// executeSearchMemories finds the memories nearest to a query, and what was said earlier in the conversation
+// outside the window of the history.
 func (r *DefaultToolRegistry) executeSearchMemories(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	query, err := searchQueryArg(ctx, "search_memories", args)
 	if err != nil {
@@ -708,6 +714,9 @@ func scopeName(f retrieval.NamedFile) string {
 	return f.Book()
 }
 
+// executeSearchDocuments searches the library. It decides first where: in the book the message names or the
+// conversation is pinned to, the next passages of the last one, a part of a book, the dossier of an
+// explanation, or everywhere.
 func (r *DefaultToolRegistry) executeSearchDocuments(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	query, err := searchQueryArg(ctx, "search_documents", args)
 	if err != nil {

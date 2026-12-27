@@ -324,6 +324,7 @@ type verdictCache struct {
 	items map[string]cacheEntry
 }
 
+// cacheEntry is a kept verdict and until when it holds.
 type cacheEntry struct {
 	res     Result
 	expires time.Time
@@ -345,6 +346,8 @@ func (c *verdictCache) get(key string, now time.Time) (Result, bool) {
 	return e.res, true
 }
 
+// put keeps a verdict, a HOLD for a shorter time; a full cache loses what is over and then the one that ends
+// first.
 func (c *verdictCache) put(key string, res Result, now time.Time) {
 	ttl := finalCacheTTL
 	if res.Verdict == VerdictHold {

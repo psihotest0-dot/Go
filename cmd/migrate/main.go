@@ -24,6 +24,8 @@ import (
 	"go-monolith/internal/db"
 )
 
+// run shows the version of the database and the migrations that wait, and applies them unless -status is
+// given.
 func run() error {
 	statusOnly := flag.Bool("status", false, "only show the database version and the pending migrations")
 	flag.Parse()

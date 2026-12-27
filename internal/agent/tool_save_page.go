@@ -196,6 +196,8 @@ func (r *DefaultToolRegistry) freeName(userID uuid.UUID, name string) string {
 // savePageClock is the clock of the day written into a saved page (a test sets it).
 var savePageClock = time.Now
 
+// executeSavePage reads a page and proposes to keep its text as a file of the person's folder; the file is
+// written after the person's yes.
 func (r *DefaultToolRegistry) executeSavePage(ctx context.Context, userID uuid.UUID, args map[string]interface{}) (interface{}, error) {
 	if err := webAfterFilesError(ctx, savePageTool); err != nil {
 		return nil, err

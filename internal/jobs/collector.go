@@ -68,6 +68,8 @@ func (c *StateCollector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.up, prometheus.GaugeValue, up)
 }
 
+// collectJobs gives the number of jobs by kind and state and the age of the oldest waiting one; false when
+// the database could not be read.
 func (c *StateCollector) collectJobs(ctx context.Context, ch chan<- prometheus.Metric) bool {
 	counts := map[string]map[string]float64{} // kind -> state -> count
 	rows, err := c.db.QueryContext(ctx, `SELECT kind, state::text, count(*) FROM river_job GROUP BY kind, state`)
@@ -127,6 +129,7 @@ func (c *StateCollector) collectJobs(ctx context.Context, ch chan<- prometheus.M
 	return true
 }
 
+// collectFiles gives the number of files of the library by status; false when the database could not be read.
 func (c *StateCollector) collectFiles(ctx context.Context, ch chan<- prometheus.Metric) bool {
 	rows, err := c.db.QueryContext(ctx, `SELECT status, count(*) FROM ingested_files WHERE deleted_at IS NULL GROUP BY status`)
 	if err != nil {

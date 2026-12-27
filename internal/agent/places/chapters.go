@@ -43,6 +43,8 @@ var (
 
 var numberWords = map[string]int{}
 
+// init fills numberWords with the words for the first twenty chapters and for the last one, in Bulgarian and
+// English.
 func init() {
 	for i, forms := range []string{
 		"първа първата първи първия първият one first", "втора втората втори втория вторият two second", "трета третата трети третия третият three third",
@@ -76,6 +78,7 @@ func chapterNumber(s string) int {
 	return romanNumber(s)
 }
 
+// romanNumber reads a Roman number written with I, V, X and a leading L; 0 for anything else.
 func romanNumber(s string) int {
 	s = strings.ToUpper(s)
 	tens := 0
@@ -117,6 +120,7 @@ func ChapterAsked(message string) (kind string, n int, ok bool) {
 	return "", 0, false
 }
 
+// heading is a line that looks like the title of a chapter, and the number in it.
 type heading struct{ line, n int }
 
 // headingsOf are the headings with a number of a text: those of the kind asked for, else of any kind, else

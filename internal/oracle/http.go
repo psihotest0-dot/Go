@@ -89,6 +89,8 @@ func (h *Handler) ping(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// evaluate answers one question of the trading bot with a verdict, or with the status that tells why there is
+// none (POST /oracle/evaluate).
 func (h *Handler) evaluate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -144,6 +146,7 @@ func (h *Handler) evaluate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// decisionsResponse is a page of the journal, the newest first.
 type decisionsResponse struct {
 	Decisions []Evaluation `json:"decisions"`
 	// NextBeforeID is the before_id of the next page; 0 when this was the last one.

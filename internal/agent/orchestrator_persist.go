@@ -215,6 +215,7 @@ func (o *Orchestrator) trace(ctx context.Context, userID uuid.UUID, sessionID, s
 	}
 }
 
+// writeTrace keeps one step of a turn, with its details as JSON, in the traces of the conversation.
 func (o *Orchestrator) writeTrace(ctx context.Context, userID uuid.UUID, sessionID, step string, details interface{}) error {
 	traceDetails, err := json.Marshal(details)
 	if err != nil {

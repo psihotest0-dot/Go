@@ -72,6 +72,7 @@ type libraryLogger struct {
 	seen map[string]seenLine
 }
 
+// seenLine is when a line was last logged and how many times it was held back since.
 type seenLine struct {
 	at         time.Time
 	suppressed int
@@ -89,6 +90,8 @@ func (l *libraryLogger) Printf(format string, v ...any) {
 	l.log(strings.TrimSuffix(fmt.Sprintf(format, v...), "\n"))
 }
 
+// log writes a line of the library without the token; the same line again within libraryLogRepeatWindow is
+// only counted.
 func (l *libraryLogger) log(line string) {
 	if l.token != "" {
 		line = strings.ReplaceAll(line, l.token, redacted)

@@ -18,6 +18,7 @@ const (
 	slowSlotWait = 5 * time.Second
 )
 
+// backgroundKey marks a context as one of background work (WithBackground).
 type backgroundKey struct{}
 
 // WithBackground marks ctx as belonging to background work (rolling summary,
@@ -28,6 +29,7 @@ func WithBackground(ctx context.Context) context.Context {
 	return context.WithValue(ctx, backgroundKey{}, true)
 }
 
+// callTimeoutKey keeps in the context how long one call may take (WithCallTimeout).
 type callTimeoutKey struct{}
 
 // WithCallTimeout bounds each request to the model made with ctx to d, counted from the moment
@@ -54,6 +56,8 @@ func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return ctx, func() {}
 }
 
+// slotWaitNoticeKey keeps in the context what is called when a request has to wait for a slot
+// (WithSlotWaitNotice).
 type slotWaitNoticeKey struct{}
 
 // slotWaitNoticeAfter is how long a request of a chat turn waits for a slot before the person is
@@ -79,6 +83,7 @@ func IsBackground(ctx context.Context) bool {
 	return background
 }
 
+// slotWaiter is a request that waits for a slot of the model.
 type slotWaiter struct {
 	background bool
 	who        asker

@@ -161,6 +161,8 @@ func SpeaksOf(text string, nouns []string) bool {
 // writtenThing is such a thing in a message: "списъка", about "пазаруване" or "".
 type writtenThing struct{ noun, about string }
 
+// writtenThings are the written things the message names ("плана", "the list") next to a word beforeNoun or,
+// with orAfter, ownAfter asks for, each with what it is about when the message says it.
 func writtenThings(message string, beforeNoun *regexp.Regexp, orAfter bool) []writtenThing {
 	var out []writtenThing
 	lower := strings.ToLower(URLPattern.ReplaceAllString(message, " "))

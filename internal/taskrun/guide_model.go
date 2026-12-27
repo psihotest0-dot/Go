@@ -16,8 +16,10 @@ import (
 // but for the summary of a whole book, which has a switch of its own (BOOK_LLM, P197).
 
 type (
+	// guideKey marks the context of a step of a guide (asGuide).
 	guideKey struct{}
-	bookKey  struct{}
+	// bookKey marks the context of a step of the summary of a book (asBook).
+	bookKey struct{}
 )
 
 // WithBookModel lets paid write the summaries of whole books; nil: the model of the other tasks does.
@@ -48,6 +50,7 @@ func asGuide(ctx context.Context) context.Context {
 	return context.WithValue(ctx, guideKey{}, true)
 }
 
+// projectKey keeps in the context who writes a section of a plan of a business or a program: its projectPen.
 type projectKey struct{}
 
 // projectPen is who writes a section of a plan of a business (project.go) or a program (program.go): the paid

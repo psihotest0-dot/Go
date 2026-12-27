@@ -30,6 +30,8 @@ import (
 	"go-monolith/internal/jobs"
 )
 
+// run lists the files (-list) or queues them to be ingested again (-file, -all); the running backend does the
+// work.
 func run() error {
 	list := flag.Bool("list", false, "list the files and their state, and exit")
 	fileIDs := flag.String("file", "", "comma separated ids of the files to ingest again")
@@ -86,6 +88,8 @@ func run() error {
 	return nil
 }
 
+// listFiles prints every file that is not deleted: its state, how many passages and summaries it has and
+// whether its original is in storage.
 func listFiles(ctx context.Context, database *db.Database) error {
 	rows, err := database.SqlDB.QueryContext(ctx, `
 		SELECT f.id, f.status, left(f.file_name, 60),

@@ -11,6 +11,7 @@ import (
 	"golang.org/x/net/html/charset"
 )
 
+// EPUBExtractor reads the text of an EPUB book in the order of its spine.
 type EPUBExtractor struct {
 	limits zipLimits
 }
@@ -92,12 +93,14 @@ func archiveOrderChapters(a *zipArchive) []*zip.File {
 	return out
 }
 
+// epubContainer is META-INF/container.xml: where the package of the book is.
 type epubContainer struct {
 	Rootfiles []struct {
 		FullPath string `xml:"full-path,attr"`
 	} `xml:"rootfiles>rootfile"`
 }
 
+// epubPackage is the package of a book: its files and the order in which they are read.
 type epubPackage struct {
 	Manifest []struct {
 		ID        string `xml:"id,attr"`

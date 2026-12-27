@@ -363,6 +363,7 @@ type turnWay struct {
 	rec      wayRecord
 }
 
+// wayKey keeps in the context of a turn the passport that is being collected.
 type wayKey struct{}
 
 // withWay starts the passport of a turn.

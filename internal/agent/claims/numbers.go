@@ -23,6 +23,8 @@ type Evidence struct {
 	Context string
 }
 
+// numberKind is what a number in an answer stands for: a sum, a percent, degrees, an hour, how often
+// something is done or a phone.
 type numberKind int
 
 const (

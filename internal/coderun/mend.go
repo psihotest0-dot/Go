@@ -110,6 +110,7 @@ func Dedent(lines []string) string {
 	return strings.Trim(strings.Join(out, "\n"), "\n") + "\n"
 }
 
+// kind is what a piece of a Python file is.
 type kind int
 
 const (
@@ -144,6 +145,7 @@ var (
 	shortened = regexp.MustCompile(`(?i)^\s*(?:(?:\.\.\.|…)\s*(?:#.*)?|#\s*(?:\.\.\.|…).*|#.*(?:\.\.\.|…)\s*|#\s*(?:тук\s+)?(?:останал|(?:the\s+)?rest\s+of).*)$`)
 )
 
+// pieceOf tells what a line at the left edge of a Python file begins.
 func pieceOf(line string) piece {
 	switch {
 	case theMain.MatchString(line):
@@ -195,6 +197,7 @@ type nesting struct {
 	depth int
 }
 
+// read follows the brackets and the quotes of a line, to know whether the next one goes on with it.
 func (n *nesting) read(line string) {
 	for i := 0; i < len(line); i++ {
 		c := line[i]

@@ -40,6 +40,7 @@ import (
 	"go-monolith/internal/rechunk"
 )
 
+// run reads the flags and does one of the works described above: cut again, -clean or -originals.
 func run() error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)

@@ -41,6 +41,7 @@ func (s *Service) listHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
+// decideHandler makes the handler of an approval or a refusal, which differ only in decide.
 func (s *Service) decideHandler(decide func(ctx context.Context, userID uuid.UUID, id int64) (Proposal, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := r.Context().Value(api.ParsedUserIDKey).(uuid.UUID)

@@ -34,6 +34,7 @@ type standingReminderRequest struct {
 	On *bool `json:"on"`
 }
 
+// standingReminderHandler turns the reminder of a standing bill on or off.
 func (s *Service) standingReminderHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := r.Context().Value(api.ParsedUserIDKey).(uuid.UUID)
 	if !ok {
@@ -75,6 +76,8 @@ func (s *Service) standingReminderHandler(w http.ResponseWriter, r *http.Request
 	_ = json.NewEncoder(w).Encode(map[string]any{"message": message, "changed": plan.Change})
 }
 
+// uploadHandler reads an uploaded bill and writes what was read, with the question whether to keep it, into
+// the conversation (POST /v1/bills).
 func (s *Service) uploadHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := r.Context().Value(api.ParsedUserIDKey).(uuid.UUID)
 	if !ok {

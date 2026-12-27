@@ -57,6 +57,8 @@ func readKind(rec wayRecord) string {
 	return ""
 }
 
+// mistakeRequest is the body of the request that marks an answer as a mistake: what was wrong and of which
+// kind the message was.
 type mistakeRequest struct {
 	What string `json:"what"`
 	Kind string `json:"kind"`

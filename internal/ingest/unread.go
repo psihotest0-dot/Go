@@ -30,6 +30,7 @@ type Unread struct {
 	sheets   []string
 }
 
+// unreadKey keeps in the context where the parts that could not be read are noted.
 type unreadKey struct{}
 
 // WithUnread has an extraction made with ctx tell u what it left out.

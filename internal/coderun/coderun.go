@@ -147,6 +147,7 @@ type Report struct {
 	Stuck string `json:"stuck"`
 }
 
+// example is one start of the code: its arguments and what is typed in.
 type example struct {
 	Args  string `json:"args"`
 	Typed string `json:"typed"`
@@ -172,6 +173,8 @@ func (c chosen) example(main string) example {
 	return e
 }
 
+// spec is what the closed place is told to run: the file, its starts, the calls, whether it opens a window
+// and for how long.
 type spec struct {
 	Main    string    `json:"main"`
 	Runs    []example `json:"runs"`

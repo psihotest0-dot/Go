@@ -151,6 +151,8 @@ func (s *Status) Watch(ctx context.Context, every time.Duration) {
 	}
 }
 
+// watchOnce runs the checks that have a gauge once and sets it: 1 for ok, 0 for a problem, none for what is
+// turned off.
 func (s *Status) watchOnce(ctx context.Context) {
 	for _, c := range s.checks {
 		if c.Key == "" {

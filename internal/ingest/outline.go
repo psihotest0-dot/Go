@@ -200,6 +200,8 @@ type outline struct {
 	pages [][2]int
 }
 
+// outlineOf finds the chapters of a text from its headings, and which of its lines are a list, an index or
+// front matter.
 func outlineOf(lines []textLine) outline {
 	o := outline{lines: lines, chapter: make([]string, len(lines)), kind: make([]string, len(lines)), pages: pagesOf(lines)}
 	o.markLists()

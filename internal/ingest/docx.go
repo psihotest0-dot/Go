@@ -9,6 +9,7 @@ import (
 	"strings"
 )
 
+// DOCXExtractor reads the text of a Word document.
 type DOCXExtractor struct {
 	limits zipLimits
 }
@@ -63,6 +64,8 @@ func (e *DOCXExtractor) Extract(ctx context.Context, r io.Reader) (string, error
 	return strings.TrimSpace(tb.String()), nil
 }
 
+// writeDOCXText writes the text of the document as it stands: paragraphs on lines, the cells of a row next to
+// each other, without the fallback copies.
 func writeDOCXText(ctx context.Context, r io.Reader, tb *textBuilder) error {
 	dec := xml.NewDecoder(r)
 	var (

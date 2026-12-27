@@ -29,12 +29,14 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /chat/attachments/{id}", s.deleteHandler)
 }
 
+// addRequest is the body of an attachment: the conversation, the name and the text of the file.
 type addRequest struct {
 	SessionID string `json:"session_id"`
 	Name      string `json:"name"`
 	Content   string `json:"content"`
 }
 
+// addHandler attaches a file to a conversation.
 func (s *Service) addHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := r.Context().Value(api.ParsedUserIDKey).(uuid.UUID)
 	if !ok {
@@ -75,6 +77,7 @@ func (s *Service) addHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// listHandler lists the files attached to a conversation.
 func (s *Service) listHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := r.Context().Value(api.ParsedUserIDKey).(uuid.UUID)
 	if !ok {
@@ -94,6 +97,7 @@ func (s *Service) listHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// deleteHandler takes an attached file away.
 func (s *Service) deleteHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := r.Context().Value(api.ParsedUserIDKey).(uuid.UUID)
 	if !ok {

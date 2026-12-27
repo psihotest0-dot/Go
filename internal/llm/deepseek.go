@@ -109,6 +109,8 @@ func newDeepSeekTransport(spend *SpendGuard) *deepSeekTransport {
 	return &deepSeekTransport{base: base, spend: spend}
 }
 
+// RoundTrip sends a request to DeepSeek in the form it takes, only while the daily limit allows it, and notes
+// what it cost.
 func (t *deepSeekTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	model := ""
 	if req.Body != nil && req.Method == http.MethodPost {

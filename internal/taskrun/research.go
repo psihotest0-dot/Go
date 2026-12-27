@@ -53,6 +53,7 @@ const (
 	MaxResearchPages = 5
 )
 
+// init adds the recipe of a guide made from pages of the internet.
 func init() {
 	recipes[KindResearch] = recipe{
 		fileSuffix: researchSuffix,

@@ -13,6 +13,7 @@ import (
 	"github.com/gabriel-vasile/mimetype"
 )
 
+// Manager picks the extractor of a file and keeps the limits on what it reads.
 type Manager struct {
 	extractors []Extractor
 	limits     Limits
@@ -65,6 +66,7 @@ func WithCloud(r *CloudReading) Option {
 	}
 }
 
+// NewManager makes a manager with the extractors of all kinds the library takes.
 func NewManager(opts ...Option) *Manager {
 	m := &Manager{
 		extractors: []Extractor{

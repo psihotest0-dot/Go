@@ -71,6 +71,7 @@ const (
 // batch of 64 texts takes 1-3 s on an idle CPU, so this is a wide margin.
 const DefaultEmbedderTimeout = 30 * time.Second
 
+// Config is every setting of the server, read once at the start.
 type Config struct {
 	ListenAddr     string
 	MaxUploadBytes int64
@@ -483,6 +484,8 @@ func floatEnv(name string, def, lo, hi float64) float32 {
 	return float32(value)
 }
 
+// Load reads the settings from the environment; a value that makes no sense is logged and its default is
+// used.
 func Load() *Config {
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {

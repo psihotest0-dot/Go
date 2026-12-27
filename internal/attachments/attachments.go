@@ -200,6 +200,8 @@ func (s *Service) Add(ctx context.Context, userID uuid.UUID, sessionID, name, co
 	return added, nil
 }
 
+// add attaches a text to a conversation, as a new file or as the next version of the one with its name; what
+// nobody has opened for long is removed first.
 func (s *Service) add(ctx context.Context, userID uuid.UUID, sessionID, name, content string) (Added, error) {
 	if !validSession(sessionID) {
 		return Added{}, ErrBadSession

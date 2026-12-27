@@ -377,6 +377,7 @@ func (s *sum) signed() float64 {
 	return v
 }
 
+// single reads one member of a sum: a number, brackets, or min(, max( and sqrt( with what is in them.
 func (s *sum) single() float64 {
 	if s.deep++; s.deep > 200 { // brackets without end
 		s.bad = true

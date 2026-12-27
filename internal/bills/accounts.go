@@ -32,6 +32,8 @@ type Sum struct {
 	Bills   []Bill
 }
 
+// sumOf adds up bills in euro, all and by kind; those in a currency that is not turned into euro are only
+// counted, the unpaid ones are listed.
 func sumOf(bills []Bill) Sum {
 	s := Sum{ByKind: map[string]int64{}, Kinds: map[string]int{}}
 	for _, b := range bills {
@@ -198,6 +200,8 @@ func newRepeatLine(text string, cents int64, currency string) repeatLine {
 // issuer: more than a year and a half of bills, so a yearly one is among them.
 const repeatLatest = 200
 
+// repeatText lists what is paid every month, quarter and year, from the standing bills and the kept ones,
+// with what it makes together.
 func (s *Service) repeatText(ctx context.Context, userID uuid.UUID) (string, error) {
 	standing, err := s.KeptStanding(ctx, userID)
 	if err != nil {
@@ -356,6 +360,7 @@ func kindLabel(kind string) string {
 	return " за " + KindNames[kind]
 }
 
+// answer is the text to a question about the bills: the unpaid ones, two periods compared, a list or a total.
 func (s *Service) answer(ctx context.Context, userID uuid.UUID, q Question, today reminders.Day) (string, error) {
 	switch q.Ask {
 	case AskUnpaid:
@@ -428,6 +433,7 @@ func totalText(q Question, s Sum) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
+// listText is the numbered list of the bills of a question, the first listedBills of them, with their sum.
 func listText(q Question, s Sum) string {
 	var b strings.Builder
 	if q.AllTime {
@@ -516,6 +522,7 @@ func change(now, before int64) string {
 	return text
 }
 
+// compareText puts the sums of two periods side by side, all and by kind, and says the difference.
 func compareText(q Question, a, b Sum) string {
 	var s strings.Builder
 	fmt.Fprintf(&s, "Сметките%s: %s — %s (%s)%s; %s — %s (%s)%s.\n", kindLabel(q.Kind),

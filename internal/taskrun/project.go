@@ -198,6 +198,8 @@ func (r *Runner) advanceProject(ctx context.Context, p taskplan.RunPlan, step *t
 	return r.save(ctx, p)
 }
 
+// projectStep does one step of a business plan: the books, the internet, the review or the writing of a
+// section.
 func (r *Runner) projectStep(ctx context.Context, p taskplan.RunPlan, step *taskplan.Step) (string, error) {
 	idea := ProjectIdea(p.Plan)
 	if idea == nil || step.Project == nil {

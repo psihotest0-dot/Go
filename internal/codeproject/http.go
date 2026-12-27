@@ -60,6 +60,7 @@ func (s *Store) getHandler(w http.ResponseWriter, r *http.Request) {
 	writeProject(w, r, info)
 }
 
+// putHandler attaches a project of code to a conversation, or replaces the one that is there.
 func (s *Store) putHandler(w http.ResponseWriter, r *http.Request) {
 	userID, session, ok := sessionOf(w, r)
 	if !ok {

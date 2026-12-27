@@ -196,6 +196,7 @@ type cloudIndex struct {
 	numbers string
 }
 
+// newCloudIndex notes the words and the numbers of the cloud's text, to tell what of the local text it has.
 func newCloudIndex(text string) cloudIndex {
 	idx := cloudIndex{words: map[string]bool{}, exact: map[string]bool{}}
 	var nums []string

@@ -82,6 +82,8 @@ func booksMissSchema() json.RawMessage {
 	return raw
 }
 
+// booksMissVerdict is the model's word on the passages found: what the question is about and which passages
+// are about it.
 type booksMissVerdict struct {
 	Subject string `json:"subject"`
 	About   []int  `json:"about"`

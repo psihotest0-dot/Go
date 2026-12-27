@@ -39,6 +39,7 @@ var (
 // Now opens the first line about hours: the time to the minute.
 const Now = "сега: "
 
+// clock is an hour named in the message, in minutes since midnight.
 type clock struct {
 	minute int
 	// half tells that it may be of either half of the day: "в 7" with no word of the morning or the evening.
@@ -46,6 +47,8 @@ type clock struct {
 	since bool
 }
 
+// countHours counts the hours a question asks about, a line for each; whole tells whether they answer all of
+// it.
 func countHours(lower string, now time.Time) (lines []string, whole bool) {
 	if !asksOfTime.MatchString(lower) {
 		return nil, false
@@ -143,6 +146,7 @@ func whenText(minute, at int, since bool) string {
 	return fmt.Sprintf("%s е след %s", name, lengthText(d))
 }
 
+// clocksOf are the hours the message names, at most maxClocks.
 func clocksOf(lower string) []clock {
 	var out []clock
 	for rest := 0; rest < len(lower) && len(out) < maxClocks; {
@@ -254,6 +258,7 @@ func clockText(minute int) string {
 	return fmt.Sprintf("%02d:%02d", minute/60, minute%60)
 }
 
+// lengthText writes a length of time: "2 часа и 15 минути".
 func lengthText(minutes int) string {
 	hours, rest := minutes/60, minutes%60
 	of := func(n int, one, many string) string {

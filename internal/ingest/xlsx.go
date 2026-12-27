@@ -15,6 +15,7 @@ import (
 // instead of in memory.
 const xlsxUnzipXMLLimit = 32 << 20
 
+// XLSXExtractor reads the sheets of an Excel file.
 type XLSXExtractor struct {
 	limits zipLimits
 }
@@ -71,6 +72,8 @@ func (e *XLSXExtractor) Extract(ctx context.Context, r io.Reader) (string, error
 	return strings.TrimSpace(tb.String()), nil
 }
 
+// writeSheet writes a sheet row by row, each cell with the name of its column from the first row that is not
+// empty.
 func writeSheet(ctx context.Context, f *excelize.File, sheet string, tb *textBuilder) error {
 	rows, err := f.Rows(sheet)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// MemoryDTO is a memory as the clients get it.
 type MemoryDTO struct {
 	ID              uuid.UUID        `json:"id"`
 	UserID          uuid.UUID        `json:"user_id"`
@@ -24,6 +25,7 @@ type MemoryDTO struct {
 	LastUsedAt      *time.Time       `json:"last_used_at"`
 }
 
+// toMemoryDTO turns a row into a memory for the clients; an empty column is null.
 func toMemoryDTO(m db.Memory) MemoryDTO {
 	dto := MemoryDTO{
 		ID:         m.ID,
@@ -73,6 +75,7 @@ func RoundDistance(d float64) float64 {
 	return math.Round(d*1000) / 1000
 }
 
+// SourceInfo is one source under an answer: a passage of a book, a summary or a memory.
 type SourceInfo struct {
 	ChunkID        uuid.UUID `json:"chunk_id"`
 	FileName       string    `json:"file_name"`
@@ -124,6 +127,7 @@ type DBChunkInfo struct {
 	ScoreType string    `json:"score_type,omitempty"`
 }
 
+// MessageDTO is a message as the clients get it.
 type MessageDTO struct {
 	ID        uuid.UUID    `json:"id"`
 	UserID    uuid.UUID    `json:"user_id"`
@@ -153,6 +157,7 @@ func toMessageDTO(m db.Message) MessageDTO {
 	return dto
 }
 
+// IngestedFileDTO is a file of the library as the clients get it.
 type IngestedFileDTO struct {
 	ID             uuid.UUID  `json:"id"`
 	UserID         uuid.UUID  `json:"user_id"`
@@ -194,6 +199,7 @@ func fileEmbeddingStatus(status string, chunkCount int64) string {
 	return status
 }
 
+// toIngestedFileDTO turns a row and the number of its passages into a file for the clients.
 func toIngestedFileDTO(f db.IngestedFile, chunkCount int64) IngestedFileDTO {
 	dto := IngestedFileDTO{
 		ID:              f.ID,

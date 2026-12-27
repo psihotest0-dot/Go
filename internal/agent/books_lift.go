@@ -203,6 +203,8 @@ type booksLiftDecision struct {
 	EN       string   `json:"subject_en"`
 }
 
+// booksLiftSchema is the form of the answer of the books gate: the kind of the message and, when a book may
+// help, the sections and the subject in both languages.
 func booksLiftSchema() json.RawMessage {
 	// No maxItems: a bounded array made the local model loop (the themes of the memories, 2026-11-22).
 	// The server writes the fields in the order of their names, so "kind" has to sort before the others;

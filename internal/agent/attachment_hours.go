@@ -129,6 +129,8 @@ func hoursAfterNote(message string, files []promptFile) string {
 		strings.Join(parts, "; ") + ". "
 }
 
+// hourInText is an hour written in a line: its words, its minutes since midnight and where in the line it
+// stands.
 type hourInText struct {
 	text        string
 	minutes, at int

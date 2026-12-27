@@ -5,6 +5,7 @@ import (
 	"io"
 )
 
+// Extractor takes the text out of one kind of files.
 type Extractor interface {
 	Name() string
 	Supports(mimeType, ext string) bool

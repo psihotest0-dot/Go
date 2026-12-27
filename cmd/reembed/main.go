@@ -24,6 +24,8 @@ import (
 	"go-monolith/internal/reembed"
 )
 
+// run makes the vectors of the memories, the passages and the maps of the books again, where another model
+// made them or, with -force, everywhere.
 func run() error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)

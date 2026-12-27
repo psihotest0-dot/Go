@@ -114,6 +114,8 @@ const (
 	laterMessageIs = `"answers" when it answers the assistant's questions, adds to the idea, corrects it or asks to go on with the plan. "new_plan" when it asks for a plan of another business. "other" when it is about something else.`
 )
 
+// projectSchema is the form the idea of a project is read into: what the message is, the name, the customers,
+// the prices and the costs.
 func projectSchema(kinds ...string) json.RawMessage {
 	quoted := make([]string, len(kinds))
 	for i, k := range kinds {
@@ -439,6 +441,8 @@ func projectQuestionsText(idea *bizplan.Idea, questions string, first bool) stri
 		"\n\nКаквото още не знаеш, го пропусни: в плана ще стои като „да се реши“, няма да го измислям."
 }
 
+// projectProposalText says how the idea was understood, the sums and what is still unknown, what will be
+// searched for and who writes it, and asks for the "да".
 func projectProposalText(idea *bizplan.Idea, searches []taskrun.ProjectSearch, paid bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Ето как разбрах „%s“: %s", idea.Name, strings.TrimRight(idea.What, "."))

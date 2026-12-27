@@ -209,6 +209,8 @@ type distillationGroups struct {
 	running, waiting, cutting, failed, unfinished, finished []jobs.DistillationFile
 }
 
+// groupDistillation sorts the files by how far their summaries are; the waiting ones in the order the worker
+// takes them, the finished ones newest first.
 func groupDistillation(files []jobs.DistillationFile) distillationGroups {
 	var g distillationGroups
 	for _, f := range files {

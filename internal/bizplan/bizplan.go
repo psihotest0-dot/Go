@@ -266,6 +266,7 @@ func (i *Idea) fits(units int64) string {
 // open are the things nobody has said, by the question that asks for them.
 type open struct{ question, missing string }
 
+// open are the questions about what the idea does not say yet, each with the names of what is missing.
 func (i *Idea) open() []open {
 	var out []open
 	ask := func(question string, names ...string) {

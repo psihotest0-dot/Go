@@ -115,6 +115,7 @@ func (h *Routes) restore(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// list gives the active reminders of the person.
 func (h *Routes) list(w http.ResponseWriter, r *http.Request) {
 	userID, ok := r.Context().Value(api.ParsedUserIDKey).(uuid.UUID)
 	if !ok {

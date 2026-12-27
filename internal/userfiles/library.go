@@ -70,6 +70,7 @@ func (s *Store) WithLibrary(a LibraryAdder) *Store {
 	return s
 }
 
+// libraryResponse is the document of the library a file became.
 type libraryResponse struct {
 	FileID    uuid.UUID `json:"file_id"`
 	FileName  string    `json:"file_name"`
@@ -79,6 +80,8 @@ type libraryResponse struct {
 	Earlier string `json:"earlier,omitempty"`
 }
 
+// libraryHandler puts a file of the folder into the library; one whose text is there already is a 200 instead
+// of a 201.
 func (s *Store) libraryHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := requestUser(w, r)
 	if !ok {

@@ -119,6 +119,7 @@ func ForTrial(was, files, data []File, starts []Start) ([]File, error) {
 	return out, nil
 }
 
+// trialStart is one start of the trial: the arguments and what is typed in.
 type trialStart struct {
 	Args  string `json:"args"`
 	Typed string `json:"typed"`
@@ -140,6 +141,7 @@ const (
 	endedError = "error"
 )
 
+// ended is how a start ended: in which way, with what error and at which places.
 type ended struct {
 	How   string  `json:"how"`
 	Error string  `json:"error"`

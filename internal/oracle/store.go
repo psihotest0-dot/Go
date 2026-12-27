@@ -36,6 +36,7 @@ type DBStore struct {
 // NewDBStore returns the journal stored in PostgreSQL.
 func NewDBStore(q *db.Queries) *DBStore { return &DBStore{q: q} }
 
+// Save writes an evaluation into the journal and gives it back with its id and time.
 func (s *DBStore) Save(ctx context.Context, e Evaluation) (Evaluation, error) {
 	request := e.Request
 	if len(request) == 0 {
@@ -68,6 +69,8 @@ func (s *DBStore) Save(ctx context.Context, e Evaluation) (Evaluation, error) {
 	return e, nil
 }
 
+// SaveServed writes that a verdict was given again without asking the model; false when the journal has that
+// already.
 func (s *DBStore) SaveServed(ctx context.Context, e Evaluation) (bool, error) {
 	request := e.Request
 	if len(request) == 0 {
@@ -118,6 +121,7 @@ func (s *DBStore) CallersSince(ctx context.Context, since time.Time) ([]string, 
 	return names, nil
 }
 
+// List gives a page of the journal, the newest first.
 func (s *DBStore) List(ctx context.Context, f ListFilter) ([]Evaluation, error) {
 	rows, err := s.q.ListOracleEvaluations(ctx, db.ListOracleEvaluationsParams{
 		Symbol:   f.Symbol,

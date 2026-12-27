@@ -681,6 +681,7 @@ var (
 // 2026-12-24 there was "context" too, the summaries that went into the prompt (P185).
 const RetrievalSearchChunks = "chunks"
 
+// init makes the series that alerts and panels read exist at zero from the start.
 func init() {
 	// The Oracle series exist at zero from the start. A counter that first shows up at 1
 	// has no earlier sample to grow from, so increase() would miss the first event of its

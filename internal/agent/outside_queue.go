@@ -26,6 +26,8 @@ const (
 	pendingOutsideFor = 24 * time.Hour
 )
 
+// pendingText is a text for a person that waits until somebody can send it: for whom, in which conversation
+// and since when.
 type pendingText struct {
 	userID  uuid.UUID
 	session string

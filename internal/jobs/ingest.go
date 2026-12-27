@@ -24,6 +24,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 )
 
+// IngestFileArgs names the file to be ingested.
 type IngestFileArgs struct {
 	FileID uuid.UUID `json:"file_id"`
 }
@@ -32,6 +33,7 @@ func (IngestFileArgs) Kind() string {
 	return "ingest_file"
 }
 
+// IngestFileWorker turns an uploaded file into passages with vectors.
 type IngestFileWorker struct {
 	river.WorkerDefaults[IngestFileArgs]
 	dbClient *db.Database
@@ -139,6 +141,8 @@ func (w *IngestFileWorker) Work(ctx context.Context, job *river.Job[IngestFileAr
 	return err
 }
 
+// work reads the text of the file, cuts it into passages, embeds and stores them in place of the old ones;
+// what no retry can mend cancels the job.
 func (w *IngestFileWorker) work(ctx context.Context, job *river.Job[IngestFileArgs]) error {
 	slog.Info("IngestFileWorker started", "file_id", job.Args.FileID)
 

@@ -38,6 +38,7 @@ import (
 // Everything else stays local on purpose: the background work (memory, summaries,
 // distillation of books) and anything that is not a library question unless the owner chose.
 
+// llmChoiceKey keeps in the context of a turn whether the person chose the paid or the local model for it.
 type llmChoiceKey struct{}
 
 // WithLLMChoice records the owner's choice for this request: true - the cloud, false -
@@ -55,6 +56,7 @@ func llmChoice(ctx context.Context) (usePaid, chosen bool) {
 	return usePaid, chosen
 }
 
+// llmClientKey keeps in the context of a turn the model that answers it when that is not the usual one.
 type llmClientKey struct{}
 
 // clientFor is the client that serves this request: the one the router chose, or the

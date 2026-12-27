@@ -42,6 +42,7 @@ const (
 	askOften
 )
 
+// ownPlaceKey marks a context of WithOwnPlace.
 type ownPlaceKey struct{}
 
 // WithOwnPlace marks the requests made with ctx as the one small question that is asked at nearly every message:
@@ -76,6 +77,7 @@ func placeFor(taken []bool, who asker) int {
 	return noPlace
 }
 
+// placeKey keeps in the context the slot of withPlace.
 type placeKey struct{}
 
 // withPlace has the requests made with ctx name the slot of the server they go to.
@@ -87,6 +89,7 @@ func withPlace(ctx context.Context, place int) context.Context {
 // here, and not in the requests, because go-openai has no such field. For the local server only.
 type placeTransport struct{ base http.RoundTripper }
 
+// RoundTrip writes the slot of the context into the body of the request; one without a slot goes on as it is.
 func (t placeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	place, ok := req.Context().Value(placeKey{}).(int)
 	if !ok || place == noPlace || req.Body == nil || req.Method != http.MethodPost {

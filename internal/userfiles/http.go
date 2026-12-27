@@ -29,6 +29,7 @@ func (s *Store) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /workspace/files/{name}/library", s.libraryHandler)
 }
 
+// listResponse is the list of the files with what they take and the limits.
 type listResponse struct {
 	Files         []Info `json:"files"`
 	TotalBytes    int64  `json:"total_bytes"`
@@ -37,6 +38,7 @@ type listResponse struct {
 	MaxTotalBytes int64  `json:"max_total_bytes"`
 }
 
+// fileResponse is the text of a file or of its previous version.
 type fileResponse struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
@@ -69,6 +71,7 @@ func fail(w http.ResponseWriter, r *http.Request, what string, err error) {
 	}
 }
 
+// listHandler lists the files of the person's folder.
 func (s *Store) listHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := requestUser(w, r)
 	if !ok {
@@ -88,6 +91,7 @@ func (s *Store) listHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// getHandler gives the text of a file, the previous version with ?version=previous.
 func (s *Store) getHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := requestUser(w, r)
 	if !ok {

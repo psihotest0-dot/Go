@@ -466,6 +466,8 @@ func (a *Answers) stillNothing(ctx context.Context, in Input, order *program.Ord
 // oneTick is a text that can stand between two "`".
 func oneTick(text string) string { return strings.ReplaceAll(text, "`", "'") }
 
+// changeProposalText says how a change or a fault of a program that is there was understood, and asks for the
+// "да"; without a wish it asks what to change.
 func changeProposalText(order *program.Order, paid bool) string {
 	change := order.Change
 	if len(change.Wants) == 0 {

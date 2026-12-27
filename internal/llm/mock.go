@@ -21,6 +21,8 @@ type MockRoundTripper struct {
 	Error        error
 }
 
+// RoundTrip answers as the model's server would, with the prepared pieces, the prepared answer or the
+// prepared error.
 func (m *MockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if m.Error != nil {
 		return nil, m.Error
@@ -158,6 +160,7 @@ func (m *MockLLM) ChatWithJSONSchema(ctx context.Context, req openai.ChatComplet
 // MockEmbedder implements Embedder interface with deterministic vector generation.
 type MockEmbedder struct{}
 
+// EmbedTexts gives the same text the same vector, made of its hash.
 func (m *MockEmbedder) EmbedTexts(ctx context.Context, texts []string, isQuery bool) ([][]float32, error) {
 	if len(texts) == 0 {
 		return nil, nil
@@ -191,6 +194,7 @@ type MockEmbedderWithConfig struct {
 	Err          error
 }
 
+// EmbedTexts gives vectors of the size that was set, or the error or the empty answer.
 func (m *MockEmbedderWithConfig) EmbedTexts(ctx context.Context, texts []string, isQuery bool) ([][]float32, error) {
 	if m.Err != nil {
 		return nil, m.Err

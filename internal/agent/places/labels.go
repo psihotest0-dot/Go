@@ -67,6 +67,7 @@ func PartAsked(message string) (kind string, n int, ok bool) {
 	return "", 0, false
 }
 
+// labelled is a numbered heading of a label: its kind (chapter, part, letter, …) and its number.
 type labelled struct {
 	kind string
 	n    int

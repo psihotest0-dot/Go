@@ -126,6 +126,8 @@ func (a *API) fileChunkCount(ctx context.Context, fileID, userID uuid.UUID) int6
 	return count
 }
 
+// CreateFileHandler takes an uploaded file, keeps it on disk and queues it for ingest; the same content twice
+// is a 409 (POST /v1/files).
 func (a *API) CreateFileHandler(riverClient *river.Client[pgx.Tx]) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -278,6 +280,7 @@ func (a *API) createFileWithJob(ctx context.Context, riverClient *river.Client[p
 	return row, nil
 }
 
+// GetFilesHandler lists the files of the user's library (GET /v1/files).
 func (a *API) GetFilesHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		slog.WarnContext(r.Context(), "method not allowed", slog.String("method", r.Method), slog.String("path", r.URL.Path))
@@ -326,6 +329,7 @@ func (a *API) GetFilesHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(dtos)
 }
 
+// FileByIDHandler gives or deletes one file; the file of another user is a 404 (GET, DELETE /v1/files/{id}).
 func (a *API) FileByIDHandler(w http.ResponseWriter, r *http.Request) {
 	userID, ok := r.Context().Value(ParsedUserIDKey).(uuid.UUID)
 	if !ok {
@@ -395,6 +399,7 @@ func (a *API) FileByIDHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// FileCategoryHandler sets the category of a file by hand (PATCH /v1/files/{id}/category).
 func (a *API) FileCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch {
 		slog.WarnContext(r.Context(), "method not allowed", slog.String("method", r.Method), slog.String("path", r.URL.Path))

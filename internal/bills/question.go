@@ -142,6 +142,7 @@ var monthsBG = map[string]time.Month{"януари": 1, "февруари": 2, "
 
 var monthNamesBG = [...]string{"", "януари", "февруари", "март", "април", "май", "юни", "юли", "август", "септември", "октомври", "ноември", "декември"}
 
+// kindWord is a word by which a question names a kind of bills.
 type kindWord struct {
 	re   *regexp.Regexp
 	kind string

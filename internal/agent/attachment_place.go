@@ -120,6 +120,8 @@ func (p place) from(uses bool) int {
 	return max(1, p.use-useBefore)
 }
 
+// placeIn looks for a name in an attached file: how many lines have it, where it is defined and where it is
+// first used; a plain word is also looked for inside longer names.
 func placeIn(f attachments.File, name placeName) place {
 	quoted := regexp.QuoteMeta(name.word)
 	whole, letters := regexp.MustCompile(`(?:^|[^A-Za-z0-9_])`+quoted+`(?:[^A-Za-z0-9_]|$)`), quoted

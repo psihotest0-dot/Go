@@ -441,6 +441,8 @@ func changesFromList(history []openai.ChatCompletionMessage, message string) boo
 	return false
 }
 
+// listText is the list of the active reminders, the first reminderListed of them, each with when it comes
+// next.
 func listText(active []reminders.Reminder, now time.Time, loc *time.Location) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s (%d):\n", reminderListHead, len(active))

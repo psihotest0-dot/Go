@@ -110,6 +110,8 @@ func (s *Service) Read(ctx context.Context, userID uuid.UUID, session, name stri
 	return text, nil
 }
 
+// read reads a file as a bill, keeps it as proposed and gives the text that asks whether to keep it, or says
+// why it cannot be read or that it is kept already.
 func (s *Service) read(ctx context.Context, userID uuid.UUID, session, name string, data []byte) string {
 	if len(data) == 0 {
 		return "Файлът е празен."

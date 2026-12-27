@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 )
 
+// checkpointKey keeps in the context the folder where the pages read so far are saved.
 type checkpointKey struct{}
 
 // WithCheckpointDir lets a long extraction keep its progress in dir. A scanned

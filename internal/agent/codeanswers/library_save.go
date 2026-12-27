@@ -96,6 +96,8 @@ func (a *Answers) librarySaveAnswer(ctx context.Context, in Input) string {
 	return a.librarySave(ctx, in, a.Attachments)
 }
 
+// librarySave puts the files the message asks for, attached or of her folder, into the library, or says how
+// it is done; "" leaves the message to the model.
 func (a *Answers) librarySave(ctx context.Context, in Input, attached attachedFiles) string {
 	message := strings.TrimSpace(in.Message)
 	if message == "" || utf8.RuneCountInString(message) > librarySaveMaxRunes || a.LLM == nil {

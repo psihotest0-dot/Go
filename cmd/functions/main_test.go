@@ -12,9 +12,12 @@ func TestTheListIsWhatTheCodeSays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, _, err := wholeText(root)
+	want, without, err := wholeText(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if bare := withoutNeeded(without); len(bare) > 0 {
+		t.Errorf("write a comment for\n%s", strings.Join(bare, "\n"))
 	}
 	have, err := os.ReadFile(filepath.Join(root, target))
 	if err != nil {
@@ -53,6 +56,9 @@ func other() {}
 
 func silent() {}
 
+func long() {
+` + strings.Repeat("\n", 14) + `}
+
 const notListed = 1
 `
 	want := "\n## [p/p.go](../p/p.go)\n\n" +
@@ -62,7 +68,7 @@ const notListed = 1
 		"- `Box.Put(first, rest...)` — lays them in the box, e.g. two of them.\n" +
 		"- `open(_, _)` — \\<b>what\\</b> it says\\_ in `a <b> c`\n" +
 		"- `other()` — Another word begins this one.\n" +
-		"- `silent()`\n"
+		"- `silent()`\n- `long()`\n"
 	for _, end := range []string{"\n", "\r\n"} {
 		got, without, err := fileText("p/p.go", []byte(strings.ReplaceAll(src, "\n", end)))
 		if err != nil {
@@ -71,8 +77,12 @@ const notListed = 1
 		if got != want {
 			t.Errorf("got:\n%s\nwant:\n%s", got, want)
 		}
-		if strings.Join(without, ",") != "bare,silent" {
+		if len(without) != 3 {
 			t.Errorf("nothing is said of %v", without)
+		}
+		bare := strings.Join(withoutNeeded(without), "; ")
+		if bare != "p/p.go:10: type bare; p/p.go:27: long, 16 lines" {
+			t.Errorf("a comment is needed for %s", bare)
 		}
 	}
 }

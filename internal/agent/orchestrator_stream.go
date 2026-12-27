@@ -67,6 +67,8 @@ func firstMarker(text string, markers []string) (start, end int) {
 	return start, end
 }
 
+// streamFilter takes out of a streamed answer what is not for the person: the thinking, tool calls written as
+// text and a copied record of the tools.
 type streamFilter struct {
 	inThink bool
 	// inCall: inside a tool call written as text; everything up to one of its closing markers

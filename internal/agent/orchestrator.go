@@ -308,6 +308,7 @@ func (o *Orchestrator) reportTurnFailure(ctx context.Context, out *streamOut, er
 	}
 }
 
+// RegenerateRequest is the body of the request for another answer to the last question of a conversation.
 type RegenerateRequest struct {
 	SessionID string `json:"session_id"`
 	// UsePaid is the same choice as in ChatRequest.

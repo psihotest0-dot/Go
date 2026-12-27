@@ -88,6 +88,7 @@ const (
 	conceptMatchCount = 3
 )
 
+// RetrievalService searches the memories and the books, and stores memories.
 type RetrievalService struct {
 	db       *db.Database
 	embedder llm.Embedder
@@ -100,6 +101,7 @@ func NewRetrievalService(database *db.Database, embedder llm.Embedder) *Retrieva
 	}
 }
 
+// CreateMemory stores a memory with its vector.
 func (s *RetrievalService) CreateMemory(ctx context.Context, userID uuid.UUID, content string, importance int, status string, metadata pqtype.NullRawMessage) (db.Memory, error) {
 	if strings.TrimSpace(content) == "" {
 		slog.ErrorContext(ctx, "cannot create memory with empty content")
@@ -349,6 +351,8 @@ func (s *RetrievalService) searchConcepts(ctx context.Context, userID uuid.UUID,
 	return res, themes, nil
 }
 
+// SearchAll searches the memories and the books for a message at the same time; the summaries stand among the
+// passages.
 func (s *RetrievalService) SearchAll(ctx context.Context, userID uuid.UUID, query string, limit int) ([]SearchResult, []SearchResult, error) {
 	start := time.Now()
 	defer func() {

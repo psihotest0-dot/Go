@@ -88,6 +88,8 @@ func newHTMLReader(r io.Reader) (io.Reader, error) {
 	return transform.NewReader(body, enc.NewDecoder()), nil
 }
 
+// detectHTMLEncoding tells how an HTML page is encoded: by its byte order mark, by what it declares, else
+// UTF-8 when the sample reads so and Windows-1251 when not.
 func detectHTMLEncoding(sample []byte, truncated bool) encoding.Encoding {
 	head := sample
 	if len(head) > 1024 {

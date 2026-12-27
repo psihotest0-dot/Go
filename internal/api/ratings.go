@@ -23,6 +23,7 @@ func (a *API) RegisterRatingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /messages/{id}/rating", a.RateAnswerHandler)
 }
 
+// rateRequest is the body of a rating: 1, -1, or 0 to take it back.
 type rateRequest struct {
 	Rating *int `json:"rating"`
 }

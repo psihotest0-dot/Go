@@ -125,6 +125,8 @@ func (b *promptBudget) take(items []string, maxItemChars int) []string {
 	return kept
 }
 
+// shouldSkipRetrieval tells that a message is too small to search for: empty, only a courtesy, or under seven
+// characters without a word of a question.
 func shouldSkipRetrieval(query string) bool {
 	q := strings.TrimSpace(query)
 	if q == "" {

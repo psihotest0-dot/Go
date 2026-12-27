@@ -30,6 +30,8 @@ import (
 	"go-monolith/internal/llm"
 )
 
+// run reads the answers about the books from the file of -map, checks them and saves them with their vectors;
+// with -dry it only checks.
 func run() error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
