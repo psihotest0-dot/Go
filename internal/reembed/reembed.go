@@ -178,3 +178,75 @@ func Chunks(ctx context.Context, d *db.Database, e llm.Embedder, opts Options) (
 		log.Info("re-embedded chunks", slog.Int("batch", len(chunks)), slog.Int("total", total))
 	}
 }
+
+// BookMapLines recomputes the vectors of the lines of the maps of the books (the ideas a talk is given) and
+// returns how many it rewrote. They and the moments below were left out until 2026-12-27: after a change of the
+// model the ideas would have been looked for among vectors of the old one.
+func BookMapLines(ctx context.Context, d *db.Database, e llm.Embedder, opts Options) (int, error) {
+	return ofTheMaps(ctx, e, opts, "lines of the book maps", false,
+		func(after uuid.UUID) (ids []uuid.UUID, texts []string, err error) {
+			rows, err := d.Queries.GetBookMapLinesForReembedding(ctx, db.GetBookMapLinesForReembeddingParams{
+				LastID: after, Force: opts.Force, EmbeddingModel: config.DefaultEmbedModel, MatchCount: opts.batch(),
+			})
+			for _, r := range rows {
+				ids, texts = append(ids, r.ID), append(texts, r.Text)
+			}
+			return ids, texts, err
+		},
+		func(ids []uuid.UUID, vectors []pgvector.Vector) error {
+			return d.Queries.UpdateBookMapLineEmbeddings(ctx, db.UpdateBookMapLineEmbeddingsParams{
+				EmbeddingModel: config.DefaultEmbedModel, Ids: ids, Embeddings: vectors,
+			})
+		})
+}
+
+// BookMapMoments does the same for the moments of the ideas. They are embedded as queries, as the job that reads
+// them does (jobs/book_moments.go): a message of the person is compared with them.
+func BookMapMoments(ctx context.Context, d *db.Database, e llm.Embedder, opts Options) (int, error) {
+	return ofTheMaps(ctx, e, opts, "moments of the book maps", true,
+		func(after uuid.UUID) (ids []uuid.UUID, texts []string, err error) {
+			rows, err := d.Queries.GetBookMapMomentsForReembedding(ctx, db.GetBookMapMomentsForReembeddingParams{
+				LastID: after, Force: opts.Force, EmbeddingModel: config.DefaultEmbedModel, MatchCount: opts.batch(),
+			})
+			for _, r := range rows {
+				ids, texts = append(ids, r.LineID), append(texts, r.Moment)
+			}
+			return ids, texts, err
+		},
+		func(ids []uuid.UUID, vectors []pgvector.Vector) error {
+			return d.Queries.UpdateBookMapMomentEmbeddings(ctx, db.UpdateBookMapMomentEmbeddingsParams{
+				EmbeddingModel: config.DefaultEmbedModel, Ids: ids, Embeddings: vectors,
+			})
+		})
+}
+
+// ofTheMaps embeds what read gives, batch after batch in the order of the ids, and hands the vectors to write.
+func ofTheMaps(ctx context.Context, e llm.Embedder, opts Options, what string, asQuery bool,
+	read func(after uuid.UUID) ([]uuid.UUID, []string, error), write func([]uuid.UUID, []pgvector.Vector) error) (int, error) {
+	total, last := 0, uuid.Nil
+	for {
+		ids, texts, err := read(last)
+		if err != nil {
+			return total, fmt.Errorf("failed to get the %s: %w", what, err)
+		}
+		if len(ids) == 0 {
+			return total, nil
+		}
+		batchCtx, cancel := context.WithTimeout(ctx, batchTimeout)
+		vectors, err := e.EmbedTexts(batchCtx, texts, asQuery)
+		cancel()
+		if err != nil {
+			return total, fmt.Errorf("failed to embed the %s: %w", what, err)
+		}
+		pgVectors, err := toVectors(vectors, len(ids), what)
+		if err != nil {
+			return total, err
+		}
+		if err := write(ids, pgVectors); err != nil {
+			return total, fmt.Errorf("failed to update the %s: %w", what, err)
+		}
+		last = ids[len(ids)-1]
+		total += len(ids)
+		opts.logger().Info("re-embedded "+what, slog.Int("batch", len(ids)), slog.Int("total", total))
+	}
+}

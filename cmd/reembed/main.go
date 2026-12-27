@@ -3,7 +3,7 @@
 // the service was rebuilt): vectors of two models are not comparable, so a
 // library searched with the wrong one finds nothing sensible.
 //
-//	go run ./cmd/reembed -force        # every memory and chunk, whatever it says
+//	go run ./cmd/reembed -force        # every memory, chunk and line of a book map, whatever it says
 //	go run ./cmd/reembed               # only rows not made by the current model
 //
 // Stop the backend first, or accept that rows it writes meanwhile are done
@@ -33,6 +33,7 @@ func run() error {
 	force := flag.Bool("force", false, "recompute every row, whatever model it says it was made by")
 	memories := flag.Bool("memories", true, "re-embed memories")
 	chunks := flag.Bool("chunks", true, "re-embed document chunks")
+	maps := flag.Bool("maps", true, "re-embed the maps of the books: their ideas and the moments of the ideas")
 	migrate := flag.Bool("migrate", false, "apply database migrations first (run from the repository root)")
 	flag.Parse()
 
@@ -76,7 +77,20 @@ func run() error {
 			return err
 		}
 	}
-	logger.Info("re-embedding complete; rebuild the vector indexes (REINDEX INDEX CONCURRENTLY idx_document_chunks_raw_cyrillic_embedding, idx_document_chunks_raw_other_embedding, idx_document_chunks_concept_embedding, idx_memories_embedding)")
+	if *maps {
+		for _, part := range []struct {
+			what string
+			of   func(context.Context, *db.Database, llm.Embedder, reembed.Options) (int, error)
+		}{{"lines of the book maps", reembed.BookMapLines}, {"moments of the book maps", reembed.BookMapMoments}} {
+			n, err := part.of(ctx, database, embedder, opts)
+			if err != nil {
+				logger.Error(part.what+" stopped", slog.Int("rewritten", n), slog.Any("error", err))
+				return err
+			}
+			logger.Info(part.what+" done", slog.Int("rewritten", n))
+		}
+	}
+	logger.Info("re-embedding complete; rebuild the vector indexes (REINDEX INDEX CONCURRENTLY idx_document_chunks_raw_cyrillic_embedding, idx_document_chunks_raw_other_embedding, idx_document_chunks_concept_embedding, idx_memories_embedding, idx_book_map_lines_embedding)")
 	return nil
 }
 

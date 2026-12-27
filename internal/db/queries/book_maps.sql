@@ -95,6 +95,37 @@ WHERE l.user_id = sqlc.arg(user_id) AND l.kind = 'rule' AND f.category = ANY(sql
 ORDER BY distance, l.id
 LIMIT sqlc.arg(match_count);
 
+-- GetBookMapLinesForReembedding are the lines of the maps whose vector was not made by the given model, after
+-- last_id; force = true returns every one. Those of deleted books too: they can be restored.
+-- name: GetBookMapLinesForReembedding :many
+SELECT id, text
+FROM book_map_lines
+WHERE id > sqlc.arg(last_id)::uuid
+  AND (sqlc.arg(force)::boolean OR embedding_model <> sqlc.arg(embedding_model)::text)
+ORDER BY id
+LIMIT sqlc.arg(match_count);
+
+-- name: UpdateBookMapLineEmbeddings :exec
+UPDATE book_map_lines
+SET embedding = v.embedding, embedding_model = sqlc.arg(embedding_model)::text
+FROM (SELECT unnest(sqlc.arg(ids)::uuid[]) AS id, unnest(sqlc.arg(embeddings)::vector[]) AS embedding) v
+WHERE book_map_lines.id = v.id;
+
+-- GetBookMapMomentsForReembedding are the moments of the same; an idea with no moment has no vector.
+-- name: GetBookMapMomentsForReembedding :many
+SELECT line_id, moment::text AS moment
+FROM book_map_moments
+WHERE line_id > sqlc.arg(last_id)::uuid AND moment IS NOT NULL
+  AND (sqlc.arg(force)::boolean OR embedding_model <> sqlc.arg(embedding_model)::text)
+ORDER BY line_id
+LIMIT sqlc.arg(match_count);
+
+-- name: UpdateBookMapMomentEmbeddings :exec
+UPDATE book_map_moments
+SET embedding = v.embedding, embedding_model = sqlc.arg(embedding_model)::text
+FROM (SELECT unnest(sqlc.arg(ids)::uuid[]) AS id, unnest(sqlc.arg(embeddings)::vector[]) AS embedding) v
+WHERE book_map_moments.line_id = v.id;
+
 -- NearestMoments are the rules whose moment is nearest to his message and to the subject together, of the
 -- books of the categories. The vectors are of length 1: the inner product is the cosine.
 -- name: NearestMoments :many

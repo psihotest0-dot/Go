@@ -21,11 +21,13 @@ const oldModel = "paraphrase-multilingual-MiniLM-L12-v2"
 // fakeEmbedder returns constVector(value) for every text and remembers what it
 // was asked to embed.
 type fakeEmbedder struct {
-	mu     sync.Mutex
-	value  float32
-	texts  []string
-	badLen bool // answer with one vector too few
-	badDim bool // answer with vectors of the wrong size
+	mu    sync.Mutex
+	value float32
+	texts []string
+	// asQuery is how each call asked for its vectors.
+	asQuery []bool
+	badLen  bool // answer with one vector too few
+	badDim  bool // answer with vectors of the wrong size
 }
 
 func constVector(x float32, dim int) []float32 {
@@ -36,10 +38,10 @@ func constVector(x float32, dim int) []float32 {
 	return v
 }
 
-func (f *fakeEmbedder) EmbedTexts(_ context.Context, texts []string, _ bool) ([][]float32, error) {
+func (f *fakeEmbedder) EmbedTexts(_ context.Context, texts []string, asQuery bool) ([][]float32, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.texts = append(f.texts, texts...)
+	f.texts, f.asQuery = append(f.texts, texts...), append(f.asQuery, asQuery)
 	n := len(texts)
 	if f.badLen {
 		n--
@@ -232,4 +234,71 @@ func TestMemoriesAreReembeddedWithTheirThemes(t *testing.T) {
 	assert.Contains(t, f.texts, "умора, вечер: Почива на дивана.")
 	v, _ := e.memoryState(t, m.ID)
 	assert.InDelta(t, 0.6, v, 1e-6)
+}
+
+// The maps of the books were left out until 2026-12-27: after a change of the model their ideas would have been
+// looked for among vectors of the old one.
+func TestTheMapsOfTheBooksAreReembeddedToo(t *testing.T) {
+	e := newEnv(t)
+	line := func(text, model string) (id uuid.UUID) {
+		require.NoError(t, e.d.SqlDB.QueryRowContext(e.ctx,
+			`INSERT INTO book_map_lines (file_id, user_id, part, kind, text, embedding, embedding_model) VALUES ($1, $2, 1, 'rule', $3, $4, $5) RETURNING id`,
+			e.file.ID, e.user.ID, text, pgvector.NewVector(constVector(0.1, config.VectorDimension)), model).Scan(&id))
+		return id
+	}
+	moment := func(id uuid.UUID, text *string, model *string) {
+		var v any
+		who := "learned"
+		if text != nil {
+			who, v = "him", pgvector.NewVector(constVector(0.1, config.VectorDimension))
+		}
+		_, err := e.d.SqlDB.ExecContext(e.ctx, `INSERT INTO book_map_moments (line_id, user_id, for_whom, moment, embedding, embedding_model) VALUES ($1, $2, $3, $4, $5, $6)`,
+			id, e.user.ID, who, text, v, model)
+		require.NoError(t, err)
+	}
+	state := func(query string, id uuid.UUID) (float32, string) {
+		var v pgvector.Vector
+		var model string
+		require.NoError(t, e.d.SqlDB.QueryRowContext(e.ctx, query, id).Scan(&v, &model))
+		return v.Slice()[0], model
+	}
+	const ofLine, ofMoment = `SELECT embedding, embedding_model FROM book_map_lines WHERE id = $1`, `SELECT embedding, embedding_model FROM book_map_moments WHERE line_id = $1`
+
+	a, b, c := line("идея едно", oldModel), line("идея две", oldModel), line("идея три", config.DefaultEmbedModel)
+	moment(a, strPtr("когато отлага"), strPtr(oldModel))
+	moment(b, nil, nil)
+	moment(c, strPtr("когато бърза"), strPtr(config.DefaultEmbedModel))
+
+	emb := &fakeEmbedder{value: 0.7}
+	n, err := BookMapLines(e.ctx, e.d, emb, Options{BatchSize: 1})
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	assert.ElementsMatch(t, []string{"идея едно", "идея две"}, emb.texts)
+	assert.Equal(t, []bool{false, false}, emb.asQuery)
+	for _, id := range []uuid.UUID{a, b} {
+		v, model := state(ofLine, id)
+		assert.InDelta(t, 0.7, v, 1e-6)
+		assert.Equal(t, config.DefaultEmbedModel, model)
+	}
+	v, _ := state(ofLine, c)
+	assert.InDelta(t, 0.1, v, 1e-6, "a line of the current model is left alone")
+
+	emb = &fakeEmbedder{value: 0.7}
+	n, err = BookMapMoments(e.ctx, e.d, emb, Options{})
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, []string{"когато отлага"}, emb.texts)
+	assert.Equal(t, []bool{true}, emb.asQuery, "a message is compared with them")
+	v, model := state(ofMoment, a)
+	assert.InDelta(t, 0.7, v, 1e-6)
+	assert.Equal(t, config.DefaultEmbedModel, model)
+
+	n, err = BookMapLines(e.ctx, e.d, &fakeEmbedder{value: 0.5}, Options{Force: true})
+	require.NoError(t, err)
+	assert.Equal(t, 3, n)
+	n, err = BookMapMoments(e.ctx, e.d, &fakeEmbedder{value: 0.5}, Options{Force: true})
+	require.NoError(t, err)
+	assert.Equal(t, 2, n, "an idea with no moment has no vector")
+	_, err = BookMapLines(e.ctx, e.d, &fakeEmbedder{badLen: true}, Options{Force: true})
+	require.Error(t, err)
 }

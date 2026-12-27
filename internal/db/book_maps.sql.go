@@ -84,6 +84,107 @@ func (q *Queries) GetBookMap(ctx context.Context, arg GetBookMapParams) (BookMap
 	return i, err
 }
 
+const getBookMapLinesForReembedding = `-- name: GetBookMapLinesForReembedding :many
+SELECT id, text
+FROM book_map_lines
+WHERE id > $1::uuid
+  AND ($2::boolean OR embedding_model <> $3::text)
+ORDER BY id
+LIMIT $4
+`
+
+type GetBookMapLinesForReembeddingParams struct {
+	LastID         uuid.UUID `json:"last_id"`
+	Force          bool      `json:"force"`
+	EmbeddingModel string    `json:"embedding_model"`
+	MatchCount     int32     `json:"match_count"`
+}
+
+type GetBookMapLinesForReembeddingRow struct {
+	ID   uuid.UUID `json:"id"`
+	Text string    `json:"text"`
+}
+
+// GetBookMapLinesForReembedding are the lines of the maps whose vector was not made by the given model, after
+// last_id; force = true returns every one. Those of deleted books too: they can be restored.
+func (q *Queries) GetBookMapLinesForReembedding(ctx context.Context, arg GetBookMapLinesForReembeddingParams) ([]GetBookMapLinesForReembeddingRow, error) {
+	rows, err := q.db.QueryContext(ctx, getBookMapLinesForReembedding,
+		arg.LastID,
+		arg.Force,
+		arg.EmbeddingModel,
+		arg.MatchCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetBookMapLinesForReembeddingRow{}
+	for rows.Next() {
+		var i GetBookMapLinesForReembeddingRow
+		if err := rows.Scan(&i.ID, &i.Text); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getBookMapMomentsForReembedding = `-- name: GetBookMapMomentsForReembedding :many
+SELECT line_id, moment::text AS moment
+FROM book_map_moments
+WHERE line_id > $1::uuid AND moment IS NOT NULL
+  AND ($2::boolean OR embedding_model <> $3::text)
+ORDER BY line_id
+LIMIT $4
+`
+
+type GetBookMapMomentsForReembeddingParams struct {
+	LastID         uuid.UUID `json:"last_id"`
+	Force          bool      `json:"force"`
+	EmbeddingModel string    `json:"embedding_model"`
+	MatchCount     int32     `json:"match_count"`
+}
+
+type GetBookMapMomentsForReembeddingRow struct {
+	LineID uuid.UUID `json:"line_id"`
+	Moment string    `json:"moment"`
+}
+
+// GetBookMapMomentsForReembedding are the moments of the same; an idea with no moment has no vector.
+func (q *Queries) GetBookMapMomentsForReembedding(ctx context.Context, arg GetBookMapMomentsForReembeddingParams) ([]GetBookMapMomentsForReembeddingRow, error) {
+	rows, err := q.db.QueryContext(ctx, getBookMapMomentsForReembedding,
+		arg.LastID,
+		arg.Force,
+		arg.EmbeddingModel,
+		arg.MatchCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetBookMapMomentsForReembeddingRow{}
+	for rows.Next() {
+		var i GetBookMapMomentsForReembeddingRow
+		if err := rows.Scan(&i.LineID, &i.Moment); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getBookThemes = `-- name: GetBookThemes :many
 SELECT l.text
 FROM book_map_lines l
@@ -531,5 +632,41 @@ func (q *Queries) StartBookMap(ctx context.Context, arg StartBookMapParams) erro
 		arg.PromptVersion,
 		arg.Parts,
 	)
+	return err
+}
+
+const updateBookMapLineEmbeddings = `-- name: UpdateBookMapLineEmbeddings :exec
+UPDATE book_map_lines
+SET embedding = v.embedding, embedding_model = $1::text
+FROM (SELECT unnest($2::uuid[]) AS id, unnest($3::vector[]) AS embedding) v
+WHERE book_map_lines.id = v.id
+`
+
+type UpdateBookMapLineEmbeddingsParams struct {
+	EmbeddingModel string            `json:"embedding_model"`
+	Ids            []uuid.UUID       `json:"ids"`
+	Embeddings     []pgvector.Vector `json:"embeddings"`
+}
+
+func (q *Queries) UpdateBookMapLineEmbeddings(ctx context.Context, arg UpdateBookMapLineEmbeddingsParams) error {
+	_, err := q.db.ExecContext(ctx, updateBookMapLineEmbeddings, arg.EmbeddingModel, pq.Array(arg.Ids), pq.Array(arg.Embeddings))
+	return err
+}
+
+const updateBookMapMomentEmbeddings = `-- name: UpdateBookMapMomentEmbeddings :exec
+UPDATE book_map_moments
+SET embedding = v.embedding, embedding_model = $1::text
+FROM (SELECT unnest($2::uuid[]) AS id, unnest($3::vector[]) AS embedding) v
+WHERE book_map_moments.line_id = v.id
+`
+
+type UpdateBookMapMomentEmbeddingsParams struct {
+	EmbeddingModel string            `json:"embedding_model"`
+	Ids            []uuid.UUID       `json:"ids"`
+	Embeddings     []pgvector.Vector `json:"embeddings"`
+}
+
+func (q *Queries) UpdateBookMapMomentEmbeddings(ctx context.Context, arg UpdateBookMapMomentEmbeddingsParams) error {
+	_, err := q.db.ExecContext(ctx, updateBookMapMomentEmbeddings, arg.EmbeddingModel, pq.Array(arg.Ids), pq.Array(arg.Embeddings))
 	return err
 }
