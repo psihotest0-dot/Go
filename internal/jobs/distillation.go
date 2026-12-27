@@ -238,7 +238,7 @@ func (w *DistillationWorker) Work(ctx context.Context, job *river.Job[Distillati
 		return fmt.Errorf("failed to get document chunks: %w", err)
 	}
 
-	// An index and the page of the publisher are not read: 616 summaries told of nothing but them (2026-12-27).
+	// An index and the page of the publisher are not read: 615 summaries told of nothing but them (2026-12-27).
 	// Those are not counted either (their metadata has a kind, see cmd/rechunk -clean).
 	var rawChunks []db.DocumentChunk
 	var conceptChunks []db.DocumentChunk
