@@ -6,8 +6,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	openai "github.com/sashabaranov/go-openai"
-
 	"go-monolith/internal/agent/asks"
 )
 
@@ -177,47 +175,6 @@ func asksForDataOn(message string) bool {
 		return false
 	}
 	return holdsQuestion.MatchString(message) && informationWords.MatchString(message) && aboutSubject.MatchString(message)
-}
-
-// forcedFirstTool names the tool the first round must call, or "" when the model
-// is left to choose. Work on every item of a set comes first and is a plan (the stub of the
-// plan is on offer only when the plan is on and the conversation has none in progress); a
-// question about what the library holds comes next; a question to the books and a request for a
-// passage of one both search.
-func forcedFirstTool(tools []openai.Tool, message string) string {
-	switch {
-	case asks.ForManySteps(message) && onlyTool(tools, planStubTool) != nil:
-		return planStubTool
-	// "Отсега нататък пиши…": a rule is proposed, not only promised (rule_force.go).
-	case asksForRule(message) && onlyTool(tools, ruleTool) != nil:
-		return ruleTool
-	// "Запомни, че …": the memory is saved, not only promised (remember_force.go).
-	case asksToRemember(message) && onlyTool(tools, "create_memory") != nil:
-		return "create_memory"
-	// "Според документите и новините…": the books first, the internet in the round after (books_web.go).
-	case booksAndWebTurn(tools, message):
-		return searchDocumentsTool
-	// "Ето статия: <линк>": the page is read before it is talked about (page_read.go).
-	case asksAboutPage(message) && onlyTool(tools, "web_fetch") != nil:
-		return "web_fetch"
-	// "Опитай да намериш в интернет…": asked to look, not to choose (guard_lookup.go).
-	case asksToSearchWeb(message) && onlyTool(tools, "web_search") != nil:
-		return "web_search"
-	// "Какви са днешните новини?": only a search knows them (attachment_force.go).
-	case asksForNews(message) && onlyTool(tools, "web_search") != nil:
-		return "web_search"
-	// "Какво ще е времето тази седмица?", "Провери до коя дата е базарът": the same (web_force.go).
-	case (asksForForecast(message) || asksToCheckWhen(message) || asksForTimetable(message)) && onlyTool(tools, "web_search") != nil:
-		return "web_search"
-	case asksAboutLibrary(message) && onlyTool(tools, listDocumentsTool) != nil:
-		return listDocumentsTool
-	// "Кажи ми според книгите…": the books are named as the source (attachment_force.go).
-	case asksByTheBooks(message) && onlyTool(tools, searchDocumentsTool) != nil:
-		return searchDocumentsTool
-	case (asksForKnowledge(message) || asksForPassage(message) || asksForInformation(message) || asksForDataOn(message)) && onlyTool(tools, searchDocumentsTool) != nil:
-		return searchDocumentsTool
-	}
-	return ""
 }
 
 // passageQuoteNote ends the search result of a request for a passage, right

@@ -685,83 +685,27 @@ func (o *Orchestrator) runRounds(
 	}
 	var executed []openai.ToolCall
 
-	// Two kinds of question are not left to the model's choice, which is not to look:
-	// "do you have the book X" (answered from the list of the files) and a question
-	// that looks like one to the books (answered from the passages). Left to itself
-	// the model answers "Не разполагам с книгата", or from its own knowledge, without a
-	// look (0 of 4 with the real chat's history). The first round offers the one tool
-	// and requires a call: llama-server ignores a tool_choice that names a function,
-	// but it keeps "required" - and with one tool on offer that is the same thing.
-	forced, thenForced := "", ""
 	// The question is kept now: after a round the messages end with the results of the tools.
 	question := lastUserContent(messages)
 	// The page or the file the message names is read before anything (given_calls.go). In a retry of the
 	// turn what was read is in the messages again.
 	given, opened := false, false
 	messages, tools, opened = o.withGivenCalls(ctx, messages, tools)
+	// The tool this round and the one after it must call (first_tool.go).
+	choice := firstChoice{turn: turnFrom(ctx), tools: tools, messages: messages, question: question}
 	if calls, _ := turnFrom(ctx).givenCalls(); len(calls) > 0 {
 		given = true
 		if len(require) == 0 {
 			executed = append(executed, calls...)
-			forced = afterGiven(tools, question)
-			// "Сравни статията с прикачения файл": the file is read too (attachment_force.go).
-			if turnFrom(ctx).givenTool() != readAttachmentTool && readsAttachmentFirst(turnFrom(ctx), question) && onlyTool(tools, readAttachmentTool) != nil {
-				forced, thenForced = readAttachmentTool, forced
-			}
+			choice.afterCalls()
 		}
+	} else if len(require) == 0 && turnFrom(ctx).modeName() != ModeAnalyze && turnFrom(ctx).wholeFileName() == "" {
+		// The analysis has its document and its books in the note of the message (analyze.go), and so has a
+		// question about the whole of a file (attachment_whole.go): nothing is forced for them.
+		choice.decide()
+		wayFrom(ctx).forced(choice.first)
 	}
-	// The analysis has its document and its books in the note of the message (analyze.go), and so has a
-	// question about the whole of a file (attachment_whole.go): nothing is forced.
-	if len(require) == 0 && !given && turnFrom(ctx).modeName() != ModeAnalyze && turnFrom(ctx).wholeFileName() == "" {
-		forced = firstToolOf(turnFrom(ctx), tools, lastUserContent(messages))
-		// The books and then the internet, for a message that asks for both (books_web.go).
-		if forced == searchDocumentsTool && booksAndWebTurn(tools, lastUserContent(messages)) {
-			thenForced = "web_search"
-			turnFrom(ctx).markBooksAndWeb()
-		}
-		// "Какво мислиш за този код" with a file too big for the prompt: read first
-		// (attachment_force.go). It wins over a look at the books, not over a plan or the internet.
-		// "Според книгите как да го преструктурирам" asks for both: the file first, the books in
-		// the round after it.
-		if (forced == "" || forced == searchDocumentsTool || forced == listDocumentsTool) &&
-			readsAttachmentFirst(turnFrom(ctx), lastUserContent(messages)) && onlyTool(tools, readAttachmentTool) != nil {
-			if forced == searchDocumentsTool {
-				thenForced = searchDocumentsTool
-			}
-			forced = readAttachmentTool
-		}
-		// "Добави в списък.txt мляко": the text goes at the end of the file he names (append_force.go).
-		if forced == "" && appendsToNamedFile(turnFrom(ctx), tools, question) {
-			forced = appendFileTool
-		}
-		// A page kept whole, or a link for the library. It wins over a forced look at the books ("добави
-		// книгата … в библиотеката"): the message is about the link.
-		if command := linkCommand(tools, question, messages); command != "" {
-			forced = command
-		}
-		// An explanation from the library searches first, as a question to the books does (explain.go).
-		if forced == "" && turnFrom(ctx).explaining() && onlyTool(tools, searchDocumentsTool) != nil {
-			forced = searchDocumentsTool
-		}
-		// "Още" right after an answer from the library: the book is searched (books_more.go).
-		if forced == "" && turnFrom(ctx).asksMoreOfBook() && onlyTool(tools, searchDocumentsTool) != nil {
-			forced = searchDocumentsTool
-		}
-		// "Изброй всички" right after an answer from the internet: searched again (web_followup.go).
-		if forced == "" && searchesWebAgain(tools, messages) {
-			forced = "web_search"
-		}
-		// "Да" to "Да потърся ли в интернет?": the internet is searched (books_miss.go).
-		if forced == "" && yesToWebOffer(tools, messages) {
-			forced = "web_search"
-		}
-		// A conversation pinned to a book: a question is searched in the book (books_pinned.go).
-		if forced == "" && pinnedBookTurn(turnFrom(ctx), tools, lastUserContent(messages)) {
-			forced = searchDocumentsTool
-			metrics.SessionBookSearches.Inc()
-		}
-		wayFrom(ctx).forced(forced)
-	}
+	forced, thenForced := choice.first, choice.then
 	// A question to the books: whether any passage of its search is on the subject is checked after
 	// the round of the search, and when none is the code answers (books_miss.go).
 	// Not after a page or a file the code read: the answer is about that one, the books are beside it.

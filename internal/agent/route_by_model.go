@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
-	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
@@ -270,71 +269,4 @@ func (t *turnState) routedTool() (string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.routed, t.routedSet
-}
-
-// narrowFirstTool is the tool of the words that name the road by themselves (forcedFirstTool keeps
-// their order): work on many items, "Запомни, че", the books and the news together, a page with a
-// word, "потърси в интернет", which books are there (asksForBooks) or which to read (asksWhatToRead),
-// "според книгите", a request for the words of a book.
-func narrowFirstTool(tools []openai.Tool, message string) string {
-	switch {
-	case asks.ForManySteps(message) && onlyTool(tools, planStubTool) != nil:
-		return planStubTool
-	case asksForRule(message) && onlyTool(tools, ruleTool) != nil:
-		return ruleTool
-	case asksToRemember(message) && onlyTool(tools, "create_memory") != nil:
-		return "create_memory"
-	case booksAndWebTurn(tools, message):
-		return searchDocumentsTool
-	case asksAboutPage(message) && onlyTool(tools, "web_fetch") != nil:
-		return "web_fetch"
-	case asksToSearchWeb(message) && onlyTool(tools, "web_search") != nil:
-		return "web_search"
-	case (asksForBooks(message) || asksWhatToRead(message)) && onlyTool(tools, listDocumentsTool) != nil:
-		return listDocumentsTool
-	case (asksByTheBooks(message) || asksForPassage(message)) && onlyTool(tools, searchDocumentsTool) != nil:
-		return searchDocumentsTool
-	}
-	return ""
-}
-
-// firstToolOf is the first tool of the turn, or "": the one the code calls itself (given_calls.go), what
-// is to be done with a link (linkCommand: a question of hers next to "Запиши цялата статия" would take
-// the yes the page waits for), then
-// the narrow words, then the road the local model chose; when it did not choose (off, not asked,
-// failed), forcedFirstTool.
-func firstToolOf(turn *turnState, tools []openai.Tool, message string) string {
-	if given := turn.givenTool(); given != "" {
-		return given
-	}
-	if link := turn.linkTool(); link != "" {
-		return link
-	}
-	if turn.followedMemory() != nil && onlyTool(tools, createMemoryTool) != nil {
-		return createMemoryTool
-	}
-	if turn.wantsToneNote() && onlyTool(tools, styleNoteTool) != nil {
-		return styleNoteTool
-	}
-	if appendsToNamedFile(turn, tools, message) {
-		return appendFileTool
-	}
-	if writesMadeUp(turn, tools) {
-		return writeFileTool
-	}
-	routed, chosen := turn.routedTool()
-	if !chosen {
-		first := forcedFirstTool(tools, message)
-		if first == searchDocumentsTool && turn.isAboutAttached() {
-			return "" // the file is what he asks about (attachment_books.go)
-		}
-		return first
-	}
-	if narrow := narrowFirstTool(tools, message); narrow != "" {
-		return narrow
-	}
-	if routed != "" && onlyTool(tools, routed) != nil {
-		return routed
-	}
-	return ""
 }
