@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -108,18 +109,42 @@ func TestAClientThatLeavesAtTheNoticeIsNotAnsweredAgain(t *testing.T) {
 	}
 }
 
-// The second request fails: the error is told, and an answer that was only to be written again is still the first.
-func TestASecondRequestThatFails(t *testing.T) {
+// The second request fails: the first answer stays, for an answer only to be written again and for one asked
+// again with its tools, and the checks still say under it what was not done (2026-12-27: the turn failed and the
+// answer he had read was not stored).
+func TestASecondRequestThatFailsLeavesTheFirstAnswer(t *testing.T) {
 	down := errors.New("down")
 	mock := museumTurn(museumInvented)
 	mock.StreamErrors = []error{nil, nil, down}
-
 	content, calls, _, way, err := askedAgain(t, mock, &fakeToolRegistry{result: webResult("geschlossen")}, museumQuestion, "")
-
-	require.ErrorIs(t, err, down)
-	assert.Equal(t, museumInvented, content)
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(content, museumInvented), content)
 	assert.Equal(t, []string{"web_search"}, toolCallNames(calls))
-	assert.NotContains(t, way.steps, stepCheck, "a failed turn is not checked")
+	assert.Contains(t, way.steps, stepCheck)
+
+	const claimed = "Готово, записах списъка във файла пазар.txt."
+	mock = &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk(claimed)}}, StreamErrors: []error{nil, down}}
+	content, calls, screen, _, err := askedAgain(t, mock, &fakeToolRegistry{}, "Запиши във файл пазар.txt: мляко", "")
+	require.NoError(t, err)
+	assert.Empty(t, calls)
+	line, found := strings.CutPrefix(content, claimed)
+	assert.True(t, found, content)
+	assert.NotEmpty(t, strings.TrimSpace(line), "nothing was written, and the answer says so")
+	assert.True(t, strings.HasSuffix(screen, line))
+}
+
+// A turn he stopped while the second answer was asked for ends with the error, as any stopped turn.
+func TestATurnStoppedAtItsSecondAnswerIsStopped(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	_, turn := withTurn(ctx, "s")
+	o := newGroupOrchestrator(&llm.MockLLM{Error: context.Canceled}, &fakeToolRegistry{})
+	a := givenAnswer{content: "първи", turn: turn, tools: o.turnTools()}
+	messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "Какво има?"}}
+	for _, noTools := range []bool{true, false} {
+		_, _, err := o.answerAgain(ctx, a, secondTry{op: "test_reason", messages: messages, noTools: noTools}, nil)
+		require.ErrorIs(t, err, context.Canceled)
+	}
 }
 
 // What each reason asks for: the counter and the request, looked at without a run.

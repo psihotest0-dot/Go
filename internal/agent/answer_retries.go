@@ -87,8 +87,10 @@ func (o *Orchestrator) retryAnswer(ctx context.Context, a givenAnswer, onDelta d
 	return a.content, a.executed, nil
 }
 
-// answerAgain asks the turn once more. An answer written again without tools that came out empty, or
-// failed, leaves the first one.
+// answerAgain asks the turn once more. An answer written again without tools that came out empty leaves the
+// first one, and so does a second request that failed: the first answer is whole and he has seen it, and the
+// checks of the answer still put their line under what it says and was not done. The error went up instead
+// until 2026-12-27, and the finished answer was lost. When he stopped the turn, or left, it ends with the error.
 func (o *Orchestrator) answerAgain(ctx context.Context, a givenAnswer, again secondTry, onDelta deltaFunc) (string, []openai.ToolCall, error) {
 	slog.WarnContext(ctx, again.logMsg, again.logArgs...)
 	metrics.UserFileOps.WithLabelValues(again.op, "retried").Inc()
@@ -100,12 +102,29 @@ func (o *Orchestrator) answerAgain(ctx context.Context, a givenAnswer, again sec
 	}
 	if again.noTools {
 		result, err := o.streamWithRescue(ctx, o.chatRequest(again.messages, nil), onDelta)
+		if err != nil && ctx.Err() == nil {
+			noteFailedRetry(ctx, again.op, err)
+			err = nil
+			result.content = ""
+		}
 		if err != nil || sanitizeAssistantText(result.content) == "" {
 			return a.content, a.executed, err
 		}
 		a.turn.noteLastWords(result.content)
 		return result.content, a.executed, nil
 	}
+	words := a.turn.lastRoundWords()
 	content, calls, err := o.runRounds(ctx, again.messages, again.open, onDelta, again.required)
-	return content, append(slices.Clone(a.executed), calls...), err
+	executed := append(slices.Clone(a.executed), calls...)
+	if err != nil && ctx.Err() == nil {
+		noteFailedRetry(ctx, again.op, err)
+		a.turn.noteLastWords(words)
+		return a.content, executed, nil
+	}
+	return content, executed, err
+}
+
+func noteFailedRetry(ctx context.Context, op string, err error) {
+	slog.WarnContext(ctx, "the second answer of a turn failed; the first one stays", slog.String("reason", op), slog.Any("error", err))
+	metrics.UserFileOps.WithLabelValues(op, "retry_failed").Inc()
 }
