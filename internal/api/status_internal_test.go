@@ -7,12 +7,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
 	"github.com/stretchr/testify/assert"
@@ -223,4 +225,65 @@ func TestAgeText(t *testing.T) {
 	assert.Equal(t, "59 мин", ageText(59*time.Minute))
 	assert.Equal(t, "47 ч", ageText(47*time.Hour))
 	assert.Equal(t, "2 дни", ageText(48*time.Hour))
+}
+
+// A file and the job that reads it are recorded together or not at all: a server stopped between the two left
+// a file that waited for ever (the reading of the code of 2026-12-27).
+func TestAnUploadIsItsRowAndItsJobOrNeither(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.Connect(ctx, dbtest.ConnString(t))
+	require.NoError(t, err)
+	t.Cleanup(database.Close)
+	migrator, err := rivermigrate.New(riverpgxv5.New(database.Pool), nil)
+	require.NoError(t, err)
+	_, err = migrator.Migrate(ctx, rivermigrate.DirectionUp, nil)
+	require.NoError(t, err)
+	user, err := database.Queries.CreateUser(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { dbtest.DeleteUser(t, database.Pool, user.ID) })
+	queue, err := river.NewClient(riverpgxv5.New(database.Pool), &river.Config{}) // it only takes jobs, it works none
+	require.NoError(t, err)
+	a := &API{db: database}
+	upload := &spooledUpload{fileName: "бележки.txt", hash: uuid.NewString(), mimeType: "text/plain", size: 7, path: "storage/x"}
+	jobsOf := func(id uuid.UUID) (n int) {
+		require.NoError(t, database.SqlDB.QueryRow(`SELECT count(*) FROM river_job WHERE args->>'file_id' = $1`, id.String()).Scan(&n))
+		return n
+	}
+
+	// The queue refuses the job of this user's file.
+	name := "refuse_job_" + strings.ReplaceAll(user.ID.String(), "-", "")
+	_, err = database.SqlDB.Exec(`CREATE FUNCTION ` + name + `() RETURNS trigger AS $$ BEGIN
+		IF EXISTS (SELECT 1 FROM ingested_files WHERE id::text = NEW.args->>'file_id' AND user_id = '` + user.ID.String() + `') THEN
+			RAISE EXCEPTION 'injected failure';
+		END IF;
+		RETURN NEW; END $$ LANGUAGE plpgsql`)
+	require.NoError(t, err)
+	_, err = database.SqlDB.Exec(`CREATE TRIGGER ` + name + ` BEFORE INSERT ON river_job FOR EACH ROW EXECUTE FUNCTION ` + name + `()`)
+	require.NoError(t, err)
+	accept := func() {
+		_, _ = database.SqlDB.Exec(`DROP TRIGGER IF EXISTS ` + name + ` ON river_job`)
+		_, _ = database.SqlDB.Exec(`DROP FUNCTION IF EXISTS ` + name + `()`)
+	}
+	t.Cleanup(accept)
+	_, _, err = a.registerUpload(ctx, queue, user.ID, upload)
+	require.ErrorContains(t, err, "injected failure")
+	files, err := database.Queries.GetIngestedFiles(ctx, user.ID)
+	require.NoError(t, err)
+	assert.Empty(t, files, "no file without its job")
+
+	accept()
+	file, existing, err := a.registerUpload(ctx, queue, user.ID, upload)
+	require.NoError(t, err)
+	assert.False(t, existing)
+	assert.Equal(t, "бележки.txt", file.FileName)
+	assert.Equal(t, "pending", file.Status)
+	assert.Equal(t, user.ID, file.UserID)
+	assert.Equal(t, 1, jobsOf(file.ID))
+	_, _ = database.SqlDB.Exec(`DELETE FROM river_job WHERE args->>'file_id' = $1`, file.ID.String())
+
+	again, existing, err := a.registerUpload(ctx, queue, user.ID, upload)
+	require.NoError(t, err)
+	assert.True(t, existing)
+	assert.Equal(t, file.ID, again.ID)
+	assert.Zero(t, jobsOf(file.ID), "the same file is not read twice")
 }

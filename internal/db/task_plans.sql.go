@@ -465,6 +465,7 @@ func (q *Queries) StartProposedTaskPlan(ctx context.Context, arg StartProposedTa
 const trimTaskPlans = `-- name: TrimTaskPlans :exec
 DELETE FROM task_plans t
 WHERE t.user_id = $1 AND t.session_id = $2
+  AND t.status NOT IN ('active', 'proposed')
   AND t.id NOT IN (
       SELECT p.id FROM task_plans p
       WHERE p.user_id = $1 AND p.session_id = $2
@@ -479,7 +480,8 @@ type TrimTaskPlansParams struct {
 	KeepCount int32     `json:"keep_count"`
 }
 
-// Only the newest keep_count plans of the conversation stay.
+// Only the newest keep_count plans of the conversation stay, and those that still go on or wait for a yes: a
+// long task was deleted under the server by the fifth plan made after it.
 func (q *Queries) TrimTaskPlans(ctx context.Context, arg TrimTaskPlansParams) error {
 	_, err := q.db.ExecContext(ctx, trimTaskPlans, arg.UserID, arg.SessionID, arg.KeepCount)
 	return err

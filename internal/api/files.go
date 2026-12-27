@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
@@ -196,13 +196,6 @@ type registerError struct {
 func (e *registerError) Error() string { return e.msg + ": " + e.err.Error() }
 func (e *registerError) Unwrap() error { return e.err }
 
-// registerUpload records a spooled upload as a file of the user and queues its ingest, or
-// returns the file the user already has with the same content (existing is true, and
-// nothing is recorded: the caller removes the spooled copy). It is the part of an upload
-// that the file endpoint and the library tool of the chat have in common.
-//
-// riverClient may be nil (tests): the row is made and no job is queued. When the job cannot
-// be queued the row is removed again, so a failure leaves neither a row nor a job.
 // fileLookupFailed answers a file that could not be read by its id: 404 when there is none, 500
 // when the database failed (the code review of 2026-11-27: every failure was a 404).
 func fileLookupFailed(w http.ResponseWriter, r *http.Request, fileID uuid.UUID, err error) {
@@ -215,6 +208,14 @@ func fileLookupFailed(w http.ResponseWriter, r *http.Request, fileID uuid.UUID, 
 	http.Error(w, "failed to read the file", http.StatusInternalServerError)
 }
 
+// registerUpload records a spooled upload as a file of the user and queues its ingest, or
+// returns the file the user already has with the same content (existing is true, and
+// nothing is recorded: the caller removes the spooled copy). It is the part of an upload
+// that the file endpoint and the library tool of the chat have in common.
+//
+// riverClient may be nil (tests): the row is made and no job is queued. The row and its job are one
+// transaction, so a failure leaves neither: a server stopped between the two left a file that waited for
+// ever (until 2026-12-27).
 func (a *API) registerUpload(ctx context.Context, riverClient *river.Client[pgx.Tx], userID uuid.UUID, upload *spooledUpload) (file db.IngestedFile, existing bool, err error) {
 	existingFile, err := a.db.Queries.GetIngestedFileByHash(ctx, db.GetIngestedFileByHashParams{
 		UserID:   userID,
@@ -227,7 +228,7 @@ func (a *API) registerUpload(ctx context.Context, riverClient *river.Client[pgx.
 		return db.IngestedFile{}, false, &registerError{msg: "failed to check existing file by hash", err: err}
 	}
 
-	ingestedFile, err := a.db.Queries.CreateIngestedFile(ctx, db.CreateIngestedFileParams{
+	ingestedFile, err := a.createFileWithJob(ctx, riverClient, db.CreateIngestedFileParams{
 		UserID:    userID,
 		FileName:  upload.fileName,
 		FileHash:  upload.hash,
@@ -249,39 +250,32 @@ func (a *API) registerUpload(ctx context.Context, riverClient *river.Client[pgx.
 		return existingFile, true, nil
 	}
 	if err != nil {
-		return db.IngestedFile{}, false, &registerError{msg: "failed to record file in database", err: err}
-	}
-
-	if riverClient != nil {
-		_, jobErr := riverClient.Insert(ctx, jobs.IngestFileArgs{
-			FileID: ingestedFile.ID,
-		}, jobs.IngestInsertOpts())
-		if jobErr != nil {
-			// Without the job nothing would ever process the file, and a row
-			// left in "pending" would make the client wait forever. Roll the
-			// upload back instead of answering 201 for work that will not
-			// happen; the caller removes the spooled file.
-			a.deleteIngestRow(ctx, ingestedFile.ID, userID)
-			return db.IngestedFile{}, false, &registerError{msg: "failed to enqueue ingest job", err: jobErr}
-		}
+		return db.IngestedFile{}, false, &registerError{msg: "failed to record file and its job in database", err: err}
 	}
 	return ingestedFile, false, nil
 }
 
-// deleteIngestRow removes an ingest row whose job could not be enqueued. It uses
-// its own timeout because the request context may already be cancelled.
-func (a *API) deleteIngestRow(ctx context.Context, id, userID uuid.UUID) {
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-
-	if err := a.db.Queries.DeleteIngestedFile(cleanupCtx, db.DeleteIngestedFileParams{
-		ID:     id,
-		UserID: userID,
-	}); err != nil {
-		slog.ErrorContext(ctx, "failed to roll back ingest row",
-			slog.Any("error", err),
-			slog.String("file_id", id.String()))
+// createFileWithJob records a file and queues its ingest, both or neither.
+func (a *API) createFileWithJob(ctx context.Context, riverClient *river.Client[pgx.Tx], file db.CreateIngestedFileParams) (db.IngestedFile, error) {
+	tx, err := a.db.Pool.Begin(ctx)
+	if err != nil {
+		return db.IngestedFile{}, fmt.Errorf("begin: %w", err)
 	}
+	// After a commit it does nothing; the request may be over by now, and the connection has to be clean.
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	row, err := db.CreateIngestedFileTx(ctx, tx, file)
+	if err != nil {
+		return db.IngestedFile{}, fmt.Errorf("record the file: %w", err)
+	}
+	if riverClient != nil {
+		if _, err := riverClient.InsertTx(ctx, tx, jobs.IngestFileArgs{FileID: row.ID}, jobs.IngestInsertOpts()); err != nil {
+			return db.IngestedFile{}, fmt.Errorf("queue the ingest: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return db.IngestedFile{}, fmt.Errorf("commit: %w", err)
+	}
+	return row, nil
 }
 
 func (a *API) GetFilesHandler(w http.ResponseWriter, r *http.Request) {

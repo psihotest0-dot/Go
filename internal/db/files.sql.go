@@ -152,23 +152,6 @@ func (q *Queries) DeleteFileChunks(ctx context.Context, arg DeleteFileChunksPara
 	return result.RowsAffected()
 }
 
-const deleteIngestedFile = `-- name: DeleteIngestedFile :exec
-DELETE FROM ingested_files WHERE id = $1 AND user_id = $2
-`
-
-type DeleteIngestedFileParams struct {
-	ID     uuid.UUID `json:"id"`
-	UserID uuid.UUID `json:"user_id"`
-}
-
-// DeleteIngestedFile is a hard delete. Only used to roll back an upload that
-// never produced chunks; anything a client asks to remove goes through
-// SoftDeleteIngestedFile.
-func (q *Queries) DeleteIngestedFile(ctx context.Context, arg DeleteIngestedFileParams) error {
-	_, err := q.db.ExecContext(ctx, deleteIngestedFile, arg.ID, arg.UserID)
-	return err
-}
-
 const getChunkNeighbours = `-- name: GetChunkNeighbours :many
 SELECT CAST(n.chunk_index - c.chunk_index AS INTEGER) AS delta, n.text
 FROM document_chunks c

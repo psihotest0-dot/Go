@@ -50,12 +50,6 @@ UPDATE ingested_files SET status = $2, updated_at = NOW() WHERE id = $1 AND user
 -- name: SetIngestedFileUnread :exec
 UPDATE ingested_files SET unread_parts = $2 WHERE id = $1;
 
--- DeleteIngestedFile is a hard delete. Only used to roll back an upload that
--- never produced chunks; anything a client asks to remove goes through
--- SoftDeleteIngestedFile.
--- name: DeleteIngestedFile :exec
-DELETE FROM ingested_files WHERE id = $1 AND user_id = $2;
-
 -- SoftDeleteIngestedFile marks the file as gone and keeps the row as a record.
 -- A delete asked for by a client goes through Database.DeleteFile, which also
 -- deletes the chunks in the same transaction. The partial unique index on

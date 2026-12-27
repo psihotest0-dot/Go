@@ -25,10 +25,12 @@ RETURNING id, user_id, session_id, goal, steps, ledger, status, created_at, upda
 UPDATE task_plans SET steps = $3, ledger = $4, status = $5, updated_at = now()
 WHERE id = $1 AND user_id = $2;
 
--- Only the newest keep_count plans of the conversation stay.
+-- Only the newest keep_count plans of the conversation stay, and those that still go on or wait for a yes: a
+-- long task was deleted under the server by the fifth plan made after it.
 -- name: TrimTaskPlans :exec
 DELETE FROM task_plans t
 WHERE t.user_id = $1 AND t.session_id = $2
+  AND t.status NOT IN ('active', 'proposed')
   AND t.id NOT IN (
       SELECT p.id FROM task_plans p
       WHERE p.user_id = $1 AND p.session_id = $2

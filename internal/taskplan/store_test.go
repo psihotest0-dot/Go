@@ -122,6 +122,25 @@ func TestOnlyTheNewestPlansOfAConversationStay(t *testing.T) {
 	assert.Equal(t, 1, e.count(t, "other", ""), "another conversation is not trimmed")
 }
 
+// A long task the server walks goes on while other plans are made after it: the fifth of them deleted it (the
+// reading of the code of 2026-12-27).
+func TestAPlanInProgressIsNotTrimmed(t *testing.T) {
+	e := newEnv(t)
+	proposed, err := e.store.Propose(e.ctx, e.user, "s", "summaries", "дълга работа", []Step{{ID: 1, Text: "а", Status: StepPending}})
+	require.NoError(t, err)
+	running, err := e.store.Start(e.ctx, e.user, proposed.ID)
+	require.NoError(t, err)
+	for i := 0; i < 7; i++ {
+		_, err := e.store.Set(e.ctx, e.user, "s", "цел", []StepInput{{Text: "а"}})
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, 6, e.count(t, "s", ""), "the newest five and the one that goes on")
+	var status string
+	require.NoError(t, e.db.SqlDB.QueryRowContext(e.ctx, `SELECT status FROM task_plans WHERE id = $1`, running.ID).Scan(&status))
+	assert.Equal(t, PlanActive, status)
+}
+
 func TestWhatToolsDidIsKeptAndAStepIsDoneOnIt(t *testing.T) {
 	e := newEnv(t)
 	_, err := e.store.Set(e.ctx, e.user, "s", "цел", []StepInput{{Text: "свали", Tool: "add_to_library"}, {Text: "обобщи", Tool: ToolNone}})
