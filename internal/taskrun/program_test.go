@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -182,6 +183,77 @@ func TestAProgramThatDoesNotWorkIsSaidToBeSo(t *testing.T) {
 	assert.Contains(t, e.programFiles(t), "main.py", "it is kept, to be looked at")
 }
 
+// A mend can make a program worse (2026-12-27): the best of its tries is kept, and what is said of it is about that one.
+func TestAMendThatMadeItWorseIsNotKept(t *testing.T) {
+	run := func(passed, all int) string {
+		return "\nRan " + strconv.Itoa(all) + " tests in 0.1s\n\n" + redNames(all-passed) + "FAILED (failures=1)\nEXIT 1\n"
+	}
+	const syntaxError = "SyntaxError: invalid syntax\nEXIT 1\n"
+	mend := func(n string) string { return "=== main.py ===\n```python\nprint(" + n + ")\n```\n" }
+	for _, c := range []struct {
+		name          string
+		runs          []string
+		kept, checked string
+	}{
+		{"the first try was the best", []string{run(4, 5), run(2, 5), run(1, 5), syntaxError}, "import os\nos.remove('x')\n", "1 от 5"},
+		{"the best is in the middle", []string{run(1, 5), run(4, 5), run(3, 5), run(3, 5)}, "print(1)\n", "1 от 5"},
+		{"as good as before, the last one stays", []string{run(4, 5), run(4, 5), run(4, 5), run(4, 5)}, "print(3)\n", "1 от 5"},
+		{"with more checks it is not worse", []string{run(4, 5), run(3, 7), run(3, 7), run(3, 7)}, "print(3)\n", "4 от 7"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			box, paid := &fakeBox{outputs: c.runs}, &scriptedLLM{answers: []string{wholeAnswer, mend("1"), mend("2"), mend("3")}}
+			e := programEnv(t, box, paid)
+			e.walk(t)
+			assert.Len(t, paid.requests, maxFixes+1)
+			assert.Equal(t, c.kept, e.programFiles(t)["main.py"])
+			assert.Contains(t, e.onlyReport(t), "Не стана докрай: програма „Склад“. НЕ работи докрай: "+c.checked+" проверки не минават")
+			note := e.plan(t, "s").Steps[1].Note
+			assert.Contains(t, note, "след 3 поправки")
+			assert.Equal(t, c.kept != "print(3)\n", strings.Contains(note, "; записан е по-добрият опит отпреди това: "+c.checked), note)
+		})
+	}
+}
+
+func redNames(n int) string {
+	var b strings.Builder
+	for i := range n {
+		b.WriteString("FAIL: test_" + strconv.Itoa(i) + " (test_main.T.test)\n")
+	}
+	return b.String()
+}
+
+// What was never run is not kept in place of what was, and the report does not say of it what the checks said of the other.
+func TestAMendThatWasNeverRunIsNotKept(t *testing.T) {
+	broken := "=== main.py ===\n```python\nprint(1)\n```\n=== a.py ===\n```python\nimport uni"
+	paid := &scriptedLLM{answers: []string{wholeAnswer, broken}}
+	e := programEnv(t, &fakeBox{outputs: []string{redRun}}, paid)
+	e.walk(t)
+	assert.Len(t, paid.requests, 2+maxMore)
+	assert.Equal(t, "import os\nos.remove('x')\n", e.programFiles(t)["main.py"])
+	assert.Contains(t, e.onlyReport(t), "НЕ работи докрай: 1 от 2 проверки не минават (test_b).")
+}
+
+// The answer to red checks broke off: the model is told again what was red, and that the file it was writing is still
+// the old one.
+func TestAMendThatBrokeOffIsAskedForAgainWithWhatWasRed(t *testing.T) {
+	broken := "=== README.txt ===\n```\nново\n```\n=== main.py ===\n```python\nprint(1"
+	again := "=== a.py ===\n```python\nx = 1\n```\n=== main.py ===\n```python\nprint(1"
+	paid := &scriptedLLM{answers: []string{wholeAnswer, broken, again, mendedMain}}
+	e := programEnv(t, &fakeBox{outputs: []string{redRun, greenRun}}, paid)
+	e.walk(t)
+	require.Len(t, paid.requests, 4)
+	remark := paid.requests[2].Messages[3].Content
+	assert.True(t, strings.HasPrefix(remark, paid.requests[1].Messages[3].Content), "the same is asked")
+	assert.Contains(t, remark, "AssertionError: няма 15")
+	assert.Contains(t, remark, "прекъсна насред main.py. Горе с новия си текст вече са: README.txt. main.py горе е още старият, без промяната. Напиши сега main.py, а след това")
+	assert.NotContains(t, remark, "Готовите файлове са горе")
+	remark = paid.requests[3].Messages[3].Content
+	assert.Contains(t, remark, "Горе с новия си текст вече са: README.txt, a.py. main.py горе")
+	assert.Equal(t, 1, strings.Count(remark, "прекъсна"), "it is not told of the first time again")
+	assert.Equal(t, "print(15)\n", e.programFiles(t)["main.py"])
+	assert.Nil(t, programOf(e.plan(t, "s")).Written)
+}
+
 func TestAProgramIsNotTriedWithoutTheClosedPlace(t *testing.T) {
 	box, paid := &fakeBox{err: errors.New("no docker")}, &scriptedLLM{answers: []string{wholeAnswer}}
 	e := programEnv(t, box, paid)
@@ -242,6 +314,23 @@ func TestThePaidModelMayWriteALongerProgram(t *testing.T) {
 		e.walk(t)
 		require.Len(t, e.llm.requests, 1)
 		assert.Equal(t, programTokens, e.llm.requests[0].MaxTokens) //nolint:staticcheck // the field the servers read
+	})
+}
+
+// The checks run on Linux, the program on the person's Windows; the local model writes worse with this rule.
+func TestThePaidModelIsToldOfWindows(t *testing.T) {
+	t.Run("the paid model", func(t *testing.T) {
+		paid := &scriptedLLM{answers: []string{wholeAnswer}}
+		e := programEnv(t, &fakeBox{outputs: []string{greenRun}}, paid)
+		e.walk(t)
+		rules := paid.requests[0].Messages[0].Content
+		assert.Contains(t, rules, "\n- Програмата ще върви при човека на Windows")
+		assert.Contains(t, rules, "msvcrt = None.\n- Програмата не трие, не мести")
+	})
+	t.Run("the local one", func(t *testing.T) {
+		e := programEnv(t, &fakeBox{outputs: []string{greenRun}}, nil, wholeAnswer)
+		e.walk(t)
+		assert.Equal(t, programInstructions, e.llm.requests[0].Messages[0].Content)
 	})
 }
 

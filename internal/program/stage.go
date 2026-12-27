@@ -47,7 +47,7 @@ func (p *Part) Before() []File {
 func (p *Part) Begin(n int) {
 	p.Stage.N = n
 	p.back()
-	p.Checks, p.Fixes, p.Same, p.More = nil, 0, 0, 0
+	p.Checks, p.Best, p.Fixes, p.Same, p.More = nil, nil, 0, 0, 0
 }
 
 // End closes the part that was made: its files are the program from now on when it works, and are left when

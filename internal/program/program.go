@@ -69,8 +69,11 @@ type Part struct {
 	// Stage is where the work on a program made in parts is, nil for one made at once.
 	Stage *Stage `json:"stage,omitempty"`
 	Files []File `json:"files,omitempty"`
-	// Cut is the file the last answer broke off in.
-	Cut string `json:"cut,omitempty"`
+	// Cut is the file the last answer broke off in. Asked is what that answer was to do with the files that were there
+	// already, "" for a new program, and Written the files that came whole before it broke off.
+	Cut     string   `json:"cut,omitempty"`
+	Asked   string   `json:"asked,omitempty"`
+	Written []string `json:"written,omitempty"`
 	// Fixes is how many times the model changed the program after red checks, Same how many times it gave the
 	// same files back, More how many times a cut answer went on.
 	Fixes int `json:"fixes,omitempty"`
@@ -80,6 +83,8 @@ type Part struct {
 	Reminded bool `json:"reminded,omitempty"`
 	// Checks is the last run of the checks, nil before the first.
 	Checks *Checks `json:"checks,omitempty"`
+	// Best is the best of the tries whose checks were not green, nil when there is none (best.go).
+	Best *Try `json:"best,omitempty"`
 	// Local: the local model wrote some of it although the paid one was to.
 	Local bool `json:"local,omitempty"`
 	// Folder is the path of the folder the program was kept in.

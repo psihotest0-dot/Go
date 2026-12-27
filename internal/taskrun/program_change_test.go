@@ -125,6 +125,48 @@ func TestAChangeThatDoesNotWorkLeavesTheProgramAsItWas(t *testing.T) {
 	e.untouched(t)
 }
 
+// Of a change that does not work nothing is kept, so nothing is said of a better try.
+func TestAChangeThatGotWorseIsNotSaidToBeKept(t *testing.T) {
+	second, third := strings.Replace(mendedStore, "старото", "2", 1), strings.Replace(mendedStore, "старото", "3", 1)
+	worse := "\nRan 2 tests in 0.1s\n\n" + redNames(2) + "FAILED (failures=2)\nEXIT 1\n"
+	e := changeEnv(t, &fakeBox{outputs: []string{redRun, worse}}, &scriptedLLM{answers: []string{changedStore, mendedStore, second, third}}, program.Change{Wants: []string{"отстъпка"}})
+	e.walk(t)
+	assert.Contains(t, e.onlyReport(t), "2 от 2 проверки не минават")
+	assert.NotContains(t, e.onlyReport(t), "записан е")
+	e.untouched(t)
+}
+
+// The answer of a change broke off in main.py, and above it the old one stands (2026-12-27).
+func TestAChangeThatBrokeOffIsNotToldThatItsFilesAreReady(t *testing.T) {
+	broken := "Добавям намаление.\n=== main.py ===\n```python\nимаме отст"
+	t.Run("the old file is said to be old", func(t *testing.T) {
+		box, paid := &fakeBox{outputs: []string{greenRun, redRun, greenRun}}, &scriptedLLM{answers: []string{broken, changedStore}}
+		e := changeEnv(t, box, paid, program.Change{Wants: []string{"отстъпка"}})
+		e.walk(t)
+		require.Len(t, paid.requests, 2)
+		remark := paid.requests[1].Messages[3].Content
+		assert.True(t, strings.HasPrefix(remark, paid.requests[0].Messages[3].Content), "the rules of the change are in it")
+		assert.Contains(t, remark, "прекъсна насред main.py. main.py горе е още старият, без промяната. Напиши сега main.py, а след това")
+		assert.NotContains(t, remark, "Готовите файлове")
+		assert.Equal(t, "имаме отстъпки\n", e.programFile(t, "main.py"))
+		assert.Contains(t, e.onlyReport(t), "Готово: промяна")
+	})
+	t.Run("a new file is not there yet", func(t *testing.T) {
+		paid := &scriptedLLM{answers: []string{strings.Replace(changedStore, "=== test_main.py ===", "=== otchet.py ===", 1) + "=== otstapki.py ===\n```python\nx", changedStore}}
+		e := changeEnv(t, &fakeBox{outputs: []string{greenRun, redRun, greenRun}}, paid, program.Change{Wants: []string{"отстъпка"}})
+		e.walk(t)
+		assert.Contains(t, paid.requests[1].Messages[3].Content, "насред otstapki.py. Горе с новия си текст вече са: main.py, otchet.py. otstapki.py още го няма горе. Напиши сега otstapki.py")
+	})
+	t.Run("nothing came after that", func(t *testing.T) {
+		box, paid := &fakeBox{outputs: []string{greenRun}}, &scriptedLLM{answers: []string{broken, "няма промяна"}}
+		e := changeEnv(t, box, paid, program.Change{Wants: []string{"отстъпка"}})
+		e.walk(t)
+		assert.Empty(t, box.runs)
+		assert.Contains(t, e.onlyReport(t), "моделът не намери какво да смени")
+		e.untouched(t)
+	})
+}
+
 func TestWhatAChangeBrokeGoesBackToTheModelOnce(t *testing.T) {
 	box := &fakeBox{outputs: []string{greenRun, redRun, otherRed, greenRun /* the old over the old */, greenRun, redRun, greenRun}}
 	paid := &scriptedLLM{answers: []string{changedStore, mendedStore}}

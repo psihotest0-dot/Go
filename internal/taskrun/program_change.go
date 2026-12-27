@@ -301,7 +301,7 @@ func backToGood(part *program.Part) bool {
 	if part.Tried == nil || len(part.Tried.Good) == 0 {
 		return false
 	}
-	part.Files, part.Cut, part.Tried.Good = part.Tried.Good, "", nil
+	part.Files, part.Cut, part.Tried.Good, part.Best = part.Tried.Good, "", nil, nil
 	return true
 }
 

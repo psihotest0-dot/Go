@@ -79,6 +79,23 @@ const programInstructions = `Пишеш малки програми на Python 
 === име.py ===
 ` + "```python\nсъдържанието\n```"
 
+// programOnWindows is one more rule, before beforeRule, for the paid model alone (2026-12-27): the checks run on Linux and do
+// not see what breaks on the person's Windows. The local model wrote two small programs worse with it: 12 of 14 first
+// answers with a mistake, 1 of 8 without (go-monolith-backups\measurements\programs_2026-12-27).
+const (
+	programOnWindows = `- Програмата ще върви при човека на Windows, а проверките ѝ се пускат на Linux: пиши само това, което работи и на двете. На Windows strftime не знае %-d и %-m (денят без нула е d.day), ZoneInfo няма откъде да вземе часовите зони, os.rename гърми, ако новото име вече го има (за замяна е os.replace), а termios, tty и curses ги няма. Клавиш без Enter се чете с msvcrt, но него пък го няма на Linux: import msvcrt стои в try, а в except ImportError е msvcrt = None.
+`
+	beforeRule = "- Програмата не трие, не мести"
+)
+
+// programRules are the instructions for the model that writes.
+func (r *Runner) programRules() string {
+	if r.program == nil {
+		return programInstructions
+	}
+	return strings.Replace(programInstructions, beforeRule, programOnWindows+beforeRule, 1)
+}
+
 const programFix = `Пуснах проверките. Излезе това:
 %s
 
@@ -89,6 +106,17 @@ const programSame = `
 Веднъж вече върна същите файлове, без нито една промяна, и грешката остана. Виж какво е изписала програмата и промени кода, който го изписва.`
 
 const programGoOn = `Отговорът ти прекъсна. Готовите файлове са горе. Напиши само тези, които липсват: %s. Целите, в същия вид (=== име.py ===).`
+
+// What the model is told when its answer broke off while it changed files that were there already: it is asked for the
+// same again, because the file it broke off in still stands above as it was (2026-12-27).
+const (
+	programGoOnWith = `
+
+Вече започна това, но отговорът ти прекъсна насред %s.%s Напиши сега %s, а след това и другите файлове, които трябва да се сменят, но още не са сменени: всеки цял, в същия вид (=== име.py ===).`
+	alreadyWritten = " Горе с новия си текст вече са: %s."
+	stillTheOld    = " %s горе е още старият, без промяната."
+	notThereYet    = " %s още го няма горе."
+)
 
 func init() {
 	recipes[KindProgram] = recipe{fileSuffix: programSuffix, title: "Програма", noun: "малка програма"}
@@ -240,6 +268,10 @@ func (r *Runner) programStep(ctx context.Context, p taskplan.RunPlan, step *task
 		if err != nil && ctx.Err() == nil && backToGood(part) {
 			return "", true, nil
 		}
+		if err != nil && part.BackToBest() {
+			slog.Info("a mend made a program worse, a try before it is kept", "plan_id", p.ID, "passed", part.Checks.Passed, "all", part.Checks.All)
+			err = fmt.Errorf("%w; записан е по-добрият опит отпреди това: %s", err, redLine(part.Checks))
+		}
 		if part.Stage != nil && !more && ctx.Err() == nil {
 			part.End(err == nil)
 		}
@@ -261,7 +293,7 @@ func (r *Runner) writeProgram(ctx context.Context, part *program.Part, remark st
 // askProgram is writeProgram that gives the answer too: before the files the model says what was wrong.
 func (r *Runner) askProgram(ctx context.Context, part *program.Part, remark string, temperature float32) (string, error) {
 	messages := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleSystem, Content: programInstructions},
+		{Role: openai.ChatMessageRoleSystem, Content: r.programRules()},
 		{Role: openai.ChatMessageRoleUser, Content: orderText(part.Order) + partText(part.Stage) + examplesText(part)},
 	}
 	if remark != "" {
@@ -277,7 +309,37 @@ func (r *Runner) askProgram(ctx context.Context, part *program.Part, remark stri
 	part.Local = part.Local || r.program != nil && pen.local > 0
 	files, cut := program.Parse(answer, pen.whole)
 	part.Files, part.Cut = program.Merge(part.Files, files), cut
+	part.Asked, part.Written = "", nil
+	if cut != "" {
+		part.Asked = remark
+		for _, f := range files {
+			part.Written = append(part.Written, f.Name)
+		}
+	}
 	return answer, nil
+}
+
+// goOn has the model write what is missing after an answer that broke off.
+func (r *Runner) goOn(ctx context.Context, part *program.Part, missing []string) error {
+	if part.Asked == "" {
+		return r.writeProgram(ctx, part, fmt.Sprintf(programGoOn, strings.Join(missing, ", ")), programTemperature)
+	}
+	asked, written, cut, there := part.Asked, part.Written, part.Cut, ""
+	if len(written) > 0 {
+		there = fmt.Sprintf(alreadyWritten, strings.Join(written, ", "))
+	}
+	if program.Text(part.Files, cut) != "" {
+		there += fmt.Sprintf(stillTheOld, cut)
+	} else {
+		there += fmt.Sprintf(notThereYet, cut)
+	}
+	if err := r.writeProgram(ctx, part, asked+fmt.Sprintf(programGoOnWith, cut, there, strings.Join(missing, ", ")), programTemperature); err != nil {
+		return err
+	}
+	if part.Cut != "" { // once more: the same is asked, not the text above
+		part.Asked, part.Written = asked, append(written, part.Written...)
+	}
+	return nil
 }
 
 // orderText is the order as the model reads it: the person's words, and the list they said yes to.
@@ -302,7 +364,10 @@ func (r *Runner) checkProgram(ctx context.Context, p taskplan.RunPlan, part *pro
 		if part.Cut != "" && !strings.Contains(strings.Join(missing, " "), part.Cut) {
 			missing = append(missing, part.Cut)
 		}
-		return "", true, r.writeProgram(ctx, part, fmt.Sprintf(programGoOn, strings.Join(missing, ", ")), programTemperature)
+		return "", true, r.goOn(ctx, part, missing)
+	}
+	if c := part.Order.Change; c != nil && len(changedFiles(c.Was, part.Files)) == 0 {
+		return "", false, errors.New("моделът не намери какво да смени") // it broke off, and nothing came after that
 	}
 	output, err := r.box.Run(ctx, program.ForChecks(part.Files), program.CheckCommand, checksLimit)
 	if err != nil {
@@ -311,6 +376,7 @@ func (r *Runner) checkProgram(ctx context.Context, p taskplan.RunPlan, part *pro
 	}
 	checks, said := program.ReadChecks(output)
 	part.Checks = &checks
+	part.KeepBest()
 	slog.Info("the checks of a program ran", "plan_id", p.ID, "passed", checks.Passed, "all", checks.All, "green", checks.Green, "fixes", part.Fixes, "same", part.Same)
 	if checks.Green {
 		evidence = checksLine(&checks)
