@@ -150,10 +150,10 @@ func (p PositionsState) line(now time.Time, loc *time.Location) string {
 		return fmt.Sprintf("отворените позиции на %s не се прочетоха — контейнерът му върви ли?", p.Name)
 	}
 	var text string
-	switch {
-	case p.Open == 0:
+	switch p.Open {
+	case 0:
 		text = fmt.Sprintf("%s няма отворени позиции", p.Name)
-	case p.Open == 1:
+	case 1:
 		text = fmt.Sprintf("%s държи 1 отворена позиция, %.0f %% от сметката", p.Name, p.Exposure*100)
 	default:
 		text = fmt.Sprintf("%s държи %d отворени позиции, общо %.0f %% от сметката", p.Name, p.Open, p.Exposure*100)
