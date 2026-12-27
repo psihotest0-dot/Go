@@ -204,6 +204,9 @@ type Task struct {
 	Goal  string `json:"goal"`
 	Done  int    `json:"done"`
 	Steps int    `json:"steps"`
+	// Failed and Skipped are the steps that are over and not done; they were counted as done until 2026-12-27.
+	Failed  int `json:"failed,omitempty"`
+	Skipped int `json:"skipped,omitempty"`
 }
 
 // Facts are what the digest of a day says.
@@ -279,13 +282,18 @@ func (s *Service) Facts(ctx context.Context, userID uuid.UUID, today reminders.D
 		if err := json.Unmarshal(p.Steps, &steps); err != nil {
 			slog.Warn("the steps of a task could not be read for the digest", "plan_id", p.ID, "error", err)
 		}
-		done := 0
+		task := Task{Goal: textutil.Fit(strings.Join(strings.Fields(p.Goal), " "), 120), Steps: len(steps)}
 		for _, st := range steps {
-			if st.Status != taskplan.StepPending {
-				done++
+			switch st.Status {
+			case taskplan.StepDone:
+				task.Done++
+			case taskplan.StepFailed:
+				task.Failed++
+			case taskplan.StepSkipped:
+				task.Skipped++
 			}
 		}
-		f.Tasks = append(f.Tasks, Task{Goal: textutil.Fit(strings.Join(strings.Fields(p.Goal), " "), 120), Done: done, Steps: len(steps)})
+		f.Tasks = append(f.Tasks, task)
 	}
 	return f, nil
 }
@@ -359,7 +367,14 @@ func Text(f Facts, opening string) string {
 				fmt.Fprintf(&b, "… и още %d\n", len(f.Tasks)-listed)
 				break
 			}
-			fmt.Fprintf(&b, "• %s (готови %d от %d)\n", t.Goal, t.Done, t.Steps)
+			state := fmt.Sprintf("готови %d от %d", t.Done, t.Steps)
+			if t.Failed > 0 {
+				state += fmt.Sprintf(", неуспешни %d", t.Failed)
+			}
+			if t.Skipped > 0 {
+				state += fmt.Sprintf(", пропуснати %d", t.Skipped)
+			}
+			fmt.Fprintf(&b, "• %s (%s)\n", t.Goal, state)
 		}
 	}
 	if len(f.Overdue)+len(f.DueSoon) > 0 {

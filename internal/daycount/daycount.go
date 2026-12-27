@@ -278,6 +278,9 @@ func feasts(lower string, today reminders.Day) []point {
 	var out []point
 	for _, f := range feastDays {
 		for _, m := range f.words.FindAllStringSubmatchIndex(lower, -1) {
+			if f.not != nil && f.not.MatchString(lower[:m[2]]) {
+				continue
+			}
 			year := ""
 			if y := fourYear.FindStringSubmatch(lower[m[3]:]); y != nil {
 				year = y[1]
@@ -458,14 +461,21 @@ type feast struct {
 	name  string
 	words *regexp.Regexp
 	day   func(year int) reminders.Day
+	// not, when set, before the words makes them another feast: "малка богородица" is not the big one.
+	not *regexp.Regexp
+}
+
+func (f feast) notAfter(words string) feast {
+	f.not = regexp.MustCompile(word + `(?:` + words + `)\s+$`)
+	return f
 }
 
 func fixed(name, words string, month time.Month, day int) feast {
-	return feast{name, regexp.MustCompile(word + `(` + words + `)` + wordEnd), func(y int) reminders.Day { return reminders.Day{Year: y, Month: month, Day: day} }}
+	return feast{name: name, words: regexp.MustCompile(word + `(` + words + `)` + wordEnd), day: func(y int) reminders.Day { return reminders.Day{Year: y, Month: month, Day: day} }}
 }
 
 func byEaster(name, words string, days int) feast {
-	return feast{name, regexp.MustCompile(word + `(` + words + `)` + wordEnd), func(y int) reminders.Day { return easter(y).AddDays(days) }}
+	return feast{name: name, words: regexp.MustCompile(word + `(` + words + `)` + wordEnd), day: func(y int) reminders.Day { return easter(y).AddDays(days) }}
 }
 
 // feastDays: only those whose day nobody disputes (Трифон Зарезан and Бабинден have two).
@@ -478,7 +488,8 @@ var feastDays = []feast{
 	fixed("Осми март", `осми\s+март`, time.March, 8),
 	fixed("Гергьовден", `гергьовден`, time.May, 6),
 	fixed("Петровден", `петровден`, time.June, 29),
-	fixed("Голяма Богородица", `(?:голяма\s+)?богородица`, time.August, 15),
+	fixed("Голяма Богородица", `(?:голяма\s+)?богородица`, time.August, 15).notAfter("малка"),
+	fixed("Малка Богородица", `малка\s+богородица`, time.September, 8),
 	fixed("Димитровден", `димитровден`, time.October, 26),
 	fixed("Архангеловден", `архангеловден`, time.November, 8),
 	fixed("Никулден", `никулден`, time.December, 6),

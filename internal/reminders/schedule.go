@@ -76,6 +76,9 @@ func (d Day) AddDays(n int) Day {
 	return Day{t.Year(), t.Month(), t.Day()}
 }
 
+// DaysTo is how many days after d comes e: 1 for tomorrow, negative for a day before it.
+func (d Day) DaysTo(e Day) int { return int(e.UTC().Sub(d.UTC()).Hours() / 24) }
+
 // Weekday is the day of the week of d.
 func (d Day) Weekday() time.Weekday {
 	return time.Date(d.Year, d.Month, d.Day, 12, 0, 0, 0, time.UTC).Weekday()

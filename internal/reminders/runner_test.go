@@ -3,6 +3,7 @@ package reminders
 import (
 	"context"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -225,4 +226,65 @@ func TestAYesAfterTheTimeKeepsNothing(t *testing.T) {
 	proposed, err := store.Proposed(context.Background(), userID, "app-chat")
 	require.NoError(t, err)
 	assert.Nil(t, proposed)
+}
+
+// One reminder that cannot be written held every other of its pass, every 20 seconds anew (the reading of the
+// code of 2026-12-27).
+func TestAReminderThatCannotBeWrittenHoldsNoOther(t *testing.T) {
+	database, store, userID := newRunnerEnv(t)
+	ctx := context.Background()
+	now := at(2027, 1, 4, 8, 0)
+	for _, text := range []string{"първото", "счупеното", "третото"} {
+		keep(t, store, userID, "app", Draft{Text: text, Rule: Rule{Repeat: Once, First: Day{2027, 1, 4}, Minute: 9 * 60}}, now)
+	}
+	name := "refuse_message_" + strings.ReplaceAll(userID.String(), "-", "")
+	_, err := database.SqlDB.Exec(`CREATE FUNCTION ` + name + `() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'injected failure'; END $$ LANGUAGE plpgsql`)
+	require.NoError(t, err)
+	_, err = database.SqlDB.Exec(`CREATE TRIGGER ` + name + ` BEFORE INSERT ON messages FOR EACH ROW WHEN (NEW.user_id = '` + userID.String() + `' AND NEW.content LIKE '%счупеното%') EXECUTE FUNCTION ` + name + `()`)
+	require.NoError(t, err)
+	mend := func() {
+		_, _ = database.SqlDB.Exec(`DROP TRIGGER IF EXISTS ` + name + ` ON messages`)
+		_, _ = database.SqlDB.Exec(`DROP FUNCTION IF EXISTS ` + name + `()`)
+	}
+	t.Cleanup(mend)
+
+	rec := &recorder{}
+	r := NewRunner(database, store, rec.notify)
+	r.now = func() time.Time { return at(2027, 1, 4, 9, 0) }
+	n, err := r.Pass(ctx)
+	require.ErrorContains(t, err, "injected failure")
+	assert.Equal(t, 2, n)
+	active, err := store.Active(ctx, userID)
+	require.NoError(t, err)
+	require.Len(t, active, 1, "it waits for the next pass")
+	assert.Equal(t, "счупеното", active[0].Text)
+
+	mend()
+	n, err = r.Pass(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	var written int
+	require.NoError(t, database.SqlDB.QueryRow(`SELECT count(*) FROM messages WHERE user_id = $1`, userID).Scan(&written))
+	assert.Equal(t, 3, written, "each once")
+}
+
+// The early reminder of a birthday, sent on the day itself because the computer was off, said "Утре".
+func TestALateEarlyReminderNamesTheDayAsItIsNow(t *testing.T) {
+	r := Rule{Repeat: Yearly, First: Day{2027, 3, 12}, Minute: 9 * 60, EarlyDays: 1}
+	for now, want := range map[time.Time]string{
+		at(2027, 3, 11, 9, 0):  "⏰ Утре (петък, 12.03.2027): рожден ден",
+		at(2027, 3, 11, 20, 0): "⏰ Утре (петък, 12.03.2027) (закъсняло",
+		at(2027, 3, 12, 8, 0):  "⏰ Днес (закъсняло",
+		at(2027, 3, 14, 8, 0):  "⏰ Мина (петък, 12.03.2027) (закъсняло",
+	} {
+		sent := SentText("рожден ден", r, at(2027, 3, 11, 9, 0), true, now, berlin)
+		assert.True(t, strings.HasPrefix(sent, want), sent)
+		text, ok := SentOf(sent)
+		assert.True(t, ok)
+		assert.Equal(t, "рожден ден", text)
+	}
+	r.EarlyDays = 7
+	assert.Contains(t, SentText("рожден ден", r, at(2027, 3, 5, 9, 0), true, at(2027, 3, 9, 9, 0), berlin), "⏰ След 3 дни (петък, 12.03.2027) (закъсняло")
+	// The one of the day itself, sent two days later.
+	assert.Contains(t, SentText("рожден ден", r, at(2027, 3, 12, 9, 0), false, at(2027, 3, 14, 9, 0), berlin), "⏰ Мина (петък, 12.03.2027) (закъсняло")
 }

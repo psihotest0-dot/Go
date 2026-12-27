@@ -34,7 +34,7 @@ func TestTheTextListsTheFactsUnderTheOpening(t *testing.T) {
 		Overdue:   []Bill{{What: "вода", Money: "30,00 €", Due: "08.12"}},
 		DueSoon:   []Bill{{What: "ток (Пример ЕАД)", Money: "84,20 €", Due: "13.12"}},
 		Reminders: []Reminder{{At: "10:30", Text: "ветеринар"}},
-		Tasks:     []Task{{Goal: "резюмета на файловете", Done: 2, Steps: 5}},
+		Tasks:     []Task{{Goal: "резюмета на файловете", Done: 2, Steps: 5}, {Goal: "сваляне", Done: 3, Steps: 5, Failed: 1, Skipped: 1}},
 	}
 	text := Text(f, "Добро утро!")
 	assert.True(t, strings.HasPrefix(text, "☀️ Добро утро!\n"))
@@ -42,6 +42,7 @@ func TestTheTextListsTheFactsUnderTheOpening(t *testing.T) {
 	assert.Contains(t, text, "Сметки за плащане до 3 дни:\n• ток (Пример ЕАД) — 84,20 €, срок 13.12\n")
 	assert.Contains(t, text, "• 10:30 — ветеринар")
 	assert.Contains(t, text, "• резюмета на файловете (готови 2 от 5)")
+	assert.Contains(t, text, "• сваляне (готови 3 от 5, неуспешни 1, пропуснати 1)")
 	assert.Contains(t, text, "„платих …“")
 
 	only := Text(Facts{Reminders: []Reminder{{At: "18:00", Text: "тренировка"}}}, "Добро утро!")
@@ -262,4 +263,16 @@ func TestTheHourOfTheDigest(t *testing.T) {
 	e.svc.now = func() time.Time { return at(12, 9, 0) }
 	require.Equal(t, 1, e.pass(t))
 	assert.Contains(t, e.sent[0], "Нищо по часовник днес, само сметките.")
+}
+
+// A step that failed or was left out is over, not done (counted as done until 2026-12-27).
+func TestTheStepsOfATaskAreCountedByTheirState(t *testing.T) {
+	e := newDigestEnv(t, at(12, 8, 31))
+	_, err := e.database.SqlDB.ExecContext(e.ctx, `INSERT INTO task_plans (user_id, session_id, goal, steps, ledger, status, kind)
+		VALUES ($1, 's', 'резюмета', $2, '[]', 'active', 'summaries')`, e.user,
+		`[{"id":1,"status":"done"},{"id":2,"status":"failed"},{"id":3,"status":"skipped"},{"id":4,"status":"done"},{"id":5,"status":"pending"}]`)
+	require.NoError(t, err)
+	facts, err := e.svc.Facts(e.ctx, e.user, reminders.DayOf(at(12, 8, 31), reminders.Location()), at(12, 8, 31))
+	require.NoError(t, err)
+	assert.Equal(t, []Task{{Goal: "резюмета", Done: 2, Steps: 5, Failed: 1, Skipped: 1}}, facts.Tasks)
 }

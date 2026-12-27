@@ -3,6 +3,7 @@ package reminders
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -94,14 +95,20 @@ const SentLog = "reminder: sent reminder"
 
 // sent is a reminder written into its conversation, to be sent to Telegram after the commit.
 type sent struct {
+	id      int64
 	userID  uuid.UUID
 	session string
 	text    string
+	late    bool // sent after its hour
+	again   bool // it has a next time
 }
 
 // Pass sends the reminders that are due and tells how many it sent. Writing a reminder into its
 // conversation and moving it to its next time are one transaction, with the row locked: a reminder
 // is never written twice. Telegram gets it after the commit; a crash in between loses only that.
+//
+// One that cannot be written is left for the next pass and named in the error; the others of the pass are sent
+// (until 2026-12-27 it held them all, every 20 seconds anew).
 func (r *Runner) Pass(ctx context.Context) (int, error) {
 	now := r.now()
 	tx, err := r.d.SqlDB.BeginTx(ctx, nil)
@@ -115,40 +122,57 @@ func (r *Runner) Pass(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("read the reminders that are due: %w", err)
 	}
 	out := make([]sent, 0, len(rows))
+	var failed []error
 	for _, row := range rows {
-		rem := fromRow(row)
-		text := SentText(rem.Text, rem.Rule, rem.Next, rem.Early, now, r.loc)
-		if _, err := q.CreateMessage(ctx, db.CreateMessageParams{
-			UserID: row.UserID, SessionID: row.SessionID, Role: "assistant", Content: text,
-			SourceChunkIds: pqtype.NullRawMessage{RawMessage: []byte("[]"), Valid: true},
-			ToolLog:        sql.NullString{String: fmt.Sprintf("%s %d", SentLog, row.ID), Valid: true},
-		}); err != nil {
-			return 0, fmt.Errorf("write reminder %d into its conversation: %w", row.ID, err)
+		if _, err := tx.ExecContext(ctx, "SAVEPOINT one_reminder"); err != nil {
+			return 0, fmt.Errorf("savepoint: %w", err)
 		}
-		// The next time after now: the sendings missed while the computer was off are not repeated.
-		status := "active"
-		next, early, ok := rem.Rule.Next(maxTime(now, rem.Next), r.loc)
-		if !ok {
-			status, next, early = "done", rem.Next, false
+		s, err := r.write(ctx, q, row, now)
+		if err != nil {
+			failed = append(failed, err)
+			if _, err := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT one_reminder"); err != nil {
+				return 0, errors.Join(append(failed, fmt.Errorf("back to the savepoint: %w", err))...)
+			}
+			continue
 		}
-		if err := q.MarkReminderSent(ctx, db.MarkReminderSentParams{ID: row.ID, Status: status, NextAt: next, NextEarly: early}); err != nil {
-			return 0, fmt.Errorf("move reminder %d to its next time: %w", row.ID, err)
-		}
+		out = append(out, s)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, errors.Join(append(failed, fmt.Errorf("commit: %w", err))...)
+	}
+	for _, s := range out {
 		late := "on_time"
-		if now.Sub(rem.Next) > LateAfter {
+		if s.late {
 			late = "late"
 		}
 		metrics.Reminders.WithLabelValues("sent_" + late).Inc()
-		slog.Info("a reminder was sent", "reminder_id", row.ID, "late", late == "late", "next", status == "active")
-		out = append(out, sent{userID: row.UserID, session: row.SessionID, text: text})
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("commit: %w", err)
-	}
-	for _, s := range out {
+		slog.Info("a reminder was sent", "reminder_id", s.id, "late", s.late, "next", s.again)
 		r.toTelegram(ctx, s)
 	}
-	return len(rows), nil
+	return len(out), errors.Join(failed...)
+}
+
+// write puts a reminder that is due into its conversation and moves it to its next time.
+func (r *Runner) write(ctx context.Context, q *db.Queries, row db.Reminder, now time.Time) (sent, error) {
+	rem := fromRow(row)
+	text := SentText(rem.Text, rem.Rule, rem.Next, rem.Early, now, r.loc)
+	if _, err := q.CreateMessage(ctx, db.CreateMessageParams{
+		UserID: row.UserID, SessionID: row.SessionID, Role: "assistant", Content: text,
+		SourceChunkIds: pqtype.NullRawMessage{RawMessage: []byte("[]"), Valid: true},
+		ToolLog:        sql.NullString{String: fmt.Sprintf("%s %d", SentLog, row.ID), Valid: true},
+	}); err != nil {
+		return sent{}, fmt.Errorf("write reminder %d into its conversation: %w", row.ID, err)
+	}
+	// The next time after now: the sendings missed while the computer was off are not repeated.
+	status := "active"
+	next, early, ok := rem.Rule.Next(maxTime(now, rem.Next), r.loc)
+	if !ok {
+		status, next, early = "done", rem.Next, false
+	}
+	if err := q.MarkReminderSent(ctx, db.MarkReminderSentParams{ID: row.ID, Status: status, NextAt: next, NextEarly: early}); err != nil {
+		return sent{}, fmt.Errorf("move reminder %d to its next time: %w", row.ID, err)
+	}
+	return sent{id: row.ID, userID: row.UserID, session: row.SessionID, text: text, late: now.Sub(rem.Next) > LateAfter, again: ok}, nil
 }
 
 // toTelegram sends a reminder to the person's chat: the chat of its conversation, or, for a

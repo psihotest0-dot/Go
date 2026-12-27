@@ -169,18 +169,23 @@ func RepeatText(r Rule) string {
 }
 
 // SentText is the reminder as it arrives: "⏰ Напомняне: да платя тока". at is the time it was for
-// and now the time it is sent; a sending that comes late says so.
+// and now the time it is sent; a sending that comes late says so, and names the day as it is now: the early
+// one of a birthday, sent on the day itself after the computer was off, said "Утре" (until 2026-12-27).
 func SentText(text string, r Rule, at time.Time, early bool, now time.Time, loc *time.Location) string {
+	day := r.Occurrence(at, early, loc)
+	left := DayOf(now, loc).DaysTo(day)
 	var head string
 	switch {
-	case early && r.EarlyDays == 1:
-		head = fmt.Sprintf("⏰ Утре (%s)", DateText(r.Occurrence(at, true, loc)))
-	case early:
-		head = fmt.Sprintf("⏰ След %s (%s)", EarlyWords(r.EarlyDays), DateText(r.Occurrence(at, true, loc)))
-	case r.EarlyDays > 0:
-		head = "⏰ Днес"
-	default:
+	case r.EarlyDays == 0:
 		head = "⏰ Напомняне"
+	case left < 0:
+		head = fmt.Sprintf("⏰ Мина (%s)", DateText(day))
+	case left == 0:
+		head = "⏰ Днес"
+	case left == 1:
+		head = fmt.Sprintf("⏰ Утре (%s)", DateText(day))
+	default:
+		head = fmt.Sprintf("⏰ След %s (%s)", EarlyWords(left), DateText(day))
 	}
 	if now.Sub(at) > LateAfter {
 		head += fmt.Sprintf(" (закъсняло — трябваше да дойде %s; компютърът е бил изключен или бекендът спрян)", onDay(at, loc))
@@ -189,7 +194,7 @@ func SentText(text string, r Rule, at time.Time, early bool, now time.Time, loc 
 }
 
 // sentHead is what SentText puts before the text of a reminder.
-var sentHead = regexp.MustCompile(`^⏰ (?:Напомняне|Утре|Днес|След [^(:]+)(?: \([^)]*\))*: ([^\n]+)`)
+var sentHead = regexp.MustCompile(`^⏰ (?:Напомняне|Утре|Днес|Мина|След [^(:]+)(?: \([^)]*\))*: ([^\n]+)`)
 
 // SentOf is the text of the reminder a message of hers brought, ok false for any other message.
 func SentOf(message string) (text string, ok bool) {

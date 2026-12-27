@@ -23,7 +23,7 @@ var (
 		`(?:почна|започна|свърши|приключи|затвори|отвори|тръгна|дойд|мина)\p{L}*\s+ли|съм\s+спал\p{L}*)` + wordEnd)
 
 	// aClock is an hour with what stands before and after it.
-	aClock = regexp.MustCompile(`(?:^|[^\p{L}\d:.])(?:(в|във|от|до|към|около|след|преди)\s+)?(\d{1,2})(?:[:.](\d{2}))?(?:\s*(часа|часът|час|ч)\.?)?(?:\s+(сутринта|сутрин|следобед|вечерта|вечер))?(?:[^\p{L}\d:]|$)`)
+	aClock = regexp.MustCompile(`(?:^|[^\p{L}\d:.])(?:(в|във|от|до|към|около|след|преди)\s+)?(\d{1,2})(?:[:.](\d{2}))?(?:\s*(часа|часът|час|ч)\.?)?(?:\s+(сутринта|сутрин|следобед|вечерта|вечер|през\s+нощта))?(?:[^\p{L}\d:]|$)`)
 	// atClock: a number with a dot after "в" is an hour ("в 9.05").
 	atClock = regexp.MustCompile(word + `(?:в|във|към|около)\s*$`)
 	// otherUnit is what stands after a number that is no hour ("до 5 януари", "в 2 магазина").
@@ -92,6 +92,9 @@ func countHours(lower string, now time.Time) (lines []string, whole bool) {
 // withLength counts an hour and a length together. What has begun is said to end at an hour; for what is still
 // ahead both ways are given: when it ends, and by when to begin or leave.
 func withLength(c clock, length, at int) []string {
+	if c.minute == 0 && at > aDay-farOff {
+		c.minute = aDay // midnight said in the evening is the one that comes
+	}
 	past := at - c.minute
 	if past < 0 && past > -farOff {
 		left := -past - length
@@ -128,6 +131,8 @@ func whenText(minute, at int, since bool) string {
 	switch {
 	case d == 0:
 		return name + " е точно сега"
+	case minute%aDay == 0:
+		return fmt.Sprintf("%s беше преди %s; следващата полунощ е след %s", name, lengthText(at), lengthText(aDay-at))
 	case d <= -farOff:
 		return fmt.Sprintf("%s днес беше преди %s; %s утре е след %s", name, lengthText(-d), name, lengthText(d+aDay))
 	case d < 0:
@@ -167,6 +172,9 @@ func clocksOf(lower string) []clock {
 		c := clock{minute: hour*60 + minute, since: before == "от"}
 		switch {
 		case strings.HasPrefix(part, "сутрин"):
+		case hour == 12 && (strings.HasPrefix(part, "вечер") || strings.HasPrefix(part, "през")):
+			c.minute -= 12 * 60 // midnight; it was noon until 2026-12-27
+		case strings.HasPrefix(part, "през") && hour < 9:
 		case part != "" && hour < 12:
 			c.minute += 12 * 60
 		case part == "" && hour >= 1 && hour <= 12 && !strings.HasPrefix(get(2), "0") && !(minutes != "" && hour > 9):
