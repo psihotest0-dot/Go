@@ -12,7 +12,9 @@ which process and ends.
 
 A crash (main.exe ends with a code other than 0) is followed by a new build and start after 15 s;
 after 5 crashes in 10 minutes it stops trying and waits for Enter, so a broken build or a bad .env
-does not loop forever. A failed build waits 60 s and tries again (the code may be fixed meanwhile).
+does not loop forever. When the build fails, the last main.exe that was built is started instead (the
+window and restart-backend.ps1 say so): half-written code must not leave the person without Lili. Only
+with no main.exe at all it waits 60 s and tries the build again.
 
 Stop: Ctrl+C in its window. The server stops gracefully and the window closes; that is a stop,
 not a crash, so nothing starts again. To restart with the newest code: scripts\restart-backend.ps1.
@@ -104,14 +106,26 @@ while (-not (Test-Port $DatabasePort)) {
     $waited += 5
 }
 
+# While the backend runs from an older main.exe this file says so; restart-backend.ps1 reads it.
+$oldBuildNote = Join-Path $env:TEMP "lili-backend-old-build-$ListenPort.txt"
+
 $crashes = New-Object System.Collections.Generic.List[datetime]
 while ($true) {
     Write-Line "Building main.exe from the current code ..."
     & go build -o main.exe .
     if ($LASTEXITCODE -ne 0) {
-        Write-Line "go build failed (exit $LASTEXITCODE). Trying again in 60 s."
-        Start-Sleep -Seconds 60
-        continue
+        $buildExit = $LASTEXITCODE
+        if (-not (Test-Path -LiteralPath ".\main.exe")) {
+            Write-Line "go build failed (exit $buildExit) and there is no main.exe. Trying again in 60 s."
+            Start-Sleep -Seconds 60
+            continue
+        }
+        $builtAt = (Get-Item -LiteralPath ".\main.exe").LastWriteTime.ToString("yyyy-MM-dd HH:mm")
+        $note = "go build failed (exit $buildExit): running the main.exe built at $builtAt, WITHOUT the newest code."
+        Write-Line $note
+        Set-Content -LiteralPath $oldBuildNote -Value $note -Encoding utf8
+    } else {
+        Remove-Item -LiteralPath $oldBuildNote -Force -ErrorAction SilentlyContinue
     }
 
     Clear-SettingsOfTerminal (Join-Path $repoRoot ".env")

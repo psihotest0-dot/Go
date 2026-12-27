@@ -36,14 +36,17 @@ BACKUP_FILE="${BACKUP_DIR}/${DB_NAME}_${TIMESTAMP}.dump"
 
 echo "Backing up database to $BACKUP_FILE..."
 # --no-owner/--no-privileges keep the dump restorable under a different role.
-pg_dump -Fc --no-owner --no-privileges "$DATABASE_URL" -f "$BACKUP_FILE"
+# Written under another name until it is whole: a run cut short must not look like a backup.
+PART_FILE="${BACKUP_FILE}.part"
+trap 'rm -f "$PART_FILE"' EXIT
+pg_dump -Fc --no-owner --no-privileges "$DATABASE_URL" -f "$PART_FILE"
 
-SIZE=$(wc -c < "$BACKUP_FILE")
+SIZE=$(wc -c < "$PART_FILE")
 if [[ "$SIZE" -lt 1000 ]]; then
     echo "Error: dump is only ${SIZE} bytes, refusing to keep it." >&2
-    rm -f "$BACKUP_FILE"
     exit 1
 fi
+mv "$PART_FILE" "$BACKUP_FILE"
 
 echo "Backup complete. File: $BACKUP_FILE (${SIZE} bytes)"
 

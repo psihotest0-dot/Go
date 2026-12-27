@@ -11,8 +11,8 @@ counterpart of scripts/backup.sh:
   pg_dump inside the docker compose database container, whose client always
   matches the server version (this machine has no pg_dump on the host);
 * it reads DATABASE_URL from the environment or from the repository .env;
-* it refuses to keep a dump smaller than 1000 bytes, so a broken run cannot
-  look like a valid backup;
+* it refuses to keep a dump smaller than 1000 bytes, and writes to <name>.dump.part
+  until the dump is whole, so a broken run cannot look like a valid backup;
 * it prunes old dumps so the directory does not grow forever;
 * it also copies the uploaded originals (storage\) next to the dumps, because the
   database only holds extracted text and vectors: the files are the only source
@@ -120,10 +120,24 @@ if ($ExcludeCache) {
 
 $backupFile = Join-Path $BackupDir ("{0}_{1}{2}.dump" -f $dbName, (Get-Date -Format "yyyyMMdd_HHmmss"), $suffix)
 
+# A run cut short (the computer was turned off, the disk was full) left a half dump under the name of a
+# whole one, which restore.ps1 and the pruning took for a backup (until 2026-12-27).
+$partFile = "$backupFile.part"
+Get-ChildItem -LiteralPath $BackupDir -Filter ("{0}_*.dump.part" -f $dbName) |
+    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+
+trap {
+    if ($partFile) {
+        Remove-Item -LiteralPath $partFile -Force -ErrorAction SilentlyContinue
+    }
+    break
+}
+
 $pgDump = Get-Command pg_dump -ErrorAction SilentlyContinue
 if ($pgDump) {
     Write-Host "Backing up to $backupFile with $($pgDump.Source) ..."
-    & $pgDump.Source @dumpArgs $env:DATABASE_URL -f $backupFile
+    & $pgDump.Source @dumpArgs $env:DATABASE_URL -f $partFile
     if ($LASTEXITCODE -ne 0) {
         throw "pg_dump failed with exit code $LASTEXITCODE."
     }
@@ -177,7 +191,7 @@ if ($pgDump) {
         }
 
         Write-Host "Copying $containerFile to $backupFile ..."
-        & docker compose cp ("{0}:{1}" -f $Service, $containerFile) $backupFile
+        & docker compose cp ("{0}:{1}" -f $Service, $containerFile) $partFile
         if ($LASTEXITCODE -ne 0) {
             throw "docker compose cp failed."
         }
@@ -188,11 +202,11 @@ if ($pgDump) {
     }
 }
 
-$size = (Get-Item $backupFile).Length
+$size = (Get-Item -LiteralPath $partFile).Length
 if ($size -lt 1000) {
-    Remove-Item $backupFile -Force
     throw "The dump was only $size bytes; refusing to keep it."
 }
+Move-Item -LiteralPath $partFile -Destination $backupFile
 Write-Host "Backup complete: $backupFile ($size bytes)"
 
 # The dump comes first and the copy second on purpose: uploads are only ever

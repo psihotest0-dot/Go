@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
 Restarts the backend with the newest code (P150): a graceful stop of the one that runs, then
-scripts\run-backend.ps1 in a new window (which builds main.exe again).
+scripts\run-backend.ps1 in a new window (which builds main.exe again; when the build fails it runs the
+last one, and this script says so and ends with 2).
 
 .DESCRIPTION
 The stop is Ctrl+C sent to the console of the process that listens on port 8080
@@ -69,6 +70,11 @@ do {
 } while (-not $holder -and (Get-Date) -lt $deadline)
 if ($holder) {
     Write-Host "The backend listens on port $ListenPort (pid $($holder.OwningProcess))."
+    $oldBuildNote = Join-Path $env:TEMP "lili-backend-old-build-$ListenPort.txt"
+    if (Test-Path -LiteralPath $oldBuildNote) {
+        Write-Host "WARNING: $(Get-Content -LiteralPath $oldBuildNote -Raw)"
+        exit 2
+    }
 } else {
     Write-Host "Nothing listens on port $ListenPort after 5 minutes: look at the window ""Lili backend"" and backend.log."
     exit 1
