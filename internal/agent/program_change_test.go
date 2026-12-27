@@ -268,7 +268,7 @@ func TestAChangeIsCorrectedAndLeft(t *testing.T) {
 func TestWhatIsNoChangeOfAProgramIsTheModels(t *testing.T) {
 	e, reader, maker := changeTalk(t, []string{"Склад"}, changeReadAs("other", "Склад", ``))
 	for _, m := range []string{
-		"добави мляко в списъка", "искам да поговорим", "как си", "не работи телевизорът ми", // no program is named
+		"добави мляко в списъка", "искам да поговорим", "каква хубава идея", "как си", "не работи телевизорът ми", // no program is named
 		"File \"C:\\Flet\\app.py\", line 3\nValueError: x", // the program of somebody else
 	} {
 		e.say(t, "s", m)
@@ -283,6 +283,37 @@ func TestWhatIsNoChangeOfAProgramIsTheModels(t *testing.T) {
 	maker.folders = nil
 	e.say(t, "s", "добави отстъпки в програмата")
 	assert.Len(t, reader.read, 1, "a person without programs is not asked")
+}
+
+// His words of 2026-12-27: "упдейт на програмата или нова идея към програмата".
+func TestANewIdeaForAProgramIsAChangeOfIt(t *testing.T) {
+	for _, m := range []string{
+		"имам нова идея за програмата", "хрумна ми нещо за програмата", "доразвий програмата с отчет за месеца", "развий програмата още малко",
+		"обнови програмата", "една идейка за склад", "ъпдейт на програмата: и печалба", "упдейт на програмата", "ъпгрейдни програмата", "надгради програмата с търсене", "update на програмата",
+	} {
+		t.Run(m, func(t *testing.T) {
+			e, reader, _ := changeTalk(t, []string{"Склад"}, changeReadAs("change", "Склад", ``))
+			assert.Contains(t, streamedText(t, e.say(t, "s", m)), "Какво точно да сменя в „Склад“?")
+			assert.Len(t, reader.read, 1)
+		})
+	}
+}
+
+func TestAnIdeaWithNoWordsIsAskedAbout(t *testing.T) {
+	for m, read := range map[string]string{
+		"имам нова идея за програмата": changeReadAs("other", "", ``), // so Gemma read it
+		"ъпгрейдни склад":              changeReadAs("change", "Склад", `"ъпгрейдни склад"`),
+		"искам да подобря програмата":  changeReadAs("change", "Склад", `"програмата да е подобрена"`),
+	} {
+		t.Run(m, func(t *testing.T) {
+			e, reader, _ := changeTalk(t, []string{"Склад"}, read, changeReadAs("answers", "Склад", `"да показва и печалбата"`))
+			assert.Equal(t, "Какво точно да сменя в „Склад“?", strings.TrimSpace(streamedText(t, e.say(t, "s", m))))
+			assert.Contains(t, streamedText(t, e.say(t, "s", "да")), "Кажи ми с едно изречение какво да е различно")
+			assert.Nil(t, e.runningPlan(t), "there is nothing to begin with")
+			assert.Contains(t, streamedText(t, e.say(t, "s", "да показва и печалбата")), "Ето какво ще сменя в „Склад“:\n• да показва и печалбата")
+			assert.Contains(t, reader.read[1], "THE ASSISTANT ASKED WHAT EXACTLY")
+		})
+	}
 }
 
 func TestAfterTheReportAProgramNeedsNoName(t *testing.T) {

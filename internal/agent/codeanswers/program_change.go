@@ -38,8 +38,8 @@ const (
 
 var (
 	// changeWords: something is to be different, or does not work.
-	changeWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:добав|допълн|промен|смен|махн|премахн|изтри\p{L}*\s|поправ|оправ|подобр|преправ|преработ|разшир|сложи|направи|искам|искаме|нека|може\s+ли|можеш\s+ли|трябва|вместо|липсва|греш|гърм|бъг|счуп|забив|увисва|срив|изписва|излиза|показва|смята|` +
-		`дава\s+(?:ми\s+)?(?:тази|това|следн|греш|ерор|error)|не\s+(?:ми\s+|я\s+|го\s+|се\s+)?(?:\p{L}+))|\b(?:add|change|fix|remove|error|doesn'?t|broken|crash)`)
+	changeWords = regexp.MustCompile(`(?i)(?:^|\P{L})(?:добав|допълн|промен|смен|махн|премахн|изтри\p{L}*\s|поправ|оправ|подобр|преправ|преработ|разшир|доразви|разви[йв]|надгра[дж]|обнов|[ъу]п(?:д[еъ]йт|гр[еъ]йд)|иде(?:я|и|йк)|хрумна|сложи|направи|искам|искаме|нека|може\s+ли|можеш\s+ли|трябва|вместо|липсва|греш|гърм|бъг|счуп|забив|увисва|срив|изписва|излиза|показва|смята|` +
+		`дава\s+(?:ми\s+)?(?:тази|това|следн|греш|ерор|error)|не\s+(?:ми\s+|я\s+|го\s+|се\s+)?(?:\p{L}+))|\b(?:add|change|fix|remove|update|upgrade|error|doesn'?t|broken|crash)`)
 	// theProgram: a program both know of.
 	theProgram = regexp.MustCompile(`(?i)(?:^|\P{L})(?:програм(?:ата|ката|ка\s+ми)|скрипт[аъ]т?|калкулатор[аъ]т?|играта|игричката|приложението|страницата|страничката|сайт[аъ]т?|инструмент[аъ]т?)(?:\P{L}|$)|\bthe\s+(?:program|script|app|game|calculator|page)\b`)
 	// pythonError is the text of an error copied from the screen.
@@ -53,6 +53,11 @@ var (
 	besideBroke = regexp.MustCompile(`(?i)^(?:програм\p{L}*|скрипт\p{L}*|калкулатор\p{L}*|игра(?:та)?|игричка\p{L}*|приложени\p{L}*|инструмент\p{L}*|страни(?:ц|чк)\p{L}*|сайт\p{L}*|моя\p{L}*|за|тя|той|то|я|го|се|ми|си|и|а|с|че|пак|отново|още|вече|сега|днес|изобщо|въобще|нещо|някаква|дава|даде|при|пускане|стартиране|the|program|it|is)$`)
 	// whichBroke is "програмата за домашния бюджет" right before the words above: it says which one, and not what is wrong.
 	whichBroke = regexp.MustCompile(`(?i)(?:програм|скрипт|калкулатор|приложени|игра)\p{L}*\s+за\s+(?:\p{L}+\s+){1,2}(?:(?:ми|пак|отново|изобщо|въобще|вече|сега|днес)\s+)*\|`)
+	// growWords: it is to grow or to be another, and besideGrow is what may stand next to them without saying how:
+	// "имам нова идея за програмата", "обнови я".
+	growWords  = regexp.MustCompile(`(?i)(?:^|\P{L})(?:иде(?:я|и|йк)|хрумна|доразви|разви[йв]|надгра[дж]|обнов|подобр|промен|промян|разшир|смен|[ъу]п(?:д[еъ]йт|гр[еъ]йд)|update|upgrade)`)
+	besideGrow = regexp.MustCompile(`(?i)^(?:иде(?:я|и|йк)\p{L}*|(?:до)?разви[йв]\p{L}*|надгра[дж]\p{L}*|обнов\p{L}*|подобр\p{L}*|промен\p{L}*|промян\p{L}*|разшир\p{L}*|смен\p{L}*|[ъу]п(?:д[еъ]йт|гр[еъ]йд)\p{L}*|update|upgrade|` +
+		`имам|имаме|хрумна\p{L}*|нещо|дойде|нов(?:а|и)|друг(?:а|и)|един|една|едно|две|няколко|малко|искам|искаме|може|можеш|можем|нека|ли|да|на|към|по|направи\p{L}*|ѝ|я|им|моля|добре)$`)
 	// programPath is the folder of a program in a path or in a text of ours.
 	programPath = regexp.MustCompile(userfiles.ProgramsDir + `[\\/]+([^\\/"\r\n“]+)`)
 )
@@ -197,12 +202,22 @@ func withCrash(ctx context.Context, maker programChanger, userID uuid.UUID, chan
 
 // onlyBroke: that the program does not start is all that is said.
 func onlyBroke(text, folder string) bool {
+	return nothingBut(whichBroke.ReplaceAllString(brokeWords.ReplaceAllString(text, " | "), " "), folder, besideBroke)
+}
+
+// onlyGrow: that the program is to grow is all that is said, and not how.
+func onlyGrow(text, folder string) bool {
+	return growWords.MatchString(text) && nothingBut(text, folder, besideBroke, besideGrow)
+}
+
+// nothingBut tells whether every word of the text is a word of the name of the program or one of those in known.
+func nothingBut(text, folder string, known ...*regexp.Regexp) bool {
 	name := strings.Fields(strings.ToLower(folder))
-	text = whichBroke.ReplaceAllString(brokeWords.ReplaceAllString(text, " | "), " ")
 	words := strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	return !slices.ContainsFunc(words, func(w string) bool {
 		w = strings.ToLower(w)
-		return !besideBroke.MatchString(w) && !slices.ContainsFunc(name, func(n string) bool { return w == n || strings.HasPrefix(w, nameStem(n)) })
+		return !slices.ContainsFunc(known, func(k *regexp.Regexp) bool { return k.MatchString(w) }) &&
+			!slices.ContainsFunc(name, func(n string) bool { return w == n || strings.HasPrefix(w, nameStem(n)) })
 	})
 }
 
@@ -346,6 +361,10 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 	if err := a.askJSON(ctx, fmt.Sprintf(changeReadPrompt, what, programs.lines()), user+"NEWEST MESSAGE:\n"+said[len(said)-1], changeSchema(programs.folders, kinds...), 1200, &f); err != nil {
 		return "", nil, err
 	}
+	named := namedProgram(message, programs.folders)
+	if f.Message == somethingElse && before == nil && onlyGrow(message, named) && (named != "" || theProgram.MatchString(message)) {
+		f.Message = aChange // "имам нова идея за програмата": she asks what it is
+	}
 	if f.Message == newProgram || f.Message == somethingElse {
 		return f.Message, nil, nil
 	}
@@ -357,8 +376,8 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 		change.Folder = name
 	} else if m := putsIn.FindStringSubmatch(message); code != nil && m != nil && onlyThat.MatchString(m[1]) {
 		change.Folder = programs.last // the words in the code say nothing of which one it is
-	} else if name := namedProgram(message, programs.folders); name != "" {
-		change.Folder = name
+	} else if named != "" {
+		change.Folder = named
 	}
 	if !slices.Contains(programs.folders, change.Folder) {
 		change.Folder = programs.last
@@ -374,7 +393,8 @@ func (a *Answers) readChange(ctx context.Context, programs *readyPrograms, befor
 	if code != nil {
 		words = append(slices.Clone(words), f.Wants...) // what the code does stands in it in another language
 	}
-	change.Wants = orderOf("", "", f.Wants, words).Wants
+	nothingSaid := before == nil && onlyGrow(message, change.Folder) // "искам да подобря програмата" came back as "да е подобрена"
+	change.Wants = slices.DeleteFunc(orderOf("", "", f.Wants, words).Wants, func(w string) bool { return nothingSaid || onlyGrow(w, change.Folder) })
 	if code != nil {
 		change.Wants = withPutIn(change.Wants, shown, programs.folders, message)
 	}
@@ -420,7 +440,7 @@ func cleanWords(message string) string {
 	return textutil.Fit(message, maxProjectWords)
 }
 
-// tellMeWhat asks for what is to be done, when only "не работи" was said.
+// tellMeWhat asks for what is to be done, when only "не работи" or "имам идея" was said.
 func tellMeWhat(order *program.Order) string {
 	if order.Change.Fault {
 		return fmt.Sprintf("Ще погледна „%s“, но нова записана грешка в папката ѝ не намерих, а без нея мога само да гадая. Пусни я пак от „Пусни“: ако спре с грешка, тя се записва сама и ми стига да кажеш „не тръгна“.\n\nАко не спира, а прави нещо грешно, кажи ми какво пишеш, какво излиза на екрана и какво очакваш.", order.Name)

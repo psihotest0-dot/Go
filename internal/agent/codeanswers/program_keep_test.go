@@ -33,6 +33,16 @@ func TestWhatSaysOnlyThatItBroke(t *testing.T) {
 	assert.True(t, onlyBroke("програмата за прости числа не тръгна", "Прости числа"))
 }
 
+// These say nothing a program could be changed by, and an order of them would be a paid guess.
+func TestWhatSaysOnlyThatItIsToGrow(t *testing.T) {
+	for text, want := range map[string]bool{
+		"имам нова идея за програмата": true, "Хрумнаха ми две идеи към програмата!": true, "доразвий я": true, "обнови склада": true, "ъпгрейдни я": true, "направи ѝ упдейт": true, "искам да подобря програмата": true, "update на програмата": true,
+		"доразвий я с отчет": false, "имам идея: да показва печалбата": false, "обнови цените": false, "смени цвета": false, "надгради я до 30 процента": false, "нова игра": false, "програмата не тръгна": false,
+	} {
+		assert.Equal(t, want, onlyGrow(text, "Склад"), text)
+	}
+}
+
 func TestTheListSaysWhichCodeIsPutIn(t *testing.T) {
 	const code = "добави я в програмата\n```python\ndef запиши_в_склад(имена):\n    pass\n```"
 	folders := []string{"Склад", "Лихви"}
