@@ -169,6 +169,8 @@ type IngestedFileDTO struct {
 	ChunkCount      int64  `json:"chunk_count"`
 	HasEmbeddings   bool   `json:"has_embeddings"`
 	EmbeddingStatus string `json:"embedding_status"`
+	// UnreadParts names what of the file could not be read ("страници 12, 45-47"); "" when all of it was.
+	UnreadParts string `json:"unread_parts"`
 }
 
 // Embedding statuses reported per file. They extend the ingest status with the
@@ -205,6 +207,7 @@ func toIngestedFileDTO(f db.IngestedFile, chunkCount int64) IngestedFileDTO {
 		ChunkCount:      chunkCount,
 		HasEmbeddings:   chunkCount > 0,
 		EmbeddingStatus: fileEmbeddingStatus(f.Status, chunkCount),
+		UnreadParts:     f.UnreadParts,
 	}
 	if f.CreatedAt.Valid {
 		dto.CreatedAt = &f.CreatedAt.Time

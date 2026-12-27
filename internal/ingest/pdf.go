@@ -305,6 +305,7 @@ func (e *PDFExtractor) Extract(ctx context.Context, r io.Reader) (string, error)
 		if err != nil {
 			return "", err
 		}
+		unreadFrom(ctx).addPages(ocr.failed)
 	}
 
 	var finalBuf strings.Builder
@@ -339,14 +340,15 @@ func (e *PDFExtractor) Extract(ctx context.Context, r io.Reader) (string, error)
 // ocrOutcome is the result of recognising a set of pages.
 type ocrOutcome struct {
 	text    map[int]string // by page number; blank pages map to ""
+	failed  []int          // the pages that failed
 	lastErr error          // the last page error, nil if every page was recognised
 }
 
 // ocrPages recognises the given pages with up to e.concurrency workers and
 // returns the text by page number. Pages saved by an earlier, interrupted run
 // are taken from the store and every finished page is saved, so a retry starts
-// where the last run stopped. A page that fails is logged and left out; the last
-// such error is returned so the caller can tell "blank" from "broken".
+// where the last run stopped. A page that fails is logged and left out; the pages
+// and the last such error are returned so the caller can tell "blank" from "broken".
 func (e *PDFExtractor) ocrPages(ctx context.Context, pdfPath string, pages []int, store *pageStore) (ocrOutcome, error) {
 	results := make(map[int]string, len(pages))
 	var todo []int
@@ -370,6 +372,7 @@ func (e *PDFExtractor) ocrPages(ctx context.Context, pdfPath string, pages []int
 	var (
 		mu      sync.Mutex
 		lastErr error
+		left    []int
 		done    atomic.Int64
 		failed  atomic.Int64
 		aborted atomic.Bool
@@ -393,6 +396,7 @@ func (e *PDFExtractor) ocrPages(ctx context.Context, pdfPath string, pages []int
 					f := failed.Add(1)
 					mu.Lock()
 					lastErr = err
+					left = append(left, page)
 					mu.Unlock()
 					if f >= pdfOCRMinFailures && f*2 > n {
 						aborted.Store(true)
@@ -432,7 +436,7 @@ feed:
 	if err := ctx.Err(); err != nil {
 		return ocrOutcome{}, err
 	}
-	return ocrOutcome{text: results, lastErr: lastErr}, nil
+	return ocrOutcome{text: results, failed: left, lastErr: lastErr}, nil
 }
 
 // recogniseOne runs the OCR of one page, holding one of the process-wide slots.

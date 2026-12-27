@@ -1,6 +1,8 @@
 package jobs
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -155,6 +157,40 @@ func TestIngestWorkerStoresThePlaceOfThePassages(t *testing.T) {
 
 // An empty result used to leave a "completed" file with zero chunks, which looks
 // like a successful import and can never be found in a search.
+// A book of which a chapter does not open is ready without it, and says so; read again from a good copy, it
+// says so no more.
+func TestIngestWorkerStoresWhatCouldNotBeRead(t *testing.T) {
+	e := newIngestEnv(t)
+	bad := "<html><body><p>Втора глава, която е повредена.</p></body></html>"
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	for _, ch := range [][2]string{{"one.xhtml", "<html><body><p>Първа глава, която се чете.</p></body></html>"}, {"two.xhtml", bad}} {
+		w, err := z.CreateHeader(&zip.FileHeader{Name: ch[0], Method: zip.Store})
+		require.NoError(t, err)
+		_, err = w.Write([]byte(ch[1]))
+		require.NoError(t, err)
+	}
+	require.NoError(t, z.Close())
+	good := buf.Bytes()
+	damaged := bytes.Replace(good, []byte(bad), []byte(strings.Replace(bad, "повредена", "ПОВРЕДЕНА", 1)), 1)
+	require.NotEqual(t, good, damaged)
+
+	file := e.addFile(t, "book.epub", damaged)
+	unread := func() string {
+		row, err := e.database.Queries.GetIngestedFileByID(context.Background(), file.ID)
+		require.NoError(t, err)
+		return row.UnreadParts
+	}
+	require.NoError(t, e.worker.Work(context.Background(), ingestJob(file.ID, 1, 25)))
+	assert.Equal(t, "completed", e.status(t, file.ID))
+	assert.Equal(t, "глава „two.xhtml“", unread())
+
+	require.NoError(t, os.WriteFile(file.LocalPath, good, 0o600))
+	require.NoError(t, e.worker.Work(context.Background(), ingestJob(file.ID, 1, 25)))
+	assert.Equal(t, "completed", e.status(t, file.ID))
+	assert.Empty(t, unread())
+}
+
 func TestIngestWorkerFailsOnEmptyResult(t *testing.T) {
 	cases := map[string][]byte{
 		"empty.txt":      {},

@@ -65,6 +65,7 @@ func (e *XLSXExtractor) Extract(ctx context.Context, r io.Reader) (string, error
 				return "", err
 			}
 			slog.Warn("failed to read sheet", slog.String("sheet", sheet), slog.Any("error", err))
+			unreadFrom(ctx).addSheet(sheet)
 		}
 	}
 	return strings.TrimSpace(tb.String()), nil

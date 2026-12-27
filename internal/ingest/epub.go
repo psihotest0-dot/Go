@@ -57,6 +57,7 @@ func (e *EPUBExtractor) Extract(ctx context.Context, r io.Reader) (string, error
 				return "", err
 			}
 			slog.Warn("skipping unreadable epub chapter", slog.String("name", ch.Name), slog.Any("error", err))
+			unreadFrom(ctx).addChapter(ch.Name)
 			continue
 		}
 		err = writeHTMLText(ctx, rc, tb, nil)
@@ -66,6 +67,7 @@ func (e *EPUBExtractor) Extract(ctx context.Context, r io.Reader) (string, error
 				return "", err
 			}
 			slog.Warn("skipping unreadable epub chapter", slog.String("name", ch.Name), slog.Any("error", err))
+			unreadFrom(ctx).addChapter(ch.Name)
 			continue
 		}
 		if err := tb.Paragraph(); err != nil {

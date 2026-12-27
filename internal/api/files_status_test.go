@@ -109,9 +109,12 @@ func TestToIngestedFileDTOReportsEmbeddingState(t *testing.T) {
 		UserID:   uuid.New(),
 		FileName: "notes.txt",
 		Status:   EmbeddingStatusReady,
+
+		UnreadParts: "страници 12, 45-47",
 	}
 
 	ready := toIngestedFileDTO(file, 3)
+	assert.Equal(t, "страници 12, 45-47", ready.UnreadParts)
 	assert.Equal(t, int64(3), ready.ChunkCount)
 	assert.True(t, ready.HasEmbeddings)
 	assert.Equal(t, EmbeddingStatusReady, ready.EmbeddingStatus)
@@ -137,7 +140,7 @@ func TestIngestedFileDTOJSONKeys(t *testing.T) {
 	var decoded map[string]any
 	require.NoError(t, json.Unmarshal(payload, &decoded))
 
-	for _, key := range []string{"chunk_count", "has_embeddings", "embedding_status"} {
+	for _, key := range []string{"chunk_count", "has_embeddings", "embedding_status", "unread_parts"} {
 		assert.Contains(t, decoded, key)
 	}
 }

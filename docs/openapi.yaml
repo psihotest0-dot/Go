@@ -3019,6 +3019,12 @@ components:
             - completed
             - failed
             - empty
+        unread_parts:
+          type: string
+          description: >-
+            What of the file could not be read, in Bulgarian ("страници 12, 45-47"): pages whose OCR
+            failed, chapters or sheets that did not open. The rest of the file is searchable. Empty when
+            the whole file was read, and for files ingested before 2026-12-27, of which it is not known.
     UserFileList:
       type: object
       required: [files, total_bytes, max_files, max_file_bytes, max_total_bytes]

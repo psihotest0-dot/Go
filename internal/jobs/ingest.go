@@ -196,7 +196,8 @@ func (w *IngestFileWorker) work(ctx context.Context, job *river.Job[IngestFileAr
 	}
 
 	cpDir := ocrCheckpointDir(file.ID)
-	text, err := w.manager.Extract(ingest.WithCheckpointDir(ctx, cpDir), file.FileName, f)
+	var unread ingest.Unread
+	text, err := w.manager.Extract(ingest.WithUnread(ingest.WithCheckpointDir(ctx, cpDir), &unread), file.FileName, f)
 	if cerr := f.Close(); cerr != nil {
 		slog.WarnContext(ctx, "the original of a file could not be closed after its extraction", "file_id", file.ID, "err", cerr)
 	}
@@ -307,6 +308,16 @@ func (w *IngestFileWorker) work(ctx context.Context, job *river.Job[IngestFileAr
 			slog.Info("Auto-assigned category to file", "file_id", file.ID, "category", decision.Category,
 				"leader", decision.Leader, "leader_votes", decision.LeaderVotes, "sampled", decision.Sampled)
 		}
+	}
+
+	// Said with the file before it is called ready: a page nobody could read is a page no search finds. A
+	// second reading that went well takes the words of the first away.
+	leftOut := unread.Text()
+	if err = w.dbClient.Queries.SetIngestedFileUnread(ctx, db.SetIngestedFileUnreadParams{ID: file.ID, UnreadParts: leftOut}); err != nil {
+		return fmt.Errorf("failed to store the unread parts of the file: %w", err)
+	}
+	if leftOut != "" {
+		slog.Warn("a part of the file could not be read", "file_id", file.ID, "unread", leftOut)
 	}
 
 	err = w.dbClient.Queries.UpdateIngestedFileStatus(ctx, db.UpdateIngestedFileStatusParams{

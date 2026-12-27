@@ -61,14 +61,18 @@ func distilledNow(rawChunks, conceptsBefore, written int) bool {
 const maxNoticeNameRunes = 120
 
 // distilledText is the notice of a file that has been distilled: how many of its parts have a
-// summary, and how many files still wait for theirs.
-func distilledText(name string, done, parts, waiting int) string {
+// summary, what of it could not be read at all (unread, ingest.Unread), and how many files still
+// wait for theirs.
+func distilledText(name string, done, parts, waiting int, unread string) string {
 	name = textutil.Cut(name, maxNoticeNameRunes, "…")
 	var text string
 	if done >= parts {
 		text = fmt.Sprintf("📚 Дистилацията на „%s“ свърши: всичките %d части имат резюме.", name, parts)
 	} else {
 		text = fmt.Sprintf("📚 Дистилацията на „%s“ свърши: резюме имат %d от %d части (%d моделът не успя да обобщи).", name, done, parts, parts-done)
+	}
+	if unread != "" {
+		text += "\n⚠️ От файла не се прочетоха: " + unread + ". Те не се намират при търсене."
 	}
 	switch {
 	case waiting == 1:
@@ -106,6 +110,6 @@ func (w *DistillationWorker) tellDistilled(ctx context.Context, file db.Ingested
 		slog.Warn("the files that wait for the distillation could not be counted", "file_id", file.ID, "error", err)
 		waiting = 0
 	}
-	notify(ctx, file.UserID, distilledText(file.FileName, done, parts, waiting))
+	notify(ctx, file.UserID, distilledText(file.FileName, done, parts, waiting, file.UnreadParts))
 	slog.Info("the person was told that a file was distilled", "file_id", file.ID, "done", done, "parts", parts, "waiting", waiting)
 }

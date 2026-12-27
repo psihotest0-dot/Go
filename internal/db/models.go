@@ -120,6 +120,7 @@ type IngestedFile struct {
 	ManualOverride bool           `json:"manual_override"`
 	DeletedAt      sql.NullTime   `json:"deleted_at"`
 	SourceKey      sql.NullString `json:"source_key"`
+	UnreadParts    string         `json:"unread_parts"`
 }
 
 type LiliDiary struct {

@@ -46,6 +46,10 @@ WHERE file_id = $1 AND user_id = $2;
 -- name: UpdateIngestedFileStatus :exec
 UPDATE ingested_files SET status = $2, updated_at = NOW() WHERE id = $1 AND user_id = $3 AND deleted_at IS NULL;
 
+-- SetIngestedFileUnread keeps what of a document could not be read ('' when all of it was).
+-- name: SetIngestedFileUnread :exec
+UPDATE ingested_files SET unread_parts = $2 WHERE id = $1;
+
 -- DeleteIngestedFile is a hard delete. Only used to roll back an upload that
 -- never produced chunks; anything a client asks to remove goes through
 -- SoftDeleteIngestedFile.

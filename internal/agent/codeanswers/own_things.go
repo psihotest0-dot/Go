@@ -112,7 +112,7 @@ func (a *Answers) libraryOverviewAnswer(ctx context.Context, userID uuid.UUID, m
 }
 
 // libraryOverviewText is the overview of the library: the books by category with their count, the
-// newest ones by name, those still being read. files come newest first (GetIngestedFiles).
+// newest ones by name, those still being read, those with a part that could not be read. files come newest first (GetIngestedFiles).
 func libraryOverviewText(files []db.IngestedFile, names retrieval.BookNames) string {
 	if len(files) == 0 {
 		return "Библиотеката ти още е празна. Качи книга или документ (във Flet: таба „Файлове“) или ми прати линк с „добави в библиотеката“."
@@ -160,8 +160,34 @@ func libraryOverviewText(files []db.IngestedFile, names retrieval.BookNames) str
 		fmt.Fprintf(&b, "\n%d от тях още %s.\n", waiting,
 			plural(waiting, "се обработва или не е прочетен докрай", "се обработват или не са прочетени докрай"))
 	}
+	b.WriteString(unreadBooksText(files, names))
 	b.WriteString("\nПитай „Кои книги имам по психология?“, „Кои книги са на български?“ или „Имаш ли книга на …?“ — изброявам ги всичките.")
 	return b.String()
+}
+
+// unreadBooksMax is how many of the books with an unread part the overview names.
+const unreadBooksMax = 5
+
+// unreadBooksText names the ready books of which a part could not be read (ingest.Unread), and the
+// part; "" when there are none.
+func unreadBooksText(files []db.IngestedFile, names retrieval.BookNames) string {
+	var b strings.Builder
+	n := 0
+	for _, f := range files {
+		if f.Status != "completed" || f.UnreadParts == "" {
+			continue
+		}
+		if n++; n <= unreadBooksMax {
+			fmt.Fprintf(&b, "• %s — %s\n", names.ForPerson(f.FileName), f.UnreadParts)
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	if n > unreadBooksMax {
+		fmt.Fprintf(&b, "… и още %d — виждат се в таба „Файлове“ във Flet.\n", n-unreadBooksMax)
+	}
+	return "\nНепрочетени части (не ги намирам, като търся):\n" + b.String()
 }
 
 // memoryOverviewMax is how many memories the overview lists; memoryOverviewRunes cuts one.

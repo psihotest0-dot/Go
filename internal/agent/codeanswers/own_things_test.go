@@ -2,6 +2,7 @@ package codeanswers
 
 import (
 	"database/sql"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,6 +84,15 @@ func TestTheLibraryOverviewCountsByCategoryAndNamesTheNewest(t *testing.T) {
 	named := libraryOverviewText(files, retrieval.BookNames{"Rust.pdf": "Why Rust? — Jim Blandy"})
 	assert.Contains(t, named, "5. Why Rust? — Jim Blandy (06.12.2026)", "by its card")
 	assert.Contains(t, libraryOverviewText(nil, nil), "празна")
+
+	// A ready book with a part nobody could read is not passed over in silence.
+	assert.NotContains(t, text, "Непрочетени части")
+	files[2].UnreadParts = "страници 12, 45-47"
+	assert.Contains(t, libraryOverviewText(files, nil),
+		"Непрочетени части (не ги намирам, като търся):\n• Python — страници 12, 45-47\n")
+	assert.Empty(t, unreadBooksText([]db.IngestedFile{{FileName: "a.pdf", Status: "processing", UnreadParts: "страница 1"}}, nil),
+		"a book being read again: what the last reading left out may not hold")
+	assert.Contains(t, unreadBooksText(slices.Repeat(files[2:3], 7), nil), "… и още 2 —")
 
 	// One book: not "1 книги" (live check of 2026-12-12); two waiting: the plural.
 	one := libraryOverviewText(files[1:2], nil)

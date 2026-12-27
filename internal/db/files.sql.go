@@ -91,7 +91,7 @@ func (q *Queries) CreateDocumentChunksBatch(ctx context.Context, arg CreateDocum
 const createIngestedFile = `-- name: CreateIngestedFile :one
 INSERT INTO ingested_files (user_id, file_name, file_hash, mime_type, file_size, status, local_path)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, user_id, file_name, file_hash, mime_type, file_size, status, local_path, created_at, updated_at, category, manual_override, deleted_at, source_key
+RETURNING id, user_id, file_name, file_hash, mime_type, file_size, status, local_path, created_at, updated_at, category, manual_override, deleted_at, source_key, unread_parts
 `
 
 type CreateIngestedFileParams struct {
@@ -130,6 +130,7 @@ func (q *Queries) CreateIngestedFile(ctx context.Context, arg CreateIngestedFile
 		&i.ManualOverride,
 		&i.DeletedAt,
 		&i.SourceKey,
+		&i.UnreadParts,
 	)
 	return i, err
 }
@@ -497,7 +498,7 @@ func (q *Queries) GetDocumentChunksWithFile(ctx context.Context, arg GetDocument
 }
 
 const getIngestedFileByHash = `-- name: GetIngestedFileByHash :one
-SELECT id, user_id, file_name, file_hash, mime_type, file_size, status, local_path, created_at, updated_at, category, manual_override, deleted_at, source_key FROM ingested_files WHERE user_id = $1 AND file_hash = $2 AND deleted_at IS NULL
+SELECT id, user_id, file_name, file_hash, mime_type, file_size, status, local_path, created_at, updated_at, category, manual_override, deleted_at, source_key, unread_parts FROM ingested_files WHERE user_id = $1 AND file_hash = $2 AND deleted_at IS NULL
 `
 
 type GetIngestedFileByHashParams struct {
@@ -523,12 +524,13 @@ func (q *Queries) GetIngestedFileByHash(ctx context.Context, arg GetIngestedFile
 		&i.ManualOverride,
 		&i.DeletedAt,
 		&i.SourceKey,
+		&i.UnreadParts,
 	)
 	return i, err
 }
 
 const getIngestedFileByID = `-- name: GetIngestedFileByID :one
-SELECT id, user_id, file_name, file_hash, mime_type, file_size, status, local_path, created_at, updated_at, category, manual_override, deleted_at, source_key FROM ingested_files WHERE id = $1
+SELECT id, user_id, file_name, file_hash, mime_type, file_size, status, local_path, created_at, updated_at, category, manual_override, deleted_at, source_key, unread_parts FROM ingested_files WHERE id = $1
 `
 
 // GetIngestedFileByID is deliberately unfiltered: the ingest worker and the
@@ -552,12 +554,13 @@ func (q *Queries) GetIngestedFileByID(ctx context.Context, id uuid.UUID) (Ingest
 		&i.ManualOverride,
 		&i.DeletedAt,
 		&i.SourceKey,
+		&i.UnreadParts,
 	)
 	return i, err
 }
 
 const getIngestedFileBySourceKey = `-- name: GetIngestedFileBySourceKey :one
-SELECT id, user_id, file_name, file_hash, mime_type, file_size, status, local_path, created_at, updated_at, category, manual_override, deleted_at, source_key FROM ingested_files
+SELECT id, user_id, file_name, file_hash, mime_type, file_size, status, local_path, created_at, updated_at, category, manual_override, deleted_at, source_key, unread_parts FROM ingested_files
 WHERE user_id = $1 AND source_key = $2 AND deleted_at IS NULL AND status <> 'failed'
 ORDER BY created_at DESC LIMIT 1
 `
@@ -587,6 +590,7 @@ func (q *Queries) GetIngestedFileBySourceKey(ctx context.Context, arg GetIngeste
 		&i.ManualOverride,
 		&i.DeletedAt,
 		&i.SourceKey,
+		&i.UnreadParts,
 	)
 	return i, err
 }
@@ -610,7 +614,7 @@ func (q *Queries) GetIngestedFileChunkCount(ctx context.Context, arg GetIngested
 }
 
 const getIngestedFiles = `-- name: GetIngestedFiles :many
-SELECT id, user_id, file_name, file_hash, mime_type, file_size, status, local_path, created_at, updated_at, category, manual_override, deleted_at, source_key FROM ingested_files WHERE user_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC
+SELECT id, user_id, file_name, file_hash, mime_type, file_size, status, local_path, created_at, updated_at, category, manual_override, deleted_at, source_key, unread_parts FROM ingested_files WHERE user_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC
 `
 
 func (q *Queries) GetIngestedFiles(ctx context.Context, userID uuid.UUID) ([]IngestedFile, error) {
@@ -637,6 +641,7 @@ func (q *Queries) GetIngestedFiles(ctx context.Context, userID uuid.UUID) ([]Ing
 			&i.ManualOverride,
 			&i.DeletedAt,
 			&i.SourceKey,
+			&i.UnreadParts,
 		); err != nil {
 			return nil, err
 		}
@@ -1164,6 +1169,21 @@ type SetIngestedFileSourceKeyParams struct {
 // SetIngestedFileSourceKey keeps the link a document was taken from; the first link stays.
 func (q *Queries) SetIngestedFileSourceKey(ctx context.Context, arg SetIngestedFileSourceKeyParams) error {
 	_, err := q.db.ExecContext(ctx, setIngestedFileSourceKey, arg.ID, arg.UserID, arg.SourceKey)
+	return err
+}
+
+const setIngestedFileUnread = `-- name: SetIngestedFileUnread :exec
+UPDATE ingested_files SET unread_parts = $2 WHERE id = $1
+`
+
+type SetIngestedFileUnreadParams struct {
+	ID          uuid.UUID `json:"id"`
+	UnreadParts string    `json:"unread_parts"`
+}
+
+// SetIngestedFileUnread keeps what of a document could not be read (” when all of it was).
+func (q *Queries) SetIngestedFileUnread(ctx context.Context, arg SetIngestedFileUnreadParams) error {
+	_, err := q.db.ExecContext(ctx, setIngestedFileUnread, arg.ID, arg.UnreadParts)
 	return err
 }
 

@@ -140,12 +140,17 @@ func TestTheNoticeCountsTheFilesThatWait(t *testing.T) {
 
 func TestDistilledText(t *testing.T) {
 	assert.Equal(t, "📚 Дистилацията на „a.pdf“ свърши: всичките 7 части имат резюме.\nЧака още 1 файл.",
-		distilledText("a.pdf", 7, 7, 1))
+		distilledText("a.pdf", 7, 7, 1, ""))
 	assert.Equal(t, "📚 Дистилацията на „a.pdf“ свърши: резюме имат 6 от 7 части (1 моделът не успя да обобщи).\nЧакат още 3 файла.",
-		distilledText("a.pdf", 6, 7, 3))
+		distilledText("a.pdf", 6, 7, 3, ""))
 
 	long := strings.Repeat("я", maxNoticeNameRunes+5)
-	text := distilledText(long, 2, 2, 0)
+	text := distilledText(long, 2, 2, 0, "")
 	assert.Contains(t, text, "„"+strings.Repeat("я", maxNoticeNameRunes)+"…“")
 	assert.NotContains(t, text, "Чака")
+	assert.NotContains(t, text, "не се прочетоха")
+
+	assert.Equal(t, "📚 Дистилацията на „a.pdf“ свърши: всичките 7 части имат резюме.\n"+
+		"⚠️ От файла не се прочетоха: страници 12, 45-47. Те не се намират при търсене.\nЧака още 1 файл.",
+		distilledText("a.pdf", 7, 7, 1, "страници 12, 45-47"))
 }
