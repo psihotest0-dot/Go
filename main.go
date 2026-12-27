@@ -11,14 +11,17 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/riverqueue/river"
 	"github.com/rs/cors"
 	"gopkg.in/natefinch/lumberjack.v2"
 
@@ -112,131 +115,251 @@ func newLogFile(name string, maxMB int) *lumberjack.Logger {
 	}
 }
 
+// server is what run puts together. Each part is made by a function of its own, in the order of run, and
+// may use only what the ones before it have made; nil stands for what is switched off.
+type server struct {
+	cfg *config.Config
+	// started is when the server started, for the page of the state of the system (P102).
+	started               time.Time
+	logger, metricsLogger *slog.Logger
+
+	database  *db.Database
+	llmClient *llm.LemonadeClient
+	embedder  *llm.HTTPEmbedder
+	catMgr    *retrieval.CategoryManager
+	paid      *llm.Paid
+	cloudOCR  *ingest.CloudOCR
+
+	riverClient        *river.Client[pgx.Tx]
+	distillationNotice *jobs.DistillationNotice
+	loops              *background.Loops
+
+	apiService        *api.API
+	retrievalService  *retrieval.RetrievalService
+	proposalService   *proposals.Service
+	attachmentService *attachments.Service
+	toolRegistry      *agent.DefaultToolRegistry
+	orchestrator      *agent.Orchestrator
+
+	fileStore     *userfiles.Store
+	futureStore   *future.Store
+	reminderStore *reminders.Store
+	reminderWake  func()
+	billService   *bills.Service
+	codeProjects  *codeproject.Store
+	oracleStore   *oracle.DBStore
+	oracleService *oracle.Service
+	tradingBot    *oracle.Bot
+
+	// mux takes every request; what it does not know goes to protectedMux, behind the check of the user.
+	mux, protectedMux *http.ServeMux
+
+	closers []func()
+}
+
+// onClose keeps what is to be closed at the end of the process.
+func (s *server) onClose(f func()) { s.closers = append(s.closers, f) }
+
+// close closes it, the last opened first.
+func (s *server) close() {
+	for _, f := range slices.Backward(s.closers) {
+		f()
+	}
+}
+
 func run() error {
-	// When the server started, for the page of the state of the system (P102).
-	started := time.Now()
+	s := &server{started: time.Now()}
 	// One signal-aware context for the whole process: Ctrl+C / SIGTERM cancels
 	// it, which stops River and the Telegram bot and starts the HTTP shutdown.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Also when the start fails half way.
+	defer s.close()
 
+	s.readSettings()
+	s.openLogs()
+	if err := s.checkSettings(); err != nil {
+		return err
+	}
+	if err := s.loadPrompts(); err != nil {
+		return err
+	}
+	logWorkingPaths(s.logger)
+	if err := prepareSchema(s.logger, s.cfg); err != nil {
+		return err
+	}
+
+	startupCtx, startupCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	s.onClose(startupCancel)
+	if err := s.connect(startupCtx); err != nil {
+		return err
+	}
+	s.openModels(ctx)
+	if err := s.openPaid(ctx); err != nil {
+		return err
+	}
+	if err := s.startJobs(ctx, startupCtx); err != nil {
+		return err
+	}
+
+	s.makeLili()
+	s.openFiles()
+	s.openLoops(ctx)
+	s.withBooks()
+	s.withTalk()
+	s.withFuture()
+	s.startTasks()
+	s.startReminders()
+	s.startBills(ctx)
+	s.startDigest()
+	s.startTelegram()
+
+	s.addRoutes()
+	s.withPaidModel()
+	s.startOracle()
+	s.watchServices()
+	return s.serve(ctx, s.handler())
+}
+
+// readSettings reads .env and the settings.
+func (s *server) readSettings() {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		fmt.Printf("warning: failed to load .env file: %v\n", err)
 	}
 
 	// Read once, right after .env: the size limit of the log file is part of it.
-	cfg := config.Load()
+	s.cfg = config.Load()
+}
 
-	logFile := newLogFile("backend.log", cfg.LogMaxMB)
-	defer logFile.Close()
+// openLogs opens the log files and makes the logger of the whole server.
+func (s *server) openLogs() {
+	logFile := newLogFile("backend.log", s.cfg.LogMaxMB)
+	s.onClose(func() { logFile.Close() })
 
 	// The Prometheus scrapes ask /metrics every 15 s, and the "Бот" tab of the client
 	// reads /oracle/decisions every 10 s, and the bot pings /oracle/ping (api.polledPaths); their "incoming request"
 	// lines go to their own file, which is emptied at METRICS_LOG_MAX_MB, instead of
 	// burying backend.log.
-	metricsLog := logfile.NewTruncating("metrics.log", int64(cfg.MetricsLogMaxMB)<<20)
-	defer metricsLog.Close()
-	metricsLogger := slog.New(slog.NewJSONHandler(metricsLog, nil))
+	metricsLog := logfile.NewTruncating("metrics.log", int64(s.cfg.MetricsLogMaxMB)<<20)
+	s.onClose(func() { metricsLog.Close() })
+	s.metricsLogger = slog.New(slog.NewJSONHandler(metricsLog, nil))
 
 	fileHandler := slog.NewJSONHandler(logFile, nil)
 	stdoutHandler := slog.NewJSONHandler(os.Stdout, nil)
 
 	// The context handler adds request_id and user_id to every line logged with a
 	// request context, so a failure can be found by the X-Request-ID the client saw.
-	logger := slog.New(api.NewContextHandler(&LevelFilterHandler{
+	s.logger = slog.New(api.NewContextHandler(&LevelFilterHandler{
 		fileHandler:   fileHandler,
 		stdoutHandler: stdoutHandler,
 	}))
-	slog.SetDefault(logger)
+	slog.SetDefault(s.logger)
 
 	fmt.Println("Starting server...")
+}
 
-	logger.Info("loaded config", slog.String("db_url", databaseURLForLog(cfg.DatabaseURL)))
+// checkSettings stops a start with settings that do not agree.
+func (s *server) checkSettings() error {
+	s.logger.Info("loaded config", slog.String("db_url", databaseURLForLog(s.cfg.DatabaseURL)))
 	// Settings that do not agree stop the start here, all of them in one message, before the
 	// database and the jobs (P98); the ones that only turn something off are warnings.
-	warnings, err := cfg.Validate()
+	warnings, err := s.cfg.Validate()
 	for _, warning := range warnings {
-		logger.Warn("settings: " + warning)
+		s.logger.Warn("settings: " + warning)
 	}
 	if err != nil {
 		return fmt.Errorf("the settings in .env do not agree, fix them and start again:\n%w", err)
 	}
+	return nil
+}
 
-	prompts.Init(cfg.PromptsDir)
+// loadPrompts reads the prompt templates.
+func (s *server) loadPrompts() error {
+	prompts.Init(s.cfg.PromptsDir)
 	if err := prompts.GlobalManager.Preload(prompts.TemplateNames()...); err != nil {
 		return fmt.Errorf("failed to preload prompt templates: %w", err)
 	}
-	if cfg.PromptsDir != "" {
-		promptsDir, absErr := filepath.Abs(cfg.PromptsDir)
+	if s.cfg.PromptsDir != "" {
+		promptsDir, absErr := filepath.Abs(s.cfg.PromptsDir)
 		if absErr != nil {
-			promptsDir = cfg.PromptsDir
+			promptsDir = s.cfg.PromptsDir
 		}
-		logger.Info("prompt templates: files in PROMPTS_DIR override the built-in ones", "dir", promptsDir)
+		s.logger.Info("prompt templates: files in PROMPTS_DIR override the built-in ones", "dir", promptsDir)
 	}
+	return nil
+}
 
-	logWorkingPaths(logger)
-	if err := prepareSchema(logger, cfg); err != nil {
-		return err
-	}
-
-	startupCtx, startupCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer startupCancel()
-
-	database, err := db.Connect(startupCtx, cfg.DatabaseURL)
+// connect opens the database.
+func (s *server) connect(startupCtx context.Context) error {
+	var err error
+	s.database, err = db.Connect(startupCtx, s.cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
-	defer database.Close()
+	s.onClose(func() { s.database.Close() })
+	return nil
+}
 
-	llmClient := llm.NewLemonadeClient()
-	embedder := llm.NewHTTPEmbedder(database).WithTimeout(cfg.EmbedderTimeout)
+// openModels makes the clients of the local model and of the embedder.
+func (s *server) openModels(ctx context.Context) {
+	s.llmClient = llm.NewLemonadeClient()
+	s.embedder = llm.NewHTTPEmbedder(s.database).WithTimeout(s.cfg.EmbedderTimeout)
 	// A wrong model is loud here and refused in EmbedTexts; an embedder that is
 	// merely not up yet is not fatal, the backend retries on every request.
-	if err := embedder.CheckModel(ctx); err != nil {
-		logger.Error("embedding service check failed", slog.Any("error", err))
+	if err := s.embedder.CheckModel(ctx); err != nil {
+		s.logger.Error("embedding service check failed", slog.Any("error", err))
 	} else {
-		logger.Info("embedding service ready", slog.String("model", config.DefaultEmbedModel))
+		s.logger.Info("embedding service ready", slog.String("model", config.DefaultEmbedModel))
 	}
 
-	catMgr, err := retrieval.NewCategoryManager(ctx, embedder)
+	var err error
+	s.catMgr, err = retrieval.NewCategoryManager(ctx, s.embedder)
 	if err != nil {
-		logger.Error("failed to create category manager", slog.Any("error", err))
+		s.logger.Error("failed to create category manager", slog.Any("error", err))
 		// don't exit, just continue without it if it fails
 	}
+}
 
+// openPaid makes the paid model and the cloud's OCR; both stay nil when they are off.
+func (s *server) openPaid(ctx context.Context) error {
 	// The paid model (PAID_LLM_ENABLED): one account and one daily limit for everything that
 	// uses it - the Oracle, the questions to the library, the conversations the owner sends
 	// to the cloud and the cloud's OCR. The limit survives a restart: what the day has cost is
 	// kept in the table paid_llm_spend (and, before that table held it, estimated from the
 	// Oracle's journal). It is made before River, whose library job may read in the cloud.
-	oracleStore := oracle.NewDBStore(database.Queries)
-	paid, err := llm.NewPaid(cfg, logger)
+	s.oracleStore = oracle.NewDBStore(s.database.Queries)
+	var err error
+	s.paid, err = llm.NewPaid(s.cfg, s.logger)
 	if err != nil {
 		return err
 	}
-	if paid != nil {
-		spent, err := oracle.SpentToday(ctx, oracleStore, time.Now())
+	if s.paid != nil {
+		spent, err := oracle.SpentToday(ctx, s.oracleStore, time.Now())
 		if err != nil {
-			logger.Warn("could not work out what the paid model cost today; counting from zero", slog.Any("error", err))
+			s.logger.Warn("could not work out what the paid model cost today; counting from zero", slog.Any("error", err))
 		}
-		paid.Guard().Resume(ctx, db.NewPaidSpendStore(database.Queries), spent)
+		s.paid.Guard().Resume(ctx, db.NewPaidSpendStore(s.database.Queries), spent)
 	}
 	// The cloud's OCR (DEEPSEEK_OCR_ENABLED, P172): a picture or a scanned page is read by DeepSeek
 	// too, next to Tesseract, in the places of DEEPSEEK_OCR_PLACES; it needs the paid provider.
-	var cloudOCR *ingest.CloudOCR
-	if cfg.DeepSeekOCREnabled && paid != nil {
-		cloudOCR = ingest.NewCloudOCR(paid.Key(), paid.Guard(), cfg.DeepSeekOCRPlaces)
-		logger.Warn("pictures and scanned pages are also read by the paid DeepSeek OCR",
-			slog.String("places", strings.Join(cfg.DeepSeekOCRPlaces, ",")), slog.Float64("daily_limit_usd", cfg.PaidLLMDailyUSD))
+	if s.cfg.DeepSeekOCREnabled && s.paid != nil {
+		s.cloudOCR = ingest.NewCloudOCR(s.paid.Key(), s.paid.Guard(), s.cfg.DeepSeekOCRPlaces)
+		s.logger.Warn("pictures and scanned pages are also read by the paid DeepSeek OCR",
+			slog.String("places", strings.Join(s.cfg.DeepSeekOCRPlaces, ",")), slog.Float64("daily_limit_usd", s.cfg.PaidLLMDailyUSD))
 	}
+	return nil
+}
 
+// startJobs starts River: the library, the memories, what is done at night.
+func (s *server) startJobs(ctx, startupCtx context.Context) error {
 	// The notice of a file whose distillation has finished goes to Telegram; who sends it (the
-	// orchestrator) is built after River starts, so it is set below.
-	distillationNotice := &jobs.DistillationNotice{}
-	riverClient, err := jobs.NewRiverClient(startupCtx, database.Pool, database, llmClient, embedder, catMgr,
-		jobs.Options{DistillationNotice: distillationNotice, Diary: cfg.DiaryEnabled, RelationLevels: cfg.RelationLevelsEnabled,
-			RelationThoughts: cfg.RelationThoughtsEnabled, MemoryEmotion: cfg.MemoryEmotionEnabled,
-			BookMoments: cfg.BooksLiftSiftEnabled, CloudOCR: cloudOCR.For(ingest.PlaceLibrary)})
+	// orchestrator) is built after River starts, so it is set in makeLili.
+	s.distillationNotice = &jobs.DistillationNotice{}
+	var err error
+	s.riverClient, err = jobs.NewRiverClient(startupCtx, s.database.Pool, s.database, s.llmClient, s.embedder, s.catMgr,
+		jobs.Options{DistillationNotice: s.distillationNotice, Diary: s.cfg.DiaryEnabled, RelationLevels: s.cfg.RelationLevelsEnabled,
+			RelationThoughts: s.cfg.RelationThoughtsEnabled, MemoryEmotion: s.cfg.MemoryEmotionEnabled,
+			BookMoments: s.cfg.BooksLiftSiftEnabled, CloudOCR: s.cloudOCR.For(ingest.PlaceLibrary)})
 	if err != nil {
 		return fmt.Errorf("failed to create river client: %w", err)
 	}
@@ -244,25 +367,29 @@ func run() error {
 	// jobs.NewRiverClient has just brought River's own tables up to date.
 
 	// The job queue and the files by ingest status, for the Grafana dashboard.
-	prometheus.MustRegister(jobs.NewStateCollector(database.SqlDB))
+	prometheus.MustRegister(jobs.NewStateCollector(s.database.SqlDB))
 
-	jobs.EnqueueIncompleteDistillations(ctx, riverClient, database)
+	jobs.EnqueueIncompleteDistillations(ctx, s.riverClient, s.database)
 
-	if err := riverClient.Start(ctx); err != nil {
+	if err := s.riverClient.Start(ctx); err != nil {
 		return fmt.Errorf("failed to start river client: %w", err)
 	}
-	defer func() {
+	s.onClose(func() {
 		stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := riverClient.Stop(stopCtx); err != nil {
-			logger.Error("failed to stop river client safely", slog.Any("error", err))
+		if err := s.riverClient.Stop(stopCtx); err != nil {
+			s.logger.Error("failed to stop river client safely", slog.Any("error", err))
 		}
-	}()
+	})
+	return nil
+}
 
-	apiService := api.New(database, embedder).WithUploadLimit(cfg.MaxUploadBytes)
+// makeLili makes the services a turn of the conversation needs, her tools and the orchestrator.
+func (s *server) makeLili() {
+	s.apiService = api.New(s.database, s.embedder).WithUploadLimit(s.cfg.MaxUploadBytes)
 
-	retrievalService := retrieval.NewRetrievalService(database, embedder)
-	proposalService := proposals.NewService(database, retrievalService)
+	s.retrievalService = retrieval.NewRetrievalService(s.database, s.embedder)
+	s.proposalService = proposals.NewService(s.database, s.retrievalService)
 	// Files the user attaches to a conversation (code, a long paste): kept per session,
 	// shown in the prompt within a small budget and read in parts by the model.
 	// The paperclip also takes documents (PDF, DOCX, EPUB, a picture of text): their text is read
@@ -270,175 +397,197 @@ func run() error {
 	// A picture is read as a phone photo of a page first when PHOTO_OCR_ENABLED (the paperclip and
 	// the documents sent to Telegram, P164), as the pictures of bills are.
 	documentOptions := []ingest.Option{ingest.WithLimits(ingest.Limits{MaxInputBytes: attachments.MaxDocumentBytes})}
-	if cfg.PhotoOCREnabled {
+	if s.cfg.PhotoOCREnabled {
 		documentOptions = append(documentOptions, ingest.WithPhotos())
 	}
-	documentOptions = append(documentOptions, ingest.WithCloud(cloudOCR.For(ingest.PlaceAttachments)))
-	attachmentService := attachments.NewService(database).WithDocuments(ingest.NewManager(documentOptions...))
-	toolRegistry := agent.NewDefaultToolRegistry(retrievalService, database, proposalService).WithAttachments(attachmentService).WithFactModel(llmClient)
-	orchestrator := agent.NewOrchestrator(database, retrievalService, llmClient, toolRegistry).WithAttachments(attachmentService)
+	documentOptions = append(documentOptions, ingest.WithCloud(s.cloudOCR.For(ingest.PlaceAttachments)))
+	s.attachmentService = attachments.NewService(s.database).WithDocuments(ingest.NewManager(documentOptions...))
+	s.toolRegistry = agent.NewDefaultToolRegistry(s.retrievalService, s.database, s.proposalService).WithAttachments(s.attachmentService).WithFactModel(s.llmClient)
+	s.orchestrator = agent.NewOrchestrator(s.database, s.retrievalService, s.llmClient, s.toolRegistry).WithAttachments(s.attachmentService)
 	// The passport of every answer: the way its message went, names and numbers only (P174).
-	orchestrator.WithPassports(cfg.SwitchedOn())
-	distillationNotice.Set(orchestrator.NotifyPerson)
+	s.orchestrator.WithPassports(s.cfg.SwitchedOn())
+	s.distillationNotice.Set(s.orchestrator.NotifyPerson)
+}
 
+// openFiles gives her the files and the pages: the folder of the user, the links for the library, the internet.
+func (s *server) openFiles() {
 	// The user's own text files (plan item P44). If the folder
 	// cannot be opened the server runs without them.
-	var fileStore *userfiles.Store
-	store, err := userfiles.Open(cfg.FilesDir, userfiles.Limits{})
+	store, err := userfiles.Open(s.cfg.FilesDir, userfiles.Limits{})
 	if err != nil {
-		logger.Error("the file tools are off: the folder of the user's files cannot be opened", slog.String("dir", cfg.FilesDir), slog.Any("error", err))
+		s.logger.Error("the file tools are off: the folder of the user's files cannot be opened", slog.String("dir", s.cfg.FilesDir), slog.Any("error", err))
 	} else {
-		defer store.Close()
+		s.onClose(func() { store.Close() })
 		// The button "Запази в библиотеката" of the folder (POST /workspace/files/{name}/library).
-		fileStore = store.WithLibrary(apiService.NewLibraryAdder(riverClient))
-		proposalService.WithFiles(store)
-		toolRegistry.WithFiles(store)
-		orchestrator.WithFileTools()
-		logger.Info("the file tools are on", slog.String("dir", cfg.FilesDir))
+		s.fileStore = store.WithLibrary(s.apiService.NewLibraryAdder(s.riverClient))
+		s.proposalService.WithFiles(store)
+		s.toolRegistry.WithFiles(store)
+		s.orchestrator.WithFileTools()
+		s.logger.Info("the file tools are on", slog.String("dir", s.cfg.FilesDir))
 	}
 
 	// The tool that downloads the documents behind the links the user wrote and adds them
 	// to the library (plan item P53).
-	toolRegistry.WithLibraryAdd(agent.NewLibraryFetcher(min(webfetch.DefaultMaxBytes, cfg.MaxUploadBytes)), apiService.NewLibraryAdder(riverClient))
+	s.toolRegistry.WithLibraryAdd(agent.NewLibraryFetcher(min(webfetch.DefaultMaxBytes, s.cfg.MaxUploadBytes)), s.apiService.NewLibraryAdder(s.riverClient))
 	// web_fetch from this machine first, the paid API after it (plan step 3.1).
-	toolRegistry.WithLocalWebFetch(agent.NewLocalPageFetcher())
+	s.toolRegistry.WithLocalWebFetch(agent.NewLocalPageFetcher())
 	// The copy in the Wayback Machine when a link cannot be read (internal/agent/web_wayback.go).
-	if cfg.WaybackEnabled {
-		toolRegistry.WithWayback()
-		logger.Info("a link that cannot be read is read from its copy in the Wayback Machine")
+	if s.cfg.WaybackEnabled {
+		s.toolRegistry.WithWayback()
+		s.logger.Info("a link that cannot be read is read from its copy in the Wayback Machine")
 	}
+}
 
+// openLoops makes the loops of the server; each part after it starts its own.
+func (s *server) openLoops(ctx context.Context) {
 	// The loops of the server: cancelled and waited for before the files, River and the database
-	// close (P74). The deferred Stop is for a start that fails after them; a normal shutdown stops
-	// them below, after the HTTP server and before the rolling summaries.
-	loops := background.New(ctx, logger)
-	defer loops.Stop(backgroundShutdownWait)
+	// close (P74). The Stop here is for a start that fails after them; a normal shutdown stops
+	// them in shutDown, after the HTTP server and before the rolling summaries.
+	s.loops = background.New(ctx, s.logger)
+	s.onClose(func() { s.loops.Stop(backgroundShutdownWait) })
+}
 
-	orchestrator.WithDistillationStatus(func(ctx context.Context, userID uuid.UUID, since time.Time) ([]jobs.DistillationFile, error) {
-		return jobs.DistillationProgress(ctx, database, userID, since)
+// withBooks switches on what the books do in the conversation.
+func (s *server) withBooks() {
+	s.orchestrator.WithDistillationStatus(func(ctx context.Context, userID uuid.UUID, since time.Time) ([]jobs.DistillationFile, error) {
+		return jobs.DistillationProgress(ctx, s.database, userID, since)
 	})
-	if cfg.BooksLiftEnabled {
-		orchestrator.WithBooksLift()
-		logger.Info("the books lift the conversation: passages next to a message they fit (P153)")
-		if cfg.BooksLiftSiftEnabled {
-			orchestrator.WithBooksSift()
-			logger.Info("the ideas of the books are sifted: whom each is for is read in the background, the local model chooses (P198)")
+	if s.cfg.BooksLiftEnabled {
+		s.orchestrator.WithBooksLift()
+		s.logger.Info("the books lift the conversation: passages next to a message they fit (P153)")
+		if s.cfg.BooksLiftSiftEnabled {
+			s.orchestrator.WithBooksSift()
+			s.logger.Info("the ideas of the books are sifted: whom each is for is read in the background, the local model chooses (P198)")
 		}
-		if cfg.BooksLiftRerankModel != "" {
-			orchestrator.WithBooksLiftRerank(llm.NewReranker(cfg.LLMBaseURL, cfg.BooksLiftRerankModel))
-			logger.Info("a reranker chooses the passages of the books next to a message (P165)", "model", cfg.BooksLiftRerankModel)
+		if s.cfg.BooksLiftRerankModel != "" {
+			s.orchestrator.WithBooksLiftRerank(llm.NewReranker(s.cfg.LLMBaseURL, s.cfg.BooksLiftRerankModel))
+			s.logger.Info("a reranker chooses the passages of the books next to a message (P165)", "model", s.cfg.BooksLiftRerankModel)
 		}
 	}
 	// The same model finds what a question asks about in a page or a file too long for the conversation
 	// (P176, internal/agent/places); without it the words of the question do.
-	if cfg.BooksLiftRerankModel != "" {
-		reranker := llm.NewReranker(cfg.LLMBaseURL, cfg.BooksLiftRerankModel)
-		orchestrator.WithPlaceRank(reranker)
-		toolRegistry.WithPlaceRank(reranker)
+	if s.cfg.BooksLiftRerankModel != "" {
+		reranker := llm.NewReranker(s.cfg.LLMBaseURL, s.cfg.BooksLiftRerankModel)
+		s.orchestrator.WithPlaceRank(reranker)
+		s.toolRegistry.WithPlaceRank(reranker)
 		// And it chooses the passages a question to the library is answered from (P181).
-		if cfg.LibraryRerankEnabled {
-			toolRegistry.WithLibraryRerank(reranker)
-			logger.Info("a reranker chooses the passages of the library", "model", cfg.BooksLiftRerankModel)
+		if s.cfg.LibraryRerankEnabled {
+			s.toolRegistry.WithLibraryRerank(reranker)
+			s.logger.Info("a reranker chooses the passages of the library", "model", s.cfg.BooksLiftRerankModel)
 		}
-	} else if cfg.LibraryRerankEnabled {
-		logger.Warn("LIBRARY_RERANK_ENABLED does nothing without BOOKS_LIFT_RERANK_MODEL")
+	} else if s.cfg.LibraryRerankEnabled {
+		s.logger.Warn("LIBRARY_RERANK_ENABLED does nothing without BOOKS_LIFT_RERANK_MODEL")
 	}
-	if cfg.ToneNotesEnabled {
-		orchestrator.WithToneNotes()
+}
+
+// withTalk switches on what makes the talk hers: tone, thoughts, the relationship, the diary.
+func (s *server) withTalk() {
+	if s.cfg.ToneNotesEnabled {
+		s.orchestrator.WithToneNotes()
 	}
-	if cfg.ThinkAheadEnabled {
-		orchestrator.WithThinkAhead()
-		logger.Info("Lili thinks ahead of a plan he tells (P157)")
+	if s.cfg.ThinkAheadEnabled {
+		s.orchestrator.WithThinkAhead()
+		s.logger.Info("Lili thinks ahead of a plan he tells (P157)")
 	}
-	if cfg.RouteByModelEnabled {
-		orchestrator.WithRouteByModel()
-		logger.Info("the local model chooses the road of a question (P171)")
+	if s.cfg.RouteByModelEnabled {
+		s.orchestrator.WithRouteByModel()
+		s.logger.Info("the local model chooses the road of a question (P171)")
 	}
-	if cfg.RelationLevelsEnabled {
-		orchestrator.WithRelationLevels()
-		logger.Info("the levels of the relationship: the days are read at night, the level shows in a note (P163)")
+	if s.cfg.RelationLevelsEnabled {
+		s.orchestrator.WithRelationLevels()
+		s.logger.Info("the levels of the relationship: the days are read at night, the level shows in a note (P163)")
 	}
-	if cfg.RelationThoughtsEnabled {
-		orchestrator.WithRelationThoughts()
-		logger.Info("her thoughts about him: written at night, they show in a note; reproaches by the person's switch (P163)")
+	if s.cfg.RelationThoughtsEnabled {
+		s.orchestrator.WithRelationThoughts()
+		s.logger.Info("her thoughts about him: written at night, they show in a note; reproaches by the person's switch (P163)")
 	}
-	if cfg.MemoryEmotionEnabled {
-		logger.Info("the memories are weighed: the weight takes part in which come into the profile (P155)")
+	if s.cfg.MemoryEmotionEnabled {
+		s.logger.Info("the memories are weighed: the weight takes part in which come into the profile (P155)")
 	}
-	if cfg.MemoryRaiseEnabled {
-		orchestrator.WithMemoryRaise()
-		logger.Info("Lili raises a light thing of his herself, once, until he mentions it (P155)")
+	if s.cfg.MemoryRaiseEnabled {
+		s.orchestrator.WithMemoryRaise()
+		s.logger.Info("Lili raises a light thing of his herself, once, until he mentions it (P155)")
 	}
-	if cfg.CuriousRepliesEnabled {
-		orchestrator.WithCuriousReplies()
-		logger.Info("livelier replies: something of her own instead of a wish, and a question after two replies without one (P173)")
+	if s.cfg.CuriousRepliesEnabled {
+		s.orchestrator.WithCuriousReplies()
+		s.logger.Info("livelier replies: something of her own instead of a wish, and a question after two replies without one (P173)")
 	}
-	if cfg.VariedOpeningsEnabled {
-		orchestrator.WithVariedOpenings()
-		logger.Info("the same beginning for the third time in five answers is asked for again")
+	if s.cfg.VariedOpeningsEnabled {
+		s.orchestrator.WithVariedOpenings()
+		s.logger.Info("the same beginning for the third time in five answers is asked for again")
 	}
-	if cfg.DiaryEnabled {
-		orchestrator.WithDiary()
-		logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")
+	if s.cfg.DiaryEnabled {
+		s.orchestrator.WithDiary()
+		s.logger.Info("Lili's diary is written: praise and corrections in quiet conversations (P112)")
 	}
+}
+
+// withFuture switches on the memory of the future.
+func (s *server) withFuture() {
 	// The memory of the future (P154, internal/future): off unless FUTURE_EVENTS_ENABLED.
-	var futureStore *future.Store
-	if cfg.FutureEventsEnabled {
-		futureStore = future.NewStore(database)
-		orchestrator.WithFuture(futureStore, future.NewReader(llmClient))
-		apiService.WithNotedLines(futureStore.NotedLines)
-		logger.Info("the memory of the future is on: events with a day are kept, and Lili asks how they went (P154)")
+	if s.cfg.FutureEventsEnabled {
+		s.futureStore = future.NewStore(s.database)
+		s.orchestrator.WithFuture(s.futureStore, future.NewReader(s.llmClient))
+		s.apiService.WithNotedLines(s.futureStore.NotedLines)
+		s.logger.Info("the memory of the future is on: events with a day are kept, and Lili asks how they went (P154)")
 	}
+}
+
+// startTasks switches on the plan of a task and starts the runner of the long ones.
+func (s *server) startTasks() {
 	// The plan of a task (package taskplan): off unless TASK_PLAN_ENABLED. The server keeps the
 	// plan of a conversation and checks that a step is done before it is marked so.
-	if cfg.TaskPlanEnabled {
-		plans := taskplan.NewStore(database)
-		toolRegistry.WithPlans(plans)
-		orchestrator.WithTaskPlans(plans)
-		logger.Info("the plan of a task is on")
+	if s.cfg.TaskPlanEnabled {
+		plans := taskplan.NewStore(s.database)
+		s.toolRegistry.WithPlans(plans)
+		s.orchestrator.WithTaskPlans(plans)
+		s.logger.Info("the plan of a task is on")
 	}
 
 	// A task over many documents that the server walks itself (package taskrun). It writes its
 	// files in the folder of the file tools.
-	if fileStore == nil {
-		logger.Error("the tasks of the server stay off: the folder of the user's files cannot be opened")
+	if s.fileStore == nil {
+		s.logger.Error("the tasks of the server stay off: the folder of the user's files cannot be opened")
 	} else {
-		runPlans := taskplan.NewStore(database)
+		runPlans := taskplan.NewStore(s.database)
 		// The report of a task walked in a conversation shared with Telegram goes to the chat too.
-		runner := taskrun.New(database, runPlans, retrievalService, llmClient, fileStore).WithNotifier(orchestrator.NotifyOutside)
+		runner := taskrun.New(s.database, runPlans, s.retrievalService, s.llmClient, s.fileStore).WithNotifier(s.orchestrator.NotifyOutside)
 		// A task over the links of a conversation puts each link into the library first.
-		runner.WithLinks(toolRegistry)
+		runner.WithLinks(s.toolRegistry)
 		// A research on the internet reads the pages the search found, from this machine.
-		runner.WithPages(toolRegistry).WithGuideModel(llm.GuideClient(cfg, paid, logger))
+		runner.WithPages(s.toolRegistry).WithGuideModel(llm.GuideClient(s.cfg, s.paid, s.logger))
 		// The summary of a whole book of the library, by the paid model when BOOK_LLM says so (P197).
-		runner.WithBookModel(llm.BookClient(cfg, paid, logger))
+		runner.WithBookModel(llm.BookClient(s.cfg, s.paid, s.logger))
 		// The plan of a business (P193): the searches are the tools', the sections are the paid model's when
 		// PROJECT_LLM says so.
-		runner.WithProjects(toolRegistry, llm.ProjectClient(cfg, paid, logger))
+		runner.WithProjects(s.toolRegistry, llm.ProjectClient(s.cfg, s.paid, s.logger))
 		// The programs he orders (P194) are tried in a closed container; without Docker they are not offered.
-		runner.WithPrograms(codebox.Box{}, llm.ProgramClient(cfg, paid, logger))
+		runner.WithPrograms(codebox.Box{}, llm.ProgramClient(s.cfg, s.paid, s.logger))
 		// Python code he attaches to a conversation runs there too.
-		orchestrator.WithCodeRuns(coderun.New(codebox.Box{}, llmClient))
-		loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)
-		orchestrator.WithTaskRun(runPlans, runner)
-		logger.Info("the server walks tasks over many documents itself")
+		s.orchestrator.WithCodeRuns(coderun.New(codebox.Box{}, s.llmClient))
+		s.loops.Go("the runner of tasks", "the tasks wait for a restart", runner.Run)
+		s.orchestrator.WithTaskRun(runPlans, runner)
+		s.logger.Info("the server walks tasks over many documents itself")
 	}
+}
 
+// startReminders starts the reminders.
+func (s *server) startReminders() {
 	// The reminders (package reminders). The local model reads a
 	// request; the sender writes a reminder into its conversation and sends it to Telegram.
-	var reminderStore *reminders.Store
-	var reminderWake func()
-	reminderStore = reminders.NewStore(database)
-	reminderRunner := reminders.NewRunner(database, reminderStore, orchestrator.NotifyOutside)
-	reminderWake = reminderRunner.Wake
-	loops.Go("the sender of the reminders", "the reminders wait for a restart", reminderRunner.Run)
-	orchestrator.WithReminders(reminderStore, reminders.NewExtractor(llmClient), reminderRunner.Wake)
-	logger.Info("the reminders are on")
+	s.reminderStore = reminders.NewStore(s.database)
+	reminderRunner := reminders.NewRunner(s.database, s.reminderStore, s.orchestrator.NotifyOutside)
+	s.reminderWake = reminderRunner.Wake
+	s.loops.Go("the sender of the reminders", "the reminders wait for a restart", reminderRunner.Run)
+	s.orchestrator.WithReminders(s.reminderStore, reminders.NewExtractor(s.llmClient), reminderRunner.Wake)
+	s.logger.Info("the reminders are on")
+}
 
+// startBills starts the bills: how they are read, their standing payments and the monthly report.
+func (s *server) startBills(ctx context.Context) {
 	// The bills (package bills). A PDF or a picture of a bill is read by the
 	// local model (a bill holds an address and an account: never the paid one), checked against its
 	// text and kept after "да"; with the reminders on, its due day gets a reminder.
-	var billService *bills.Service
 	// The bills are mostly German: their scans are read with German first, when Tesseract has it
 	// (deu.traineddata); the library keeps Bulgarian and English.
 	billLangs := ingest.DefaultOCRLanguages
@@ -446,173 +595,195 @@ func run() error {
 		billLangs = bills.OCRLanguages
 	}
 	billImages := ingest.NewImageOCRExtractor().WithLanguages(billLangs)
-	if cfg.PhotoOCREnabled {
+	if s.cfg.PhotoOCREnabled {
 		// A photo from the phone is cleaned before it is read (ingest/photo_prep.go).
 		billImages = billImages.WithPhotoCleanup()
-		logger.Info("pictures of bills are read as phone photos of a page")
+		s.logger.Info("pictures of bills are read as phone photos of a page")
 	}
-	billCloud := cloudOCR.For(ingest.PlaceBills)
-	billService = bills.NewService(database, ingest.NewPDFExtractor().WithOCRLanguages(billLangs).WithCloud(billCloud),
-		billImages.WithCloud(billCloud), bills.NewExtractor(llmClient), reminderStore, reminderWake)
+	billCloud := s.cloudOCR.For(ingest.PlaceBills)
+	s.billService = bills.NewService(s.database, ingest.NewPDFExtractor().WithOCRLanguages(billLangs).WithCloud(billCloud),
+		billImages.WithCloud(billCloud), bills.NewExtractor(s.llmClient), s.reminderStore, s.reminderWake)
 	// The text of an upload that is no bill is attached to the conversation ("какво пише?").
-	billService.WithAttachments(func(ctx context.Context, userID uuid.UUID, session, name, text string) error {
-		_, err := attachmentService.Add(ctx, userID, session, name, text)
+	s.billService.WithAttachments(func(ctx context.Context, userID uuid.UUID, session, name, text string) error {
+		_, err := s.attachmentService.Add(ctx, userID, session, name, text)
 		return err
 	})
-	orchestrator.WithBills(billService)
+	s.orchestrator.WithBills(s.billService)
 	// The payments of the standing bills, a few days before each of their days (bills/standing.go).
-	loops.Go("the payments of the standing bills", "they wait for a restart", billService.RunStanding)
-	loops.Go("the monthly report of the bills", "it waits for a restart", func(ctx context.Context) {
-		billService.RunReports(ctx, orchestrator.NotifyOutside)
+	s.loops.Go("the payments of the standing bills", "they wait for a restart", s.billService.RunStanding)
+	s.loops.Go("the monthly report of the bills", "it waits for a restart", func(ctx context.Context) {
+		s.billService.RunReports(ctx, s.orchestrator.NotifyOutside)
 	})
-	logger.Info("the bills are on", "reminders", reminderStore != nil, "ocr_languages", billLangs)
+	s.logger.Info("the bills are on", "reminders", s.reminderStore != nil, "ocr_languages", billLangs)
+}
 
+// startDigest starts the morning digest.
+func (s *server) startDigest() {
 	// The morning digest (P119.2, internal/digest): off unless DIGEST_ENABLED. The code decides whether
 	// the day has anything and writes all of it.
-	if cfg.DigestEnabled {
-		if minute, err := digest.ParseAt(cfg.DigestAt); err != nil {
-			logger.Error("the morning digest stays off", "err", err)
+	if s.cfg.DigestEnabled {
+		if minute, err := digest.ParseAt(s.cfg.DigestAt); err != nil {
+			s.logger.Error("the morning digest stays off", "err", err)
 		} else {
 			var unpaid digest.UnpaidBills
-			if billService != nil {
+			if s.billService != nil {
 				unpaid = func(ctx context.Context, userID uuid.UUID) ([]bills.Bill, error) {
-					list, _, err := billService.Unpaid(ctx, userID)
+					list, _, err := s.billService.Unpaid(ctx, userID)
 					return list, err
 				}
 			}
-			digestService := digest.New(database, minute, unpaid)
-			if futureStore != nil {
-				digestService.WithFuture(futureStore)
+			digestService := digest.New(s.database, minute, unpaid)
+			if s.futureStore != nil {
+				digestService.WithFuture(s.futureStore)
 			}
-			loops.Go("the morning digest", "it waits for a restart", func(ctx context.Context) {
-				digestService.Run(ctx, orchestrator.NotifyOutside)
+			s.loops.Go("the morning digest", "it waits for a restart", func(ctx context.Context) {
+				digestService.Run(ctx, s.orchestrator.NotifyOutside)
 			})
 		}
 	}
+}
 
-	if cfg.TelegramBotToken != "" {
+// startTelegram starts the Telegram bot.
+func (s *server) startTelegram() {
+	if s.cfg.TelegramBotToken != "" {
 		// telegram.Run returns after the turns it started have ended (waitForTurns): waiting for it
 		// is waiting for them.
-		loops.Go("the telegram bot", "it waits for a restart", func(ctx context.Context) {
-			telegram.Run(ctx, cfg.TelegramBotToken, cfg.TelegramAllowedChatIDs, orchestrator, database, proposalService, cfg.TelegramLLM == "local")
+		s.loops.Go("the telegram bot", "it waits for a restart", func(ctx context.Context) {
+			telegram.Run(ctx, s.cfg.TelegramBotToken, s.cfg.TelegramAllowedChatIDs, s.orchestrator, s.database, s.proposalService, s.cfg.TelegramLLM == "local")
 		})
 	}
+}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", apiService.HealthzHandler)
-	mux.HandleFunc("/metrics", apiService.MetricsHandler)
+// addRoutes makes the two routers and adds the routes of the services made so far.
+func (s *server) addRoutes() {
+	s.mux = http.NewServeMux()
+	s.mux.HandleFunc("/healthz", s.apiService.HealthzHandler)
+	s.mux.HandleFunc("/metrics", s.apiService.MetricsHandler)
 
-	protectedMux := http.NewServeMux()
-	protectedMux.HandleFunc("/chat/stream", orchestrator.HandleStreamChat)
-	protectedMux.HandleFunc("/chat/regenerate", orchestrator.HandleRegenerate)
+	s.protectedMux = http.NewServeMux()
+	s.protectedMux.HandleFunc("/chat/stream", s.orchestrator.HandleStreamChat)
+	s.protectedMux.HandleFunc("/chat/regenerate", s.orchestrator.HandleRegenerate)
 
-	protectedMux.HandleFunc("/messages", getOrPost(apiService.GetMessagesHandler, apiService.CreateMessageHandler))
+	s.protectedMux.HandleFunc("/messages", getOrPost(s.apiService.GetMessagesHandler, s.apiService.CreateMessageHandler))
 
-	protectedMux.HandleFunc("/memories", getOrPost(apiService.GetMemoriesHandler, apiService.CreateMemoryHandler))
+	s.protectedMux.HandleFunc("/memories", getOrPost(s.apiService.GetMemoriesHandler, s.apiService.CreateMemoryHandler))
 
-	protectedMux.HandleFunc("/memories/", apiService.MemoryByIDHandler)
+	s.protectedMux.HandleFunc("/memories/", s.apiService.MemoryByIDHandler)
 
 	// What the model proposes to remember waits here for the user, and the saved
 	// global rules can be read and deleted.
-	proposalService.RegisterRoutes(protectedMux)
-	apiService.RegisterRuleRoutes(protectedMux)
-	apiService.RegisterDiaryRoutes(protectedMux)
-	apiService.RegisterRelationRoutes(protectedMux, cfg.RelationThoughtsEnabled)
-	apiService.RegisterSessionRoutes(protectedMux)
-	apiService.RegisterTaskPlanRoutes(protectedMux)
-	apiService.RegisterRatingRoutes(protectedMux)
-	orchestrator.RegisterWayRoutes(protectedMux)
-	attachmentService.RegisterRoutes(protectedMux)
-	codeProjects := codeproject.NewStore(database)
-	codeProjects.RegisterRoutes(protectedMux)
-	if billService != nil {
-		billService.RegisterRoutes(protectedMux)
+	s.proposalService.RegisterRoutes(s.protectedMux)
+	s.apiService.RegisterRuleRoutes(s.protectedMux)
+	s.apiService.RegisterDiaryRoutes(s.protectedMux)
+	s.apiService.RegisterRelationRoutes(s.protectedMux, s.cfg.RelationThoughtsEnabled)
+	s.apiService.RegisterSessionRoutes(s.protectedMux)
+	s.apiService.RegisterTaskPlanRoutes(s.protectedMux)
+	s.apiService.RegisterRatingRoutes(s.protectedMux)
+	s.orchestrator.RegisterWayRoutes(s.protectedMux)
+	s.attachmentService.RegisterRoutes(s.protectedMux)
+	s.codeProjects = codeproject.NewStore(s.database)
+	s.codeProjects.RegisterRoutes(s.protectedMux)
+	if s.billService != nil {
+		s.billService.RegisterRoutes(s.protectedMux)
 	}
-	if fileStore != nil {
-		fileStore.RegisterRoutes(protectedMux)
+	if s.fileStore != nil {
+		s.fileStore.RegisterRoutes(s.protectedMux)
 	}
+}
 
-	// The Oracle: the trading bot's second opinion on a signal (APPROVE / VETO / HOLD).
-	// The bot's routes carry their own token and sit outside the user check; without a
-	// usable ORACLE_TOKEN they are not served at all. The journal of the answers is read
-	// through the ordinary user check.
-	// The paid provider and its daily limit are made before River (see there); the balance of the
+// withPaidModel says which functions the paid model answers.
+func (s *server) withPaidModel() {
+	// The paid provider and its daily limit are made before River (openPaid); the balance of the
 	// account is watched.
-	if paid != nil {
-		loops.Go("the balance of the paid account", "it waits for a restart", func(ctx context.Context) {
-			llm.WatchBalance(ctx, paid.Key(), llm.BalanceInterval, logger)
+	if s.paid != nil {
+		s.loops.Go("the balance of the paid account", "it waits for a restart", func(ctx context.Context) {
+			llm.WatchBalance(ctx, s.paid.Key(), llm.BalanceInterval, s.logger)
 		})
-		if client, name, library := llm.ChatClient(cfg, paid, logger); client != nil {
-			orchestrator.WithPaidModel(client, name, library)
+		if client, name, library := llm.ChatClient(s.cfg, s.paid, s.logger); client != nil {
+			s.orchestrator.WithPaidModel(client, name, library)
 		}
 	}
 	// A whole project of code attached to a conversation: the paid model answers about it when CODE_PROJECT_LLM
 	// says so, after a yes for each folder.
-	orchestrator.WithCodeProjects(codeProjects, llm.CodeProjectClient(cfg, paid, logger))
+	s.orchestrator.WithCodeProjects(s.codeProjects, llm.CodeProjectClient(s.cfg, s.paid, s.logger))
 	// The explanation from the library (step 2.8): EXPLAIN_LLM says whether the local model or
 	// the paid one writes it.
-	explainCloud := cfg.ExplainLLM == "deepseek" && paid != nil
-	explainHealth := cfg.ExplainLLM == "health" && paid != nil
-	orchestrator.WithExplainCloud(explainCloud).WithExplainHealth(explainHealth)
-	logger.Info("the explanation from the library", slog.Bool("written_by_the_paid_model", explainCloud), slog.Bool("about_health_by_the_paid_model", explainHealth))
+	explainCloud := s.cfg.ExplainLLM == "deepseek" && s.paid != nil
+	explainHealth := s.cfg.ExplainLLM == "health" && s.paid != nil
+	s.orchestrator.WithExplainCloud(explainCloud).WithExplainHealth(explainHealth)
+	s.logger.Info("the explanation from the library", slog.Bool("written_by_the_paid_model", explainCloud), slog.Bool("about_health_by_the_paid_model", explainHealth))
 	// The single functions of the chat the paid model answers (P197): each has its own switch, and only the task
 	// goes out.
-	if paid != nil {
-		tasks := agent.PaidTasks{Code: cfg.CodeLLM == "deepseek", Web: cfg.WebLLM == "deepseek", Analyze: cfg.AnalyzeLLM == "deepseek"}
-		orchestrator.WithPaidTasks(tasks)
-		logger.Info("the functions of the chat the paid model answers", slog.Bool("code", tasks.Code), slog.Bool("internet", tasks.Web), slog.Bool("attached_documents", tasks.Analyze))
+	if s.paid != nil {
+		tasks := agent.PaidTasks{Code: s.cfg.CodeLLM == "deepseek", Web: s.cfg.WebLLM == "deepseek", Analyze: s.cfg.AnalyzeLLM == "deepseek"}
+		s.orchestrator.WithPaidTasks(tasks)
+		s.logger.Info("the functions of the chat the paid model answers", slog.Bool("code", tasks.Code), slog.Bool("internet", tasks.Web), slog.Bool("attached_documents", tasks.Analyze))
 	}
-	oracleModel := llm.OracleClient(cfg, llmClient, paid, logger)
-	oracleService := oracle.NewService(oracleModel, oracleStore)
-	// The rows of the answers served from memory are written in the background; the shutdown
-	// waits for them after the server has stopped (below): a loop that waited at the signal found
-	// none yet, while srv.Shutdown still let a request start one (review 2026-12-19, #16).
-	oracleHandler := oracle.NewHandler(oracleService, oracleStore, cfg.OracleToken)
-	oracleHandler.RegisterReadRoutes(protectedMux)
-	// What the trading bot does (Р4, Ф8): the page of the state and "какво прави ботът?".
-	tradingBot := oracle.NewBot(oracleStore, oracleHandler.Watch(), oracle.TokenUsable(cfg.OracleToken), started, reminders.Location())
-	orchestrator.WithBot(tradingBot)
-	switch {
-	case oracle.TokenUsable(cfg.OracleToken):
-		oracleHandler.RegisterBotRoutes(mux)
-		logger.Info("Oracle route is on", slog.String("path", "/oracle/evaluate"))
-	case cfg.OracleToken != "":
-		logger.Warn("ORACLE_TOKEN is too short: the Oracle route is off", slog.Int("min_length", oracle.MinTokenLength))
-	default:
-		logger.Info("Oracle route is off (ORACLE_TOKEN is not set)")
-	}
+}
 
+// startOracle makes the Oracle of the trading bot and its routes.
+func (s *server) startOracle() {
+	// The Oracle: the trading bot's second opinion on a signal (APPROVE / VETO / HOLD).
+	// The bot's routes carry their own token and sit outside the user check; without a
+	// usable ORACLE_TOKEN they are not served at all. The journal of the answers is read
+	// through the ordinary user check.
+	oracleModel := llm.OracleClient(s.cfg, s.llmClient, s.paid, s.logger)
+	s.oracleService = oracle.NewService(oracleModel, s.oracleStore)
+	// The rows of the answers served from memory are written in the background; the shutdown
+	// waits for them after the server has stopped (shutDown): a loop that waited at the signal found
+	// none yet, while srv.Shutdown still let a request start one (review 2026-12-19, #16).
+	oracleHandler := oracle.NewHandler(s.oracleService, s.oracleStore, s.cfg.OracleToken)
+	oracleHandler.RegisterReadRoutes(s.protectedMux)
+	// What the trading bot does (Р4, Ф8): the page of the state and "какво прави ботът?".
+	s.tradingBot = oracle.NewBot(s.oracleStore, oracleHandler.Watch(), oracle.TokenUsable(s.cfg.OracleToken), s.started, reminders.Location())
+	s.orchestrator.WithBot(s.tradingBot)
+	switch {
+	case oracle.TokenUsable(s.cfg.OracleToken):
+		oracleHandler.RegisterBotRoutes(s.mux)
+		s.logger.Info("Oracle route is on", slog.String("path", "/oracle/evaluate"))
+	case s.cfg.OracleToken != "":
+		s.logger.Warn("ORACLE_TOKEN is too short: the Oracle route is off", slog.Int("min_length", oracle.MinTokenLength))
+	default:
+		s.logger.Info("Oracle route is off (ORACLE_TOKEN is not set)")
+	}
+}
+
+// watchServices makes the page of the state of the system and its watch.
+func (s *server) watchServices() {
 	// The tabs of Flet (P102): the reminders and the page of the state of the system (the bills
-	// are with their service above).
-	if reminderStore != nil {
-		reminders.NewRoutes(reminderStore, reminders.Location()).Register(protectedMux)
+	// are in addRoutes).
+	if s.reminderStore != nil {
+		reminders.NewRoutes(s.reminderStore, reminders.Location()).Register(s.protectedMux)
 	}
 	var paidSpent func() float64
-	if paid != nil {
-		paidSpent = paid.Guard().Spent
+	if s.paid != nil {
+		paidSpent = s.paid.Guard().Spent
 	}
-	system := api.NewStatus(started,
-		api.DatabaseCheck(database),
-		api.ModelCheck(llm.BaseURL(cfg.LLMBaseURL), &http.Client{Timeout: 5 * time.Second}),
-		api.EmbedderCheck(embedder.CheckModel),
-		api.JobsCheck(database),
-		api.TelegramCheck(cfg.TelegramBotToken != ""),
-		tradingBot.Check(),
-		api.PaidCheck(paidSpent, cfg.PaidLLMDailyUSD),
+	system := api.NewStatus(s.started,
+		api.DatabaseCheck(s.database),
+		api.ModelCheck(llm.BaseURL(s.cfg.LLMBaseURL), &http.Client{Timeout: 5 * time.Second}),
+		api.EmbedderCheck(s.embedder.CheckModel),
+		api.JobsCheck(s.database),
+		api.TelegramCheck(s.cfg.TelegramBotToken != ""),
+		s.tradingBot.Check(),
+		api.PaidCheck(paidSpent, s.cfg.PaidLLMDailyUSD),
 		api.BackupCheck(backupDir(), backupInterval(), reminders.Location(), time.Now),
 	)
-	system.Register(protectedMux)
-	loops.Go("the watch of the services", "nobody is told of a stopped service", func(ctx context.Context) {
+	system.Register(s.protectedMux)
+	s.loops.Go("the watch of the services", "nobody is told of a stopped service", func(ctx context.Context) {
 		system.Watch(ctx, api.WatchEvery)
 	})
+}
 
+// handler adds the last routes and puts the checks of every request around them.
+func (s *server) handler() http.Handler {
 	// File endpoints are served under both /v1/files and /files; see
 	// api.RegisterFileRoutes for why both prefixes exist.
-	apiService.RegisterFileRoutes(protectedMux, riverClient)
+	s.apiService.RegisterFileRoutes(s.protectedMux, s.riverClient)
 
-	userMiddleware := api.UserMiddleware(database.Pool)
+	userMiddleware := api.UserMiddleware(s.database.Pool)
 
-	mux.Handle("/", userMiddleware(api.RecordRoute(protectedMux)))
+	s.mux.Handle("/", userMiddleware(api.RecordRoute(s.protectedMux)))
 
 	c := cors.New(cors.Options{
 		AllowedOrigins: []string{"http://localhost:*", "http://127.0.0.1:*"},
@@ -643,22 +814,25 @@ func run() error {
 
 	// The API has no token, so a web page must not reach it by DNS rebinding: only
 	// requests addressed to this machine by name are served (api.HostCheck).
-	allowedHosts := api.AllowedHosts(cfg.ListenAddr)
-	logger.Info("accepted Host names", slog.String("hosts", strings.Join(allowedHosts, ", ")))
+	allowedHosts := api.AllowedHosts(s.cfg.ListenAddr)
+	s.logger.Info("accepted Host names", slog.String("hosts", strings.Join(allowedHosts, ", ")))
 	hostCheck := api.HostCheck(allowedHosts)
 
-	handler := api.Middleware(logger, api.WithMetricsLogger(metricsLogger))(hostCheck(api.RecoveryMiddleware(logger)(c.Handler(api.RecordRoute(mux)))))
+	return api.Middleware(s.logger, api.WithMetricsLogger(s.metricsLogger))(hostCheck(api.RecoveryMiddleware(s.logger)(c.Handler(api.RecordRoute(s.mux)))))
+}
 
+// serve listens until the process is told to stop, or the server fails.
+func (s *server) serve(ctx context.Context, handler http.Handler) error {
 	// LISTEN_ADDR defaults to loopback only (config.DefaultListenAddr). Bind
 	// before announcing the address so that a port already taken by a stale
 	// instance is reported as a startup error, not as a fake "listening" line.
-	listener, err := net.Listen("tcp", cfg.ListenAddr)
+	listener, err := net.Listen("tcp", s.cfg.ListenAddr)
 	if err != nil {
-		return fmt.Errorf("failed to listen on %s (is another instance of the server already running, or is LISTEN_ADDR invalid? check the port with: netstat -ano | findstr :8080): %w", cfg.ListenAddr, err)
+		return fmt.Errorf("failed to listen on %s (is another instance of the server already running, or is LISTEN_ADDR invalid? check the port with: netstat -ano | findstr :8080): %w", s.cfg.ListenAddr, err)
 	}
 	addr := listener.Addr().String()
 	if api.ListensBeyondLoopback(addr) {
-		logger.Warn(api.BeyondLoopbackWarning, slog.String("address", addr))
+		s.logger.Warn(api.BeyondLoopbackWarning, slog.String("address", addr))
 	}
 
 	// No ReadTimeout: it would cut off slow large uploads. Body deadlines are set
@@ -669,7 +843,7 @@ func run() error {
 	srvErr := make(chan error, 1)
 
 	go func() {
-		logger.Info("server listening on " + addr)
+		s.logger.Info("server listening on " + addr)
 		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
 			srvErr <- err
 		}
@@ -679,35 +853,38 @@ func run() error {
 	case err := <-srvErr:
 		return fmt.Errorf("server failed: %w", err)
 	case <-ctx.Done():
-		logger.Info("shutting down server gracefully...")
+		s.logger.Info("shutting down server gracefully...")
 	}
+	s.shutDown(srv)
+	return nil
+}
 
+// shutDown ends the requests, the loops and the summaries; what is left open run closes.
+func (s *server) shutDown(srv *http.Server) {
 	shutdownTimeoutCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	if err := srv.Shutdown(shutdownTimeoutCtx); err != nil {
-		logger.Error("server shutdown failed", slog.Any("error", err))
+		s.logger.Error("server shutdown failed", slog.Any("error", err))
 	} else {
-		logger.Info("server stopped gracefully")
+		s.logger.Info("server stopped gracefully")
 		// No request runs any more, so no row of the Oracle's journal starts: the ones on their way
 		// are written before the database closes. After a failed shutdown a request may still start
 		// one, and a wait then could race it (sync.WaitGroup); those rows may be lost, as before.
-		oracleService.WaitJournal()
+		s.oracleService.WaitJournal()
 	}
 
 	// The loops end before the summaries are waited for: a turn of the Telegram bot that is still
 	// running may start one.
-	if loops.Stop(backgroundShutdownWait) {
-		logger.Info("background loops stopped")
+	if s.loops.Stop(backgroundShutdownWait) {
+		s.logger.Info("background loops stopped")
 	}
 
 	// A rolling summary that is still being written when the database closes is lost
 	// (it is made again at the next turn of that chat); give the running ones a moment.
-	if !orchestrator.WaitForSummaries(summaryShutdownWait) {
-		logger.Warn("rolling summaries were still running at shutdown; they are made again at the next turn", slog.Duration("waited", summaryShutdownWait))
+	if !s.orchestrator.WaitForSummaries(summaryShutdownWait) {
+		s.logger.Warn("rolling summaries were still running at shutdown; they are made again at the next turn", slog.Duration("waited", summaryShutdownWait))
 	}
-
-	return nil
 }
 
 // absPath is the absolute form of a path for the log; the path itself when it

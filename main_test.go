@@ -230,6 +230,18 @@ func TestConsoleShowsTheWarningAboutListeningBeyondLoopback(t *testing.T) {
 	assert.Contains(t, console.String(), "0.0.0.0:8080")
 }
 
+// River ends before the database it writes to, the log file is the last: the opposite of how they were opened.
+func TestTheServerClosesTheLastOpenedFirst(t *testing.T) {
+	var closed []string
+	s := &server{}
+	for _, name := range []string{"log", "database", "river"} {
+		s.onClose(func() { closed = append(closed, name) })
+	}
+	s.close()
+	assert.Equal(t, []string{"river", "database", "log"}, closed)
+	(&server{}).close() // a start that failed before anything was opened
+}
+
 func TestGetOrPostServesTheTwoMethodsAndRefusesTheRest(t *testing.T) {
 	served := ""
 	h := getOrPost(
