@@ -427,6 +427,8 @@ func (r *Runner) projectSection(ctx context.Context, p taskplan.RunPlan, step *t
 			if again = plainSection(again, section.Title); again != "" && len(sectionFaults(again, known, sources, section.words)) <= len(faults) {
 				text = again
 			}
+		} else if left(ctx) {
+			return "", errModelAway
 		}
 	}
 	text, dropped := withoutUnknown(text, known, sources)
@@ -475,6 +477,9 @@ func (r *Runner) projectReview(ctx context.Context, p taskplan.RunPlan, step *ta
 			continue
 		}
 		again, err := r.projectSection(ctx, p, s, idea, strings.Join(remarks[n], "\n"))
+		if left(ctx) {
+			return "", errModelAway
+		}
 		if err != nil {
 			slog.Warn("a section was not written again after the look at the plan", "plan_id", p.ID, "section", n, "error", err)
 			continue

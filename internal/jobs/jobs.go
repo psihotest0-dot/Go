@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"log/slog"
@@ -258,7 +259,9 @@ func (w *MemoryConsolidationWorker) Work(ctx context.Context, job *river.Job[Mem
 		if ctx.Err() != nil || processedCount >= consolidationMessagesPerRun {
 			return nil
 		}
-		w.readWindow(ctx, job.Args.UserID, window)
+		if !w.readWindow(ctx, job.Args.UserID, window) {
+			return nil
+		}
 		processedCount += personLines(window)
 	}
 
@@ -280,31 +283,33 @@ func (w *MemoryConsolidationWorker) Work(ctx context.Context, job *river.Job[Mem
 			continue
 		}
 
-		analyzeCtx, analyzeCancel := context.WithTimeout(ctx, 120*time.Second)
-		facts, err := w.analyzeMessage(analyzeCtx, msg.UserID, msg.Content)
-		analyzeCancel()
-
+		// From the moment it has its slot: the wait behind the chat is not the message's fault.
+		facts, err := w.analyzeMessage(llm.WithCallTimeout(ctx, 120*time.Second), msg.UserID, msg.Content)
 		if err != nil {
 			slog.Error("failed to analyze message", "msg_id", msg.ID, "error", err)
+			if w.servicesAway(ctx, err) {
+				return nil
+			}
 			w.countFailedAnalysis(ctx, msg.ID)
 			continue
 		}
 		facts = groundedFacts(msg.Content, facts)
 
-		hasErrors := false
-		if len(facts) > 0 {
-			for _, fact := range facts {
-				processCtx, processCancel := context.WithTimeout(ctx, processFactTimeout)
-				err = w.processFact(processCtx, msg, fact)
-				processCancel()
-				if err != nil {
-					slog.Error("failed to process fact", "error", err)
-					hasErrors = true
-				}
+		var failed error
+		for _, fact := range facts {
+			processCtx, processCancel := context.WithTimeout(ctx, processFactTimeout)
+			err = w.processFact(processCtx, msg, fact)
+			processCancel()
+			if err != nil {
+				slog.Error("failed to process fact", "error", err)
+				failed = errors.Join(failed, err)
 			}
 		}
 
-		if hasErrors {
+		if failed != nil {
+			if w.servicesAway(ctx, failed) {
+				return nil
+			}
 			w.countFailedAnalysis(ctx, msg.ID)
 			continue
 		}
@@ -317,6 +322,18 @@ func (w *MemoryConsolidationWorker) Work(ctx context.Context, job *river.Job[Mem
 		}
 	}
 	return nil
+}
+
+// servicesAway tells whether a failed analysis says nothing of the message: the embedder was not reached, or the
+// local model does not answer the smallest question either. No attempt is counted then and the run ends; the next
+// one, in five minutes, begins with the same message. Every failure counted before, and after a quarter of an
+// hour of a stopped model the messages were marked read and their facts lost (2026-12-27).
+func (w *MemoryConsolidationWorker) servicesAway(ctx context.Context, err error) bool {
+	if !llm.EmbedderAway(err) && llm.Answers(ctx, w.llmClient) {
+		return false
+	}
+	slog.Warn("the memory analysis stops until the next run: the model or the embedder does not answer; no attempt is counted")
+	return true
 }
 
 // markAnalyzed records that a message needs no further analysis. When this write

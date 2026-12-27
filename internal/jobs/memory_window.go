@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/db"
+	"go-monolith/internal/llm"
 	"go-monolith/internal/prompts"
 	"go-monolith/internal/textutil"
 )
@@ -222,29 +224,31 @@ func (w *MemoryConsolidationWorker) analyzeWindow(ctx context.Context, userID uu
 
 // readWindow analyses one window and stores its facts; the messages of the window are marked read
 // when it worked, and the person's get a failed attempt when it did not (the next run then reads
-// them one by one, see planAnalysis).
-func (w *MemoryConsolidationWorker) readWindow(ctx context.Context, userID uuid.UUID, window []db.Message) {
-	analyzeCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
-	facts, err := w.analyzeWindow(analyzeCtx, userID, window)
-	cancel()
-	failed := err != nil
-	if err != nil {
-		slog.Error("failed to analyze a window of the conversation", "messages", len(window), "error", err)
+// them one by one, see planAnalysis). false: the model or the embedder is away, nothing was
+// marked and the run ends (servicesAway).
+func (w *MemoryConsolidationWorker) readWindow(ctx context.Context, userID uuid.UUID, window []db.Message) bool {
+	facts, failed := w.analyzeWindow(llm.WithCallTimeout(ctx, 180*time.Second), userID, window)
+	if failed != nil {
+		slog.Error("failed to analyze a window of the conversation", "messages", len(window), "error", failed)
 	}
 	for _, fact := range facts {
 		processCtx, processCancel := context.WithTimeout(ctx, processFactTimeout)
 		if err := w.processFact(processCtx, sourceOf(window, fact), fact); err != nil {
 			slog.Error("failed to process fact", "error", err)
-			failed = true
+			failed = errors.Join(failed, err)
 		}
 		processCancel()
 	}
+	if failed != nil && w.servicesAway(ctx, failed) {
+		return false
+	}
 	for _, m := range window {
 		switch {
-		case !failed:
+		case failed == nil:
 			w.markAnalyzed(ctx, m.ID, m.UserID)
 		case m.Role == "user":
 			w.countFailedAnalysis(ctx, m.ID)
 		}
 	}
+	return true
 }

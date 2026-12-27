@@ -1,6 +1,7 @@
 package taskrun
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -31,7 +32,9 @@ type scriptedLLM struct {
 	mu       sync.Mutex
 	answers  []string
 	requests []openai.ChatCompletionRequest
-	err      error
+	// err fails every call (the server is stopped), refuses all but the small question after a failure (llm.Answers),
+	// which is not in requests and takes no answer.
+	err, refuses error
 	// ended is how every answer ended, "" when that is not said.
 	ended openai.FinishReason
 	// onCall runs at the start of every call (a test stops the backend in the middle of one).
@@ -41,12 +44,16 @@ type scriptedLLM struct {
 func (s *scriptedLLM) Chat(_ context.Context, req openai.ChatCompletionRequest) (openai.ChatCompletionResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	//lint:ignore SA1019 the requests are sent with max_tokens.
+	if req.MaxTokens == 1 {
+		return openai.ChatCompletionResponse{}, s.err
+	}
 	s.requests = append(s.requests, req)
 	if s.onCall != nil {
 		s.onCall()
 	}
-	if s.err != nil {
-		return openai.ChatCompletionResponse{}, s.err
+	if err := cmp.Or(s.err, s.refuses); err != nil {
+		return openai.ChatCompletionResponse{}, err
 	}
 	answer := s.answers[min(len(s.requests), len(s.answers))-1]
 	return openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{Message: openai.ChatCompletionMessage{Content: answer}, FinishReason: s.ended}}}, nil
@@ -372,7 +379,7 @@ func TestAnotherPersonsDocumentIsNotRead(t *testing.T) {
 
 func TestAModelThatFailsFailsTheStepAndTheRestGoOn(t *testing.T) {
 	e := newEnv(t, factsAnswer)
-	e.llm.err = fmt.Errorf("server 500")
+	e.llm.refuses = fmt.Errorf("server 500")
 	a := e.document(t, "a.pdf", "completed", "Return 1.41.")
 	e.start(t, KindKeyFacts, "s", a)
 

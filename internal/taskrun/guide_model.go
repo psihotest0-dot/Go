@@ -99,6 +99,9 @@ func (r *Runner) chat(ctx context.Context, req openai.ChatCompletionRequest) (op
 		pen.local++
 	}
 	resp, err := r.llm.Chat(llm.WithBackground(ctx), req)
+	if err != nil {
+		r.leaveIfAway(ctx)
+	}
 	pen.ended(resp)
 	return resp, err
 }

@@ -156,6 +156,8 @@ func (r *Runner) writeFrom(ctx context.Context, p taskplan.RunPlan, rec recipe, 
 				". Напиши всичко наново по същите правила, само с числа, които са в откъсите."})
 		if again, err := r.ask(ctx, messages); err == nil {
 			answer = again
+		} else if left(ctx) {
+			return "", errModelAway
 		}
 	}
 	c := checkAnswer(answer, known)

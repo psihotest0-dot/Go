@@ -234,6 +234,8 @@ func (r *Runner) partNotes(ctx context.Context, p taskplan.RunPlan, docName, par
 				". Напиши всичко наново по същите правила, само с числа, които са в текста."})
 		if again, err := r.askWith(ctx, messages, fullAnswerTokens); err == nil {
 			answer = again
+		} else if left(ctx) {
+			return "", errModelAway.Error()
 		}
 	}
 	c := checkAnswer(answer, known)

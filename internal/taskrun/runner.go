@@ -119,12 +119,13 @@ type Runner struct {
 	notify  Notifier
 	wake    chan struct{}
 	now     func() time.Time
+	waits   // the plans that wait for the local model (wait.go)
 }
 
 // New returns a runner; Run starts it.
 func New(database *db.Database, plans *taskplan.Store, search Searcher, client llm.LLMClient, files Files) *Runner {
 	return &Runner{db: database, plans: plans, search: search, llm: client, files: files,
-		wake: make(chan struct{}, 1), now: time.Now}
+		wake: make(chan struct{}, 1), now: time.Now, waits: newWaits()}
 }
 
 // WithLinks lets the runner walk tasks over links: each is put into the library first.
@@ -175,12 +176,13 @@ func (r *Runner) pass(ctx context.Context) bool {
 		}
 		return false
 	}
+	r.goOnWaiting(ctx)
 	worked := false
 	for _, p := range running {
 		if ctx.Err() != nil {
 			return false
 		}
-		if r.advance(ctx, p) {
+		if r.step(ctx, p) {
 			worked = true
 		}
 	}

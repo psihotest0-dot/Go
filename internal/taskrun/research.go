@@ -328,7 +328,10 @@ func (r *Runner) notesOf(ctx context.Context, kind, instructions, text string, k
 	if c.facts < least {
 		return "", "от страницата не излязоха проверени бележки"
 	}
-	return r.inOneAlphabet(ctx, c.text), ""
+	if notes := r.inOneAlphabet(ctx, c.text); !left(ctx) {
+		return notes, ""
+	}
+	return "", errModelAway.Error()
 }
 
 // twoAlphabets are the words of text with letters of both alphabets. Translating a page the local model

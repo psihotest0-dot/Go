@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"go-monolith/internal/config"
@@ -28,10 +29,12 @@ type mockLLMClient struct {
 	// relation answers the question how a new fact stands to a kept memory (memory_relation.go);
 	// nil is a model without an answer. These questions take no response and are not in requests.
 	relation func(kept, statement string) factRelation
+	// away is a stopped server: every call fails. unreadable fails the JSON-schema requests alone.
+	away, unreadable error
 }
 
 func (m *mockLLMClient) Chat(ctx context.Context, req openai.ChatCompletionRequest) (openai.ChatCompletionResponse, error) {
-	return openai.ChatCompletionResponse{}, nil
+	return openai.ChatCompletionResponse{}, m.away
 }
 
 func (m *mockLLMClient) ChatStream(ctx context.Context, req openai.ChatCompletionRequest) (llm.Stream, error) {
@@ -39,6 +42,9 @@ func (m *mockLLMClient) ChatStream(ctx context.Context, req openai.ChatCompletio
 }
 
 func (m *mockLLMClient) ChatWithJSONSchema(ctx context.Context, req openai.ChatCompletionRequest, schema interface{}) (openai.ChatCompletionResponse, error) {
+	if err := cmp.Or(m.away, m.unreadable); err != nil {
+		return openai.ChatCompletionResponse{}, err
+	}
 	if req.Messages[0].Content == factRelationPrompt {
 		if m.relation == nil {
 			return openai.ChatCompletionResponse{}, nil
