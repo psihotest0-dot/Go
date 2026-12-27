@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"go-monolith/internal/db"
+	"go-monolith/metrics"
 )
 
 // The page of the state of the system (P102): what runs and what does not, in words, for the tab
@@ -39,9 +40,11 @@ type StatusCheck struct {
 	Detail string `json:"detail"`
 }
 
-// Check is a check of the page: Run says the state and the detail of Name.
+// Check is a check of the page: Run says the state and the detail of Name. One with a Key is also
+// watched between the openings of the page (Watch): Key is its name in the metrics.
 type Check struct {
 	Name string
+	Key  string
 	Run  func(ctx context.Context) (state, detail string)
 }
 
@@ -109,6 +112,46 @@ func (s *Status) runOne(ctx context.Context, c Check) StatusCheck {
 	}
 }
 
+// WatchEvery is how often Watch looks at the services.
+const WatchEvery = time.Minute
+
+// Watch looks at the checks with a Key every so often and tells the metrics, until ctx ends. The page
+// is only seen when somebody opens it: a model that had stopped, an embedder that did not answer or a
+// backup that was not made told nobody (2026-12-27). Prometheus reads the gauge and Alertmanager
+// writes to the owner (prometheus/alerts.yml, the group "services").
+func (s *Status) Watch(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		s.watchOnce(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *Status) watchOnce(ctx context.Context) {
+	for _, c := range s.checks {
+		if c.Key == "" {
+			continue
+		}
+		state := s.runOne(ctx, c).State
+		if ctx.Err() != nil {
+			return // the server stops: that the check did not answer says nothing
+		}
+		switch state {
+		case StateOff:
+			metrics.SystemCheckUp.DeleteLabelValues(c.Key)
+		case StateOK:
+			metrics.SystemCheckUp.WithLabelValues(c.Key).Set(1)
+		default:
+			metrics.SystemCheckUp.WithLabelValues(c.Key).Set(0)
+		}
+	}
+}
+
 func (s *Status) handler(w http.ResponseWriter, r *http.Request) {
 	if _, ok := r.Context().Value(ParsedUserIDKey).(uuid.UUID); !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -137,7 +180,7 @@ func DatabaseCheck(d *db.Database) Check {
 // A server without Lemonade's /health is asked for its models, as any OpenAI-like server answers.
 func ModelCheck(baseURL string, client *http.Client) Check {
 	base := strings.TrimRight(baseURL, "/")
-	return Check{Name: "Локален модел", Run: func(ctx context.Context) (string, string) {
+	return Check{Name: "Локален модел", Key: "model", Run: func(ctx context.Context) (string, string) {
 		if base == "" {
 			return StateOff, "няма LLM_BASE_URL"
 		}
@@ -161,7 +204,7 @@ func ModelCheck(baseURL string, client *http.Client) Check {
 
 // EmbedderCheck runs the check of the embedder's model (llm.HTTPEmbedder.CheckModel).
 func EmbedderCheck(check func(ctx context.Context) error) Check {
-	return Check{Name: "Ембедър (търсенето в книгите)", Run: func(ctx context.Context) (string, string) {
+	return Check{Name: "Ембедър (търсенето в книгите)", Key: "embedder", Run: func(ctx context.Context) (string, string) {
 		if err := check(ctx); err != nil {
 			slog.WarnContext(ctx, "the system status: the embedder", "err", err)
 			return StateProblem, "не отговаря или е с друг модел (виж лога)"
@@ -223,7 +266,7 @@ func TelegramCheck(on bool) Check {
 // check says. dir is BACKUP_DIR, else "backups" in the root of the repository, where the backend
 // starts (main.go backupDir): there is always one to look in.
 func BackupCheck(dir string, interval time.Duration, loc *time.Location, now func() time.Time) Check {
-	return Check{Name: "Автоматичен бекъп", Run: func(context.Context) (string, string) {
+	return Check{Name: "Автоматичен бекъп", Key: "backup", Run: func(context.Context) (string, string) {
 		newest, ok := newestDump(filepath.Join(dir, "auto"))
 		if !ok {
 			return StateProblem, "няма нито един автоматичен бекъп"

@@ -120,6 +120,26 @@ var (
 		Help: "Calls of the model's tools during chat turns, by tool and result.",
 	}, []string{"tool", "result"})
 
+	// BackgroundLoopRunning and BackgroundLoopPanics watch the loops the server starts beside its
+	// routes (package background): the sender of the reminders, the Telegram bot and the rest. A loop
+	// that panics is started again a few times and counts as running meanwhile; at 0 it has stopped for
+	// good and waits for a restart of the server.
+	BackgroundLoopRunning = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "background_loop_running",
+		Help: "How many loops of this name run (or are about to be started again); 0 is one that has stopped for good.",
+	}, []string{"loop"})
+	BackgroundLoopPanics = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "background_loop_panics_total",
+		Help: "Panics of the background loops, by loop.",
+	}, []string{"loop"})
+
+	// SystemCheckUp is what the page of the state says of the services nobody notices are gone
+	// (api.Status.Watch): "model", "embedder" and "backup". A check that is turned off has no series.
+	SystemCheckUp = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "system_check_up",
+		Help: "1 while a service the backend needs works, 0 while it does not, by check.",
+	}, []string{"check"})
+
 	// UserFileOps counts what the model's file tools do to the user's files: list, read, write
 	// (a new file), append and propose (a write that waits for the user), each ended "ok",
 	// "saved", "appended", "created", "not_found", "exists", "refused" (a call the tool
@@ -133,7 +153,8 @@ var (
 	// request to write, after no tool was called (plan item P53); "status"/"corrected" is an answer
 	// to "успя ли?" that says the work is done while no file of the user was changed (P54);
 	// "extraction"/"noted" is a long answer that hands over an extraction of a source after no
-	// tool opened one (claim_extraction.go).
+	// tool opened one (claim_extraction.go). "retry_failed" is a second request that ended with an
+	// error, so that the person got the first answer (agent/answer_retries.go).
 	UserFileOps = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "user_files_operations_total",
 		Help: "Operations of the file tools on the user's files, by operation and result.",

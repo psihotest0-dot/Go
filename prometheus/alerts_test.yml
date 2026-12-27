@@ -25,6 +25,113 @@ tests:
       exp_annotations:
         summary: The backend does not answer /metrics
         description: 'Prometheus has not been able to scrape host.docker.internal:8080 for 2 minutes: the backend is stopped, or listens on another address (LISTEN_ADDR).'
+- name: a stopped model is told after five minutes, one that only restarts is not
+  interval: 1m
+  input_series:
+  - series: system_check_up{check="model"}
+    values: 1 1 0 0 0 1 1 1 1 1 0x10
+  - series: system_check_up{check="embedder"}
+    values: 1x20
+  - series: system_check_up{check="backup"}
+    values: 1x20
+  alert_rule_test:
+  - eval_time: 9m
+    alertname: LocalModelDown
+    exp_alerts: []
+  - eval_time: 14m
+    alertname: LocalModelDown
+    exp_alerts: []
+  - eval_time: 16m
+    alertname: LocalModelDown
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        check: model
+      exp_annotations:
+        summary: The local model does not answer
+        description: 'Lemonade (port 13305) has not answered for 5 minutes: Lili cannot reply, and the memories and the long tasks wait for it. Start Lemonade; nothing has to be done over by hand.'
+  - eval_time: 16m
+    alertname: EmbedderDown
+    exp_alerts: []
+  - eval_time: 16m
+    alertname: BackupOverdue
+    exp_alerts: []
+- name: the embedder that does not answer is told
+  interval: 1m
+  input_series:
+  - series: system_check_up{check="embedder"}
+    values: 0x20
+  alert_rule_test:
+  - eval_time: 6m
+    alertname: EmbedderDown
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        check: embedder
+      exp_annotations:
+        summary: The embedder does not answer or holds another model
+        description: The search of the books and of the memories does not work and new files are not read in. `docker compose ps embedder`, then `docker compose logs --tail 50 embedder`.
+# The computer was off all night: the last dump is old when the backend starts, and a new one is there soon.
+- name: a late backup is told, the first minutes of the day are not
+  interval: 1m
+  input_series:
+  - series: system_check_up{check="backup"}
+    values: 0x10 1x20 0x60
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: BackupOverdue
+    exp_alerts: []
+  - eval_time: 55m
+    alertname: BackupOverdue
+    exp_alerts: []
+  - eval_time: 65m
+    alertname: BackupOverdue
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        check: backup
+      exp_annotations:
+        summary: The automatic backup of the database is late
+        description: There is no dump from the last interval (DB_BACKUP_INTERVAL_SECONDS, 6 hours) in the folder of the backups. `docker compose logs --tail 50 backup` shows why; `scripts\backup.ps1` makes one by hand.
+- name: a loop that broke once is told and passes, one that stopped for good stays
+  interval: 1m
+  input_series:
+  - series: background_loop_panics_total{loop="the telegram bot"}
+    values: 0x9 1x100
+  - series: background_loop_running{loop="the telegram bot"}
+    values: 1x110
+  - series: background_loop_panics_total{loop="the sender of the reminders"}
+    values: 0x110
+  - series: background_loop_running{loop="the sender of the reminders"}
+    values: 1x9 0x100
+  alert_rule_test:
+  - eval_time: 9m
+    alertname: BackgroundLoopCrashed
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: BackgroundLoopCrashed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        loop: the telegram bot
+      exp_annotations:
+        summary: 'A background loop broke and was started again: the telegram bot'
+        description: It is started again up to 5 times in a row, with growing pauses. The error is in backend.log ('panicked').
+  - eval_time: 90m
+    alertname: BackgroundLoopCrashed
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: BackgroundLoopStopped
+    exp_alerts: []
+  - eval_time: 90m
+    alertname: BackgroundLoopStopped
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        loop: the sender of the reminders
+      exp_annotations:
+        summary: 'A background loop has stopped for good: the sender of the reminders'
+        description: It broke too many times in a row, or ended by itself, and does nothing until the backend is restarted. The error is in backend.log ('stays stopped').
 - name: a backend that keeps answering does not fire
   interval: 1m
   input_series:

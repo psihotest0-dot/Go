@@ -591,7 +591,7 @@ func run() error {
 	if paid != nil {
 		paidSpent = paid.Guard().Spent
 	}
-	api.NewStatus(started,
+	system := api.NewStatus(started,
 		api.DatabaseCheck(database),
 		api.ModelCheck(llm.BaseURL(cfg.LLMBaseURL), &http.Client{Timeout: 5 * time.Second}),
 		api.EmbedderCheck(embedder.CheckModel),
@@ -600,7 +600,11 @@ func run() error {
 		tradingBot.Check(),
 		api.PaidCheck(paidSpent, cfg.PaidLLMDailyUSD),
 		api.BackupCheck(backupDir(), backupInterval(), reminders.Location(), time.Now),
-	).Register(protectedMux)
+	)
+	system.Register(protectedMux)
+	loops.Go("the watch of the services", "nobody is told of a stopped service", func(ctx context.Context) {
+		system.Watch(ctx, api.WatchEvery)
+	})
 
 	// File endpoints are served under both /v1/files and /files; see
 	// api.RegisterFileRoutes for why both prefixes exist.

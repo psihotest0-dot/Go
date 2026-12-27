@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
 	"github.com/stretchr/testify/assert"
@@ -18,10 +20,19 @@ import (
 
 	"go-monolith/internal/db"
 	"go-monolith/internal/dbtest"
+	"go-monolith/metrics"
 )
 
 func fixed(state, detail string) func(context.Context) (string, string) {
 	return func(context.Context) (string, string) { return state, detail }
+}
+
+// value reads a metric.
+func value(t *testing.T, m prometheus.Metric) float64 {
+	t.Helper()
+	var out dto.Metric
+	require.NoError(t, m.Write(&out))
+	return out.GetGauge().GetValue() + out.GetCounter().GetValue() // one of the two is there
 }
 
 // The page of the state (P102): the checks in their order, each with its state; one that hangs or
@@ -50,6 +61,43 @@ func TestThePageOfTheStateRunsEveryCheck(t *testing.T) {
 		{Name: "c", State: StateProblem, Detail: "проверката се провали (виж лога)"},
 		{Name: "d", State: StateOff, Detail: "изключен"},
 	}, out.Checks)
+}
+
+// Between the openings of the page the services are watched for the alerts: only the checks with a key,
+// one that is turned off has no series, and the end of the server is not a service that stopped.
+func TestTheServicesAreWatchedForTheAlerts(t *testing.T) {
+	up := func(key string) float64 { return value(t, metrics.SystemCheckUp.WithLabelValues(key)) }
+	state := StateProblem
+	s := NewStatus(time.Now(),
+		Check{Name: "a", Run: func(context.Context) (string, string) { t.Error("not watched"); return StateOK, "" }},
+		Check{Name: "b", Key: "test-works", Run: fixed(StateOK, "")},
+		Check{Name: "c", Key: "test-changes", Run: func(context.Context) (string, string) { return state, "" }},
+		Check{Name: "d", Key: "test-hangs", Run: func(ctx context.Context) (string, string) { <-ctx.Done(); return StateOK, "" }},
+	)
+	s.timeout = 20 * time.Millisecond
+
+	s.watchOnce(context.Background())
+	assert.Equal(t, 1.0, up("test-works"))
+	assert.Equal(t, 0.0, up("test-changes"))
+	assert.Equal(t, 0.0, up("test-hangs"))
+
+	state = StateOK
+	s.watchOnce(context.Background())
+	assert.Equal(t, 1.0, up("test-changes"))
+
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	state = StateProblem
+	s.Watch(ended, time.Hour)
+	assert.Equal(t, 1.0, up("test-changes"), "the server is stopping")
+
+	state = StateOff
+	s.watchOnce(context.Background())
+	assert.False(t, metrics.SystemCheckUp.DeleteLabelValues("test-changes"), "turned off: there is nothing to watch")
+
+	for _, c := range []Check{ModelCheck("", nil), EmbedderCheck(nil), BackupCheck("", 0, nil, nil)} {
+		assert.NotEmpty(t, c.Key, c.Name)
+	}
 }
 
 func TestThePageOfTheStateAsksForAUser(t *testing.T) {

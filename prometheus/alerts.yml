@@ -39,6 +39,59 @@ groups:
           summary: "The job queue and file panels cannot read the database"
           description: "The backend could not run its queue queries for 5 minutes (see 'metrics: failed to read' in app.log)."
 
+  # What nobody notices is gone. The backend itself keeps running without the model, without the
+  # embedder and without a backup, and until 2026-12-27 only the tab "Състояние" of Flet said so, to
+  # whoever opened it. The backend looks at them every minute (internal/api/status.go, Watch); while
+  # the backend is down there is no series, and BackendDown tells.
+  - name: services
+    rules:
+      - alert: LocalModelDown
+        expr: system_check_up{check="model"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The local model does not answer"
+          description: "Lemonade (port 13305) has not answered for 5 minutes: Lili cannot reply, and the memories and the long tasks wait for it. Start Lemonade; nothing has to be done over by hand."
+
+      - alert: EmbedderDown
+        expr: system_check_up{check="embedder"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The embedder does not answer or holds another model"
+          description: "The search of the books and of the memories does not work and new files are not read in. `docker compose ps embedder`, then `docker compose logs --tail 50 embedder`."
+
+      # The computer is off at night and the newest dump is then too old at every start; the backup
+      # container makes one within minutes of its own start, hence the half an hour.
+      - alert: BackupOverdue
+        expr: system_check_up{check="backup"} == 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The automatic backup of the database is late"
+          description: "There is no dump from the last interval (DB_BACKUP_INTERVAL_SECONDS, 6 hours) in the folder of the backups. `docker compose logs --tail 50 backup` shows why; `scripts\\backup.ps1` makes one by hand."
+
+      # A loop that panics is started again 1, 2, 4, 8 and 16 minutes later (internal/background).
+      - alert: BackgroundLoopCrashed
+        expr: increase(background_loop_panics_total[1h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A background loop broke and was started again: {{ $labels.loop }}"
+          description: "It is started again up to 5 times in a row, with growing pauses. The error is in backend.log ('panicked')."
+
+      - alert: BackgroundLoopStopped
+        expr: background_loop_running == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A background loop has stopped for good: {{ $labels.loop }}"
+          description: "It broke too many times in a row, or ended by itself, and does nothing until the backend is restarted. The error is in backend.log ('stays stopped')."
+
   - name: ingest
     rules:
       - alert: IngestAttemptsFailing
