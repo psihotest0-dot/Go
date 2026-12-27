@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"time"
 
@@ -114,6 +115,12 @@ func (r *DefaultToolRegistry) bestPassages(ctx context.Context, query string, po
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(scores[b], scores[a]) })
 	turnFrom(ctx).noteBestPassage(scores[order[0]])
+	if !oneBook && !asksOfTheBook.MatchString(query) {
+		// The foreword and what is about the book give way to a passage of the text that surely answers.
+		slices.SortStableFunc(order, func(a, b int) int {
+			return cmp.Compare(givesWay(pool[a], scores[a]), givesWay(pool[b], scores[b]))
+		})
+	}
 	best := make([]retrieval.SearchResult, len(pool))
 	for i, at := range order {
 		best[i] = pool[at]
@@ -141,6 +148,18 @@ func withoutListings(pool []retrieval.SearchResult) []retrieval.SearchResult {
 		return pool
 	}
 	return out
+}
+
+// asksOfTheBook is a question that a foreword answers: about a book, its author or somebody's life.
+var asksOfTheBook = regexp.MustCompile(`(?i)предговор|послеслов|автор|преводач|биограф|живот[аъ]?т? на|(?:кой|коя|кои) (?:е|са|беше|бил|била)(?:$| )|написал|книг|foreword|preface|author|translator|biograph|life of|who (?:is|was|are|were|wrote) |book`)
+
+// givesWay is the group of a passage in the answer: 0 for one of the text itself that is on the subject for certain,
+// 1 for the rest, in their order.
+func givesWay(p retrieval.SearchResult, score float64) int {
+	if p.Place.Kind != ingest.KindFront && score >= booksMissSure {
+		return 0
+	}
+	return 1
 }
 
 // fewOfEach are the first limit passages of pool, perBook of a book; when that leaves room, the next ones

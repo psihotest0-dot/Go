@@ -339,6 +339,33 @@ func TestDistillationGoesOnAfterAnInterruptionPastTheTarget(t *testing.T) {
 	assert.Equal(t, 3, model.calls, "nothing is missing any more")
 }
 
+// An index and the page of the publisher are not read, and a summary that was made of them does not count.
+func TestAnIndexIsNotDistilled(t *testing.T) {
+	database, fileID := distillationFixture(t, 20)
+	ctx := context.Background()
+	_, err := database.SqlDB.ExecContext(ctx, `
+		UPDATE document_chunks SET metadata = jsonb_build_object('kind', CASE WHEN chunk_index = 19 THEN 'imprint' WHEN chunk_index < 2 THEN 'contents' ELSE 'index' END)
+		WHERE file_id = $1 AND (chunk_index >= 10 OR chunk_index < 2)`, fileID)
+	require.NoError(t, err)
+	model := &scriptedLLM{replies: goodReplies(4)}
+
+	require.NoError(t, distill(database, model, fileID))
+	assert.Equal(t, 2, model.calls, "ten passages of the book, the two of its contents too")
+	assert.Len(t, conceptSummaries(t, database, fileID), 2)
+
+	_, err = database.SqlDB.ExecContext(ctx, `
+		UPDATE document_chunks SET metadata = metadata || '{"kind": "index"}' WHERE file_id = $1 AND chunk_type = 'concept_summary'`, fileID)
+	require.NoError(t, err)
+	require.NoError(t, distill(database, model, fileID))
+	assert.Equal(t, 4, model.calls, "two summaries of an index are none of the text")
+	file, err := database.Queries.GetIngestedFileByID(ctx, fileID)
+	require.NoError(t, err)
+	files, err := DistillationProgress(ctx, database, file.UserID, time.Now())
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	assert.Equal(t, []int{2, 2}, []int{files[0].Parts, files[0].Done})
+}
+
 // So little text is not distilled, whoever asks.
 func TestDistillationSkipsAFileOfOneBatch(t *testing.T) {
 	database, fileID := distillationFixture(t, 5)

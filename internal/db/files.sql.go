@@ -16,8 +16,8 @@ import (
 )
 
 const countFileChunksByType = `-- name: CountFileChunksByType :one
-SELECT count(*) FILTER (WHERE c.chunk_type = 'concept_summary')::bigint AS summaries,
-       count(*) FILTER (WHERE c.chunk_type = 'raw_text')::bigint AS raw
+SELECT count(*) FILTER (WHERE c.chunk_type = 'concept_summary' AND c.metadata->>'kind' IS NULL)::bigint AS summaries,
+       count(*) FILTER (WHERE c.chunk_type = 'raw_text' AND COALESCE(c.metadata->>'kind', '') NOT IN ('index', 'imprint'))::bigint AS raw
 FROM document_chunks c
 JOIN ingested_files f ON c.file_id = f.id
 WHERE c.file_id = $1 AND c.user_id = $2 AND f.deleted_at IS NULL
@@ -33,7 +33,8 @@ type CountFileChunksByTypeRow struct {
 	Raw       int64 `json:"raw"`
 }
 
-// How far the distillation of a file is: its summaries of concepts and its passages of raw text.
+// How far the distillation of a file is: its summaries of concepts and its passages of raw text, without the
+// index and the page of the publisher, which it does not read (ingest.Place.Retold).
 func (q *Queries) CountFileChunksByType(ctx context.Context, arg CountFileChunksByTypeParams) (CountFileChunksByTypeRow, error) {
 	row := q.db.QueryRowContext(ctx, countFileChunksByType, arg.FileID, arg.UserID)
 	var i CountFileChunksByTypeRow
@@ -325,6 +326,7 @@ SELECT c.text
 FROM document_chunks c
 JOIN ingested_files f ON c.file_id = f.id
 WHERE c.file_id = $1 AND c.user_id = $2 AND f.deleted_at IS NULL AND c.chunk_type = 'concept_summary'
+  AND c.metadata->>'kind' IS NULL -- not of an index alone
 ORDER BY c.chunk_index ASC
 `
 
@@ -709,6 +711,7 @@ WHERE f.user_id = $1
   AND f.status = 'completed'
   AND f.deleted_at IS NULL
   AND v.chunk_type = 'concept_summary'
+  AND v.metadata->>'kind' IS NULL
   AND v.distance < $2::float8
 ORDER BY v.distance ASC
 LIMIT $3
@@ -751,6 +754,11 @@ type SearchConceptChunksRow struct {
 // (user, file status) comes after the index scan, as on the vector side. Concept summaries
 // are left out, as there: they have their own search, and their text is not the book's.
 // Words of nothing but signs, or that no book has, match nothing.
+//
+// The tables of contents, the indexes and the pages of the publisher (metadata->>'kind', P181) are left out
+// before the passages of a file are counted: they hold the words of the question and no answer, and took the
+// places of its text (2026-12-27). So are the summaries that were made of an index or such a page alone (the same
+// key, written by cmd/rechunk -clean). A search inside one book has them all: who published it is asked too.
 //
 // A passage only the words found gets a score of 0.5 to 1, 0.5 + 0.5 * s / (s + 40), next to
 // the similarity of the vectors (0.8-0.9 for a near passage): the best passage of a question
@@ -898,6 +906,7 @@ const searchHybridChunks = `-- name: SearchHybridChunks :many
 WITH nearest AS (
     (SELECT c.id, c.file_id, c.user_id, c.chunk_type,
            (c.embedding <=> $3) AS distance,
+           c.metadata->>'kind' AS kind,
            true AS cyrillic
     FROM document_chunks c
     WHERE c.chunk_type = 'raw_text' AND c.text ~ '[А-Яа-я]{3}'
@@ -906,6 +915,7 @@ WITH nearest AS (
     UNION ALL
     (SELECT c.id, c.file_id, c.user_id, c.chunk_type,
            (c.embedding <=> $3) AS distance,
+           c.metadata->>'kind' AS kind,
            false AS cyrillic
     FROM document_chunks c
     WHERE c.chunk_type = 'raw_text' AND NOT (c.text ~ '[А-Яа-я]{3}')
@@ -928,6 +938,7 @@ chunk_vector_search AS (
           AND f.status = 'completed'
           AND f.deleted_at IS NULL
           AND v.chunk_type = 'raw_text'
+          AND COALESCE(v.kind, '') NOT IN ('contents', 'index', 'imprint')
           AND v.distance < $6::float8
               + (CASE WHEN v.cyrillic <> $7::boolean
                       THEN $8::float8 ELSE 0.0 END)
@@ -937,7 +948,7 @@ chunk_vector_search AS (
     LIMIT 100
 ),
 text_matches AS (
-    SELECT c.id, c.file_id,
+    SELECT c.id, c.file_id, c.metadata->>'kind' AS kind,
            -(word_stems(c.text) <@> word_query($9::text)) AS words_score
     FROM document_chunks c
     WHERE c.chunk_type = 'raw_text'
@@ -952,6 +963,7 @@ chunk_text_search AS (
         FROM text_matches t
         JOIN ingested_files f ON t.file_id = f.id
         WHERE t.words_score > 0
+          AND COALESCE(t.kind, '') NOT IN ('contents', 'index', 'imprint')
           AND f.user_id = $1
           AND f.status = 'completed'
           AND f.deleted_at IS NULL
@@ -1082,6 +1094,7 @@ SELECT t.id, t.text AS content, f.file_name, t.metadata,
 FROM text_matches t
 JOIN ingested_files f ON t.file_id = f.id
 WHERE t.words_score > 0
+  AND COALESCE(t.metadata->>'kind', '') NOT IN ('contents', 'index', 'imprint')
   AND f.user_id = $1
   AND f.status = 'completed'
   AND f.deleted_at IS NULL

@@ -138,8 +138,8 @@ func distillationInsertOpts() *river.InsertOpts {
 func EnqueueIncompleteDistillations(ctx context.Context, client *river.Client[pgx.Tx], database *db.Database) {
 	rows, err := database.SqlDB.QueryContext(ctx, `
 		SELECT f.id,
-		       COUNT(*) FILTER (WHERE c.chunk_type = 'raw_text'),
-		       COUNT(*) FILTER (WHERE c.chunk_type = 'concept_summary')
+		       COUNT(*) FILTER (WHERE c.chunk_type = 'raw_text' AND COALESCE(c.metadata->>'kind', '') NOT IN ('index', 'imprint')),
+		       COUNT(*) FILTER (WHERE c.chunk_type = 'concept_summary' AND c.metadata->>'kind' IS NULL)
 		FROM ingested_files f
 		JOIN document_chunks c ON c.file_id = f.id
 		WHERE f.status = 'completed' AND f.deleted_at IS NULL
@@ -238,13 +238,16 @@ func (w *DistillationWorker) Work(ctx context.Context, job *river.Job[Distillati
 		return fmt.Errorf("failed to get document chunks: %w", err)
 	}
 
+	// An index and the page of the publisher are not read: 616 summaries told of nothing but them (2026-12-27).
+	// Those are not counted either (their metadata has a kind, see cmd/rechunk -clean).
 	var rawChunks []db.DocumentChunk
 	var conceptChunks []db.DocumentChunk
 	for _, c := range chunks {
-		switch c.ChunkType {
-		case "raw_text":
+		place := ingest.PlaceOf(c.Metadata)
+		switch {
+		case c.ChunkType == ingest.ChunkTypeRaw && place.Retold():
 			rawChunks = append(rawChunks, c)
-		case "concept_summary":
+		case c.ChunkType == ingest.ChunkTypeConcept && place.Kind == "":
 			conceptChunks = append(conceptChunks, c)
 		}
 	}

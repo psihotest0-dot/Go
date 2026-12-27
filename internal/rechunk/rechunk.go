@@ -152,7 +152,7 @@ func one(ctx context.Context, d *db.Database, e llm.Embedder, opts Options, f fi
 		return nil
 	}
 	if opts.Apply {
-		if err := vectors(ctx, e, opts, f, fresh, r); err != nil {
+		if err := vectors(ctx, e, opts, f, fresh, nil, r); err != nil {
 			return err
 		}
 		if err := replace(ctx, d, f, old, fresh, r); err != nil {
@@ -338,8 +338,8 @@ func VectorsOf(copied *db.Database) func(context.Context, uuid.UUID) (map[string
 }
 
 // vectors gives each passage its vector: one it already has somewhere else, or one from the embedding
-// service.
-func vectors(ctx context.Context, e llm.Embedder, opts Options, f file, ps []passage, r *Report) error {
+// service. at are the numbers of the passages in the book, nil when they are all of it.
+func vectors(ctx context.Context, e llm.Embedder, opts Options, f file, ps []passage, at []int, r *Report) error {
 	var known map[string]pgvector.Vector
 	if opts.Vectors != nil {
 		var err error
@@ -350,7 +350,11 @@ func vectors(ctx context.Context, e llm.Embedder, opts Options, f file, ps []pas
 	var texts []string
 	var missing []int
 	for i := range ps {
-		text := ingest.EmbeddingText(ingest.ChunkTypeRaw, f.name, i, ps[i].text)
+		n := i
+		if at != nil {
+			n = at[i]
+		}
+		text := ingest.EmbeddingText(ingest.ChunkTypeRaw, f.name, n, ps[i].text)
 		if v, ok := known[text]; ok {
 			ps[i].vector = v
 			r.Reused++

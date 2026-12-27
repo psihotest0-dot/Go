@@ -56,8 +56,8 @@ func DistillationProgress(ctx context.Context, database *db.Database, userID uui
 		FROM ingested_files f
 		LEFT JOIN (
 			SELECT file_id,
-			       COUNT(*) FILTER (WHERE chunk_type = $3) AS raw,
-			       COUNT(*) FILTER (WHERE chunk_type = $4) AS done,
+			       COUNT(*) FILTER (WHERE chunk_type = $3 AND COALESCE(metadata->>'kind', '') NOT IN ('index', 'imprint')) AS raw,
+			       COUNT(*) FILTER (WHERE chunk_type = $4 AND metadata->>'kind' IS NULL) AS done,
 			       MAX(created_at) FILTER (WHERE chunk_type = $4) AS last_summary,
 			       COUNT(*) FILTER (WHERE chunk_type = $4 AND created_at >= $2) AS recent
 			FROM document_chunks

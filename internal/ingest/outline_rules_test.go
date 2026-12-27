@@ -51,7 +51,7 @@ func TestTheRulesOfTheHeadings(t *testing.T) {
 			map[string]string{"Едно": "|"}},
 		{"a section is not in the foreword before it",
 			parts("Preface", "Издателят", "1.1 Uno", "Едно", "Chapter 2. Two", "Две", "2.1 Dos", "Дос", "Chapter 3. Three", "Три", "3.1 Tres", "Трес", "Chapter 4. Four", "Четири"),
-			map[string]string{"Едно": "1.1 Uno|front", "Дос": "Chapter 2. Two › 2.1 Dos|"}},
+			map[string]string{"Издателят": "Preface|front", "Едно": "1.1 Uno|", "Дос": "Chapter 2. Two › 2.1 Dos|"}},
 		{"a section ends with its chapter",
 			parts("Глава 1. А", "Едно", "1.1 Първа", "Първа", "1.2 Втора", "Втора", "Глава 2. Б", "Две", "2.1 Трета", "Трета", "Глава 3. В", "Три"),
 			map[string]string{"Втора": "Глава 1. А › 1.2 Втора|", "Две": "Глава 2. Б|"}},

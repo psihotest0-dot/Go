@@ -78,6 +78,12 @@ func (p Place) Listing() bool {
 	return p.Kind == KindContents || p.Kind == KindIndex || p.Kind == KindImprint
 }
 
+// Retold tells whether the passage is read for the summaries of the book: an index and the page of the
+// publisher say nothing of what is in it, its table of contents does.
+func (p Place) Retold() bool {
+	return p.Kind != KindIndex && p.Kind != KindImprint
+}
+
 // Passage is one passage of a book and where it stands.
 type Passage struct {
 	Text string
@@ -123,7 +129,8 @@ var (
 	// ordinalLine is "ПЪРВА КНИГА", "Шеста глава".
 	ordinalLine = regexp.MustCompile(`^(\p{L}+) +(?i:(глава|писмо|част|книга))[.:]?$`)
 	// sectionLine is "5.2 Title".
-	sectionLine = regexp.MustCompile(`^(\d{1,2})\.(\d{1,2})\.?\s+(\p{Lu}.{2,90})$`)
+	sectionLine     = regexp.MustCompile(`^(\d{1,2})\.(\d{1,2})\.?\s+(\p{Lu}.{2,90})$`)
+	numberedSection = regexp.MustCompile(`^\d{1,2}\.\d{1,2}\.? `)
 	// endsWithPage is a line of a table of contents or of an index.
 	endsWithPage = regexp.MustCompile(`^(.*\p{L}.*?)[\s.·…_]+(\d{1,4})$`)
 	// indexLine is "word, 12, 45–47".
@@ -242,12 +249,16 @@ func outlineOf(lines []textLine) outline {
 		case o.kind[i] != "":
 		case credits.MatchString(over[1].label):
 			o.kind[i] = KindImprint
-		case i < first || over[1].about:
+		case over[1].about || i < first && !NumberedSection(label):
 			o.kind[i] = KindFront
 		}
 	}
 	return o
 }
+
+// NumberedSection tells whether a passage stands in a section with a number ("1.4 The Brain") whose chapter was
+// not found: that is the book itself, also before the first chapter that was.
+func NumberedSection(chapter string) bool { return numberedSection.MatchString(chapter) }
 
 func joinLabels(hs []headingAt) string {
 	var parts []string

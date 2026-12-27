@@ -107,6 +107,31 @@ func TestAFewPassagesOfEachBook(t *testing.T) {
 	assert.Equal(t, []string{"a0", "a1", "a2"}, texts(fewOfEach(pool[:3], 2, 8)))
 }
 
+// A foreword gives way to the text of a book that surely answers, not to one that may not, and not when the
+// question is about a book or a person.
+func TestAForewordGivesWayToTheText(t *testing.T) {
+	pool := pooled("a.pdf предговор", "a.pdf текст", "b.pdf друг", "c.pdf слаб")
+	pool[0].Place.Kind = ingest.KindFront
+	for name, c := range map[string]struct {
+		query   string
+		scores  fixedScores
+		oneBook bool
+		want    []string
+	}{
+		"the text answers":        {"спокойствие на ума", fixedScores{4, 1, 2, -3}, false, []string{"друг", "текст", "предговор", "слаб"}},
+		"only the foreword does":  {"спокойствие на ума", fixedScores{4, -1, -2, -3}, false, []string{"предговор", "текст", "друг", "слаб"}},
+		"it is the better of two": {"спокойствие на ума", fixedScores{-1, -2, -3, -4}, false, []string{"предговор", "текст", "друг", "слаб"}},
+		"about a person":          {"Кой е Марк Аврелий", fixedScores{4, 1, 2, -3}, false, []string{"предговор", "друг", "текст", "слаб"}},
+		"about the author":        {"author of the Meditations", fixedScores{4, 1, 2, -3}, false, []string{"предговор", "друг", "текст", "слаб"}},
+		"inside the book":         {"спокойствие на ума", fixedScores{4, 1, 2, -3}, true, []string{"предговор", "друг", "текст", "слаб"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := (&DefaultToolRegistry{}).WithLibraryRerank(c.scores)
+			assert.Equal(t, c.want, texts(r.bestPassages(context.Background(), c.query, pool, retrieval.BookNames{}, 8, c.oneBook)))
+		})
+	}
+}
+
 // A table of contents, an index and the page of the publisher hold the words of the question and no answer
 // (P181): they are not chosen, unless the search is inside the book or there is nothing else. The model
 // reads the chapter with the passage.
@@ -119,7 +144,7 @@ func TestAListOfTheContentsIsNoAnswer(t *testing.T) {
 	rank := &fakeReranker{}
 	r := (&DefaultToolRegistry{}).WithLibraryRerank(rank)
 	ctx := context.Background()
-	assert.Equal(t, []string{"предговор", "текст"}, texts(r.bestPassages(ctx, "в", pool, retrieval.BookNames{}, 8, false)))
+	assert.Equal(t, []string{"текст", "предговор"}, texts(r.bestPassages(ctx, "в", pool, retrieval.BookNames{}, 8, false)))
 	assert.Equal(t, []string{"Книга: a.pdf\nпредговор", "Книга: b.pdf\nГлава: Глава 2. Лозите\nтекст"}, rank.docs)
 	assert.Len(t, r.bestPassages(ctx, "в", pool, retrieval.BookNames{}, 8, true), 5, "a question about the contents of a book")
 	assert.Len(t, r.bestPassages(ctx, "в", pool[:2], retrieval.BookNames{}, 8, false), 2)

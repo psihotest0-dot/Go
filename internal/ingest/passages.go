@@ -69,6 +69,8 @@ type textLine struct {
 	newPage bool
 	// pageNumber: the line is the number of a page.
 	pageNumber bool
+	// repeated: the line is what every page repeats around its text (repeated.go).
+	repeated bool
 }
 
 func (l textLine) blank() bool { return l.text == "" }
@@ -84,8 +86,8 @@ type paragraph struct {
 
 // Passages cuts text into passages of whole paragraphs. A paragraph begins after an empty line or at a
 // line that is moved in; the end of a page or its number in the middle of a sentence does not end it.
-// The lines stay as they are, so that code and tables can be read, without the numbers of the pages and
-// the empty space around them. Passages without words (a table of contents of dots) are left out.
+// The lines stay as they are, so that code and tables can be read, without the numbers of the pages, what
+// every page repeats around its text (repeated.go) and the empty space around them. Passages without words (a table of contents of dots) are left out.
 func Passages(text string) []string {
 	var out []string
 	for _, p := range Cut(text) {
@@ -98,6 +100,7 @@ func Passages(text string) []string {
 func Cut(text string) []Passage {
 	lines := splitLines(text)
 	outline := outlineOf(lines)
+	markRepeated(lines) // after the outline: the title at the top of a page may be the only one of its chapter
 	var out []Passage
 	keep := func(s string, from, to int) {
 		out = append(out, Passage{Text: s, Place: outline.of(from, to, s)})
@@ -316,7 +319,7 @@ func splitParagraphs(lines []textLine) []paragraph {
 			blank = true
 			continue
 		}
-		if l.pageNumber {
+		if l.pageNumber || l.repeated {
 			page = true
 			continue
 		}
@@ -356,7 +359,7 @@ func wrappedLines(lines []textLine) bool {
 func usualIndents(lines []textLine) []int {
 	var full []int // the lines that are not blank
 	for i, l := range lines {
-		if !l.blank() && !l.pageNumber {
+		if !l.blank() && !l.pageNumber && !l.repeated {
 			full = append(full, i)
 		}
 	}

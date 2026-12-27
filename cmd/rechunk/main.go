@@ -5,6 +5,11 @@
 //	go run ./cmd/rechunk -apply                # every finished book
 //	go run ./cmd/rechunk -apply -file <id>     # these books
 //	go run ./cmd/rechunk -apply -vectors-from <url of a copy of the database where it was done>
+//	go run ./cmd/rechunk -clean [-apply] [-file <id>] [-vectors-from <url>]
+//
+// With -clean nothing is cut: what the pages of the books repeat around their text (the title at the top, the
+// stamp of a site) is left out of the passages, which stay where they are, and the summaries made of an index
+// alone are hidden.
 //
 // Make a backup first (scripts\backup.ps1): the old passages are deleted. It needs neither the originals nor the
 // backend, which may run meanwhile; a book is replaced at once, in one transaction, and a run that was
@@ -36,6 +41,7 @@ func run() error {
 	fileIDs := flag.String("file", "", "comma separated ids of the books to cut (default: all)")
 	batch := flag.Int("batch", 64, "passages per request to the embedding service")
 	vectorsFrom := flag.String("vectors-from", "", "URL of a copy of the database where the books were cut already: its vectors are taken")
+	clean := flag.Bool("clean", false, "only leave out what the pages of the books repeat around their text")
 	flag.Parse()
 
 	var ids []uuid.UUID
@@ -72,6 +78,11 @@ func run() error {
 		if err := embedder.CheckModel(ctx); err != nil {
 			return err
 		}
+	}
+	if *clean {
+		report, err := rechunk.Clean(ctx, database, embedder, opts)
+		logger.Info("done", slog.Bool("applied", *apply), slog.Any("report", report))
+		return err
 	}
 	report, err := rechunk.Books(ctx, database, embedder, opts)
 	logger.Info("done", slog.Bool("applied", *apply), slog.Any("report", report))

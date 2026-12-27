@@ -2,6 +2,7 @@ package retrieval_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -136,6 +137,62 @@ func TestSearchFileChunksTextHalfFindsTheWordInAFarChunk(t *testing.T) {
 	require.NotEmpty(t, res)
 	assert.Equal(t, "named farthest зюзюфлекс", res[0].Content, "the chunk with the word comes first although it is the farthest")
 	assert.Len(t, res, 3)
+}
+
+// A table of contents, an index and the page of the publisher take no place in a search of the whole library,
+// also not one of those a book has in it; a search inside the book has them. A summary with a kind was made of
+// nothing else.
+func TestAListIsNotFoundInTheWholeLibrary(t *testing.T) {
+	e := newScopeEnv(t)
+	ctx := context.Background()
+	listed := e.addFile(t, "listed.pdf", "completed")
+	e.addChunks(t, listed, "raw_text",
+		chunkSpec{text: "listed contents зюмбюл", distance: 0.001}, chunkSpec{text: "listed index зюмбюл", distance: 0.002},
+		chunkSpec{text: "listed imprint зюмбюл", distance: 0.003}, chunkSpec{text: "listed foreword зюмбюл", distance: 0.004},
+		chunkSpec{text: "listed text зюмбюл и още много други думи след него", distance: 0.005})
+	e.addChunks(t, listed, "concept_summary", chunkSpec{text: "summary of the index", distance: 0.001}, chunkSpec{text: "summary of the text", distance: 0.002})
+	for text, kind := range map[string]string{"listed contents%": "contents", "listed index%": "index", "listed imprint%": "imprint", "listed foreword%": "front", "summary of the index": "index"} {
+		_, err := e.d.SqlDB.ExecContext(ctx, `UPDATE document_chunks SET metadata = jsonb_build_object('kind', $3::text) WHERE file_id = $1 AND text LIKE $2`, listed, text, kind)
+		require.NoError(t, err)
+	}
+	of := func(res []retrieval.SearchResult) []string {
+		var out []string
+		for _, c := range contents(res) {
+			if strings.HasPrefix(c, "listed") {
+				out = append(out, c[:strings.Index(c, " зюмбюл")])
+			}
+		}
+		return out
+	}
+
+	whole, err := e.svc.SearchRawChunks(ctx, e.user, "какво пише за зюмбюл", 8)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"listed foreword", "listed text"}, of(whole), "two of a book, and they are of its text")
+	inside, err := e.svc.SearchFileChunks(ctx, e.user, listed, "какво пише за зюмбюл", 8)
+	require.NoError(t, err)
+	assert.Len(t, inside, 5)
+
+	// The same when only the words are searched.
+	words, err := e.d.Queries.SearchTextChunks(ctx, db.SearchTextChunksParams{UserID: e.user, Words: "зюмбюл", Candidates: 50, MatchCount: 8})
+	require.NoError(t, err)
+	assert.Len(t, words, 2)
+
+	summaries, err := e.d.Queries.GetConceptSummariesByFile(ctx, db.GetConceptSummariesByFileParams{FileID: listed, UserID: e.user})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"summary of the text"}, summaries)
+	near := make([]float32, config.VectorDimension)
+	near[0] = 1
+	concepts, err := e.d.Queries.SearchConceptChunks(ctx, db.SearchConceptChunksParams{Embedding: pgvector.NewVector(near), VectorLimit: 40, UserID: e.user, MaxDistance: 0.2, MatchCount: 8})
+	require.NoError(t, err)
+	var found []string
+	for _, c := range concepts {
+		found = append(found, c.Content)
+	}
+	assert.Contains(t, found, "summary of the text")
+	assert.NotContains(t, found, "summary of the index")
+	counts, err := e.d.Queries.CountFileChunksByType(ctx, db.CountFileChunksByTypeParams{FileID: listed, UserID: e.user})
+	require.NoError(t, err)
+	assert.Equal(t, db.CountFileChunksByTypeRow{Summaries: 1, Raw: 3}, counts)
 }
 
 func TestSearchFileChunksIsScopedToTheUser(t *testing.T) {
