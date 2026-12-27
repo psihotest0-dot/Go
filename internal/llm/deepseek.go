@@ -3,13 +3,18 @@ package llm
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go-monolith/metrics"
@@ -85,6 +90,11 @@ func deepSeekRequestBody(raw []byte) ([]byte, error) {
 	return json.Marshal(body)
 }
 
+// ErrPaidUnanswered: the paid provider has the request and has not begun its reply in time. It may bill it all
+// the same, so it is not sent again by itself (retryable): that was paid up to three times, and the first ones
+// were not in the limit of the day (2026-12-27).
+var ErrPaidUnanswered = errors.New("the paid model did not answer in time")
+
 // deepSeekTransport rewrites the chat requests to the dialect of DeepSeek and counts the
 // tokens of the replies.
 type deepSeekTransport struct {
@@ -129,13 +139,24 @@ func (t *deepSeekTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	if req.Body != nil {
 		sent = int(req.ContentLength)
 	}
+	var arrived atomic.Bool // the whole request was sent
+	if sent > 0 {
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+			WroteRequest: func(info httptrace.WroteRequestInfo) { arrived.Store(info.Err == nil) },
+		}))
+	}
 	resp, err := t.base.RoundTrip(req)
 	if err != nil {
 		metrics.PaidLLMRequests.WithLabelValues(deepSeekProvider, "network_error").Inc()
-		// A request given up by its caller (a stop, a timeout) may already be at the
-		// provider, which goes on and bills it; one that never left (no network) costs nothing.
-		if sent > 0 && req.Context().Err() != nil {
+		// A request given up by its caller (a stop, a timeout) or by us (no reply in a minute) may already be
+		// at the provider, which goes on and bills it; one that never left (no network) costs nothing.
+		var late net.Error
+		unanswered := arrived.Load() && errors.As(err, &late) && late.Timeout()
+		if sent > 0 && (unanswered || req.Context().Err() != nil) {
 			t.spend.addEstimated(model, sent, 0, false)
+		}
+		if unanswered {
+			err = fmt.Errorf("%w: %w", ErrPaidUnanswered, err)
 		}
 		return resp, err
 	}

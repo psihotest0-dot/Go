@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -256,6 +257,25 @@ func TestARequestGivenUpWhileWaitingCountsItsInput(t *testing.T) {
 	_, err = dead.Chat(context.Background(), userRequest("hi"))
 	require.Error(t, err)
 	assert.Zero(t, dead.Spend().Spent())
+}
+
+// The provider has the request and says nothing: it may bill it, so it is counted in the limit of the day and
+// not sent again (it was sent three times and none was counted, the reading of the code of 2026-12-27).
+func TestAPaidRequestLeftUnansweredIsCountedAndNotSentAgain(t *testing.T) {
+	var calls atomic.Int32
+	c := newTestClient(t, Options{Dialect: DialectDeepSeek, APIKey: "k", Model: "deepseek-flash", ForceModel: true, Spend: NewSpendGuard(1)},
+		func(_ http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			_, _ = io.ReadAll(r.Body)
+			<-r.Context().Done()
+		})
+	c.httpClient.Transport.(*deepSeekTransport).base.(*http.Transport).ResponseHeaderTimeout = 50 * time.Millisecond
+
+	_, err := c.Chat(context.Background(), userRequest("hi"))
+
+	require.ErrorIs(t, err, ErrPaidUnanswered)
+	assert.EqualValues(t, 1, calls.Load())
+	assert.Positive(t, c.Spend().Spent())
 }
 
 func TestNewDeepSeekClientDefaultsToTheCheapModel(t *testing.T) {

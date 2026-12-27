@@ -64,6 +64,9 @@ func retryable(ctx context.Context, err error) bool {
 	if errors.Is(err, ErrSpendCap) {
 		return false
 	}
+	if errors.Is(err, ErrPaidUnanswered) {
+		return false // it may be paid already
+	}
 	status := httpStatus(err)
 	if status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests {
 		return false
