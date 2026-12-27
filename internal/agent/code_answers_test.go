@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/bills"
+	"go-monolith/internal/codeproject"
 	"go-monolith/internal/coderun"
 	"go-monolith/internal/db"
 	"go-monolith/internal/future"
@@ -35,12 +37,13 @@ func TestTheAnswersOfTheCodeGetAllThatIsOn(t *testing.T) {
 		booksRerank: fixedScores{},
 		runPlans:    &taskplan.Store{}, runner: noWaker{}, paid: &llm.MockLLM{}, version: &db.CodeVersion{},
 		distillation: func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return nil, nil }, codeRuns: &coderun.Runner{},
+		projects: &codeproject.Store{}, projectModel: &llm.MockLLM{},
 	}
 	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithToneNotes().WithRelationLevels().WithReminders(nil, nil, nil)
 	on := reflect.ValueOf(*o.codeAnswers())
 	for i := range on.NumField() {
-		// The summary of a book and the code of the talk need the turn: prepareTurn gives them (TestASummaryOfABookIsProposedWithoutTheButton).
-		if name := on.Type().Field(i).Name; name != "BookSummary" && name != "CodeOfTalk" && name != "PastedCode" {
+		// These need the turn: prepareTurn gives them (TestASummaryOfABookIsProposedWithoutTheButton, code_project_test.go).
+		if name := on.Type().Field(i).Name; !slices.Contains([]string{"BookSummary", "CodeOfTalk", "PastedCode", "StaysHome", "PaidAnswered"}, name) {
 			assert.False(t, on.Field(i).IsZero(), name)
 		}
 	}

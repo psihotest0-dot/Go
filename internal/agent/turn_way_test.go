@@ -113,6 +113,7 @@ var featureSteps = map[string]wayStepID{
 	"WithBooksLiftRerank":    stepBooksRerank,
 	"WithBooksSift":          stepBooksSift,
 	"WithBot":                stepCodeAnswer,
+	"WithCodeProjects":       stepCodeAnswer,
 	"WithCodeRuns":           stepCodeRun,
 	"WithCuriousReplies":     stepCurious,
 	"WithDiary":              stepDiary,

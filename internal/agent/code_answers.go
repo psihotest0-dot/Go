@@ -48,6 +48,8 @@ func (o *Orchestrator) codeAnswers() *codeanswers.Answers {
 		PaidModel:        o.paid != nil,
 		Passports:        o.version != nil,
 		CodeRuns:         o.codeRuns != nil,
+		Projects:         o.projects,
+		ProjectModel:     o.projectModel,
 	}
 }
 

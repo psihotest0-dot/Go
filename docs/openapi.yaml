@@ -1863,6 +1863,77 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+  /chat/sessions/{id}/project:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: The session id, as for `DELETE /chat/sessions/{id}`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    - $ref: '#/components/parameters/UserId'
+    get:
+      summary: The project of code attached to the conversation
+      description: |
+        A folder with code the person asks about in this conversation ("къде се решава …?"). The
+        answer is without the files. The questions are answered by the paid model
+        (`CODE_PROJECT_LLM`) from the places of the code it asks for; the server asks the person in
+        the conversation once for a folder before anything of it goes out, and `allowed` says
+        whether they said yes. Deleting or archiving the conversation takes the project away; one
+        nobody reads or asks about for 30 days is dropped.
+      responses:
+        '200':
+          description: The attached project, or `null`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodeProjectResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      summary: Attach a project of code to the conversation
+      description: |
+        The project as the client read it from a folder of the person's computer, in the place of
+        the one attached before. The client leaves out what must not be read: secrets, data, the
+        packages of others. Sending the same `folder` again keeps the yes for it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutCodeProjectRequest'
+      responses:
+        '200':
+          description: The project is attached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodeProjectResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      summary: Take the project of code away from the conversation
+      responses:
+        '204':
+          description: Taken away (or none was attached)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /chat/sessions/{id}/archive:
     post:
       summary: Put a conversation in the archive
@@ -1871,7 +1942,7 @@ paths:
         to an id of their own, `archived:<uuid>`, which `GET /chat/archive` lists with the name
         sent here; their messages are read with `GET /messages?session_id=<archive_id>`. The
         conversation starts empty under its old id (the one shared with Telegram keeps working).
-        The attached files, the agent traces, the task plans and the pinned book are removed, as
+        The attached files and project, the agent traces, the task plans and the pinned book are removed, as
         by `DELETE /chat/sessions/{id}`. The memories are not touched. Nothing is written into an
         archived conversation (`/chat/stream`, `/chat/regenerate` and `POST /messages` refuse its
         id). A conversation without messages is not archived (`archived: false`). Clients should
@@ -3387,6 +3458,124 @@ components:
           nullable: true
           oneOf:
           - $ref: '#/components/schemas/SessionBook'
+    CodeProject:
+      type: object
+      required:
+      - name
+      - folder
+      - digest
+      - files
+      - lines
+      - bytes
+      - left_out
+      - allowed
+      - read_at
+      properties:
+        name:
+          type: string
+        folder:
+          type: string
+          description: The folder it was read from, as the client sent it.
+        digest:
+          type: string
+          description: What the client sent to tell by whether the folder has changed since.
+        files:
+          type: integer
+        lines:
+          type: integer
+        bytes:
+          type: integer
+        left_out:
+          type: integer
+          description: How many files of code the client left out.
+        allowed:
+          type: boolean
+          description: The person said yes to sending parts of it to the paid model.
+        read_at:
+          type: string
+          format: date-time
+    CodeProjectResponse:
+      type: object
+      required:
+      - project
+      properties:
+        project:
+          description: The attached project; `null` when none is attached.
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/CodeProject'
+    PutCodeProjectRequest:
+      type: object
+      required:
+      - name
+      - folder
+      - files
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        folder:
+          type: string
+          minLength: 1
+          maxLength: 1024
+        digest:
+          type: string
+          description: At most 128 characters are kept.
+        left_out:
+          type: integer
+          minimum: 0
+        files:
+          type: array
+          description: From 1 to 400 files.
+          items:
+            $ref: '#/components/schemas/CodeProjectFile'
+    CodeProjectFile:
+      type: object
+      required:
+      - path
+      - text
+      properties:
+        path:
+          type: string
+          maxLength: 300
+          description: Its path inside the folder, with `/`.
+        text:
+          type: string
+          description: At most 512 KB; all the files together at most 4 MB.
+        parts:
+          type: array
+          description: Its classes, methods (`Class.method`) and functions.
+          items:
+            $ref: '#/components/schemas/CodeProjectPart'
+        values:
+          type: array
+          description: The names given a value outside every function.
+          items:
+            $ref: '#/components/schemas/CodeProjectPart'
+        uses:
+          type: array
+          description: The paths of the files of the project it imports.
+          items:
+            type: string
+    CodeProjectPart:
+      type: object
+      required:
+      - name
+      - first
+      - last
+      properties:
+        name:
+          type: string
+        first:
+          type: integer
+          minimum: 1
+          description: Its first line.
+        last:
+          type: integer
+          minimum: 1
+        class:
+          type: boolean
     ArchiveSessionRequest:
       type: object
       properties:

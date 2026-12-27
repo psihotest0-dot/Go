@@ -81,6 +81,10 @@ type Orchestrator struct {
 	attachments *attachments.Service
 	// codeRuns runs attached code in the closed place; nil: it is only read (attachment_run.go).
 	codeRuns *coderun.Runner
+	// projects are the projects of code attached to the conversations, projectModel the paid model that answers
+	// about them, nil: off (codeanswers/code_project.go).
+	projects     codeanswers.ProjectShelf
+	projectModel llm.LLMClient
 	// partNotes are the notes on the parts of long files read lately (part_notes.go).
 	partNotes partNotes
 	// groups are the tools that are not on offer until the model asks for them (see
@@ -177,6 +181,13 @@ func (o *Orchestrator) WithFileTools() *Orchestrator {
 // WithAttachments lets the chat show the files attached to a conversation.
 func (o *Orchestrator) WithAttachments(s *attachments.Service) *Orchestrator {
 	o.attachments = s
+	return o
+}
+
+// WithCodeProjects lets the chat answer about a project of code attached to a conversation; model is the paid model
+// that does it, nil: Lili says that it is off.
+func (o *Orchestrator) WithCodeProjects(shelf codeanswers.ProjectShelf, model llm.LLMClient) *Orchestrator {
+	o.projects, o.projectModel = shelf, model
 	return o
 }
 

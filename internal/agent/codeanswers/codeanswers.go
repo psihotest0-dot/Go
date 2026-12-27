@@ -54,6 +54,15 @@ type Answers struct {
 	// PastedCode tells whether code stands in a message, and gives the words around it (program_change.go).
 	PastedCode func(message string) (words string, pasted bool)
 
+	// Projects are the projects of code attached to the conversations, and ProjectModel the paid model that answers
+	// about them, nil when it is off (code_project.go).
+	Projects     ProjectShelf
+	ProjectModel llm.LLMClient
+	// StaysHome: the button of the conversation keeps it on this computer.
+	StaysHome bool
+	// PaidAnswered is told that the paid model gave the answer, and to what.
+	PaidAnswered func(task string)
+
 	// Files: the file tools are on.
 	Files bool
 	// DiaryOn: the diary job writes new entries (diary.go).
@@ -121,6 +130,11 @@ var codeAnswers = []codeAnswer{
 	{"yes_after_notice", func(a *Answers, ctx context.Context, in Input) string {
 		return a.yesAfterServerNotice(ctx, in.UserID, in.SessionID, in.Message, in.History)
 	}},
+	// A yes or a no right after the question whether the code of a project may go to the paid model
+	// (code_project.go): the whole of that answer is the question, so nothing else asked for it.
+	{"code_project_yes", func(a *Answers, ctx context.Context, in Input) string {
+		return a.projectYesAnswer(ctx, in)
+	}},
 	// A yes or a no right after an answer that left a write to confirm (proposal_yes.go). Before every
 	// answer that takes a yes for a question of its own: the line of the code was the last one.
 	{"proposal_yes", func(a *Answers, ctx context.Context, in Input) string {
@@ -129,6 +143,11 @@ var codeAnswers = []codeAnswer{
 	// "Не" right after "Започнах …" (task_run.go). Before the programs, which would read "не го прави" as a change.
 	{"task_taken_back", func(a *Answers, ctx context.Context, in Input) string {
 		return a.takenBackAnswer(ctx, in)
+	}},
+	// A question about the project of code attached to the conversation (code_project.go). Before the programs,
+	// which would read "искам значката да се обновява по-често, къде?" as a change of a program of hers.
+	{CodeProjectAnswer, func(a *Answers, ctx context.Context, in Input) string {
+		return a.codeProjectAnswer(ctx, in)
 	}},
 	// "Направи ми бизнес план за …": the questions, the answers to them and the proposal (project.go). Before
 	// the bills and the reminders: the answers have amounts and days.

@@ -28,6 +28,7 @@ import (
 	"go-monolith/internal/background"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/codebox"
+	"go-monolith/internal/codeproject"
 	"go-monolith/internal/coderun"
 	"go-monolith/internal/config"
 	"go-monolith/internal/db"
@@ -522,6 +523,8 @@ func run() error {
 	apiService.RegisterRatingRoutes(protectedMux)
 	orchestrator.RegisterWayRoutes(protectedMux)
 	attachmentService.RegisterRoutes(protectedMux)
+	codeProjects := codeproject.NewStore(database)
+	codeProjects.RegisterRoutes(protectedMux)
 	if billService != nil {
 		billService.RegisterRoutes(protectedMux)
 	}
@@ -543,6 +546,9 @@ func run() error {
 			orchestrator.WithPaidModel(client, name, library)
 		}
 	}
+	// A whole project of code attached to a conversation: the paid model answers about it when CODE_PROJECT_LLM
+	// says so, after a yes for each folder.
+	orchestrator.WithCodeProjects(codeProjects, llm.CodeProjectClient(cfg, paid, logger))
 	// The explanation from the library (step 2.8): EXPLAIN_LLM says whether the local model or
 	// the paid one writes it.
 	explainCloud := cfg.ExplainLLM == "deepseek" && paid != nil

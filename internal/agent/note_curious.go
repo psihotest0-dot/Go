@@ -134,7 +134,7 @@ func withoutConfirmLines(history []openai.ChatCompletionMessage) []openai.ChatCo
 	out := slices.Clone(history)
 	for i := range out {
 		if out[i].Role == openai.ChatMessageRoleAssistant {
-			out[i].Content = codeanswers.WithoutConfirmLine(out[i].Content)
+			out[i].Content = codeanswers.WithoutProjectLine(codeanswers.WithoutConfirmLine(out[i].Content))
 		}
 	}
 	return out

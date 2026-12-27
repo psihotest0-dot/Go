@@ -28,7 +28,7 @@ func NewPaid(cfg *config.Config, logger *slog.Logger) (*Paid, error) {
 	for name, value := range map[string]string{
 		"ORACLE_LLM": cfg.OracleLLM, "LIBRARY_LLM": cfg.LibraryLLM, "EXPLAIN_LLM": explain, "GUIDE_LLM": cfg.GuideLLM,
 		"PROJECT_LLM": cfg.ProjectLLM, "PROGRAM_LLM": cfg.ProgramLLM, "CODE_LLM": cfg.CodeLLM, "WEB_LLM": cfg.WebLLM,
-		"ANALYZE_LLM": cfg.AnalyzeLLM, "BOOK_LLM": cfg.BookLLM,
+		"ANALYZE_LLM": cfg.AnalyzeLLM, "BOOK_LLM": cfg.BookLLM, "CODE_PROJECT_LLM": cfg.CodeProjectLLM,
 	} {
 		switch value {
 		case "", "local":
@@ -128,6 +128,16 @@ func BookClient(cfg *config.Config, paid *Paid, logger *slog.Logger) LLMClient {
 		return nil
 	}
 	logger.Warn("the summaries of whole books are written by the paid DeepSeek API")
+	return paid.Client(cfg.PaidLLMModel)
+}
+
+// CodeProjectClient is the client that answers about a whole project of code (CODE_PROJECT_LLM=deepseek), or nil: then
+// such questions are not answered.
+func CodeProjectClient(cfg *config.Config, paid *Paid, logger *slog.Logger) LLMClient {
+	if paid == nil || cfg.CodeProjectLLM != "deepseek" {
+		return nil
+	}
+	logger.Warn("questions about an attached project of code are answered by the paid DeepSeek API, after a yes for each folder")
 	return paid.Client(cfg.PaidLLMModel)
 }
 

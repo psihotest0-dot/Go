@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"unicode"
@@ -70,6 +71,10 @@ func (d *Database) ArchiveSession(ctx context.Context, userID uuid.UUID, session
 		return res, fmt.Errorf("unpin the book: %w", err)
 	}
 
+	if err = deleteSessionProject(ctx, tx, userID, sessionID); err != nil {
+		return res, err
+	}
+
 	archiveID := ArchivedSessionPrefix + uuid.NewString()
 	if res.Messages, err = q.MoveSessionMessages(ctx, MoveSessionMessagesParams{UserID: userID, SessionID: sessionID, ArchiveID: archiveID}); err != nil {
 		return res, fmt.Errorf("move messages: %w", err)
@@ -92,6 +97,14 @@ func (d *Database) ArchiveSession(ctx context.Context, userID uuid.UUID, session
 		return ArchivedSession{}, fmt.Errorf("commit: %w", err)
 	}
 	return res, nil
+}
+
+// deleteSessionProject takes the project of code attached to a conversation (internal/codeproject) with it.
+func deleteSessionProject(ctx context.Context, tx *sql.Tx, userID uuid.UUID, sessionID string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM code_projects WHERE user_id = $1 AND session_id = $2", userID, sessionID); err != nil {
+		return fmt.Errorf("take the project away: %w", err)
+	}
+	return nil
 }
 
 // archiveName is the name of a conversation as the archive keeps it: on one line, without control
@@ -149,6 +162,9 @@ func (d *Database) DeleteSession(ctx context.Context, userID uuid.UUID, sessionI
 	}
 	if res.Books, err = q.UnpinSessionBook(ctx, UnpinSessionBookParams{UserID: userID, SessionID: sessionID}); err != nil {
 		return res, fmt.Errorf("unpin the book: %w", err)
+	}
+	if err = deleteSessionProject(ctx, tx, userID, sessionID); err != nil {
+		return res, err
 	}
 	if res.Archived, err = q.DeleteArchivedSession(ctx, DeleteArchivedSessionParams{UserID: userID, SessionID: sessionID}); err != nil {
 		return res, fmt.Errorf("delete the archive row: %w", err)

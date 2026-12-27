@@ -16,6 +16,7 @@ import (
 	"go-monolith/internal/future"
 	"go-monolith/internal/reminders"
 	"go-monolith/internal/taskplan"
+	"go-monolith/metrics"
 )
 
 // preparedTurn is everything the model call of one chat turn needs. prepareTurn builds it
@@ -225,6 +226,9 @@ func (p *turnPrep) answerByCode() {
 		answers.BookSummary = func(ctx context.Context, in codeanswers.Input) string {
 			return p.o.bookSummaryByWords(ctx, in.UserID, in.SessionID, in.Message, p.files.files, p.turn)
 		}
+		usePaid, chosen := llmChoice(p.ctx)
+		answers.StaysHome = chosen && !usePaid
+		answers.PaidAnswered = p.answeredByPaid
 		answers.CodeOfTalk = p.codeToKeep
 		answers.PastedCode = func(message string) (string, bool) {
 			code := pastedCode(withoutClosingNote(message))
@@ -247,6 +251,13 @@ func (p *turnPrep) answerByCode() {
 		p.turn.setCodeAnswer(name)
 		p.way.no(stepCodeAnswer, time.Time{})
 	}
+}
+
+// answeredByPaid notes that an answer of the code is the work of the paid model.
+func (p *turnPrep) answeredByPaid(task string) {
+	metrics.ChatRoutes.WithLabelValues("paid", task).Inc()
+	p.way.used(stepPaidModel, task)
+	p.turn.setAnsweredBy(answeredBy{Provider: "deepseek", Model: p.o.paidName})
 }
 
 // keepFacts keeps what is known of the turn before its road is chosen.

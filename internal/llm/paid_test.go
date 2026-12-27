@@ -193,9 +193,21 @@ func TestTheBooksArePaidOnlyWhenTheirSwitchSaysSo(t *testing.T) {
 	}
 }
 
+// CODE_PROJECT_LLM: without it nobody answers about a project of code.
+func TestTheProjectsOfCodeAreAnsweredOnlyWhenTheirSwitchSaysSo(t *testing.T) {
+	for setting, on := range map[string]bool{"": false, "local": false, "deepseek": true} {
+		logger, _ := capturedLogger()
+		cfg := &config.Config{PaidLLMEnabled: true, DeepSeekAPIKey: "k", CodeProjectLLM: setting}
+		paid, err := NewPaid(cfg, logger)
+		require.NoError(t, err)
+		assert.Equal(t, on, CodeProjectClient(cfg, paid, logger) != nil, setting)
+		assert.Nil(t, CodeProjectClient(cfg, nil, logger), "there is no paid model")
+	}
+}
+
 // PAID_LLM_ENABLED=false is the one brake of all the switches, and the log says that they do nothing.
 func TestTheMasterSwitchTurnsEveryFunctionOff(t *testing.T) {
-	for _, cfg := range []*config.Config{{BookLLM: "deepseek"}, {CodeLLM: "deepseek"}, {WebLLM: "deepseek"}, {AnalyzeLLM: "deepseek"}} {
+	for _, cfg := range []*config.Config{{BookLLM: "deepseek"}, {CodeLLM: "deepseek"}, {WebLLM: "deepseek"}, {AnalyzeLLM: "deepseek"}, {CodeProjectLLM: "deepseek"}} {
 		logger, logs := capturedLogger()
 		paid, err := NewPaid(cfg, logger)
 		require.NoError(t, err)

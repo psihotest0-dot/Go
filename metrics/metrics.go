@@ -215,7 +215,7 @@ var (
 	// ChatRoutes counts the turns of the chat by the model that answered: "paid" (the reason
 	// is "library" for a question to the books, "chosen" for a conversation the owner sent to
 	// the cloud, "explain" or "explain_health" for an explanation: EXPLAIN_LLM, "code_task", "web_task" and
-	// "analysis_task" for CODE_LLM, WEB_LLM and ANALYZE_LLM), "local" ("default", "chosen_local", or "fallback" after the paid model failed
+	// "analysis_task" for CODE_LLM, WEB_LLM and ANALYZE_LLM, "code_project" for CODE_PROJECT_LLM), "local" ("default", "chosen_local", or "fallback" after the paid model failed
 	// before it did anything) and "paid_failed" (it failed after it had begun). Counted only
 	// while the paid provider is configured.
 	ChatRoutes = promauto.NewCounterVec(prometheus.CounterOpts{
@@ -342,6 +342,14 @@ var (
 		Name: "books_miss_total",
 		Help: "Checks whether the passages of a question to the books are on its subject, by result.",
 	}, []string{"result"})
+	// CodeProjects counts what happens with a project of code attached to a conversation (internal/codeproject,
+	// agent/codeanswers/code_project.go): "attached", "removed", "refused" by the app; "asked", "allowed" and
+	// "declined" for the yes to the paid model; "answered", "lines" (what a change would touch), "no_answer" and
+	// "failed" for the questions.
+	CodeProjects = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "code_projects_total",
+		Help: "Projects of code attached to a conversation and the questions about them, by what happened.",
+	}, []string{"event"})
 	// SessionBookPins counts the words and the requests about the book a conversation is pinned to
 	// (agent/codeanswers/pinned_book.go, api/session_book.go): "pinned", "unpinned", "choice" (several books of
 	// the name, a list to choose from), "not_found"; and SessionBookSearches the turns whose first
