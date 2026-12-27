@@ -22,7 +22,8 @@ scrape_configs:
   # own compose; it does not join this network. Its containers publish /metrics
   # on the host loopback only, and this job scrapes them the same way as the
   # backend above: 9101 = trader, 9102 = observer, 9103 = paper3 (the trading
-  # loop with real paper orders, since 2026-11-28). Every series of the bot has
+  # loop with real paper orders, since 2026-11-28), 9104 = fractional (the trial
+  # with fractional shares, since 2026-12-27). Every series of the bot has
   # the prefix alpaca_, so none can collide with ours. The rules are the group
   # alpaca-trader in alerts.yml (a target that stays down for 5 minutes shows as
   # AlpacaTargetDown there; nothing is sent), the dashboard is
@@ -32,10 +33,13 @@ scrape_configs:
     static_configs:
       # The `service` label tells them apart: the observer also exports the
       # trading-loop gauges (always 0, never set), so the rules and panels that
-      # read them select {service=~"trader|paper3"} (or one of the two).
+      # read them select {service=~"trader|paper3"}, with fractional where it has
+      # the number too (or one of them).
       - targets: ['host.docker.internal:9101']
         labels: { service: trader }
       - targets: ['host.docker.internal:9102']
         labels: { service: observer }
       - targets: ['host.docker.internal:9103']
         labels: { service: paper3 }
+      - targets: ['host.docker.internal:9104']
+        labels: { service: fractional }

@@ -539,8 +539,7 @@ tests:
             service: trader
           exp_annotations:
             summary: "The bot's /metrics at host.docker.internal:9101 does not answer"
-            description: "Prometheus has not reached host.docker.internal:9101 for 5 minutes (:9101 is the trading loop in dry-run, :9102 the Oracle observer, :9103 paper3 with real paper orders). Check `docker ps` (alpaca-trader, alpaca-trader-observe, alpaca-trader-paper3) and that Docker Desktop is running. A restart of the container shows here for a minute and is no reason to worry."
-
+            description: "Prometheus has not reached host.docker.internal:9101 for 5 minutes (:9101 is the trading loop in dry-run, :9102 the Oracle observer, :9103 paper3 and :9104 fractional with real paper orders). Check `docker ps` (alpaca-trader, alpaca-trader-observe, alpaca-trader-paper3, alpaca-trader-fractional) and that Docker Desktop is running. A restart of the container shows here for a minute and is no reason to worry."
 - name: a short restart of a container does not fire the down alert
   interval: 1m
   input_series:
@@ -728,8 +727,7 @@ tests:
             service: trader
           exp_annotations:
             summary: "1 open position(s) without a protective stop (trader)"
-            description: "The bot found a position that no stop covers and has halted new entries. Look at the account (`docker compose exec trader python -m trading_system reconcile`), fix it by hand at Alpaca, then `resume-entries`. trader's paper account may be used by other tools too, so there the position may not be the bot's; paper3 has an account of its own."
-
+            description: "The bot found a position that no stop covers and has halted new entries. Look at the account (`docker compose exec trader python -m trading_system reconcile`), fix it by hand at Alpaca, then `resume-entries`. trader's paper account may be used by other tools too, so there the position may not be the bot's; paper3 has an account of its own. fractional tries the stop again by itself and stops its entries after five minutes; its commands are `fractional-report` and `fractional-resume`."
 - name: no unprotected position does not fire
   interval: 1m
   input_series:
@@ -849,8 +847,7 @@ tests:
             service: paper3
           exp_annotations:
             summary: "2 open position(s) without a protective stop (paper3)"
-            description: "The bot found a position that no stop covers and has halted new entries. Look at the account (`docker compose exec paper3 python -m trading_system reconcile`), fix it by hand at Alpaca, then `resume-entries`. trader's paper account may be used by other tools too, so there the position may not be the bot's; paper3 has an account of its own."
-
+            description: "The bot found a position that no stop covers and has halted new entries. Look at the account (`docker compose exec paper3 python -m trading_system reconcile`), fix it by hand at Alpaca, then `resume-entries`. trader's paper account may be used by other tools too, so there the position may not be the bot's; paper3 has an account of its own. fractional tries the stop again by itself and stops its entries after five minutes; its commands are `fractional-report` and `fractional-resume`."
 - name: a protection check of paper3 that stops succeeding fires
   interval: 1m
   input_series:
@@ -1105,4 +1102,63 @@ tests:
       exp_alerts: []
     - eval_time: 80m
       alertname: AlpacaPaper3DrawdownDeep
+      exp_alerts: []
+- name: a position of the fractional trial left without a stop fires like the others
+  interval: 1m
+  input_series:
+    - series: 'alpaca_unprotected_positions{job="alpaca-trader", instance="host.docker.internal:9104", service="fractional"}'
+      values: "0 0 1x20"
+  alert_rule_test:
+    - eval_time: 3m
+      alertname: AlpacaUnprotectedPositions
+      exp_alerts: []
+    - eval_time: 6m
+      alertname: AlpacaUnprotectedPositions
+      exp_alerts:
+        - exp_labels:
+            severity: critical
+            job: alpaca-trader
+            instance: host.docker.internal:9104
+            service: fractional
+          exp_annotations:
+            summary: "1 open position(s) without a protective stop (fractional)"
+            description: "The bot found a position that no stop covers and has halted new entries. Look at the account (`docker compose exec fractional python -m trading_system reconcile`), fix it by hand at Alpaca, then `resume-entries`. trader's paper account may be used by other tools too, so there the position may not be the bot's; paper3 has an account of its own. fractional tries the stop again by itself and stops its entries after five minutes; its commands are `fractional-report` and `fractional-resume`."
+- name: the fractional loop has no reconciliation, so its number that nobody sets is no alarm
+  interval: 1m
+  input_series:
+    - series: 'alpaca_reconcile_timestamp_seconds{job="alpaca-trader", instance="host.docker.internal:9104", service="fractional"}'
+      values: "0x60"
+    - series: 'alpaca_protection_check_timestamp_seconds{job="alpaca-trader", instance="host.docker.internal:9104", service="fractional"}'
+      values: "0+60x60"
+  alert_rule_test:
+    - eval_time: 50m
+      alertname: AlpacaReconcileStale
+      exp_alerts: []
+    - eval_time: 50m
+      alertname: AlpacaProtectionCheckStale
+      exp_alerts: []
+- name: an alert of the fractional loop fires, and one of another loop does not
+  interval: 1m
+  input_series:
+    - series: 'alpaca_loop_alerts_total{job="alpaca-trader", instance="host.docker.internal:9104", service="fractional"}'
+      values: "0x9 1x40"
+    - series: 'alpaca_loop_alerts_total{job="alpaca-trader", instance="host.docker.internal:9103", service="paper3"}'
+      values: "0x9 5x40"
+  alert_rule_test:
+    - eval_time: 8m
+      alertname: AlpacaFractionalAlert
+      exp_alerts: []
+    - eval_time: 12m
+      alertname: AlpacaFractionalAlert
+      exp_alerts:
+        - exp_labels:
+            severity: warning
+            job: alpaca-trader
+            instance: host.docker.internal:9104
+            service: fractional
+          exp_annotations:
+            summary: "The fractional trial raised an alert"
+            description: "`docker compose logs --since 30m fractional | grep ALERT` says which: a stop or a sale that could not be placed, an order over the hard ceiling, or entries stopped by a position without a stop (`fractional-resume` lifts that once every position has one)."
+    - eval_time: 40m
+      alertname: AlpacaFractionalAlert
       exp_alerts: []
