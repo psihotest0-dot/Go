@@ -79,9 +79,10 @@ const programInstructions = `Пишеш малки програми на Python 
 === име.py ===
 ` + "```python\nсъдържанието\n```"
 
-// programOnWindows is one more rule, before beforeRule, for the paid model alone (2026-12-27): the checks run on Linux and do
-// not see what breaks on the person's Windows. The local model wrote two small programs worse with it: 12 of 14 first
-// answers with a mistake, 1 of 8 without (go-monolith-backups\measurements\programs_2026-12-27).
+// programOnWindows is one more rule, before beforeRule, for the paid model alone (2026-12-27): the checks run on Linux and
+// see only a part of what breaks on the person's Windows (program/lili_windows.py). The local model wrote two small
+// programs worse with it: 12 of 14 first answers with a mistake, 1 of 8 without
+// (go-monolith-backups\measurements\programs_2026-12-27).
 const (
 	programOnWindows = `- Програмата ще върви при човека на Windows, а проверките ѝ се пускат на Linux: пиши само това, което работи и на двете. На Windows strftime не знае %-d и %-m (денят без нула е d.day), ZoneInfo няма откъде да вземе часовите зони, os.rename гърми, ако новото име вече го има (за замяна е os.replace), а termios, tty и curses ги няма. Клавиш без Enter се чете с msvcrt, но него пък го няма на Linux: import msvcrt стои в try, а в except ImportError е msvcrt = None.
 `

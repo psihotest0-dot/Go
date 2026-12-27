@@ -234,18 +234,25 @@ const runnerFile = "lili_checks.py"
 //go:embed lili_checks.py
 var runnerText string
 
+// windowsFile has what breaks on the person's Windows break in the closed place too (2026-12-27): a program with
+// ZoneInfo had all its checks green on Linux and would not have started where it was for.
+const windowsFile = "lili_windows.py"
+
+//go:embed lili_windows.py
+var windowsText string
+
 // CheckCommand compiles the files of ForChecks and runs their checks; its last line says how it ended.
 const CheckCommand = "python -m py_compile *.py && python " + runnerFile + "; echo EXIT $?"
 
-// ForChecks are the files with the runner of their checks, which is not a part of the program.
+// ForChecks are the files with the runner of their checks and what it needs, which are not a part of the program.
 func ForChecks(files []File) []File {
-	out := make([]File, 0, len(files)+1)
+	out := make([]File, 0, len(files)+2)
 	for _, f := range files {
-		if !strings.EqualFold(f.Name, runnerFile) {
+		if !strings.EqualFold(f.Name, runnerFile) && !strings.EqualFold(f.Name, windowsFile) {
 			out = append(out, f)
 		}
 	}
-	return append(out, File{Name: runnerFile, Text: runnerText})
+	return append(out, File{Name: windowsFile, Text: windowsText}, File{Name: runnerFile, Text: runnerText})
 }
 
 var (

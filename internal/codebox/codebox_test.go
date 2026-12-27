@@ -116,6 +116,58 @@ class T(unittest.TestCase):
 	assert.Contains(t, said, "KeyError: 'Б'")
 }
 
+// The checks run on Linux, the program on the person's Windows: what breaks there breaks here (2026-12-27).
+func TestAProgramMeetsWhatItWouldOnWindows(t *testing.T) {
+	box, ctx := Box{}, context.Background()
+	if !box.Ready(ctx) {
+		t.Skip("no Docker or no image " + Image)
+	}
+	const main = `import datetime, os, sys, time
+from pathlib import Path
+DAY = datetime.date(2027, 3, 5)
+def date(): return f"{DAY:%-d.%-m}"
+def zone():
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo("Europe/Sofia"))
+def name():
+    for n in "ab": Path(n).write_text(n)
+    Path("a").rename("b")
+def right():
+    for n in "ab": Path(n).write_text(n)
+    os.replace("a", "b"); os.rename("b", "c"); os.rename("c", "c")
+    try: os.rename("no", "c")
+    except FileNotFoundError: pass
+    return DAY.strftime("%d.%m %%-d") + time.strftime("%Y") + Path("c").read_text()
+if __name__ == "__main__": print(globals()[sys.argv[1]]())
+`
+	const checks = `import subprocess, sys, tempfile, unittest, main, os
+class T(unittest.TestCase):
+    def run_it(self, what):
+        r = subprocess.run([sys.executable, os.path.abspath("main.py"), what], cwd=tempfile.mkdtemp(), capture_output=True, text=True, encoding="utf-8", timeout=5)
+        self.assertEqual(r.returncode, 0)
+    def test_date(self): self.run_it("date")
+    def test_zone(self): self.run_it("zone")
+    def test_name(self): self.run_it("name")
+    def test_right(self): self.run_it("right")
+    def test_inside(self): main.date()
+`
+	try := func(main string) (program.Checks, string) {
+		out, err := box.Run(ctx, program.ForChecks([]program.File{{Name: program.MainFile, Text: main}, {Name: program.CheckFile, Text: checks}}), program.CheckCommand, 20*time.Second)
+		require.NoError(t, err)
+		return program.ReadChecks(out)
+	}
+	for name, more := range map[string]string{"as it is": "", "one that clears the screen": "def clear(): os.system('cls' if os.name == 'nt' else 'clear')\n"} {
+		c, said := try(more + main)
+		assert.ElementsMatch(t, []string{"test_date", "test_zone", "test_name", "test_inside"}, c.Red, "%s: %s", name, said)
+		assert.Equal(t, 1, c.Passed)
+		assert.Contains(t, said, "ги няма на Windows, където ще върви програмата; число без нула отпред е d.day")
+		assert.Contains(t, said, "за замяна е os.replace")
+		assert.Equal(t, 1, strings.Count(said, "Бележка: ZoneInfo не намира"))
+	}
+	c, said := try("import sys\nWINDOWS = sys.platform == 'win32'\n" + main)
+	assert.True(t, c.Green, "it has a way of its own for Windows, and here it takes the other: %s", said)
+}
+
 // A program with a window: the screen nobody sees, the check that it opens, and what nobody would see.
 func TestAProgramWithAWindowIsTried(t *testing.T) {
 	box, ctx := Box{}, context.Background()

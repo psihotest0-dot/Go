@@ -123,10 +123,12 @@ func TestWhatAProgramTouchesIsSaid(t *testing.T) {
 }
 
 func TestTheRunnerOfTheChecksIsNoPartOfTheProgram(t *testing.T) {
-	files := []File{{MainFile, "1"}, {"Lili_checks.py", "theirs"}}
+	files := []File{{MainFile, "1"}, {"Lili_checks.py", "theirs"}, {"lili_windows.py", "theirs"}}
 	got := ForChecks(files)
-	assert.Equal(t, []string{MainFile, runnerFile}, []string{got[0].Name, got[1].Name})
-	assert.Contains(t, got[1].Text, "unittest.main(")
+	require.Len(t, got, 3)
+	assert.Equal(t, []string{MainFile, windowsFile, runnerFile}, []string{got[0].Name, got[1].Name, got[2].Name})
+	assert.Contains(t, got[1].Text, "PYTHONTZPATH")
+	assert.Contains(t, got[2].Text, "unittest.main(")
 	assert.Equal(t, "theirs", files[1].Text, "the files of the program stay as they were")
 	assert.True(t, GoodName(runnerFile))
 	assert.Contains(t, CheckCommand, runnerFile)
