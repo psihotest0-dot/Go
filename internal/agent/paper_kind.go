@@ -61,6 +61,14 @@ func paperEnding(name string) string {
 	return ""
 }
 
+// paperKind is paperKindOf when documents can be made, else nil.
+func (o *Orchestrator) paperKind() func(message string) string {
+	if o.papers == nil {
+		return nil
+	}
+	return paperKindOf
+}
+
 const (
 	paperKindNoteStart = "[Note for the assistant, not written by the user: the server makes the document "
 	paperKindNoteEnd   = " do not tell the user to copy or convert it by hand.]"
@@ -120,7 +128,7 @@ func (r *DefaultToolRegistry) paperOf(ctx context.Context, userID uuid.UUID, res
 	}
 	message, _ := result["message"].(string)
 	if result["status"] != statusSaved {
-		result["message"] = strings.TrimSpace(message + fmt.Sprintf(" The document (%s) is NOT made yet: tell the user to write „направи го на %s“, which saves the text too.", ending, paperNames[ending]))
+		result["message"] = strings.TrimSpace(message + fmt.Sprintf(" The document (%s) is NOT made yet: the server makes it of this text as soon as the user confirms with „да“. Say so.", ending))
 		return true
 	}
 	document, path, made, err := r.papers.OfFile(ctx, userID, name, ending)
@@ -147,6 +155,3 @@ func (r *DefaultToolRegistry) withPaper(ctx context.Context, userID uuid.UUID, a
 		return sayTheName(result, asked, name), err
 	}
 }
-
-// paperNames are the words that ask for a kind.
-var paperNames = map[string]string{".pdf": "PDF", ".docx": "Word", ".odt": "ODT", ".rtf": "RTF"}

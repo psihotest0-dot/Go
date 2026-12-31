@@ -97,6 +97,35 @@ func (d *PaperDesk) OfFile(ctx context.Context, userID uuid.UUID, file, ending s
 	return d.Document(ctx, userID, []paperwork.Part{{File: source}}, withoutEnding(file), ending, 0)
 }
 
+// paperOfYes makes the document that was asked for together with a file, once the person said yes to the file: "напиши
+// писмо … и го запази като pdf" kept only the text (the live try of 2026-12-31). "" when none was asked for.
+func (a *Answers) paperOfYes(ctx context.Context, userID uuid.UUID, history []openai.ChatCompletionMessage, file string) string {
+	if a.Papers == nil || a.PaperKind == nil || file == "" {
+		return ""
+	}
+	asked := false // the answer with the line is passed; the message before it is what was asked for
+	for i := len(history) - 2; i >= 0; i-- {
+		if history[i].Role == openai.ChatMessageRoleAssistant {
+			asked = asked || confirmLine.MatchString(history[i].Content)
+			continue
+		}
+		if !asked || history[i].Role != openai.ChatMessageRoleUser {
+			continue
+		}
+		ending := a.PaperKind(history[i].Content)
+		if ending == "" {
+			return ""
+		}
+		a.say(ctx, "Правя документа…")
+		name, path, made, err := a.Papers.OfFile(ctx, userID, file, ending)
+		if err != nil {
+			return "\n\n" + whyNoPaper(ctx, err)
+		}
+		return "\n\n" + paperMadeText(name, path, made, nil)
+	}
+	return ""
+}
+
 // paperSource is something the person may mean.
 type paperSource struct {
 	name string
@@ -185,9 +214,10 @@ func (a *Answers) paper(ctx context.Context, in Input, attached attachedFiles) s
 	}
 	before := answerBefore(in.History)
 	things := a.paperSources(ctx, in, attached)
-	// "Завърти го надясно" is of a document when one was just made, or is attached.
-	if !asked && !paperDone.MatchString(before) &&
-		!slices.ContainsFunc(things, func(t paperSource) bool { return t.where == paperAttached && userfiles.IsDocument(t.name) }) {
+	// "Завърти го надясно" is of a document when the answer before names one, or one is attached.
+	if !asked && !paperDone.MatchString(before) && !slices.ContainsFunc(things, func(t paperSource) bool {
+		return t.where == paperAttached && userfiles.IsDocument(t.name) || t.where == paperDocument && strings.Contains(before, t.name)
+	}) {
 		return ""
 	}
 	wish, picked, err := a.readPaperWish(ctx, message, before, things)

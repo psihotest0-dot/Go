@@ -18,6 +18,8 @@ type fakeDesk struct {
 	waiting            map[int64]string
 	approved, rejected []int64
 	err                error
+	// file is the file the proposals write, "" for none.
+	file string
 }
 
 func (d *fakeDesk) Pending(context.Context, uuid.UUID) ([]proposals.Proposal, error) {
@@ -38,7 +40,7 @@ func (d *fakeDesk) decide(id int64, list *[]int64) (proposals.Proposal, error) {
 	}
 	delete(d.waiting, id)
 	*list = append(*list, id)
-	return proposals.Proposal{ID: id, Summary: s}, nil
+	return proposals.Proposal{ID: id, Summary: s, FileName: d.file}, nil
 }
 
 func (d *fakeDesk) Approve(_ context.Context, _ uuid.UUID, id int64) (proposals.Proposal, error) {

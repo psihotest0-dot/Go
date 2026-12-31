@@ -182,7 +182,37 @@ func TestItIsTheDocumentThatWasJustMade(t *testing.T) {
 	askPaper(a, user, nil, "✅ Готово: „Договор за наем.pdf“ (2 страници, 1 MB).", "Завърти го надясно")
 	require.Len(t, mill.parts, 1)
 	assert.Equal(t, 1, mill.parts[0].Turn)
+	mill.to = ""
+	askPaper(a, user, nil, "Направих ти документа „Договор за наем.pdf“, той е в папка „Документи“.", "Завърти го надясно")
+	assert.NotEmpty(t, mill.to, "the model made it and names it")
 	assert.Equal(t, []string{"contract"}, mill.texts)
+}
+
+func TestTheYesToAFileMakesTheDocumentThatWasAskedWithIt(t *testing.T) {
+	a, mill, _, user := paperRoom(t, paperWish{})
+	a.PaperKind = func(message string) string {
+		if strings.Contains(message, "pdf") {
+			return ".pdf"
+		}
+		return ""
+	}
+	for _, c := range []struct{ asked, reply, want string }{
+		{"Напиши план и го запази като pdf", "да", "план.pdf"},
+		{"Напиши план и го запази", "да", ""},
+		{"Напиши план и го запази като pdf", "не", ""},
+	} {
+		mill.to = ""
+		a.Proposals = &fakeDesk{waiting: map[int64]string{12: "Нов файл „план.md“"}, file: "план.md"}
+		history := append([]openai.ChatCompletionMessage{said("user", "запази го като pdf"), said("assistant", "Добре."), said("user", c.asked)}, proposed(c.reply)[1:]...)
+		out := a.proposalYesAnswer(context.Background(), user, "s", c.reply, history)
+		if c.want == "" {
+			assert.Empty(t, mill.to, c)
+			assert.NotContains(t, out, "Готово")
+			continue
+		}
+		assert.Equal(t, c.want, filepath.Base(mill.to))
+		assert.Contains(t, out, "✅ Запазено: Нов файл „план.md“\n\n✅ Готово: „план.pdf“")
+	}
 }
 
 func TestWhatIsNoDocumentGoesToTheModel(t *testing.T) {

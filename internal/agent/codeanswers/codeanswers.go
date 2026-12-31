@@ -44,6 +44,8 @@ type Answers struct {
 	Runner   TaskRunWaker
 	// Papers makes documents and letters with them, nil when it is off (papers.go).
 	Papers *PaperDesk
+	// PaperKind is the ending of the document a message wants its text to be, "" for none (agent/paper_kind.go).
+	PaperKind func(message string) string
 	// Rank is the second model of the search in the library, nil without it (whence_sure.go).
 	Rank passageRanker
 	// Say tells the person what is done now, while an answer takes its time.

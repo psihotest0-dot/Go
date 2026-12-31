@@ -895,6 +895,7 @@
 - **`PaperDesk`** — what makes the documents and where they are kept.
 - `PaperDesk.Document(ctx, userID, parts, stem, ending, maxBytes)` — makes a new document called stem, of the kind ending, from parts; it returns its name and path too.
 - `PaperDesk.OfFile(ctx, userID, file, ending)` — makes a document of the kind ending from a file of the assistant's folder.
+- `Answers.paperOfYes(ctx, userID, history, file)` — makes the document that was asked for together with a file, once the person said yes to the file: "напиши писмо … и го запази като pdf" kept only the text (the live try of 2026-12-31).
 - **`paperSource`** — something the person may mean.
 - **`paperWish`** — what a message asks for, as the model read it.
 - `Answers.paperAnswer(ctx, in)` — makes, changes or mails the documents a message asks for; "" leaves it to the model.
@@ -1946,6 +1947,7 @@
 - `Orchestrator.WithPapers(desk)` — lets documents be made: by the answers of the code, and of what the model writes.
 - `paperKindOf(message)` — the ending of the document a message wants the text it asks for to be, "" for none: by the name of the file ("… и го запази като план.docx") or of the program ("Word документ").
 - `paperEnding(name)` — the ending of name when a document of that kind can be made of a text, "" for another.
+- `Orchestrator.paperKind()` — paperKindOf when documents can be made, else nil.
 - `paperKindNote(ending)` — what the model is told when the text it is to write is wanted as such a document.
 - `withoutPaperKindNote(content)`
 - `withoutMailNote(content)`

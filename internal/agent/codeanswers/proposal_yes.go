@@ -139,7 +139,10 @@ func (a *Answers) proposalYesAnswer(ctx context.Context, userID uuid.UUID, sessi
 	}
 	// The question is answered: an older one of the conversation does not take the next yes.
 	a.DropOtherProposals(ctx, userID, session, proposalSaved)
-	return done + p.Summary
+	if no {
+		return done + p.Summary
+	}
+	return done + p.Summary + a.paperOfYes(ctx, userID, history, p.FileName)
 }
 
 // ProposalErrorText says in Bulgarian why a proposal could not be decided; known is false for a failure

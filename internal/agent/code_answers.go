@@ -34,6 +34,7 @@ func (o *Orchestrator) codeAnswers() *codeanswers.Answers {
 		Future:           o.future,
 		Proposals:        proposalDeskOf(o.tools),
 		Papers:           o.papers,
+		PaperKind:        o.paperKind(),
 		RunPlans:         o.runPlans,
 		Runner:           o.runner,
 		Rank:             o.passageRank(),
