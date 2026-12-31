@@ -3150,6 +3150,11 @@ components:
         unchanged:
           type: boolean
           description: Only in the answer to an upload - the same content again.
+        unread_parts:
+          type: string
+          description: >-
+            Only in the answer to a document, and only when a part of it could not be read
+            ("страници 12, 45-47"); the first line of the attached text says it too.
     Proposal:
       type: object
       description: >-

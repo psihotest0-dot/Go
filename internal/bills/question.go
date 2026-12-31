@@ -105,6 +105,8 @@ var (
 	yearWord  = regexp.MustCompile(`\b20\d{2}\b`)
 	// rangeWord between two months: from the first to the second ("от януари до март").
 	rangeWord = regexp.MustCompile(`(?i)(?:^|[^\p{L}])до(?:[^\p{L}]|$)`)
+	// rangeDash is all that stands between two months written as a span: "януари-март", "ноември 2025 – януари 2026".
+	rangeDash = regexp.MustCompile(`^\s*(?:20\d{2}\s*(?:г\.?)?\s*)?[-–—]\s*$`)
 	// comparesMonths is the whole of "Сравни ноември с октомври": the monthly report and the help offered
 	// these words, and with no word of a bill in them they went to the model (P190).
 	comparesMonths = regexp.MustCompile(`(?i)^\s*(?:лили[,\s]+)?сравни\s+(?:ми\s+)?` + aMonth + `\s+(?:с|със|и)\s+` + aMonth + `[\s.!?]*$`)
@@ -223,6 +225,42 @@ func yearsOfMonths(months [][]int, years []aYear) []int {
 	return out
 }
 
+// monthsNamed are the places of the months m names, as FindAllStringSubmatchIndex gives them. The sign after a
+// month is also the sign before the next one, so the search goes on from the end of the word: of
+// "януари-февруари" only January was seen (2026-12-31).
+func monthsNamed(m string) [][]int {
+	var out [][]int
+	for from := 0; ; {
+		at := monthWord.FindStringSubmatchIndex(m[from:])
+		if at == nil {
+			return out
+		}
+		for i := range at {
+			at[i] += from
+		}
+		out = append(out, at)
+		from = at[3]
+	}
+}
+
+// spanOf tells whether the months of a message are a span, from the first to the last: "от януари до март",
+// "януари-март".
+func spanOf(m string, months [][]int) bool {
+	between := m[months[0][3]:months[len(months)-1][2]]
+	return rangeWord.MatchString(between) || len(months) == 2 && rangeDash.MatchString(between)
+}
+
+// spanInOrder puts the first month of a span in the last year in which it comes before the second one:
+// "ноември-февруари" begins in the year before. Read each by itself, they made February to November.
+func spanInOrder(periods []Period) []Period {
+	first, last := periods[0].From, periods[1].From
+	year := last.Year
+	if first.Month > last.Month {
+		year--
+	}
+	return []Period{monthPeriod(year, first.Month), periods[1]}
+}
+
 // monthsOf are the months a total or a list names as Period and Also: from the first to the last
 // when span ("от януари до март"), else each one, and those that follow one another as one.
 func monthsOf(months []Period, span bool) (Period, []Period) {
@@ -330,7 +368,7 @@ func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 
 	// The periods the message names, in the order it names them.
 	var periods []Period
-	months := monthWord.FindAllStringSubmatchIndex(m, -1)
+	months := monthsNamed(m)
 	years := yearsNamed(m)
 	// "Ноември" said in November or later is this year's, "през декември" said in November the last one.
 	newest := func(mon time.Month) Period {
@@ -441,7 +479,10 @@ func ReadQuestion(message string, today reminders.Day) (Question, bool) {
 			q.Period, q.Also = monthsOf(periods, false)
 		case len(periods) > 1:
 			// "за януари и февруари" was answered for January alone (the code review of 2026-11-27).
-			span := rangeWord.MatchString(m[months[0][1]:months[len(months)-1][0]])
+			span := spanOf(m, months)
+			if span && len(months) == 2 && (len(years) == 0 || len(years) == 1 && years[0].at > months[1][2]) {
+				periods = spanInOrder(periods)
+			}
 			q.Period, q.Also = monthsOf(periods, span)
 		case len(periods) > 0:
 			q.Period = periods[0]

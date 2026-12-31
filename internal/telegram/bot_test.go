@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1058,4 +1060,59 @@ func TestAFailedLookupOfTheLinkRepeatsNothing(t *testing.T) {
 // update loop takes it earlier (dispatch) so that the order of arrival counts.
 func (b *Bot) handleMessage(ctx context.Context, msg *tgbotapi.Message) {
 	b.handleMessageIn(ctx, msg, b.reserveTurn(msg))
+}
+
+// longAnswer makes three pieces; each holds its own word.
+func longAnswer() string {
+	return strings.Repeat("едно ", 700) + "\n\n" + strings.Repeat("две ", 800) + "\n\n" + strings.Repeat("три ", 800)
+}
+
+// A message Telegram surely did not take (it asked to wait, or there was no connection) goes again and the
+// answer is whole; after one that may have arrived the person is told that a part may be missing (2026-12-31).
+func TestAPieceOfAnAnswerIsNotLostInSilence(t *testing.T) {
+	noConnection := &url.Error{Op: "Post", URL: "x", Err: &net.OpError{Op: "dial", Err: errors.New("no route")}}
+	cases := map[string]struct {
+		failure  error
+		times    int // how many tries of the second piece fail
+		waits    []time.Duration
+		whole    bool
+		attempts int
+	}{
+		"asked to wait": {&tgbotapi.Error{Code: 429, Message: "Too Many Requests", ResponseParameters: tgbotapi.ResponseParameters{RetryAfter: 7}},
+			1, []time.Duration{7 * time.Second}, true, 4},
+		"no connection":          {noConnection, 2, []time.Duration{sendRetryPause, 2 * sendRetryPause}, true, 5},
+		"no connection for long": {noConnection, 99, []time.Duration{sendRetryPause, 2 * sendRetryPause}, false, 6},
+		"asked to wait an hour": {&tgbotapi.Error{Code: 429, ResponseParameters: tgbotapi.ResponseParameters{RetryAfter: 3600}},
+			99, nil, false, 4},
+		"may have arrived": {errors.New("timeout awaiting response headers"), 99, nil, false, 4},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(42)
+			var waits []time.Duration
+			f.bot.pause = func(d time.Duration) { waits = append(waits, d) }
+			failed := 0
+			f.sender.reject = func(m tgbotapi.MessageConfig) error {
+				if strings.Contains(m.Text, "две") && failed < c.times {
+					failed++
+					return c.failure
+				}
+				return nil
+			}
+			f.bot.sendAnswer(42, longAnswer())
+
+			texts := f.sender.texts()
+			require.Len(t, texts, 3)
+			assert.Equal(t, c.waits, waits)
+			assert.Len(t, f.sender.attempts, c.attempts)
+			assert.Contains(t, texts[0], "едно")
+			if c.whole {
+				assert.Contains(t, texts[1], "две")
+				assert.Contains(t, texts[2], "три")
+				return
+			}
+			assert.Contains(t, texts[1], "три", "the pieces after it are sent")
+			assert.Equal(t, lostPiece, texts[2])
+		})
+	}
 }

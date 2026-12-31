@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -575,7 +576,11 @@ func (s *Service) KeepStanding(ctx context.Context, userID uuid.UUID, session st
 		text += " " + capitalize(remindWhen(st.RemindBefore, "всяко")) + "."
 	}
 	text += "\nВлиза в сборовете и справките от " + reminders.DateText(next) + " нататък; махаш я с „махни постоянната сметка за …“."
-	if err := s.standingPayments(ctx, row, today); err != nil {
+	all, err := s.KeptStanding(ctx, userID)
+	if err == nil {
+		err = s.standingPayments(ctx, row, all, today)
+	}
+	if err != nil {
 		slog.WarnContext(ctx, "the payments of a standing bill could not be written", "err", err)
 	}
 	return text
@@ -633,21 +638,26 @@ func (s *Service) StandingPass(ctx context.Context) error {
 		return err
 	}
 	today := reminders.DayOf(s.now(), s.loc)
+	all := make(map[uuid.UUID][]Standing)
 	for _, r := range rows {
-		if err := s.standingPayments(ctx, r, today); err != nil {
+		all[r.UserID] = append(all[r.UserID], standingFromRow(r, s.loc))
+	}
+	for _, r := range rows {
+		if err := s.standingPayments(ctx, r, all[r.UserID], today); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// standingPayments writes the payments of one standing bill up to standingLeadDays from today.
+// standingPayments writes the payments of one standing bill up to standingLeadDays from today. all are the
+// standing bills of the person: a document with no issuer may be of another one (standingOf).
 //
 // The days whose payments are written are read once and skipped (the analysis of 2026-12-03, P75):
 // every pass, every ten minutes, asked for each month since the bill was kept whether a document
 // stood for it and tried to write its payment again - 2 880 requests a day for five bills, more
 // each month. A day whose payment failed is not written, and the next pass tries it again.
-func (s *Service) standingPayments(ctx context.Context, r db.StandingBill, today reminders.Day) error {
+func (s *Service) standingPayments(ctx context.Context, r db.StandingBill, all []Standing, today reminders.Day) error {
 	st := standingFromRow(r, s.loc)
 	hashes, err := s.q.StandingPaymentHashes(ctx, db.StandingPaymentHashesParams{UserID: r.UserID, StandingID: sql.NullInt64{Int64: st.ID, Valid: true}})
 	if err != nil {
@@ -663,7 +673,7 @@ func (s *Service) standingPayments(ctx context.Context, r db.StandingBill, today
 			continue
 		}
 		month := monthPeriod(day.Year, day.Month)
-		documented, err := s.documentedIn(ctx, r.UserID, st, month)
+		documented, err := s.documentedIn(ctx, r.UserID, st, all, month)
 		if err != nil {
 			return err
 		}
@@ -756,26 +766,58 @@ func (s *Service) deletePayment(ctx context.Context, tx *sql.Tx, userID uuid.UUI
 	return true, nil
 }
 
-// documentedIn tells whether a month has a bill from a document of the same kind and issuer as the
-// standing bill: then that document is the bill of the month.
-func (s *Service) documentedIn(ctx context.Context, userID uuid.UUID, st Standing, month Period) (bool, error) {
+// documentedIn tells whether a month has a bill from a document that is of the standing bill st, one of all
+// (standingOf): then that document is the bill of the month.
+func (s *Service) documentedIn(ctx context.Context, userID uuid.UUID, st Standing, all []Standing, month Period) (bool, error) {
 	rows, err := s.q.KeptBillsBetween(ctx, db.KeptBillsBetweenParams{UserID: userID, FromDay: month.From.UTC(), ToDay: month.To.UTC()})
 	if err != nil {
 		return false, err
 	}
+	alive := slices.DeleteFunc(slices.Clone(all), func(o Standing) bool {
+		return o.Until != nil && o.Until.Before(month.From) || o.Month != 0 && time.Month(o.Month) != month.From.Month
+	})
 	for _, b := range rows {
-		if !b.StandingID.Valid && b.Kind == st.Kind && sameIssuer(b.Issuer, st.Issuer) {
+		if b.StandingID.Valid {
+			continue
+		}
+		if slices.ContainsFunc(standingOf(fromRow(b), alive), func(i int) bool { return alive[i].ID == st.ID }) {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-// sameIssuer: two names share a word, or one of them is empty.
-func sameIssuer(a, b string) bool {
-	if a == "" || b == "" {
-		return true
+// standingOf are the places in all of the standing bills a bill from a document is of: those of its kind and
+// issuer. A missing name fits any other, so with two phone bills one document without an issuer took the payments of
+// both (the reading of 2026-12-27): with no name to go by it is the only one left of its kind, else the one of
+// the same sum, else none.
+func standingOf(b Bill, all []Standing) []int {
+	var named, unknown, sameSum []int
+	for i, st := range all {
+		switch {
+		case st.Kind != b.Kind:
+		case st.Issuer == "" || b.Issuer == "":
+			unknown = append(unknown, i)
+			if st.Cents == b.Cents && st.Currency == b.Currency {
+				sameSum = append(sameSum, i)
+			}
+		case sameIssuer(st.Issuer, b.Issuer):
+			named = append(named, i)
+		}
 	}
+	switch {
+	case len(named) > 0:
+		return named
+	case len(unknown) < 2:
+		return unknown
+	case len(sameSum) > 0:
+		return sameSum[:1]
+	}
+	return nil
+}
+
+// sameIssuer: two names share a word.
+func sameIssuer(a, b string) bool {
 	sa := stems(a)
 	for st := range stems(b) {
 		if sa[st] {
@@ -786,7 +828,7 @@ func sameIssuer(a, b string) bool {
 }
 
 // replaceStandingPayments takes out the payments of standing bills of the month of a bill from a
-// document of the same kind and issuer: the document is the bill of that month. It says what it
+// document that is of them (standingOf): the document is the bill of that month. It says what it
 // took out, "" when nothing.
 func (s *Service) replaceStandingPayments(ctx context.Context, userID uuid.UUID, b Bill) string {
 	d := b.DueDate
@@ -802,9 +844,14 @@ func (s *Service) replaceStandingPayments(ctx context.Context, userID uuid.UUID,
 		slog.WarnContext(ctx, "could not look for the payments of standing bills", "err", err)
 		return ""
 	}
+	payments := make([]Standing, len(rows))
+	for i, r := range rows {
+		payments[i] = Standing{Issuer: r.Issuer, Kind: r.Kind, Cents: r.AmountCents, Currency: r.Currency}
+	}
 	var gone []string
-	for _, r := range rows {
-		if r.PaidDate.Valid || !sameIssuer(r.Issuer, b.Issuer) {
+	for _, i := range standingOf(b, payments) {
+		r := rows[i]
+		if r.PaidDate.Valid {
 			continue
 		}
 		ok, err := s.inTx(ctx, func(tx *sql.Tx) (bool, error) { return s.deletePayment(ctx, tx, userID, r) })

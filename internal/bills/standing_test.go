@@ -268,3 +268,30 @@ func TestASumWithItsThousandsApart(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, 2, r.Several)
 }
+
+// A missing name fitted every issuer: with two phone bills one document without an issuer took the payments of
+// both (the reading of 2026-12-27).
+func TestTheStandingBillOfADocument(t *testing.T) {
+	st := func(issuer, kind string, cents int64) Standing {
+		return Standing{Issuer: issuer, Kind: kind, Cents: cents, Currency: "EUR"}
+	}
+	phones := []Standing{st("Telekom", "phone_internet", 4000), st("Vodafone", "phone_internet", 2500), st("", "electricity", 8000)}
+	for name, c := range map[string]struct {
+		doc  Standing
+		all  []Standing
+		want []int
+	}{
+		"by its name":                      {st("Vodafone GmbH", "phone_internet", 9900), phones, []int{1}},
+		"another issuer":                   {st("O2", "phone_internet", 4000), phones, nil},
+		"no name, the sum tells":           {st("", "phone_internet", 2500), phones, []int{1}},
+		"no name and no such sum":          {st("", "phone_internet", 3100), phones, nil},
+		"no name, the only one":            {st("", "electricity", 9100), phones, []int{2}},
+		"the standing one has no name":     {st("EVN", "electricity", 9100), phones, []int{2}},
+		"another kind":                     {st("", "rent", 4000), phones, nil},
+		"the name goes before the unnamed": {st("EVN", "electricity", 8000), []Standing{st("", "electricity", 8000), st("EVN", "electricity", 7000)}, []int{1}},
+		"two of the same sum, only one":    {st("", "phone_internet", 4000), []Standing{phones[0], st("O2", "phone_internet", 4000)}, []int{0}},
+	} {
+		doc := Bill{Issuer: c.doc.Issuer, Kind: c.doc.Kind, Cents: c.doc.Cents, Currency: c.doc.Currency}
+		assert.Equal(t, c.want, standingOf(doc, c.all), name)
+	}
+}

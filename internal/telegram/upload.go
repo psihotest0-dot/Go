@@ -494,6 +494,9 @@ func attachedNotice(f uploadFile, added attachments.Added) string {
 	default:
 		head = "📄 Прикачих „" + f.name + "“ към разговора (" + linesText(added.Lines) + ")."
 	}
+	if added.UnreadParts != "" {
+		head += "\n⚠️ От него не се прочетоха: " + added.UnreadParts + ". Това, което е там, не го знам."
+	}
 	return head + " Питай ме за него — например „какво пише?“, „обобщи го“, „преведи го“."
 }
 

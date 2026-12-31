@@ -1,6 +1,7 @@
 package attachments
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -131,4 +132,33 @@ func TestTheLimitsAreTheNewOnes(t *testing.T) {
 	assert.Equal(t, 4<<20, MaxSessionBytes)
 	assert.Contains(t, ErrTooLarge.Error(), "1024 KB")
 	assert.Contains(t, ErrSessionFull.Error(), "4 MB")
+}
+
+// A scan with pages whose OCR failed was attached as if it was whole (the reading of 2026-12-27).
+func TestAPartOfADocumentThatWasNotReadIsTold(t *testing.T) {
+	e := newEnv(t)
+	e.svc.WithDocuments(ingest.NewManager())
+	var book bytes.Buffer
+	w := zip.NewWriter(&book)
+	for name, page := range map[string]string{"one.xhtml": "Първа глава е цяла.", "two.xhtml": "Втора глава е повредена."} {
+		f, err := w.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		require.NoError(t, err)
+		_, err = io.WriteString(f, "<html><body><p>"+page+"</p></body></html>")
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	raw := book.Bytes()
+	raw[bytes.Index(raw, []byte("повредена"))] ^= 1 // the checksum of the second chapter is wrong
+
+	rec := e.sendDocument(t, "s1", "книга.epub", raw)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var added Added
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &added))
+	assert.Equal(t, "глава „two.xhtml“", added.UnreadParts)
+
+	files, err := e.svc.Files(e.ctx, e.userID, "s1")
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	assert.True(t, strings.HasPrefix(files[0].Content, "[Бележка: от този документ не се прочетоха: глава „two.xhtml“."), files[0].Content)
+	assert.Contains(t, files[0].Content, "Първа глава е цяла.")
 }

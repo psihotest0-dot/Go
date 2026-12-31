@@ -504,3 +504,11 @@ func TestAPictureIsAPhotoOrAFileOfOne(t *testing.T) {
 		assert.False(t, isPicture(no), no.name)
 	}
 }
+
+func TestTheChatIsToldWhatOfADocumentWasNotRead(t *testing.T) {
+	f := uploadFile{name: "скан.pdf"}
+	notice := attachedNotice(f, attachments.Added{UnreadParts: "страници 2, 5-7"})
+	assert.Contains(t, notice, "От него не се прочетоха: страници 2, 5-7.")
+	assert.Contains(t, notice, "Питай ме за него")
+	assert.NotContains(t, attachedNotice(f, attachments.Added{}), "не се прочетоха")
+}

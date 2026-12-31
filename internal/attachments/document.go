@@ -152,9 +152,15 @@ func (s *Service) documentHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// AddDocument reads the text of a document and attaches it under the document's name.
+// unreadNote is the first line of the text of a document a part of which could not be read, with what is missing:
+// the model reads the document in later turns too, and must not take the part for the whole.
+const unreadNote = "[Бележка: от този документ не се прочетоха: %s. Текстът им липсва тук.]\n\n"
+
+// AddDocument reads the text of a document and attaches it under the document's name. What of it could not be
+// read is told in the answer and in the text itself (until 2026-12-31 only the log knew).
 func (s *Service) AddDocument(ctx context.Context, userID uuid.UUID, sessionID, name string, r io.Reader) (Added, error) {
-	text, err := s.documents.Extract(ctx, name, r)
+	var unread ingest.Unread
+	text, err := s.documents.Extract(ingest.WithUnread(ctx, &unread), name, r)
 	if err != nil {
 		metrics.ChatAttachments.WithLabelValues("document_failed").Inc()
 		return Added{}, err
@@ -164,13 +170,18 @@ func (s *Service) AddDocument(ctx context.Context, userID uuid.UUID, sessionID, 
 		metrics.ChatAttachments.WithLabelValues("document_failed").Inc()
 		return Added{}, ingest.ErrNoText
 	}
+	left := unread.Text()
+	if left != "" {
+		text = fmt.Sprintf(unreadNote, left) + text
+	}
 	if len(text) > MaxFileBytes {
 		metrics.ChatAttachments.WithLabelValues("rejected").Inc()
 		return Added{}, fmt.Errorf("%w: %d KB of text, the limit is %d KB", ErrDocumentTextTooLarge, len(text)>>10, MaxFileBytes>>10)
 	}
 	added, err := s.Add(ctx, userID, sessionID, name, text)
 	if err == nil {
-		slog.InfoContext(ctx, "a document was attached as its text", "bytes", added.Bytes, "lines", added.Lines)
+		added.UnreadParts = left
+		slog.InfoContext(ctx, "a document was attached as its text", "bytes", added.Bytes, "lines", added.Lines, "all_read", left == "")
 	}
 	return added, err
 }

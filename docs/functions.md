@@ -3026,6 +3026,9 @@
 - **`aYear`** — a year a message names, and where.
 - `yearsNamed(m)` — the years m names, in the order it names them.
 - `yearsOfMonths(months, years)` — the years of the months (their places in the message), 0 for each when it names no year.
+- `monthsNamed(m)` — the places of the months m names, as FindAllStringSubmatchIndex gives them.
+- `spanOf(m, months)` — tells whether the months of a message are a span, from the first to the last: "от януари до март", "януари-март".
+- `spanInOrder(periods)` — puts the first month of a span in the last year in which it comes before the second one: "ноември-февруари" begins in the year before.
 - `monthsOf(months, span)` — the months a total or a list names as Period and Also: from the first to the last when span ("от януари до март"), else each one, and those that follow one another as one.
 - `monthsLabel(p)` — "март 2026", "януари – март 2026" or "декември 2025 – януари 2026".
 - `joinAnd(parts)` — "a", "a и b", "a, b и c".
@@ -3099,13 +3102,14 @@
 - `nextStandingDay(st, from)` — the first day of the bill on or after from.
 - `standingDays(st, to)` — the days of the bill from its first day up to to, and not after its last day, in order.
 - `Service.StandingPass(ctx)` — writes the payments of the standing bills that are due to be written (see the top of the file).
-- `Service.standingPayments(ctx, r, today)` — writes the payments of one standing bill up to standingLeadDays from today.
+- `Service.standingPayments(ctx, r, all, today)` — writes the payments of one standing bill up to standingLeadDays from today. all are the standing bills of the person: a document with no issuer may be of another one (standingOf).
 - `standingHash(id, day)` — the file\_hash of the payment of a standing bill on a day: one a month.
 - `Service.writeStandingPayment(ctx, params)` — writes the payment of a standing bill of one day with the reminder of its due day, and ties them, in one transaction (the code review of 2026-11-27: a failure between the three writes left a payment without its reminder for good - the next pass finds it written - or a reminder that the removal of the bill does not take). written is false when the payment was there already.
 - `Service.deletePayment(ctx, tx, userID, r)` — removes a payment of a standing bill and its reminder in tx; false when it was not there.
-- `Service.documentedIn(ctx, userID, st, month)` — tells whether a month has a bill from a document of the same kind and issuer as the standing bill: then that document is the bill of the month.
-- `sameIssuer(a, b)` — two names share a word, or one of them is empty.
-- `Service.replaceStandingPayments(ctx, userID, b)` — takes out the payments of standing bills of the month of a bill from a document of the same kind and issuer: the document is the bill of that month.
+- `Service.documentedIn(ctx, userID, st, all, month)` — tells whether a month has a bill from a document that is of the standing bill st, one of all (standingOf): then that document is the bill of the month.
+- `standingOf(b, all)` — the places in all of the standing bills a bill from a document is of: those of its kind and issuer.
+- `sameIssuer(a, b)` — two names share a word.
+- `Service.replaceStandingPayments(ctx, userID, b)` — takes out the payments of standing bills of the month of a bill from a document that is of them (standingOf): the document is the bill of that month.
 - `Service.KeptStanding(ctx, userID)` — the person's standing bills.
 - `Service.RemoveStanding(ctx, userID, message)` — answers "махни постоянната сметка за игри": the standing bill is removed with its payments still to come and their reminders; the payments of the days gone stay in the sums. handled is false when the message asks for no such thing or there is no standing bill.
 - `pickStanding(all, message)` — the indexes of the standing bills the message names - by its number in the list, by the words it shares with the issuer, the summary and the name of the kind, or by a word of the kind ("тока", "наема") - and whether the message names one at all.
@@ -5384,8 +5388,12 @@
 - `Bot.Notify(ctx, userID, sessionID, text)` — sends to the chat of a shared conversation a text the server wrote there on its own (the report of a task it walked), with the same checks as Mirror: the chat is allowed and linked to the user.
 - `Bot.sendAnswer(chatID, text)` — sends an answer of the model: its Markdown as the HTML Telegram shows (bold, italics, code, links), in pieces that each convert on their own (sendPiece).
 - `Bot.sendAnswerWith(chatID, text, markup)` — sendAnswer with the keyboard under the last piece given (nil: none).
+- **`delivery`** — what became of a text: some of it arrived, some of it was not confirmed by Telegram.
+- `Bot.sendPieces(chatID, pieces, markup)` — sends the pieces in order, with the keyboard under the last one.
 - `nonEmpty(pieces)` — keeps the pieces with more than white space.
 - `Bot.sendPiece(chatID, piece, markup)` — sends one piece of an answer, with the keyboard under it (nil: none).
+- `Bot.deliver(msg)` — sends a message, and again when Telegram surely did not take it: it asked to wait (429), or no connection to it was made.
+- `retryWait(err, try)` — tells whether the message that failed with err surely did not arrive, and how long to wait before it is sent again.
 - `tooLong(err)` — reports whether Telegram answered "message is too long".
 - `refusedMarkup(err)` — reports whether Telegram answered "can't parse entities": the HTML of a message was not accepted, and the same text without a parse mode would be.
 - `Bot.send(chatID, text)`

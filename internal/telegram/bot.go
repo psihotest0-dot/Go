@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"runtime/debug"
 	"strconv"
@@ -162,6 +163,9 @@ type Bot struct {
 	lastPicture time.Time // pictureTime
 	now         func() time.Time
 
+	// pause waits before a message is sent again (deliver); a field so that tests need not wait.
+	pause func(time.Duration)
+
 	// typingEvery is typingInterval; a field so that tests can shorten it.
 	typingEvery time.Duration
 
@@ -206,6 +210,7 @@ func newBot(s sender, processor chatProcessor, store userStore, desk proposalDes
 		desk:        desk,
 		allowed:     allowed,
 		slots:       make(chan struct{}, maxConcurrentChats),
+		pause:       time.Sleep,
 		typingEvery: typingInterval,
 		chatTails:   make(map[int64]<-chan struct{}),
 		lastPress:   make(map[int64]string),
@@ -1079,16 +1084,35 @@ func (b *Bot) sendAnswer(chatID int64, text string) {
 	b.sendAnswerWith(chatID, text, yesNoMarkup(text))
 }
 
-// sendAnswerWith is sendAnswer with the keyboard under the last piece given (nil: none).
+// lostPiece is said after an answer of which some pieces arrived and one was not confirmed by Telegram.
+const lostPiece = "⚠️ Част от този отговор може да не е пристигнала тук. Целият е в приложението."
+
+// sendAnswerWith is sendAnswer with the keyboard under the last piece given (nil: none). When only a part of
+// it arrived the person is told: the other pieces came as if nothing was missing (2026-12-31).
 func (b *Bot) sendAnswerWith(chatID int64, text string, markup any) {
 	pieces := nonEmpty(splitReply(text, maxReplyUnits))
-	for i, piece := range pieces {
-		if i == len(pieces)-1 {
-			b.sendPiece(chatID, piece, markup)
-		} else {
-			b.sendPiece(chatID, piece, nil)
-		}
+	if got := b.sendPieces(chatID, pieces, markup); got.arrived && got.lost {
+		b.send(chatID, lostPiece)
 	}
+}
+
+// delivery is what became of a text: some of it arrived, some of it was not confirmed by Telegram.
+type delivery struct{ arrived, lost bool }
+
+// sendPieces sends the pieces in order, with the keyboard under the last one. After one that is lost the rest
+// are sent all the same.
+func (b *Bot) sendPieces(chatID int64, pieces []string, markup any) delivery {
+	var all delivery
+	for i, piece := range pieces {
+		var under any
+		if i == len(pieces)-1 {
+			under = markup
+		}
+		got := b.sendPiece(chatID, piece, under)
+		all.arrived = all.arrived || got.arrived
+		all.lost = all.lost || got.lost
+	}
+	return all
 }
 
 // nonEmpty keeps the pieces with more than white space.
@@ -1106,39 +1130,71 @@ func nonEmpty(pieces []string) []string {
 // refuses it as markup it cannot parse, it is sent again as the plain text it was; when Telegram
 // finds it too long, it is sent in two halves (P82: the piece was only logged and lost), the
 // keyboard under the second; any other failure is logged and the piece is not repeated (it may
-// have arrived).
-func (b *Bot) sendPiece(chatID int64, piece string, markup any) {
+// have arrived; deliver has repeated what surely has not).
+func (b *Bot) sendPiece(chatID int64, piece string, markup any) delivery {
 	formatted := markdownToHTML(piece)
 	if strings.TrimSpace(formatted) == "" {
-		b.sendWith(chatID, piece, markup)
-		return
+		return b.sendWith(chatID, piece, markup)
 	}
 	msg := tgbotapi.NewMessage(chatID, formatted)
 	msg.ParseMode = tgbotapi.ModeHTML
 	msg.ReplyMarkup = markup
-	sent, err := b.sender.Send(msg)
+	sent, err := b.deliver(msg)
 	switch {
 	case err == nil:
 		b.noteSent(chatID, sent, markup)
+		return delivery{arrived: true}
 	case refusedMarkup(err):
 		slog.Warn("Telegram refused the formatted reply; sending it as plain text", slog.Int64("chat_id", chatID))
-		b.sendWith(chatID, piece, markup)
+		return b.sendWith(chatID, piece, markup)
 	case tooLong(err) && utf16Len([]rune(piece)) >= minResplitUnits:
 		units := utf16Len([]rune(piece))
 		slog.Warn("Telegram found a piece of a reply too long; sending it in two", slog.Int64("chat_id", chatID),
 			slog.Int("utf16_units", units))
 		// Half of it, and the room splitReply keeps for closing a code block: two pieces.
-		halves := nonEmpty(splitReply(piece, (units+1)/2+len("```")+1))
-		for i, half := range halves {
-			if i == len(halves)-1 {
-				b.sendPiece(chatID, half, markup)
-			} else {
-				b.sendPiece(chatID, half, nil)
-			}
-		}
+		return b.sendPieces(chatID, nonEmpty(splitReply(piece, (units+1)/2+len("```")+1)), markup)
 	default:
 		slog.Error("Failed to send telegram reply", slog.Any("error", err), slog.Int64("chat_id", chatID))
+		return delivery{lost: true}
 	}
+}
+
+const (
+	// sendTries is how many times a message Telegram surely did not take is sent, sendRetryPause the wait
+	// before the second try (twice as long before the third), and maxRetryAfter the longest wait Telegram may ask for.
+	sendTries      = 3
+	sendRetryPause = 2 * time.Second
+	maxRetryAfter  = time.Minute
+)
+
+// deliver sends a message, and again when Telegram surely did not take it: it asked to wait (429), or no
+// connection to it was made. After any other failure the message may have arrived, and it is not repeated.
+func (b *Bot) deliver(msg tgbotapi.MessageConfig) (tgbotapi.Message, error) {
+	for try := 1; ; try++ {
+		sent, err := b.sender.Send(msg)
+		wait, again := retryWait(err, try)
+		if !again || try == sendTries {
+			return sent, err
+		}
+		slog.Warn("Telegram did not take a message; sending it again", slog.Any("error", err), slog.Int64("chat_id", msg.ChatID),
+			slog.Duration("wait", wait))
+		b.pause(wait)
+	}
+}
+
+// retryWait tells whether the message that failed with err surely did not arrive, and how long to wait before
+// it is sent again.
+func retryWait(err error, try int) (time.Duration, bool) {
+	var apiErr *tgbotapi.Error
+	if errors.As(err, &apiErr) {
+		wait := max(time.Duration(apiErr.RetryAfter)*time.Second, sendRetryPause)
+		return wait, apiErr.Code == http.StatusTooManyRequests && wait <= maxRetryAfter
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return time.Duration(try) * sendRetryPause, true
+	}
+	return 0, false
 }
 
 // tooLong reports whether Telegram answered "message is too long".
@@ -1161,18 +1217,19 @@ func (b *Bot) send(chatID int64, text string) {
 }
 
 // sendWith sends a plain text with the keyboard under it (nil: none).
-func (b *Bot) sendWith(chatID int64, text string, markup any) {
+func (b *Bot) sendWith(chatID int64, text string, markup any) delivery {
 	if utf8.RuneCountInString(text) == 0 {
-		return
+		return delivery{}
 	}
 	msg := tgbotapi.NewMessage(chatID, text)
 	msg.ReplyMarkup = markup
-	sent, err := b.sender.Send(msg)
+	sent, err := b.deliver(msg)
 	if err != nil {
 		slog.Error("Failed to send telegram reply", slog.Any("error", err), slog.Int64("chat_id", chatID))
-		return
+		return delivery{lost: true}
 	}
 	b.noteSent(chatID, sent, markup)
+	return delivery{arrived: true}
 }
 
 // withBooks adds under an answer a line "📚 …" in italics for each book it rested on, with the chapter and

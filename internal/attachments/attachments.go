@@ -98,6 +98,8 @@ type Added struct {
 	Replaced bool `json:"replaced"`
 	// Unchanged is true when the same content was attached again.
 	Unchanged bool `json:"unchanged"`
+	// UnreadParts names what of a document could not be read ("страници 12, 45-47"); "" when all of it was.
+	UnreadParts string `json:"unread_parts,omitempty"`
 }
 
 // Service stores and reads attachments.

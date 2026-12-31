@@ -287,3 +287,34 @@ func TestARequestForAFileIsNoStandingBill(t *testing.T) {
 		assert.True(t, ok, m)
 	}
 }
+
+// "януари-февруари" was January alone: the dash after the first month was taken as its end (2026-12-27).
+func TestMonthsWithADashAreASpan(t *testing.T) {
+	today := reminders.Day{Year: 2026, Month: 12, Day: 31}
+	for msg, label := range map[string]string{
+		"колко платих за януари-февруари":             "януари – февруари 2026",
+		"колко платих януари – март":                  "януари – март 2026",
+		"сметките за януари/февруари общо":            "януари – февруари 2026",
+		"колко платих януари,март":                    "януари 2026 и март 2026",
+		"колко платих за ноември-февруари":            "ноември 2025 – февруари 2026",
+		"колко платих от ноември до февруари":         "ноември 2025 – февруари 2026",
+		"колко платих за ноември-февруари 2025":       "ноември 2024 – февруари 2025",
+		"колко платих ноември 2025 - януари 2026":     "ноември 2025 – януари 2026",
+		"колко платих за януари-март 2025":            "януари – март 2025",
+		"колко платих за януари-февруари и април-май": "януари – февруари 2026 и април – май 2026",
+	} {
+		q, ok := ReadQuestion(msg, today)
+		require.True(t, ok, msg)
+		assert.Equal(t, label, q.Period.Label, msg)
+	}
+	// In February the months to come are last year's, and the whole span with them.
+	q, ok := ReadQuestion("колко платих за януари-март", reminders.Day{Year: 2027, Month: 2, Day: 3})
+	require.True(t, ok)
+	assert.Equal(t, "януари – март 2026", q.Period.Label)
+
+	q, ok = ReadQuestion("сравни сметките за октомври-ноември", today)
+	require.True(t, ok)
+	assert.Equal(t, "октомври 2026", q.Period.Label)
+	require.NotNil(t, q.Other)
+	assert.Equal(t, "ноември 2026", q.Other.Label)
+}

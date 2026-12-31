@@ -238,12 +238,7 @@ func (s *Service) repeatText(ctx context.Context, userID uuid.UUID) (string, err
 			once++
 			continue
 		}
-		covered := false
-		for _, st := range standing {
-			if st.Kind == b.Kind && sameIssuer(st.Issuer, b.Issuer) {
-				covered = true
-			}
-		}
+		covered := len(standingOf(b, standing)) > 0
 		key := b.Repeat + "|" + strings.ToLower(b.Issuer) + "|" + b.Kind
 		if covered || seen[key] {
 			continue
