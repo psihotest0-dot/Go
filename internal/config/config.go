@@ -148,6 +148,9 @@ type Config struct {
 	// FilesDir (FILES_DIR) is the folder of those files, an absolute path outside any
 	// folder that is synchronised to the cloud. Default: Lili-files in the home folder.
 	FilesDir string
+	// PaperworkExe (PAPERWORK_EXE) is the full path of IvodQuiet.exe, the windowless part of Ивод PDF, with which
+	// documents are made and changed and a letter with them is opened (internal/paperwork, P202). Empty: off.
+	PaperworkExe string
 	// WaybackEnabled (WAYBACK_ENABLED) lets web_fetch and save_page
 	// and add_to_library read a link that is gone, refuses a program or does not answer from its
 	// newest copy in the Wayback Machine of the Internet Archive (internal/agent/web_wayback.go). Off by
@@ -542,6 +545,7 @@ func Load() *Config {
 		EnableAdaptiveSkip:    adaptiveSkip,
 		EnableDistillation:    distillation,
 		FilesDir:              filesDir(),
+		PaperworkExe:          strings.TrimSpace(os.Getenv("PAPERWORK_EXE")),
 		WaybackEnabled:        boolEnv("WAYBACK_ENABLED", false),
 		TaskPlanEnabled:       boolEnv("TASK_PLAN_ENABLED", false),
 		DigestEnabled:         boolEnv("DIGEST_ENABLED", false),

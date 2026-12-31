@@ -108,6 +108,8 @@ type Service struct {
 	now func() time.Time
 	// documents reads the text of a document the paperclip sends (document.go); nil: none.
 	documents DocumentReader
+	// originals keeps the documents themselves for a while (WithOriginals); nil: only their text stays.
+	originals OriginalKeeper
 }
 
 // NewService creates the service.
@@ -336,6 +338,11 @@ func (s *Service) Delete(ctx context.Context, userID, id uuid.UUID) error {
 	}
 	if n == 0 {
 		return ErrNotFound
+	}
+	if s.originals != nil {
+		if err := s.originals.DropOriginal(userID, id); err != nil {
+			slog.WarnContext(ctx, "an attached document could not be removed; it goes with its age", "attachment_id", id, "err", err)
+		}
 	}
 	slog.InfoContext(ctx, "chat attachment deleted", "attachment_id", id)
 	return nil

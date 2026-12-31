@@ -157,6 +157,8 @@ type turnState struct {
 	fileByModel bool
 	// appendFile is the file of the folder the message adds to without its name (append_force.go).
 	appendFile string
+	// paperKind is the document the text the model writes is to become, by its ending (paper_kind.go).
+	paperKind string
 	// madeUp: the message asks for a story, a poem or an essay in a file (made_up_file.go).
 	madeUp asks.MadeUp
 	// attachmentReads are the lines of the attached files read_attachment returned in this turn, and

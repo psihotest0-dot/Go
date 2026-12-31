@@ -33,6 +33,7 @@ func (o *Orchestrator) codeAnswers() *codeanswers.Answers {
 		Reminders:        o.reminders,
 		Future:           o.future,
 		Proposals:        proposalDeskOf(o.tools),
+		Papers:           o.papers,
 		RunPlans:         o.runPlans,
 		Runner:           o.runner,
 		Rank:             o.passageRank(),

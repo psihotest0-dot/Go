@@ -1,0 +1,66 @@
+package asks
+
+import (
+	"regexp"
+	"strings"
+)
+
+// The words of a request about a document - PDF, Word and the like - and about a letter with a file in it (P202). Wide gates:
+// the local model says whether something of it is asked, and of which file (codeanswers/papers.go).
+
+const (
+	// paperKind are the kinds that are made, by their name or the one of their program.
+	paperKind = `(?:pdf|пдф|word|уърд|ворд|docx|odt|rtf)(?:-?\p{L}{1,3})?`
+	// paperChange is something done to pages or whole documents.
+	paperChange = `(?:слей|слееш|слееме|обедини|обединиш|съедини|съединиш|събери|събереш|извади|извадиш|отдели|отделиш|остави|оставиш|раздели|разделиш|` +
+		`завърти|завъртиш|обърни|обърнеш|намали|намалиш|смали|смалиш|компресирай|компресираш|merge|combine|join|split|extract|rotate|compress|shrink)`
+	// paperRemoval of a whole document is no business of these answers, of a page it is.
+	paperRemoval = `(?:махни|махнеш|премахни|премахнеш|изтрий|изтрии|изтриеш|remove|delete)`
+)
+
+var (
+	paperMade    = regexp.MustCompile(`(?i)(?:^|\P{L})(?:` + makeVerb + `|запиши|запишеш|запази|запазиш|съхрани|конвертирай|конвертираш|преобразувай|преобразуваш|превърни|превърнеш|искам|трябва\s+ми|може\s+ли|save|convert|turn|need|want)(?:\P{L}|$)`)
+	paperKinds   = regexp.MustCompile(`(?i)(?:^|\P{L})` + paperKind + `(?:\P{L}|$)`)
+	paperChanged = regexp.MustCompile(`(?i)(?:^|\P{L})` + paperChange + `(?:\P{L}|$)`)
+	paperThing   = regexp.MustCompile(`(?i)(?:^|\P{L})(?:` + paperKind + `|страниц\p{L}*|документ\p{L}*|файл\p{L}*|pages?|documents?|files?)(?:\P{L}|$)`)
+	pageRemoved  = regexp.MustCompile(`(?i)(?:^|\P{L})` + paperRemoval + `(?:\P{L}.{0,60}?)??\P{L}(?:страниц\p{L}*|pages?)(?:\P{L}|$)`)
+
+	mailVerb = regexp.MustCompile(`(?i)(?:^|\P{L})(?:прати|пратиш|изпрати|изпратиш|препрати|препратиш|send|forward|e-?mail\s+(?:it|this|them))(?:\P{L}|$)`)
+	mailWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:e-?mail|(?:и-?)?мейл\p{L}*|имайл\p{L}*|майл\p{L}*|електронна(?:та)?\s+поща|пощата|gmail|джимейл\p{L}*)(?:\P{L}|$)`)
+	// mailAddress is where a letter goes.
+	mailAddress = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+`)
+	// ofLater: the letter is something to remember, not to send now.
+	ofLater = regexp.MustCompile(`(?i)^\s*(?:(?:моля(?:\s+те)?|лили)[,\s]+)*(?:напомни|запомни|remind|remember)(?:\P{L}|$)`)
+)
+
+// ForPaper tells whether a message may ask for a document to be made or changed: "направи го на PDF", "махни страница 3",
+// "слей двата файла", "завърти документа".
+func ForPaper(message string) bool {
+	if notForPaper(message) || officeTalk.MatchString(message) {
+		return false
+	}
+	return paperKinds.MatchString(message) && paperMade.MatchString(message) ||
+		paperChanged.MatchString(message) && paperThing.MatchString(message) || pageRemoved.MatchString(message)
+}
+
+// changedIt is the same with no word for what is changed: "завърти го надясно", "остави само първите две".
+var changedIt = regexp.MustCompile(`(?i)^\s*(?:(?:моля(?:\s+те)?|добре|ок|сега|а\s+сега)[,\s]+){0,2}(?:може\s+ли\s+да\s+(?:го|я|ги)\s+` + paperChange + `(?:\P{L}|$)|` + paperChange +
+	`\s+(?:(?:го|я|ги|това|it|this|them)(?:\P{L}|$)|(?:само\s+)?(?:първ|последн|втор|only|the\s+first)))`)
+
+// ToChangeIt tells whether a message may ask for a change of the document that was just spoken of, without naming one.
+func ToChangeIt(message string) bool { return !notForPaper(message) && changedIt.MatchString(message) }
+
+// ToMail tells whether a message may ask for something to be sent by e-mail: "прати го по имейл".
+func ToMail(message string) bool {
+	return !notForPaper(message) && mailVerb.MatchString(message) && (mailWord.MatchString(message) || mailAddress.MatchString(message))
+}
+
+// notForPaper: a question about the way, a link, a program or something for later.
+func notForPaper(message string) bool {
+	return howToWords.MatchString(message) || codeWanted.MatchString(message) || PageLink.MatchString(message) || ofLater.MatchString(message)
+}
+
+// MailAddresses are the addresses written in a message, with a comma between them.
+func MailAddresses(message string) string {
+	return strings.Join(mailAddress.FindAllString(message, -1), ",")
+}

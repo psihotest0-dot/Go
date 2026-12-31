@@ -1,0 +1,237 @@
+package codeanswers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	openai "github.com/sashabaranov/go-openai"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go-monolith/internal/attachments"
+	"go-monolith/internal/llm"
+	"go-monolith/internal/paperwork"
+	"go-monolith/internal/userfiles"
+)
+
+// wishModel reads every message as the wish it is told, and the text of a document as the lines first to last.
+type wishModel struct {
+	llm.MockLLM
+	wish        paperWish
+	first, last int
+	err         error
+	asked       []openai.ChatCompletionRequest
+}
+
+func (m *wishModel) ChatWithJSONSchema(_ context.Context, req openai.ChatCompletionRequest, schema interface{}) (openai.ChatCompletionResponse, error) {
+	m.asked = append(m.asked, req)
+	if _, err := llm.SchemaJSON(schema); err != nil {
+		return openai.ChatCompletionResponse{}, err
+	}
+	b, _ := json.Marshal(m.wish)
+	if strings.Contains(string(schema.(json.RawMessage)), `"first"`) {
+		b, _ = json.Marshal(map[string]int{"first": m.first, "last": m.last})
+	}
+	return openai.ChatCompletionResponse{Choices: []openai.ChatCompletionChoice{{Message: openai.ChatCompletionMessage{Content: string(b)}}}}, m.err
+}
+
+// paperMill writes what it is asked for and keeps it.
+type paperMill struct {
+	parts   []paperwork.Part
+	texts   []string
+	to      string
+	limit   int64
+	made    paperwork.Made
+	err     error
+	mailed  string
+	address string
+	subject string
+}
+
+func (m *paperMill) Make(_ context.Context, parts []paperwork.Part, to string, maxBytes int64) (paperwork.Made, error) {
+	m.parts, m.to, m.limit, m.texts = parts, to, maxBytes, nil
+	for _, p := range parts {
+		b, err := os.ReadFile(p.File)
+		if err != nil {
+			return paperwork.Made{}, err
+		}
+		m.texts = append(m.texts, string(b))
+	}
+	if m.err != nil {
+		return paperwork.Made{}, m.err
+	}
+	return m.made, os.WriteFile(to, []byte("made"), 0o600)
+}
+
+func (m *paperMill) Mail(_ context.Context, file, address, subject string) (paperwork.Made, error) {
+	m.mailed, m.address, m.subject = filepath.Base(file), address, subject
+	return paperwork.Made{Copied: true}, m.err
+}
+
+const recipeAnswer = "Ето рецептата, слънце:\n\n# Таратор\n- краставица\n- кисело мляко\n\nИскаш ли копър?"
+
+// paperRoom is a person with a contract among the documents and a plan in the folder.
+func paperRoom(t *testing.T, wish paperWish) (*Answers, *paperMill, *wishModel, uuid.UUID) {
+	t.Helper()
+	store, err := userfiles.Open(t.TempDir(), userfiles.Limits{})
+	require.NoError(t, err)
+	t.Cleanup(func() { store.Close() })
+	user := uuid.New()
+	_, path, err := store.NewDocument(user, "Договор за наем", ".pdf")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte("contract"), 0o600))
+	_, err = store.Create(user, "план.md", "# План")
+	require.NoError(t, err)
+	mill := &paperMill{made: paperwork.Made{Pages: 2, Bytes: 3 << 19}}
+	model := &wishModel{wish: wish, first: 3, last: 5}
+	files, err := store.List(user)
+	require.NoError(t, err)
+	return &Answers{LLM: model, Papers: &PaperDesk{Maker: mill, Files: store}, Tools: &folderAndLibrary{files: files}}, mill, model, user
+}
+
+func askPaper(a *Answers, user uuid.UUID, attached attachedFiles, before, message string) string {
+	return a.paper(context.Background(), Input{UserID: user, SessionID: "s", Message: message, History: answerThen(before, message)}, attached)
+}
+
+func TestTheWordsOfAnAnswerBecomeADocument(t *testing.T) {
+	a, mill, model, user := paperRoom(t, paperWish{What: "files", Files: "1", To: "pdf", Turn: "no", Name: "Рецепта за таратор"})
+
+	out := askPaper(a, user, nil, recipeAnswer, "Направи го на PDF")
+
+	assert.Equal(t, []string{"# Таратор\n- краставица\n- кисело мляко"}, mill.texts, "without what she says around it")
+	assert.Equal(t, "Рецепта за таратор.pdf", filepath.Base(mill.to))
+	assert.Contains(t, out, "✅ Готово: „Рецепта за таратор.pdf“ (2 страници, 1,5 MB).\nТук е: "+mill.to)
+	assert.Empty(t, mill.mailed)
+	assert.Contains(t, model.asked[0].Messages[0].Content, "1. (no name) (the words of the answer before the message)\n2. Договор за наем.pdf (a document)\n3. план.md (a file of the assistant)\n")
+
+	model.first, model.last = 9, 40
+	askPaper(a, user, nil, recipeAnswer, "Направи го на PDF")
+	assert.Equal(t, []string{recipeAnswer}, mill.texts, "lines that are not there: all of it")
+	assert.Equal(t, "Рецепта за таратор 2.pdf", filepath.Base(mill.to), "nothing is written over")
+}
+
+func TestPagesOfADocument(t *testing.T) {
+	a, mill, _, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "same", Without: "стр. 3 – 4", Turn: "left", Turned: "all"})
+
+	out := askPaper(a, user, nil, recipeAnswer, "Махни страници 3-4 от договора и го завърти наляво")
+
+	require.Len(t, mill.parts, 1)
+	assert.Equal(t, paperwork.Part{File: mill.parts[0].File, Without: "3-4", Turn: 3}, mill.parts[0])
+	assert.Equal(t, "Договор за наем 2.pdf", filepath.Base(mill.to))
+	assert.Contains(t, out, "Оригиналът си остава, както беше.")
+}
+
+func TestALetterIsOpenedAndNotSent(t *testing.T) {
+	a, mill, _, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "same", Turn: "no"})
+
+	out := askPaper(a, user, nil, recipeAnswer, "Прати договора по имейл на ivan@example.com")
+
+	assert.Empty(t, mill.to, "it is a PDF already")
+	assert.Equal(t, []string{"Договор за наем.pdf", "ivan@example.com", "Договор за наем"}, []string{mill.mailed, mill.address, mill.subject})
+	assert.Contains(t, out, "Ctrl+V")
+	assert.NotContains(t, strings.ToLower(out), "изпратих")
+
+	a, mill, _, user = paperRoom(t, paperWish{What: "files", Files: "3", To: "same", Turn: "no"})
+	out = askPaper(a, user, nil, recipeAnswer, "Прати плана по мейл")
+	assert.Equal(t, "план.pdf", mill.mailed, "a text goes as a PDF")
+	assert.Contains(t, out, "До кого е, попълни ти.")
+
+	mill.err = errors.New("no browser")
+	a.LLM.(*wishModel).wish.Files = "2"
+	assert.Contains(t, askPaper(a, user, nil, recipeAnswer, "Прати договора по мейл"), "Писмото не успях да отворя")
+}
+
+func TestSeveralFilesBecomeOnePDF(t *testing.T) {
+	a, mill, _, user := paperRoom(t, paperWish{What: "files", Files: "3, 2", To: "word", Turn: "no", Name: "Слей плана"})
+	out := askPaper(a, user, nil, recipeAnswer, "Слей плана и договора в един Word и ми напомни утре в 9 да го прочета")
+	assert.Equal(t, []string{"# План", "contract"}, mill.texts)
+	assert.Equal(t, "план и Договор за наем.pdf", filepath.Base(mill.to))
+	assert.Contains(t, out, "само в PDF")
+	assert.Contains(t, out, "напомни утре в 9 да го прочета“ — ми го прати отделно")
+
+	a, mill, _, user = paperRoom(t, paperWish{What: "files", Files: "3,2", To: "pdf", Keep: "1", Turn: "no"})
+	assert.Contains(t, askPaper(a, user, nil, recipeAnswer, "Слей първата страница на плана с договора в PDF"), "едно по едно")
+	assert.Empty(t, mill.to)
+}
+
+func TestAnAttachedDocumentIsWorkedOnWhileItIsKept(t *testing.T) {
+	id := uuid.New()
+	attached := attachedList{{Info: attachments.Info{ID: id, Name: "Оферта.pdf"}, Content: "text"}, {Info: attachments.Info{ID: uuid.New(), Name: "бележки.txt"}, Content: "мои"}}
+	a, mill, _, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "word", Turn: "no"})
+
+	assert.Contains(t, askPaper(a, user, attached, recipeAnswer, "Направи офертата на Word"), "Закачи го пак")
+	require.NoError(t, a.Papers.Files.KeepOriginal(user, id, "Оферта.pdf", []byte("offer")))
+	assert.Contains(t, askPaper(a, user, attached, recipeAnswer, "Направи офертата на Word"), "„Оферта.docx“")
+	assert.Equal(t, []string{"offer"}, mill.texts)
+
+	a.LLM.(*wishModel).wish.Files = "3"
+	askPaper(a, user, attached, recipeAnswer, "Направи бележките на Word")
+	assert.Equal(t, []string{"мои"}, mill.texts)
+}
+
+func TestItIsTheDocumentThatWasJustMade(t *testing.T) {
+	a, mill, model, user := paperRoom(t, paperWish{What: "files", Files: "1", To: "same", Turn: "right"})
+	assert.Empty(t, askPaper(a, user, nil, recipeAnswer, "Завърти го надясно"))
+	assert.Empty(t, model.asked, "nothing here is a document")
+	askPaper(a, user, nil, "✅ Готово: „Договор за наем.pdf“ (2 страници, 1 MB).", "Завърти го надясно")
+	require.Len(t, mill.parts, 1)
+	assert.Equal(t, 1, mill.parts[0].Turn)
+	assert.Equal(t, []string{"contract"}, mill.texts)
+}
+
+func TestWhatIsNoDocumentGoesToTheModel(t *testing.T) {
+	for name, wish := range map[string]paperWish{"still to be written": {What: "new", Files: "0"}, "of the words": {What: "new", Files: "1"}, "something else": {What: "none", Files: "2"}, "no number": {What: "files", Files: "0"}} {
+		a, mill, _, user := paperRoom(t, wish)
+		assert.Empty(t, askPaper(a, user, nil, recipeAnswer, "Направи ми Word документ с план за гаража"), name)
+		assert.Empty(t, mill.to, name)
+	}
+	a, _, model, user := paperRoom(t, paperWish{What: "files", Files: "1"})
+	assert.Empty(t, askPaper(a, user, nil, recipeAnswer, "Как си?"))
+	assert.Empty(t, model.asked, "the model is not asked of every message")
+	a.Papers = nil
+	assert.Empty(t, askPaper(a, user, nil, recipeAnswer, "Направи го на PDF"), "off")
+
+	a, _, _, user = paperRoom(t, paperWish{What: "missing"})
+	out := askPaper(a, user, nil, recipeAnswer, "Направи застраховката на PDF")
+	assert.Contains(t, out, "Не намирам такъв документ")
+	assert.Contains(t, out, a.Papers.Files.DocumentsPath(user))
+}
+
+func TestARefusedDocumentIsSaidPlainly(t *testing.T) {
+	a, mill, _, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "word", Turn: "no"})
+	mill.err = &paperwork.Refusal{Why: paperwork.WhyPassword, Message: "x"}
+	assert.Contains(t, askPaper(a, user, nil, recipeAnswer, "Направи договора на Word"), "Не ми я пиши тук")
+	mill.err = &paperwork.Refusal{Why: "pages", Message: "Документът има 2 страници."}
+	assert.Contains(t, askPaper(a, user, nil, recipeAnswer, "Направи договора на Word"), "Документът има 2 страници. Нищо не е променено.")
+	mill.err = errors.New("fell")
+	assert.Equal(t, paperFailed, askPaper(a, user, nil, recipeAnswer, "Направи договора на Word"))
+}
+
+func TestPaperMeant(t *testing.T) {
+	things := []paperSource{{name: "(no name)", where: paperText}, {name: "Мотивационно писмо.docx", where: paperDocument}, {name: "План.pdf", where: paperDocument}, {name: "План.md", where: paperFile}, {name: "скан.pdf", where: paperAttached}}
+	for _, c := range []struct {
+		message, before string
+		picked, want    int
+	}{
+		{"Запази я като Word", recipeAnswer, 1, 0},
+		{"Направи писмото на PDF", recipeAnswer, 1, 1},
+		{"Прати го по имейл", "✅ Готово: „План.pdf“ (2 страници).", 3, 2},
+		{"Направи го на PDF", "Записах го в „План.md“.", 0, 3},
+		{"Махни страница 2", recipeAnswer, 4, 4},
+	} {
+		assert.Equal(t, things[c.want:c.want+1], paperMeant(c.message, c.before, things, things[c.picked:c.picked+1]), c.message)
+	}
+}
+
+func TestSmallerThan(t *testing.T) {
+	assert.EqualValues(t, 5<<20, smallerThan("смали го под 5 MB", 40<<20))
+	assert.EqualValues(t, 300<<10, smallerThan("до 300 кб", 40<<20))
+	assert.EqualValues(t, 2<<20, smallerThan("смали го", 4<<20))
+	assert.EqualValues(t, mailPictures, smallerThan("смали го", 90<<20))
+}

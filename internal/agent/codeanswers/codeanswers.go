@@ -42,6 +42,8 @@ type Answers struct {
 	// RunPlans keeps the plans of the tasks the server walks, and Runner walks them (task_run.go).
 	RunPlans *taskplan.Store
 	Runner   TaskRunWaker
+	// Papers makes documents and letters with them, nil when it is off (papers.go).
+	Papers *PaperDesk
 	// Rank is the second model of the search in the library, nil without it (whence_sure.go).
 	Rank passageRanker
 	// Say tells the person what is done now, while an answer takes its time.
@@ -188,6 +190,12 @@ var codeAnswers = []codeAnswer{
 	// (library_save.go, P190). After the task: "за всеки файл в папката …" is one.
 	{"library_save", func(a *Answers, ctx context.Context, in Input) string {
 		return a.librarySaveAnswer(ctx, in)
+	}},
+	// "Направи го на PDF", "махни страница 3", "прати го по имейл": a document is made, changed or put in a letter
+	// (papers.go, P202). After the plans and the programs, which have words for a file too; before the bills, whose
+	// "махни …" is another.
+	{"paper", func(a *Answers, ctx context.Context, in Input) string {
+		return a.paperAnswer(ctx, in)
 	}},
 	// "Какво са тези линкове и колко са големи?": the code opens them (link_probe.go).
 	{"link_probe", func(a *Answers, ctx context.Context, in Input) string {

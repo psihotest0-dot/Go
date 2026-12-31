@@ -26,6 +26,7 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 
 	"go-monolith/internal/agent"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/background"
@@ -42,6 +43,7 @@ import (
 	"go-monolith/internal/llm"
 	"go-monolith/internal/logfile"
 	"go-monolith/internal/oracle"
+	"go-monolith/internal/paperwork"
 	"go-monolith/internal/prompts"
 	"go-monolith/internal/proposals"
 	"go-monolith/internal/reminders"
@@ -428,6 +430,7 @@ func (s *server) openFiles() {
 		s.toolRegistry.WithFiles(store)
 		s.orchestrator.WithFileTools()
 		s.logger.Info("the file tools are on", slog.String("dir", s.cfg.FilesDir))
+		s.openPapers(store)
 	}
 
 	// The tool that downloads the documents behind the links the user wrote and adds them
@@ -440,6 +443,21 @@ func (s *server) openFiles() {
 		s.toolRegistry.WithWayback()
 		s.logger.Info("a link that cannot be read is read from its copy in the Wayback Machine")
 	}
+}
+
+// openPapers lets her make documents - PDF, Word - and letters with them, when the program for it is there (P202).
+func (s *server) openPapers(store *userfiles.Store) {
+	if s.cfg.PaperworkExe == "" {
+		return
+	}
+	tool, err := paperwork.New(s.cfg.PaperworkExe)
+	if err != nil {
+		s.logger.Error("no documents are made: the program is not found", slog.Any("error", err))
+		return
+	}
+	s.attachmentService.WithOriginals(store)
+	s.orchestrator.WithPapers(&codeanswers.PaperDesk{Maker: tool, Files: store})
+	s.logger.Info("documents are made and changed (P202)", slog.String("program", s.cfg.PaperworkExe))
 }
 
 // openLoops makes the loops of the server; each part after it starts its own.

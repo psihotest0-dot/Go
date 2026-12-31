@@ -72,6 +72,34 @@ func TestADocumentIsAttachedAsItsTextUnderItsName(t *testing.T) {
 	assert.NotContains(t, files[0].Content, "<p>", "the text, not the markup")
 }
 
+// originalsKept keeps the attached documents in memory.
+type originalsKept map[uuid.UUID]string
+
+func (k originalsKept) KeepOriginal(_, id uuid.UUID, name string, data []byte) error {
+	k[id] = name + "=" + string(data)
+	return nil
+}
+
+func (k originalsKept) DropOriginal(_, id uuid.UUID) error {
+	delete(k, id)
+	return nil
+}
+
+func TestTheDocumentItselfIsKeptAsLongAsItIsAttached(t *testing.T) {
+	e := newEnv(t)
+	kept := originalsKept{}
+	e.svc.WithDocuments(fakeReader{text: "text"}).WithOriginals(kept)
+	require.Equal(t, http.StatusCreated, e.sendDocument(t, "s1", "doc.pdf", []byte("%PDF-1.4")).Code)
+
+	files, err := e.svc.List(e.ctx, e.userID, "s1")
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	assert.Equal(t, originalsKept{files[0].ID: "doc.pdf=%PDF-1.4"}, kept, "all of it, also what the reader left")
+
+	require.NoError(t, e.svc.Delete(e.ctx, e.userID, files[0].ID))
+	assert.Empty(t, kept)
+}
+
 func TestADocumentTheReaderRefusesIsAnsweredWithItsReason(t *testing.T) {
 	e := newEnv(t)
 	for _, c := range []struct {

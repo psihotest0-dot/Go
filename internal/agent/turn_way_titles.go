@@ -22,6 +22,7 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"program":            "малка програма",
 	"book_summary":       "обобщение на книга",
 	"library_save":       "файл от папката в библиотеката",
+	"paper":              "документ (PDF, Word) или писмо с него",
 	"link_probe":         "какво има зад линковете",
 	"download_how":       "как се сваля",
 	"conversation_books": "от кои книги са идеите",

@@ -28,6 +28,7 @@
 - `server.startJobs(ctx, startupCtx)` — starts River: the library, the memories, what is done at night.
 - `server.makeLili()` — makes the services a turn of the conversation needs, her tools and the orchestrator.
 - `server.openFiles()` — gives her the files and the pages: the folder of the user, the links for the library, the internet.
+- `server.openPapers(store)` — lets her make documents - PDF, Word - and letters with them, when the program for it is there (P202).
 - `server.openLoops(ctx)` — makes the loops of the server; each part after it starts its own.
 - `server.withBooks()` — switches on what the books do in the conversation.
 - `server.withTalk()` — switches on what makes the talk hers: tone, thoughts, the relationship, the diary.
@@ -265,6 +266,14 @@
 ## [internal/agent/asks/many_steps.go](../internal/agent/asks/many_steps.go)
 
 - `ForManySteps(message)` — tells whether a message asks for work on every item of a set: "за всеки от добавените източници направи отделен файл", "прочети всички статии и ги обобщи", "make a file for each paper".
+
+## [internal/agent/asks/papers.go](../internal/agent/asks/papers.go)
+
+- `ForPaper(message)` — tells whether a message may ask for a document to be made or changed: "направи го на PDF", "махни страница 3", "слей двата файла", "завърти документа".
+- `ToChangeIt(message)` — tells whether a message may ask for a change of the document that was just spoken of, without naming one.
+- `ToMail(message)` — tells whether a message may ask for something to be sent by e-mail: "прати го по имейл".
+- `notForPaper(message)` — a question about the way, a link, a program or something for later.
+- `MailAddresses(message)` — the addresses written in a message, with a comma between them.
 
 ## [internal/agent/asks/the_end.go](../internal/agent/asks/the_end.go)
 
@@ -879,6 +888,40 @@
 - `unreadBooksText(files, names)` — names the ready books of which a part could not be read (ingest.Unread), and the part; "" when there are none.
 - `Answers.memoryOverviewAnswer(ctx, userID, message)` — the answer of the code to "какви спомени имаш за мен?", or "".
 - `memoryOverviewText(mems)` — lists the memories, the most important first and of the same importance the newest first (mems come newest first, GetMemories).
+
+## [internal/agent/codeanswers/papers.go](../internal/agent/codeanswers/papers.go)
+
+- **`PaperMaker`** — makes documents (paperwork.Tool).
+- **`PaperDesk`** — what makes the documents and where they are kept.
+- `PaperDesk.Document(ctx, userID, parts, stem, ending, maxBytes)` — makes a new document called stem, of the kind ending, from parts; it returns its name and path too.
+- `PaperDesk.OfFile(ctx, userID, file, ending)` — makes a document of the kind ending from a file of the assistant's folder.
+- **`paperSource`** — something the person may mean.
+- **`paperWish`** — what a message asks for, as the model read it.
+- `Answers.paperAnswer(ctx, in)` — makes, changes or mails the documents a message asks for; "" leaves it to the model.
+- `Answers.paper(ctx, in, attached)` — paperAnswer with the files attached to the conversation.
+- `Answers.paperSources(ctx, in, attached)` — the things the person may mean: the words of the answer before, the file that waits for a yes, the attached files, then the documents and the files of the folder, the newest first.
+- `Answers.readPaperWish(ctx, message, before, things)` — asks the local model what a message wants done, and with which of the things.
+- `paperMeant(message, before, things, picked)` — mends what the model picked for a message that names nothing, "запази го като Word": the document or the file the answer before names, else the words of that answer.
+- `namedIn(name, text)` — tells whether a word of a file's name stands in text, in any form.
+- `notOfWord(r)`
+- `Answers.askShortly(ctx, messages, schema, tokens, out)` — asks the local model for a small JSON of the shape schema and reads it into out.
+- **`paperJob`** — what is to be made of the things that are meant.
+- `paperJobOf(wish, picked)` — decides what kind the new document is and whether one is needed.
+- `Answers.doPaper(ctx, in, attached, wish, picked, mail)` — makes the document a message asks for, when a new one is needed, and opens a letter with it when mail is asked for.
+- `Answers.paperPath(ctx, in, attached, p, temp)` — where the thing p can be read by the program; why is what the person is told when it cannot.
+- `Answers.paperTextOf(ctx, answer)` — the part of an answer that belongs in a document, without what she says around it; all of it when the model does not tell.
+- `pagesSaid(said)` — a list of pages as the program reads it.
+- `smallerThan(message, was)` — the size a document of was bytes is to be made smaller than: the one the message says, else half of what it is, and never more than a letter holds.
+- `paperName(message, wish, picked)` — the name of the new document without its ending: the one the message gives, else the one of its source.
+- `withoutEnding(name)`
+- `whyNoPaper(ctx, err)` — says why no document was made.
+- `paperMadeText(name, path, made, notes)` — tells that a document is made: its name, size, place, and what to know about it.
+- `PaperNotes(made, notes)` — the lines on what of the source is not in a new document, after notes; "" for none.
+- `sizeNote(was, is, limit)` — tells how much smaller a document became.
+- `sizeText(n)` — a size as it is said: "340 KB", "1,2 MB".
+- `Answers.mailPaper(ctx, message, name, path)` — opens a letter with the file name at path and tells what is left to the person.
+- `Answers.noSuchPaper(userID, things)` — says that the document is not there, and how one gets here.
+- `besidesPaperNote(message)` — names what else a message asks for.
 
 ## [internal/agent/codeanswers/pinned_book.go](../internal/agent/codeanswers/pinned_book.go)
 
@@ -1897,6 +1940,19 @@
 - `Orchestrator.answerTask(ctx, task, messages, tools, onDelta)` — runs a turn that is a task.
 - `Orchestrator.readerOfParts(ctx)` — who reads a long attached document part by part: the paid model when the analysis is its.
 
+## [internal/agent/paper_kind.go](../internal/agent/paper_kind.go)
+
+- `Orchestrator.WithPapers(desk)` — lets documents be made: by the answers of the code, and of what the model writes.
+- `paperKindOf(message)` — the ending of the document a message wants the text it asks for to be, "" for none: by the name of the file ("… и го запази като план.docx") or of the program ("Word документ").
+- `paperEnding(name)` — the ending of name when a document of that kind can be made of a text, "" for another.
+- `paperKindNote(ending)` — what the model is told when the text it is to write is wanted as such a document.
+- `withoutPaperKindNote(content)`
+- `withoutMailNote(content)`
+- `turnState.setPaperKind(ending)` — records the document the text of the turn is to become.
+- `turnState.wantsPaper()` — that ending, "" for none.
+- `DefaultToolRegistry.paperOf(ctx, userID, result, asked, name)` — adds to the result of a write what came of the document that is wanted of the file: asked is the name the model gave it, name the one it is kept under.
+- `DefaultToolRegistry.withPaper(ctx, userID, asked, name)` — finishes the result of a write: with the document that is wanted of the file, else with the name it is kept under when that is not the one the model gave (sayTheName).
+
 ## [internal/agent/part_notes.go](../internal/agent/part_notes.go)
 
 - **`partNotes`** — keeps the notes of the local model on the parts of long files while the server runs, by what was read.
@@ -2878,9 +2934,12 @@
 ## [internal/attachments/document.go](../internal/attachments/document.go)
 
 - **`DocumentReader`** — reads the text of a document (ingest.Manager).
+- **`OriginalKeeper`** — keeps the document of an attachment (userfiles.Store).
+- `Service.WithOriginals(k)` — keeps the attached documents, so that their pages can be worked on (P202).
 - `Service.WithDocuments(r)` — lets the paperclip take documents (POST /chat/attachments/document), read by r.
 - `Service.documentHandler(w, r)` — POST /chat/attachments/document: a multipart form with session\_id and file.
 - `Service.AddDocument(ctx, userID, sessionID, name, r)` — reads the text of a document and attaches it under the document's name.
+- `Service.keepOriginal(ctx, userID, a, r, original)` — keeps an attached document of which original has what was read, and r the rest.
 - `hasWord(text)`
 
 ## [internal/attachments/http.go](../internal/attachments/http.go)
@@ -4593,6 +4652,20 @@
 - **`Result`** — the answer to the bot.
 - **`Evaluation`** — one row of the journal.
 
+## [internal/paperwork/paperwork.go](../internal/paperwork/paperwork.go)
+
+- **`Part`** — a file the pages of a new document come from.
+- **`Made`** — what came of a job.
+- **`Refusal`** — a job the program could not do, with a reason for the person in Bulgarian.
+- `Refusal.Error()`
+- **`job`** — what the program reads.
+- **`Tool`** — the program on this computer.
+- `New(exe)` — finds the program at exe.
+- `Tool.Make(ctx, parts, to, maxBytes)` — makes the new file to from parts, in their order; its kind is that of its name. maxBytes, when not 0, is the size the pictures of a PDF are made smaller for.
+- `Tool.Mail(ctx, file, address, subject)` — opens a new letter in the browser of this computer, with file in the clipboard for it.
+- `Tool.run(ctx, j, temp)` — gives the program one job; temp, when not empty, is its folder for temporary files.
+- `environment(all, temp)` — all without what the program does not need, with its temporary files in temp when it is given.
+
 ## [internal/pastday/pastday.go](../internal/pastday/pastday.go)
 
 - **`Span`** — the time a message names: From is in it, To is not.
@@ -5517,6 +5590,21 @@
 ## [internal/textutil/title.go](../internal/textutil/title.go)
 
 - `BookTitle(file)` — a file name as one would call the book ("books.site\_some-book-about-go.pdf" -> "some book about go", "Заглавие - Автор - books.me.pdf" -> "Заглавие - Автор").
+
+## [internal/userfiles/documents.go](../internal/userfiles/documents.go)
+
+- `IsDocument(name)` — tells whether a name is of such a kind.
+- `Store.Documents(userID)` — lists the documents of the person, the newest first.
+- `newestIn(root, dir, wanted)` — lists the plain files of the folder dir of root that wanted takes, the newest first.
+- `Store.DocumentsPath(userID)` — the folder of the documents of the person on this computer.
+- `Store.PathOfDocument(userID, name)` — the path of a document that is there.
+- `Store.PathOfFile(userID, name)` — the path of a file of the assistant that is there.
+- `Store.PathOfOriginal(userID, id)` — the path of the document attached as id, ErrNotFound when it is not kept any more.
+- `Store.pathOf(userID, dir, name)` — the path of the plain file name in the folder dir of the person: not one that leads out of it.
+- `Store.NewDocument(userID, stem, ending)` — the name and the path for a new document called stem of the kind ending: a name that is taken gets a number.
+- `documentStem(name)` — a name a document can have, without its ending.
+- `Store.KeepOriginal(userID, id, name, data)` — keeps the document attached as id, in place of an earlier one of that attachment; what is old is removed.
+- `Store.DropOriginal(userID, id)` — removes the document attached as id, if it is kept.
 
 ## [internal/userfiles/http.go](../internal/userfiles/http.go)
 

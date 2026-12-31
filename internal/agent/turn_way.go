@@ -86,6 +86,8 @@ const (
 	stepRemoveNote     wayStepID = "remove_note"
 	stepLinkLeft       wayStepID = "link_left"
 	stepOtherKind      wayStepID = "other_kind"
+	stepPaperKind      wayStepID = "paper_kind"
+	stepMailLater      wayStepID = "mail_later"
 	stepJustAttached   wayStepID = "just_attached"
 	stepOfFile         wayStepID = "of_file"
 	stepWaitingBill    wayStepID = "waiting_bill"
@@ -183,6 +185,8 @@ var waySteps = []wayStep{
 	{id: stepRemoveNote, part: partModel, title: "Напомняне, че не може да трие"},
 	{id: stepLinkLeft, part: partModel, title: "Линк, който остава неотворен"},
 	{id: stepOtherKind, part: partModel, title: "Файл от вид, който не записва – като текст"},
+	{id: stepPaperKind, part: partModel, title: "Документ (PDF, Word) от текста, който пише"},
+	{id: stepMailLater, part: partModel, title: "Писмо с нещо, което тепърва се пише"},
 	{id: stepJustAttached, part: partModel, title: "Въпрос за току-що закачен документ"},
 	{id: stepWaitingBill, part: partModel, title: "Въпрос за сметка, която чака „да“"},
 	{id: stepOffReminder, part: partModel, title: "Отменено нещо, което има напомняне"},
@@ -257,6 +261,8 @@ var wayNotes = []wayNote{
 	{"you have no tool that deletes or removes anything", stepRemoveNote, "thing"},
 	{"the link in this message was NOT opened", stepLinkLeft, ""},
 	{"you cannot make the file ", stepOtherKind, ""},
+	{"the server makes the document ", stepPaperKind, ""},
+	{"you cannot send e-mail in this answer", stepMailLater, ""},
 	{"right before this message he attached ", stepJustAttached, ""},
 	{"his message is about the document he attached to this conversation", stepOfFile, aboutDocument},
 	{"he uploaded a bill, it waits for his yes", stepWaitingBill, ""},

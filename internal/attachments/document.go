@@ -24,7 +24,7 @@ import (
 // picture of text - anything the library can read. The paperclip took only text until then, so a
 // PDF was refused before it reached the backend. The backend reads the text out of the document
 // the way the library does (ingest.Manager) and attaches that text under the document's own name;
-// the document itself is not kept. A document whose text is over MaxFileBytes belongs in the
+// the document itself is kept only for a while, to be worked on (WithOriginals). A document whose text is over MaxFileBytes belongs in the
 // library, and the answer says so.
 
 const (
@@ -37,6 +37,18 @@ const (
 // DocumentReader reads the text of a document (ingest.Manager).
 type DocumentReader interface {
 	Extract(ctx context.Context, filename string, r io.Reader) (string, error)
+}
+
+// OriginalKeeper keeps the document of an attachment (userfiles.Store).
+type OriginalKeeper interface {
+	KeepOriginal(userID, id uuid.UUID, name string, data []byte) error
+	DropOriginal(userID, id uuid.UUID) error
+}
+
+// WithOriginals keeps the attached documents, so that their pages can be worked on (P202).
+func (s *Service) WithOriginals(k OriginalKeeper) *Service {
+	s.originals = k
+	return s
 }
 
 // ErrDocumentTextTooLarge is a document whose text is over MaxFileBytes.
@@ -159,6 +171,10 @@ const unreadNote = "[Бележка: от този документ не се п
 // AddDocument reads the text of a document and attaches it under the document's name. What of it could not be
 // read is told in the answer and in the text itself (until 2026-12-31 only the log knew).
 func (s *Service) AddDocument(ctx context.Context, userID uuid.UUID, sessionID, name string, r io.Reader) (Added, error) {
+	var original bytes.Buffer
+	if s.originals != nil {
+		r = io.TeeReader(r, &original)
+	}
 	var unread ingest.Unread
 	text, err := s.documents.Extract(ingest.WithUnread(ctx, &unread), name, r)
 	if err != nil {
@@ -180,10 +196,25 @@ func (s *Service) AddDocument(ctx context.Context, userID uuid.UUID, sessionID, 
 	}
 	added, err := s.Add(ctx, userID, sessionID, name, text)
 	if err == nil {
+		if s.originals != nil {
+			s.keepOriginal(ctx, userID, added.Info, r, &original)
+		}
 		added.UnreadParts = left
 		slog.InfoContext(ctx, "a document was attached as its text", "bytes", added.Bytes, "lines", added.Lines, "all_read", left == "")
 	}
 	return added, err
+}
+
+// keepOriginal keeps an attached document of which original has what was read, and r the rest. Its text is attached
+// already, so a failure is only logged.
+func (s *Service) keepOriginal(ctx context.Context, userID uuid.UUID, a Info, r io.Reader, original *bytes.Buffer) {
+	_, err := io.Copy(io.Discard, r)
+	if err == nil {
+		err = s.originals.KeepOriginal(userID, a.ID, a.Name, original.Bytes())
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "an attached document could not be kept; only its text is there", "attachment_id", a.ID, "err", err)
+	}
 }
 
 // minDocumentLetters: a text with fewer letters and digits is what the OCR made of a picture with none.

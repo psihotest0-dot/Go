@@ -38,6 +38,10 @@ var turnRoads = []turnRoad{
 	// "Сложи и яйца в списъка за пазаруване": the file is not named (append_force.go).
 	{"file to add to", (*turnPrep).mayWriteFile, (*turnPrep).findFileToAddTo},
 	{"what is kept, and as what", (*turnPrep).mayWriteFile, (*turnPrep).noteWhatIsKept},
+	// "Напиши писмо до … и го прати по имейл": what there was to send the code has sent (codeanswers/papers.go).
+	{"mail of what is not written", func(p *turnPrep) bool { return p.o.papers != nil && asks.ToMail(withoutClosingNote(p.req.Content)) }, func(p *turnPrep) {
+		p.note(mailNote)
+	}},
 	{"nothing to add to", func(p *turnPrep) bool {
 		return p.mayWriteFile() && p.turn.appendTo() == "" && addsToNothing(p.req.Content, p.chat.History)
 	}, func(p *turnPrep) {
@@ -216,6 +220,9 @@ func (p *turnPrep) noteWhatIsKept() {
 	if keepsNothing(p.req.Content, p.chat.History, p.attached) {
 		p.note(nothingToKeep)
 		p.turn.setRouted("")
+	} else if kind := paperKindOf(p.req.Content); p.o.papers != nil && kind != "" && (!ofIt.MatchString(p.req.Content) || hasTextBefore(p.chat.History)) {
+		p.turn.setPaperKind(kind)
+		p.noteOfTask(paperKindNote(kind))
 	} else if asked, kept := otherKind(p.req.Content); asked != "" {
 		p.noteOfTask(otherKindNote(asked, kept))
 	} else if office := officeNote(p.req.Content, p.chat.History); office != "" {

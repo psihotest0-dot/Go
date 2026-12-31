@@ -125,6 +125,7 @@ var featureSteps = map[string]wayStepID{
 	"WithMemoryRaise":        stepRaise,
 	"WithPaidModel":          stepPaidModel,
 	"WithPaidTasks":          stepPaidModel,
+	"WithPapers":             stepPaperKind,
 	"WithPassports":          "", // this
 	"WithPlaceRank":          stepPlaces,
 	"WithRelationLevels":     stepRelationLevel,
@@ -180,6 +181,7 @@ var questionSteps = map[string]wayStepID{
 	"codeanswers/research.go":     "",          // a task of the server, outside a turn
 	"codeanswers/sources.go":      "",          // the same
 	"codeanswers/library_save.go": "",          // the answer of the code is the step
+	"codeanswers/papers.go":       "",          // the same
 	"codeanswers/project.go":      "",          // the same; codeanswers/program.go asks through its askJSON
 }
 

@@ -349,8 +349,7 @@ func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.
 		if exists {
 			mode = proposals.WriteReplace
 		}
-		result, err := r.proposeWrite(ctx, userID, writeFileTool, mode, name, content)
-		return sayTheName(result, asked, name), err
+		return r.withPaper(ctx, userID, asked, name)(r.proposeWrite(ctx, userID, writeFileTool, mode, name, content))
 	}
 
 	info, err := r.files.Create(userID, name, content)
@@ -358,8 +357,7 @@ func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.
 	case err == nil:
 	case errors.Is(err, userfiles.ErrExists):
 		// Made between the look and the write: the user decides.
-		result, err := r.proposeWrite(ctx, userID, writeFileTool, proposals.WriteReplace, name, content)
-		return sayTheName(result, asked, name), err
+		return r.withPaper(ctx, userID, asked, name)(r.proposeWrite(ctx, userID, writeFileTool, proposals.WriteReplace, name, content))
 	default:
 		fileOp("write", "refused")
 		return nil, r.fileToolError(writeFileTool, err)
@@ -367,12 +365,12 @@ func (r *DefaultToolRegistry) executeWriteFile(ctx context.Context, userID uuid.
 	fileOp("write", "saved")
 	turn.noteFileWrite()
 	slog.InfoContext(ctx, "a file was saved", "user_id", userID, "name", info.Name, "size_bytes", info.Size)
-	return sayTheName(map[string]interface{}{
+	return r.withPaper(ctx, userID, asked, info.Name)(map[string]interface{}{
 		"status":     statusSaved,
 		"name":       info.Name,
 		"size_bytes": info.Size,
 		"message":    "The file is saved. Tell the user its name.",
-	}, asked, info.Name), nil
+	}, nil)
 }
 
 // losesText tells whether a new text of a file would lose what is in it now. A line that is only

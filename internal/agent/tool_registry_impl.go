@@ -17,6 +17,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/agent/places"
 	"go-monolith/internal/api"
 	"go-monolith/internal/attachments"
@@ -49,6 +50,8 @@ type DefaultToolRegistry struct {
 	attachments *attachments.Service
 	// files is the folder of the user's own files; nil means the file tools are off.
 	files *userfiles.Store
+	// papers makes documents of the files, nil when it is off (paper_kind.go).
+	papers *codeanswers.PaperDesk
 	// placeRank finds the place of a question in a long file; nil means the words do (file_find.go).
 	placeRank places.Ranker
 	// libraryRerank chooses the passages of search_documents; nil means the order of the search does

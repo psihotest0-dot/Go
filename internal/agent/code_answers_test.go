@@ -11,6 +11,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
 
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/bills"
 	"go-monolith/internal/codeproject"
@@ -37,7 +38,7 @@ func TestTheAnswersOfTheCodeGetAllThatIsOn(t *testing.T) {
 		booksRerank: fixedScores{},
 		runPlans:    &taskplan.Store{}, runner: noWaker{}, paid: &llm.MockLLM{}, version: &db.CodeVersion{},
 		distillation: func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return nil, nil }, codeRuns: &coderun.Runner{},
-		projects: &codeproject.Store{}, projectModel: &llm.MockLLM{},
+		projects: &codeproject.Store{}, projectModel: &llm.MockLLM{}, papers: &codeanswers.PaperDesk{},
 	}
 	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithToneNotes().WithRelationLevels().WithReminders(nil, nil, nil)
 	on := reflect.ValueOf(*o.codeAnswers())

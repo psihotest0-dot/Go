@@ -77,6 +77,8 @@ func withoutClosingNote(content string) string {
 	content = strings.Replace(content, "\n\n"+madeUpNote, "", 1)
 	// Nor the one about a file of a kind that is not written here (file_kind_note.go).
 	content = withoutOtherKindNote(content)
+	content = withoutPaperKindNote(content)
+	content = withoutMailNote(content)
 	// Nor the one about a document attached right before the message (attachment_just.go).
 	content = withoutJustAttachedNote(content)
 	content = withoutAboutFileNote(content)
