@@ -229,6 +229,30 @@ func TestPaperMeant(t *testing.T) {
 	}
 }
 
+func TestPagesSaid(t *testing.T) {
+	for said, want := range map[string]string{"": "", "all": "", "2": "2", "стр. 1 – 3, 5": "1-3,5", "last": "last", "last 2": "last 2", "3-last": "3-", "2-": "2-"} {
+		pages, ok := pagesSaid(said)
+		assert.True(t, ok, said)
+		assert.Equal(t, want, pages, said)
+	}
+	for _, said := range []string{"second last", "even", "none", ","} {
+		_, ok := pagesSaid(said)
+		assert.False(t, ok, said)
+	}
+}
+
+func TestThePagesThatGoDecideWhatStays(t *testing.T) {
+	a, mill, model, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "same", Keep: "1,3", Without: "2", Turn: "no"})
+	askPaper(a, user, nil, recipeAnswer, "Махни страница 2 от договора")
+	assert.Equal(t, "|2", mill.parts[0].Pages+"|"+mill.parts[0].Without)
+	askPaper(a, user, nil, recipeAnswer, "Остави страници 1 и 3 от договора без 2")
+	assert.Equal(t, "1,3|2", mill.parts[0].Pages+"|"+mill.parts[0].Without)
+
+	mill.to, model.wish.Without = "", "even"
+	assert.Contains(t, askPaper(a, user, nil, recipeAnswer, "Махни четните страници от договора"), "Напиши ми ги с номера")
+	assert.Empty(t, mill.to, "never a copy that is said to be changed")
+}
+
 func TestSmallerThan(t *testing.T) {
 	assert.EqualValues(t, 5<<20, smallerThan("смали го под 5 MB", 40<<20))
 	assert.EqualValues(t, 300<<10, smallerThan("до 300 кб", 40<<20))

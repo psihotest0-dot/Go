@@ -33,7 +33,7 @@ Lili-files in the home folder when FILES_DIR is not set, as the backend decides)
 are listed too, also those of users no longer in the database, and with -Apply
 deleted after the users (2026-12-05: five empty ones were left by earlier checks).
 Only a folder whose name is exactly an id of the range is touched, and only when
-it holds files and at most the ".previous" folder of files the file tools keep;
+it holds files and at most the folders of files the backend makes in it;
 a folder with anything else in it, or a link anywhere, is left alone and reported.
 The folder of a user left alone for its Telegram link stays too.
 
@@ -95,6 +95,10 @@ function Test-Link {
 # The folder of the programs (userfiles.ProgramsDir), by its letters: this file has no Cyrillic in it.
 $programsDir = -join [char[]](0x41F, 0x440, 0x43E, 0x433, 0x440, 0x430, 0x43C, 0x438)
 
+# The folders with files alone: the previous versions, the attached documents and the documents that were made
+# (userfiles.DocumentsDir, by its letters too).
+$plainFolders = @('.previous', '.attached', (-join [char[]](0x414, 0x43E, 0x43A, 0x443, 0x43C, 0x435, 0x43D, 0x442, 0x438)))
+
 # The folder of the old versions of a program (userfiles.OldVersionsDir), by its letters too.
 $versionsDir = -join [char[]](0x441, 0x442, 0x430, 0x440, 0x438, 0x20, 0x432, 0x435, 0x440, 0x441, 0x438, 0x438)
 
@@ -124,7 +128,7 @@ function Test-ProgramFolder {
     return $true
 }
 
-# Test-FilesFolder: the folder holds only files, at most a ".previous" folder of files and a folder
+# Test-FilesFolder: the folder holds only files, at most the $plainFolders with files and a folder
 # of programs with a folder of files for each (internal/userfiles), and nothing in it is a link.
 # Anything else: it is not deleted.
 function Test-FilesFolder {
@@ -138,7 +142,7 @@ function Test-FilesFolder {
                 foreach ($program in @(Get-ChildItem -LiteralPath $item.FullName -Force)) {
                     if (-not $program.PSIsContainer -or (Test-Link $program) -or -not (Test-ProgramFolder $program.FullName)) { return $false }
                 }
-            } elseif ($item.Name -cne '.previous' -or -not (Test-PlainFiles $item.FullName)) {
+            } elseif (($plainFolders -cnotcontains $item.Name) -or -not (Test-PlainFiles $item.FullName)) {
                 return $false
             }
         }
@@ -164,8 +168,10 @@ function Remove-FilesFolder {
         }
         $folders += $programs
     }
-    $previous = Join-Path $Dir.FullName '.previous'
-    if (Test-Path -LiteralPath $previous -PathType Container) { $folders += $previous }
+    foreach ($name in $plainFolders) {
+        $plain = Join-Path $Dir.FullName $name
+        if (Test-Path -LiteralPath $plain -PathType Container) { $folders += $plain }
+    }
     foreach ($folder in $folders + $Dir.FullName) {
         Get-ChildItem -LiteralPath $folder -Force -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -Confirm:$false }
         Remove-Item -LiteralPath $folder -Force -Confirm:$false

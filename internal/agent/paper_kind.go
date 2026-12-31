@@ -70,7 +70,7 @@ const (
 func paperKindNote(ending string) string {
 	return fmt.Sprintf(paperKindNoteStart+"(%s) by itself, of the text you write. Call write_file now, in this answer, with a short name of your own, in the language of the message and its letters, "+
 		"that ends in .md, and the whole text in it: headings with #, lists with -, tables with |. If the message speaks of something you wrote before, that is what goes into the file. "+
-		"The result of the call gives the name of the document; say in one or two sentences that it is made and what it is called. If the result says that it is not made, say that. Do not only show the content, and"+paperKindNoteEnd, ending)
+		"The result of the call gives the name of the document; say in one or two sentences that it is made, what it is called and in which folder it is. If the result says that it is not made, say that. Do not only show the content, and"+paperKindNoteEnd, ending)
 }
 
 func withoutPaperKindNote(content string) string {
@@ -133,7 +133,7 @@ func (r *DefaultToolRegistry) paperOf(ctx context.Context, userID uuid.UUID, res
 		return true
 	}
 	result["document"], result["document_path"] = document, path
-	result["message"] = fmt.Sprintf("The document %q is made and stands in the folder „Документи“; its text is also kept as %q. Tell the user the name of the document.%s", document, name, codeanswers.PaperNotes(made, nil))
+	result["message"] = fmt.Sprintf("The document %q is made and stands in the folder „Документи“; its text is also kept as %q. Tell the user the name of the document and that folder.%s", document, name, codeanswers.PaperNotes(made, nil))
 	return true
 }
 

@@ -26,7 +26,8 @@ const (
 	afterTimeout = 5 * time.Second
 )
 
-// Part is a file the pages of a new document come from. Pages are written as "1-3,5".
+// Part is a file the pages of a new document come from. Pages are written as "1-3,5"; "last" is the last page, "last 2"
+// the last two.
 type Part struct {
 	File string `json:"file"`
 	// Pages are the ones taken, all when empty; Without are left out of them.

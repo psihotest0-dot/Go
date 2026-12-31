@@ -157,8 +157,8 @@ Answer with "what":
 - The name may be said shorter or in another form: "договора" is "Договор за наем.pdf".
 - "го", "я", "това", "файла", "документа" without a name is what the answer before the message is about: the document or the file it names, or its own words (number 1) when it names none.
 "to": the kind the new document is to be: "pdf", "word", "odt" or "rtf"; "same" when the message does not ask for another kind. The kind that is only said of the thing as it is now is not it: "Махни страница 2 от PDF-а" is "same", "Направи Word файла на PDF" is "pdf".
-"keep": the only pages that are to stay, like "1-3,5"; "" for all. "първите две страници" is "1-2".
-"without": the pages that are to go, like "3" or "2,4-5"; "" for none.
+"keep": the only pages that are to stay, like "1-3,5"; "" for all, and "" when the message only says which pages go. "Остави първите две страници" is "1-2".
+"without": the pages that are to go, like "3" or "2,4-5"; "" for none. In all lists the last page is "last" and the last two are "last 2".
 "turn": how pages are turned: "right", "left", "over" (upside down, 180 degrees), or "no".
 "turned": the pages that are turned, like "2"; "" for all.
 "smaller": true when the file is to take less room.
@@ -407,9 +407,8 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 	if !job.change {
 		return a.mailPaper(ctx, in.Message, picked[0].name, parts[0].File)
 	}
-	parts[0].Pages, parts[0].Without = pagesSaid(wish.Keep), pagesSaid(wish.Without)
-	if quarters := paperTurns[wish.Turn]; quarters != 0 {
-		parts[0].Turn, parts[0].Turned = quarters, pagesSaid(wish.Turned)
+	if !choosePages(&parts[0], in.Message, wish) {
+		return "Не разбрах точно кои страници. Напиши ми ги с номера, например „2“ или „3-5“. Нищо не е променено."
 	}
 	var limit, was int64
 	if info, err := os.Stat(parts[0].File); err == nil && len(parts) == 1 {
@@ -523,8 +522,11 @@ func (a *Answers) paperTextOf(ctx context.Context, answer string) string {
 }
 
 var (
-	// notOfPages is what a list of pages has none of: "стр. 1–3" is "1-3".
-	notOfPages = regexp.MustCompile(`[^\d,-]+`)
+	// onePages is one place of a list of pages, and pageWords what may stand around it: "стр. 1–3" is "1-3".
+	onePages  = regexp.MustCompile(`last(?:\s+\d+)?|\d+\s*-\s*(?:\d+|last)?|-\s*\d+|\d+`)
+	pageWords = regexp.MustCompile(`^(?:[\s,.]|стр(?:аници|аница)?|pages?)*$`)
+	// keepsPages: the message says which pages stay, not only which go.
+	keepsPages = regexp.MustCompile(`(?i)(?:^|\P{L})(?:остав\p{L}*|само|извад\p{L}*|отдел\p{L}*|вземи|only|keep|extract)(?:\P{L}|$)`)
 	// paperDone is an answer of this file: its words are no text for a document.
 	paperDone = regexp.MustCompile(`^(?:✅ Готово: „|✉️ )`)
 	// givesName: the message says what the new document is to be called, "кръсти го Бюджет 2027", "запази го като план.docx".
@@ -535,9 +537,44 @@ var (
 	restAfterPaper = regexp.MustCompile(`(?i)(?:[,;.!?]+\s*(?:(?:и|а|после|също)\s+)*|\s(?:и|а)\s+(?:после\s+|също\s+)?)((?:ми\s+)?(?:` + restAsks + `|напомни|запомни)[^\p{L}].*)$`)
 )
 
-// pagesSaid is a list of pages as the program reads it.
-func pagesSaid(said string) string {
-	return strings.Trim(notOfPages.ReplaceAllString(strings.NewReplacer("–", "-", "—", "-", ";", ",").Replace(said), ""), ",-")
+// choosePages puts in part the pages a message asks for; ok is false when they cannot be told, for a document that is
+// said to be changed and is not is worse than a question.
+func choosePages(part *paperwork.Part, message string, wish paperWish) (ok bool) {
+	var fine [3]bool
+	part.Pages, fine[0] = pagesSaid(wish.Keep)
+	part.Without, fine[1] = pagesSaid(wish.Without)
+	if part.Without != "" && !keepsPages.MatchString(message) {
+		// "Махни страница 2" of a document of two pages came with keep "1,3" as well (the live try of 2026-12-31).
+		part.Pages, fine[0] = "", true
+	}
+	fine[2] = true
+	if quarters := paperTurns[wish.Turn]; quarters != 0 {
+		part.Turn = quarters
+		part.Turned, fine[2] = pagesSaid(wish.Turned)
+	}
+	return fine[0] && fine[1] && fine[2]
+}
+
+// pagesSaid is a list of pages as the program reads it, "" for all; ok is false for words that are no pages.
+func pagesSaid(said string) (pages string, ok bool) {
+	said = strings.ToLower(strings.TrimSpace(strings.NewReplacer("–", "-", "—", "-", ";", ",").Replace(said)))
+	if said == "" || said == "all" {
+		return "", true
+	}
+	found := onePages.FindAllString(said, -1)
+	if len(found) == 0 || !pageWords.MatchString(onePages.ReplaceAllString(said, "")) {
+		return "", false
+	}
+	for i, one := range found {
+		if from, isRange := strings.CutSuffix(one, "last"); isRange && from != "" {
+			one = from // "3-last" is "3-"
+		}
+		if strings.Contains(one, "-") {
+			one = strings.ReplaceAll(one, " ", "")
+		}
+		found[i] = one
+	}
+	return strings.Join(found, ","), true
 }
 
 // smallerThan is the size a document of was bytes is to be made smaller than: the one the message says, else half of what

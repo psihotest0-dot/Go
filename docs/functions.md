@@ -910,7 +910,8 @@
 - `Answers.doPaper(ctx, in, attached, wish, picked, mail)` — makes the document a message asks for, when a new one is needed, and opens a letter with it when mail is asked for.
 - `Answers.paperPath(ctx, in, attached, p, temp)` — where the thing p can be read by the program; why is what the person is told when it cannot.
 - `Answers.paperTextOf(ctx, answer)` — the part of an answer that belongs in a document, without what she says around it; all of it when the model does not tell.
-- `pagesSaid(said)` — a list of pages as the program reads it.
+- `choosePages(part, message, wish)` — puts in part the pages a message asks for; ok is false when they cannot be told, for a document that is said to be changed and is not is worse than a question.
+- `pagesSaid(said)` — a list of pages as the program reads it, "" for all; ok is false for words that are no pages.
 - `smallerThan(message, was)` — the size a document of was bytes is to be made smaller than: the one the message says, else half of what it is, and never more than a letter holds.
 - `paperName(message, wish, picked)` — the name of the new document without its ending: the one the message gives, else the one of its source.
 - `withoutEnding(name)`
