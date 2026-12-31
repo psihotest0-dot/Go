@@ -126,7 +126,7 @@ func TestChatPromptHasTheRuleOfTheLivelierRepliesByTheSwitch(t *testing.T) {
 	on, err := NewTemplateManager("").Render("chat_system.tmpl", map[string]interface{}{"CurrentDate": "2026-11-07 19:00:00", "Curious": true})
 	require.NoError(t, err)
 
-	assert.Contains(t, on, "global rule says otherwise. Answer exactly what he said: take one concrete thing from his words")
+	assert.Contains(t, on, "\n- Answer exactly what he said: take one concrete thing from his words")
 	assert.Contains(t, on, "do not end with a wish or a hope for him")
 	assert.Contains(t, on, "or a note next to his message asks for one, and then ask just one.\n")
 	assert.NotContains(t, on, "End the reply with a statement")
@@ -141,6 +141,16 @@ func TestChatPromptHasTheRuleOfTheLivelierRepliesByTheSwitch(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, changed, "one line differs")
+}
+
+// No limit on the length of a reply: the owner found "2-4 short sentences" too short (2026-12-31) and
+// chose the text without it on a blind sheet. The replies grew by about a quarter, a greeting stayed one line.
+func TestChatPromptDoesNotLimitTheLengthOfAReply(t *testing.T) {
+	chat := chatPrompt(t)
+
+	assert.NotRegexp(t, `\d+-\d+ (short )?sentences`, chat)
+	assert.NotContains(t, chat, "Use short, lively sentences")
+	assert.Contains(t, chat, "Write the way a close friend writes in a chat.")
 }
 
 // The character since 2026-12-12: a romantic friend, not an assistant at work, who does not talk of
