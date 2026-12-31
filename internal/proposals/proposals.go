@@ -144,7 +144,27 @@ func NormalizeRule(key, value string) (RulePayload, error) {
 	if n := utf8.RuneCountInString(value); n > MaxRuleValueRunes {
 		return RulePayload{}, &InvalidError{fmt.Sprintf("the rule is %d characters; the limit is %d, make it shorter", n, MaxRuleValueRunes)}
 	}
+	// The rules are in every prompt and in the backups, so a secret has no place there either.
+	if kind, ok := ruleSecret(key, value); ok {
+		metrics.MemorySecretRejected.WithLabelValues("rule", kind).Inc()
+		return RulePayload{}, &InvalidError{fmt.Sprintf("the rule holds a %s value; passwords, PINs, card numbers and IBANs are never saved in rules. Do not retry with the value: tell the user it was not saved and why (you may propose the rule without the value)", kind)}
+	}
 	return RulePayload{Key: key, Value: value}, nil
+}
+
+// ruleSecret tells whether a rule holds a secret, and of which kind. A value of one word is read
+// together with the key too: "парола за пощата" and "Kotka12" are a secret only side by side.
+func ruleSecret(key, value string) (kind string, ok bool) {
+	texts := []string{key, value}
+	if len(strings.Fields(value)) == 1 {
+		texts = append(texts, key+" е "+value)
+	}
+	for _, text := range texts {
+		if kind, ok := textutil.LooksSecret(text); ok {
+			return kind, true
+		}
+	}
+	return "", false
 }
 
 // NormalizeMemory trims and checks the arguments of create_memory. An importance
@@ -653,6 +673,10 @@ func (s *Service) apply(ctx context.Context, userID uuid.UUID, row db.PendingAct
 		kind := RuleKindRule
 		if row.Kind == KindSaveStyleNote {
 			kind = RuleKindStyle
+		}
+		if _, secret := ruleSecret(payload.Key, payload.Value); secret {
+			// A proposal made before 2026-12-31 (new ones are refused by NormalizeRule).
+			return &ApplyError{Reason: "Правилата не пазят пароли, ПИН-ове, номера на карти и IBAN — това правило не е записано. Отхвърли предложението."}
 		}
 		if err := s.checkRuleRoom(ctx, userID, kind, payload.Key); err != nil {
 			return err

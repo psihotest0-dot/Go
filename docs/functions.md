@@ -4709,6 +4709,7 @@
 - **`RulePayload`** — the stored form of a save\_global\_rule or save\_style\_note proposal.
 - **`MemoryPayload`** — the stored form of a create\_memory proposal.
 - `NormalizeRule(key, value)` — trims and checks the arguments of save\_global\_rule.
+- `ruleSecret(key, value)` — tells whether a rule holds a secret, and of which kind.
 - `NormalizeMemory(content, importance)` — trims and checks the arguments of create\_memory.
 - **`WritePayload`** — the stored form of a write\_file proposal.
 - `KeptPercent(old, next)` — the share, in whole percent, of the non-empty lines of old that are lines of next as well (compared with the white space at the ends cut off).

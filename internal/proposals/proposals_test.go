@@ -95,6 +95,34 @@ func TestNormalizeRuleLimits(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+// A rule is in every prompt: a secret is refused in the value, in the key and in the two read
+// together; a rule about secrets is a rule.
+func TestNormalizeRuleRefusesSecrets(t *testing.T) {
+	for name, args := range map[string][2]string{
+		"in the value":      {"поща", "Паролата ми за пощата е Kotka12!"},
+		"a card":            {"плащане", "Плащай с 4111 1111 1111 1111"},
+		"in the key":        {"IBAN BG80BNBG96611020345678", "ползвай тази сметка"},
+		"key next to value": {"парола за пощата", "Kotka12"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := NormalizeRule(args[0], args[1])
+			var invalid *InvalidError
+			require.ErrorAs(t, err, &invalid)
+			for _, secret := range []string{"Kotka12", "4111", "BG80"} {
+				assert.NotContains(t, invalid.Reason, secret)
+			}
+		})
+	}
+	for _, args := range [][2]string{
+		{"пароли", "Никога не ме питай за пароли и не ги записвай."},
+		{"пароли", "никога не ги пази"},
+		{"език", "Отговаряй на български, до 3 изречения."},
+	} {
+		_, err := NormalizeRule(args[0], args[1])
+		assert.NoError(t, err, args)
+	}
+}
+
 func TestNormalizeMemoryLimits(t *testing.T) {
 	got, err := NormalizeMemory(" Обича пица ", 0)
 	require.NoError(t, err)
@@ -156,6 +184,20 @@ func TestProposedRuleIsNotSavedUntilApproved(t *testing.T) {
 	pending, err := e.svc.Pending(e.ctx, e.userID)
 	require.NoError(t, err)
 	assert.Empty(t, pending)
+}
+
+// A proposal from before the check of the secrets is not applied, and stays open to be rejected.
+func TestAnOldProposalOfARuleWithASecretIsNotSaved(t *testing.T) {
+	e := newEnv(t, nil)
+	p, err := e.svc.propose(e.ctx, e.userID, "sess", KindSaveRule, RulePayload{Key: "поща", Value: "Паролата ми за пощата е Kotka12!"}, nil)
+	require.NoError(t, err)
+
+	_, err = e.svc.Approve(e.ctx, e.userID, p.ID)
+	var refused *ApplyError
+	require.ErrorAs(t, err, &refused)
+	assert.Contains(t, refused.Reason, "Правилата не пазят пароли")
+	assert.NotContains(t, refused.Reason, "Kotka12")
+	assert.Empty(t, e.rules(t, e.userID))
 }
 
 func TestRejectedProposalChangesNothing(t *testing.T) {
