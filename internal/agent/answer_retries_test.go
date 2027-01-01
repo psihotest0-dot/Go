@@ -41,7 +41,7 @@ func TestTheOrderOfTheRetries(t *testing.T) {
 	for _, r := range answerRetries {
 		steps = append(steps, r.step)
 	}
-	assert.Equal(t, []wayStepID{stepRetryFiles, stepRetryLookup, stepRetryMemory, stepRetryNumbers}, steps)
+	assert.Equal(t, []wayStepID{stepRetryOld, stepRetryFiles, stepRetryLookup, stepRetryMemory, stepRetryNumbers}, steps)
 }
 
 // An answer with two false claims is asked again for the first row, and the memory row, which is only for

@@ -35,6 +35,8 @@ type givenAnswer struct {
 	messages, asked []openai.ChatCompletionMessage
 	tools           []openai.Tool
 	turn            *turnState
+	// paid: the cloud model wrote it.
+	paid bool
 }
 
 // secondTry is how a turn is asked again.
@@ -61,6 +63,8 @@ type answerRetry struct {
 
 // answerRetries are the reasons, in the order they are looked at.
 var answerRetries = []answerRetry{
+	// Most of it is an old answer of hers (copied_answer.go): first, for what it says was done is old too.
+	{step: stepRetryOld, look: (*Orchestrator).oldAnswerAgain},
 	// "Записах го" and no file tool called, or the work promised for later (guard_files.go).
 	{step: stepRetryFiles, look: (*Orchestrator).fileNotWritten},
 	// "Търсих в библиотеката…" and no tool called (guard_lookup.go).

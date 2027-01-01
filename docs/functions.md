@@ -1383,6 +1383,12 @@
 - `turnState.setConversation(lines)` — keeps the lines of the conversation outside the window for the tools of the turn.
 - `turnState.conversationRecall(query)` — what of the conversation outside the window matches the query.
 
+## [internal/agent/copied_answer.go](../internal/agent/copied_answer.go)
+
+- `Orchestrator.oldAnswerAgain(a)` — most of the answer is sentences of her old ones (see the top of this file).
+- `oldPartOf(answer, old)` — the part of an answer, by its letters, that stands in sentences nearly the same as some of old (ownSentences), 0 for fewer than oldSentencesLeast of them.
+- `nearlyOneOf(key, old)` — tells whether a sentence has nearly the same words as one of old.
+
 ## [internal/agent/copied_sentences.go](../internal/agent/copied_sentences.go)
 
 - `ownSentences(message, history)` — the sentences of her replies in history that a new answer must not copy, in the form copiedKey gives them; nil when the message is one whose answer may be the same.

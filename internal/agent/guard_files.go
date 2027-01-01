@@ -11,6 +11,7 @@ import (
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/agent/codeanswers"
+	"go-monolith/internal/llm"
 	"go-monolith/metrics"
 )
 
@@ -108,8 +109,9 @@ func (o *Orchestrator) generateGuarded(
 		return content, executed, err
 	}
 	// An answer that says what no tool did is asked for again (answer_retries.go).
+	_, paid := ctx.Value(llmClientKey{}).(llm.LLMClient)
 	content, executed, err = o.retryAnswer(ctx, givenAnswer{
-		content: content, executed: executed, messages: finalMessages, asked: asked, tools: tools, turn: turn,
+		content: content, executed: executed, messages: finalMessages, asked: asked, tools: tools, turn: turn, paid: paid,
 	}, onDelta)
 	if err != nil {
 		return content, executed, err

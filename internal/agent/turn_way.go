@@ -98,6 +98,7 @@ const (
 	stepWebParts       wayStepID = "web_parts"
 	stepRescue         wayStepID = "rescue"
 	stepRoundsOver     wayStepID = "rounds_over"
+	stepRetryOld       wayStepID = "retry_old_answer"
 	stepRetryFiles     wayStepID = "retry_files"
 	stepRetryLookup    wayStepID = "retry_lookup"
 	stepRetryMemory    wayStepID = "retry_memory"
@@ -201,6 +202,7 @@ var waySteps = []wayStep{
 	{id: stepRoundsOver, part: partModel, title: "Край на стъпките с инструменти"},
 	{id: stepCopied, part: partGuard, title: "Преписани изречения от стар отговор – махнати"},
 	{id: stepOpening, part: partGuard, title: "Трето еднакво начало – започва по друг начин", on: func(o *Orchestrator) bool { return o.variedOpenings }},
+	{id: stepRetryOld, part: partGuard, title: "Даде почти стар свой отговор – пита се пак"},
 	{id: stepRetryFiles, part: partGuard, title: "Каза, че е записала, а не е – пита се пак"},
 	{id: stepRetryLookup, part: partGuard, title: "Каза, че е търсила, а не е – пита се пак"},
 	{id: stepRetryMemory, part: partGuard, title: "Каза, че е запомнила, а не е – пита се пак"},
@@ -271,6 +273,7 @@ var wayNotes = []wayNote{
 	{"nothing was written in this conversation before this message", stepNothingToAdd, "keep"},
 	{"this text is made up for a reader who knows neither of you", stepMadeUp, ""},
 	{"your last replies began with ", stepOpening, ""},
+	{"repeated an old reply of yours from this conversation", stepRetryOld, ""},
 	{"said that a file was written", stepRetryFiles, "claim"},
 	{"promised to do the work later", stepRetryFiles, "stall"},
 	{"said that you had looked, or would look, in ", stepRetryLookup, "place"},
