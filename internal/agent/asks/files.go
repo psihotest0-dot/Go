@@ -174,7 +174,7 @@ func ForNewFile(message string) bool {
 const officeKind = `(word|уърд|ворд|docx?|excel|ексел|xlsx?|pdf|пдф|power\s?point|пауър\s?пойнт|pptx?)(?:\P{L}|$)`
 
 var (
-	makesOffice = regexp.MustCompile(`(?i)(?:^|\P{L})(?:` + makeVerb + `|запиши|запишеш|запази|запазиш|съхрани|save|искам|трябва\s+ми|нужен\s+ми\s+е|(?:need|want))\s+` +
+	makesOffice = regexp.MustCompile(`(?i)(?:^|\P{L})(?:` + makeVerb + `|запиши|запишеш|запази|запазиш|съхрани|save|прати|пратиш|изпрати|изпратиш|send|искам|трябва\s+ми|нужен\s+ми\s+е|(?:need|want))\s+` +
 		`(?:(?:ли|ми|го|я|ги|един|една|нов|нова|кратък|me|it|a|an|new|the)\s+){0,4}` + officeKind)
 	intoOffice = regexp.MustCompile(`(?i)(?:^|\P{L})(?:` + makeVerb + `|запиши|запишеш|запази|запазиш|съхрани|save|искам|трябва\s+ми|може\s+ли\s+(?:и\s+)?(?:да\s+)?(?:ми\s+)?(?:го|я|ги|(?:в|като))|(?:need|want))` +
 		`(?:\s[^.!?\n]{0,60})??\s(?:в|във|като|на|in|into|as|to)\s+(?:(?:един|нов|отделен|файл|формат|a|an|new)\s+){0,2}` + officeKind)

@@ -289,3 +289,94 @@ func TestSmallerThan(t *testing.T) {
 	assert.EqualValues(t, 2<<20, smallerThan("смали го", 4<<20))
 	assert.EqualValues(t, mailPictures, smallerThan("смали го", 90<<20))
 }
+
+// inChat asks as askPaper does, in a turn of the Telegram bot; papers are the names of the files that go there.
+func inChat(a *Answers, user uuid.UUID, attached attachedFiles, before, message string) (answer string, papers []string) {
+	ctx, taken := WithPaperTray(context.Background())
+	answer = a.paper(ctx, Input{UserID: user, SessionID: "tg-1", Message: message, History: answerThen(before, message)}, attached)
+	for _, p := range taken() {
+		papers = append(papers, p.Name)
+	}
+	return answer, papers
+}
+
+func TestInTelegramTheDocumentGoesToTheChat(t *testing.T) {
+	a, _, model, user := paperRoom(t, paperWish{What: "files", Files: "1", To: "pdf", Turn: "no", Name: "Таратор"})
+	out, papers := inChat(a, user, nil, recipeAnswer, "Направи го на PDF")
+	assert.Contains(t, out, "✅ Готово: „Таратор.pdf“")
+	assert.Equal(t, []string{"Таратор.pdf"}, papers)
+	assert.NotContains(t, model.asked[0].Messages[0].Content, "прати ми го", "the words it was measured with")
+
+	out, papers = inChat(a, user, nil, recipeAnswer, "Прати ми го като PDF")
+	assert.Equal(t, []string{"Таратор 2.pdf"}, papers, "once")
+	assert.NotContains(t, out, "📎")
+
+	a, mill, model, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "same", Turn: "no"})
+	out, papers = inChat(a, user, nil, recipeAnswer, "Прати ми договора")
+	assert.Equal(t, "📎 Пращам ти „Договор за наем.pdf“ в Telegram.", out)
+	assert.Equal(t, []string{"Договор за наем.pdf"}, papers)
+	assert.Contains(t, model.asked[0].Messages[0].Content, "прати ми го")
+
+	model.wish.Files = "3"
+	_, papers = inChat(a, user, nil, recipeAnswer, "Прати ми плана")
+	assert.Equal(t, []string{"план.md"}, papers, "a text goes as it is")
+	assert.Empty(t, mill.to)
+	model.wish.To = "pdf"
+	_, papers = inChat(a, user, nil, recipeAnswer, "Прати ми плана на PDF")
+	assert.Equal(t, []string{"план.pdf"}, papers)
+
+	model.wish = paperWish{What: "files", Files: "1", To: "same", Turn: "no"}
+	_, papers = inChat(a, user, nil, "✅ Готово: „Договор за наем.pdf“ (2 страници, 1 MB).", "Прати ми го")
+	assert.Equal(t, []string{"Договор за наем.pdf"}, papers)
+	_, papers = inChat(a, user, nil, "📎 Пращам ти „Договор за наем.pdf“ в Telegram.", "Прати ми го пак")
+	assert.Equal(t, []string{"Договор за наем.pdf"}, papers)
+}
+
+func TestAnAttachedDocumentGoesBackAsItIs(t *testing.T) {
+	id := uuid.New()
+	attached := attachedList{{Info: attachments.Info{ID: id, Name: "снимка.jpg"}, Content: "text"}}
+	a, mill, _, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "same", Turn: "no"})
+	require.NoError(t, a.Papers.Files.KeepOriginal(user, id, "снимка.jpg", []byte("picture")))
+	_, papers := inChat(a, user, attached, recipeAnswer, "Прати ми снимката като файл")
+	assert.Equal(t, []string{"снимка.jpg"}, papers)
+	assert.Empty(t, mill.to, "not made into a PDF")
+}
+
+func TestWhatIsNoFileIsNotSent(t *testing.T) {
+	a, _, model, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "same", Turn: "no"})
+	for _, m := range []string{"Прати ми виц", "Прати ми го", "Прати ми целувка"} {
+		out, papers := inChat(a, user, nil, recipeAnswer, m)
+		assert.Empty(t, out, m)
+		assert.Empty(t, papers, m)
+	}
+	assert.Empty(t, model.asked)
+}
+
+func TestFromTheAppItIsSentOnlyWhenTelegramIsNamed(t *testing.T) {
+	a, _, model, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "same", Turn: "no"})
+	assert.Empty(t, askPaper(a, user, nil, recipeAnswer, "Прати ми договора"))
+	assert.Empty(t, model.asked)
+	out := askPaper(a, user, nil, recipeAnswer, "Прати ми договора в Telegram")
+	assert.Contains(t, out, "нямам връзка")
+	assert.Contains(t, out, a.Papers.Files.DocumentsPath(user))
+
+	var sent []string
+	var fails error
+	a.Papers.ToChat = func(_ context.Context, to uuid.UUID, name, path string) error {
+		assert.Equal(t, user, to)
+		assert.FileExists(t, path)
+		sent = append(sent, name)
+		return fails
+	}
+	assert.Equal(t, "📎 Пратих ти „Договор за наем.pdf“ в Telegram.", askPaper(a, user, nil, recipeAnswer, "Прати ми договора в Telegram"))
+	model.wish.To = "word"
+	out = askPaper(a, user, nil, recipeAnswer, "Прати ми договора на Word в Телеграм")
+	assert.Contains(t, out, "✅ Готово: „Договор за наем.docx“")
+	assert.Contains(t, out, "📎 Пратих ти „Договор за наем.docx“ в Telegram.")
+	assert.Equal(t, []string{"Договор за наем.pdf", "Договор за наем.docx"}, sent)
+
+	fails, model.wish.To = ErrPaperTooBig, "same"
+	out = askPaper(a, user, nil, recipeAnswer, "Прати ми договора в Telegram")
+	assert.Contains(t, out, "над 50 MB")
+	assert.NotContains(t, out, "Пратих")
+}

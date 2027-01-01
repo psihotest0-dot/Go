@@ -65,6 +65,8 @@ type PaperMaker interface {
 type PaperDesk struct {
 	Maker PaperMaker
 	Files *userfiles.Store
+	// ToChat sends a file to the Telegram chat of the person (ErrNoChat, ErrPaperTooBig); nil: there is none.
+	ToChat func(ctx context.Context, userID uuid.UUID, name, path string) error
 }
 
 // Document makes a new document called stem, of the kind ending, from parts; it returns its name and path too.
@@ -84,6 +86,7 @@ func (d *PaperDesk) Document(ctx context.Context, userID uuid.UUID, parts []pape
 		return "", "", made, err
 	}
 	metrics.UserFileOps.WithLabelValues("document", "saved").Inc()
+	intoTray(ctx, name, path)
 	slog.InfoContext(ctx, "a document was made", "user_id", userID, "kind", ending, "parts", len(parts), "size_bytes", made.Bytes)
 	return name, path, made, nil
 }
@@ -173,7 +176,7 @@ var paperSchema = json.RawMessage(`{"type": "object", "properties": {` +
 	`"turned": {"type": "string", "maxLength": 60}, "smaller": {"type": "boolean"}, "name": {"type": "string", "maxLength": 60}}, ` +
 	`"required": ["what", "files", "to", "keep", "without", "turn", "turned", "smaller", "name"], "additionalProperties": false}`)
 
-const paperPrompt = `A program can make a PDF, Word, ODT or RTF document from the things below, take pages out of one, turn its pages, put several together, make one smaller, and open an e-mail with one. Read the last message of the person and tell what it asks for.
+const paperPrompt = `A program can make a PDF, Word, ODT or RTF document from the things below, take pages out of one, turn its pages, put several together, make one smaller, and open an e-mail with one%s. Read the last message of the person and tell what it asks for.
 
 Things:
 %s
@@ -193,7 +196,11 @@ Answer with "what":
 "smaller": true when the file is to take less room.
 "name": the name the message gives to the new document, without its ending; else, when the thing is number 1 (the words of an answer), a short title of 2 to 5 words in the language of the message; else "".`
 
-// paperAnswer makes, changes or mails the documents a message asks for; "" leaves it to the model.
+// paperSends is added to what the program can do when a file may be wanted in the chat: the requests for the rest are read
+// by the words they were measured with.
+const paperSends = `, and send one of the things, as it is or changed, to the person in the chat ("прати ми го", "прати ми договора", "дай ми файла")`
+
+// paperAnswer makes, changes, sends or mails the documents a message asks for; "" leaves it to the model.
 func (a *Answers) paperAnswer(ctx context.Context, in Input) string {
 	if a.Attachments == nil {
 		return a.paper(ctx, in, nil)
@@ -207,20 +214,23 @@ func (a *Answers) paper(ctx context.Context, in Input, attached attachedFiles) s
 	if a.Papers == nil || a.LLM == nil || message == "" || utf8.RuneCountInString(message) > paperMaxRunes {
 		return ""
 	}
-	mail := asks.ToMail(message)
-	asked := mail || asks.ForPaper(message)
-	if !asked && !asks.ToChangeIt(message) {
+	mail, give := asks.ToMail(message), wantsPaperInChat(ctx, message)
+	asked := mail || asks.ForPaper(message) || give && asks.SaysPaper(message)
+	if !asked && !give && !asks.ToChangeIt(message) {
 		return ""
 	}
 	before := answerBefore(in.History)
 	things := a.paperSources(ctx, in, attached)
+	if !asked && give && !speaksOfSending(message, before, things) {
+		return ""
+	}
 	// "Завърти го надясно" is of a document when the answer before names one, or one is attached.
-	if !asked && !paperDone.MatchString(before) && !slices.ContainsFunc(things, func(t paperSource) bool {
+	if !asked && !give && !paperDone.MatchString(before) && !slices.ContainsFunc(things, func(t paperSource) bool {
 		return t.where == paperAttached && userfiles.IsDocument(t.name) || t.where == paperDocument && strings.Contains(before, t.name)
 	}) {
 		return ""
 	}
-	wish, picked, err := a.readPaperWish(ctx, message, before, things)
+	wish, picked, err := a.readPaperWish(ctx, message, before, things, give)
 	if err != nil {
 		slog.WarnContext(ctx, "could not tell which document is meant; the model answers", "err", err)
 		return ""
@@ -233,7 +243,7 @@ func (a *Answers) paper(ctx context.Context, in Input, attached attachedFiles) s
 	if len(picked) == 0 || wish.What != paperOfFiles && (wish.What != paperNew || picked[0].where == paperText) {
 		return ""
 	}
-	return a.doPaper(ctx, in, attached, wish, picked, mail) + besidesPaperNote(message)
+	return a.doPaper(ctx, in, attached, wish, picked, paperWay{mail: mail, chat: give}) + besidesPaperNote(message)
 }
 
 // paperSources are the things the person may mean: the words of the answer before, the file that waits for a yes, the
@@ -272,7 +282,7 @@ func (a *Answers) paperSources(ctx context.Context, in Input, attached attachedF
 }
 
 // readPaperWish asks the local model what a message wants done, and with which of the things.
-func (a *Answers) readPaperWish(ctx context.Context, message, before string, things []paperSource) (paperWish, []paperSource, error) {
+func (a *Answers) readPaperWish(ctx context.Context, message, before string, things []paperSource, give bool) (paperWish, []paperSource, error) {
 	var list strings.Builder
 	for i, t := range things {
 		fmt.Fprintf(&list, "%d. %s (%s)\n", i+1, t.name, t.where)
@@ -280,7 +290,11 @@ func (a *Answers) readPaperWish(ctx context.Context, message, before string, thi
 	if len(things) == 0 {
 		list.WriteString("(none)\n")
 	}
-	messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: fmt.Sprintf(paperPrompt, list.String())}}
+	sends := ""
+	if give {
+		sends = paperSends
+	}
+	messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: fmt.Sprintf(paperPrompt, sends, list.String())}}
 	if before != "" {
 		messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: textutil.Fit(before, paperBefore)})
 	}
@@ -408,13 +422,19 @@ func paperJobOf(wish paperWish, picked []paperSource) paperJob {
 	return job
 }
 
-// doPaper makes the document a message asks for, when a new one is needed, and opens a letter with it when mail is asked for.
-func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles, wish paperWish, picked []paperSource, mail bool) string {
+// paperWay is where a document goes besides its folder: into a letter, or to the chat of the person.
+type paperWay struct{ mail, chat bool }
+
+// doPaper makes the document a message asks for, when a new one is needed, and sends it the way that is asked for.
+func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles, wish paperWish, picked []paperSource, way paperWay) string {
 	job := paperJobOf(wish, picked)
+	if way.chat && goesAsItIs(wish, picked, job) {
+		job.change = false
+	}
 	if job.pages && len(picked) > 1 {
 		return "Избирането на страници и събирането на няколко файла ги правя едно по едно. Кажи ми първо от кой файл кои страници, после ще ги събера."
 	}
-	if !job.change && !mail {
+	if !job.change && way == (paperWay{}) {
 		return fmt.Sprintf("„%s“ вече е такъв документ и няма какво да променям. Мога да го направя на PDF, Word, ODT или RTF, да махна или завъртя страници, да го слея с друг, да го смаля или да го пратя по имейл.", picked[0].name)
 	}
 	temp, err := os.MkdirTemp("", "lili-source-")
@@ -433,6 +453,9 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 			return why
 		}
 		parts[i] = paperwork.Part{File: path}
+	}
+	if !job.change && way.chat {
+		return a.handPaper(ctx, in.UserID, picked[0].name, parts[0].File)
 	}
 	if !job.change {
 		return a.mailPaper(ctx, in.Message, picked[0].name, parts[0].File)
@@ -458,8 +481,11 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 		job.notes = append(job.notes, "Оригиналът си остава, както беше.")
 	}
 	text := paperMadeText(name, path, made, job.notes)
-	if mail {
+	switch {
+	case way.mail:
 		text += "\n\n" + a.mailPaper(ctx, in.Message, name, path)
+	case way.chat && !PapersGoToChat(ctx): // what is made in a turn of the bot goes by itself
+		text += "\n\n" + a.handPaper(ctx, in.UserID, name, path)
 	}
 	return text
 }
@@ -558,7 +584,7 @@ var (
 	// keepsPages: the message says which pages stay, not only which go.
 	keepsPages = regexp.MustCompile(`(?i)(?:^|\P{L})(?:остав\p{L}*|само|извад\p{L}*|отдел\p{L}*|вземи|only|keep|extract)(?:\P{L}|$)`)
 	// paperDone is an answer of this file: its words are no text for a document.
-	paperDone = regexp.MustCompile(`^(?:✅ Готово: „|✉️ )`)
+	paperDone = regexp.MustCompile(`^(?:✅ Готово: „|✉️ |📎 Пра(?:щам|тих) ти „)`)
 	// givesName: the message says what the new document is to be called, "кръсти го Бюджет 2027", "запази го като план.docx".
 	givesName = regexp.MustCompile(`(?i)(?:^|\P{L})(?:кръсти|наречи|наречен|(?:с|на)\s+име|името?\s+да|да\s+се\s+казва|named?|call(?:ed)?)(?:\P{L}|$)|[\p{L}\p{N}]\.(?:pdf|docx|odt|rtf)(?:\P{L}|$)`)
 	// sizeSaid is "под 5 MB".

@@ -19,10 +19,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/agent"
+	"go-monolith/internal/agent/codeanswers"
 	"go-monolith/internal/proposals"
 )
 
 type fakeSender struct {
+	// documents are the files that went through; rejectFile may refuse one.
+	documents  []tgbotapi.DocumentConfig
+	rejectFile func() error
 	mu       sync.Mutex
 	messages []tgbotapi.MessageConfig
 	// events is the order in which things reached the chat: "typing" (recorded
@@ -66,6 +70,16 @@ func (s *fakeSender) sentMessages() []tgbotapi.MessageConfig {
 
 func (s *fakeSender) Send(c tgbotapi.Chattable) (tgbotapi.Message, error) {
 	switch m := c.(type) {
+	case tgbotapi.DocumentConfig:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.rejectFile != nil {
+			if err := s.rejectFile(); err != nil {
+				return tgbotapi.Message{}, err
+			}
+		}
+		s.documents = append(s.documents, m)
+		s.events = append(s.events, "document")
 	case tgbotapi.ChatActionConfig:
 		time.Sleep(s.typingDelay)
 		s.mu.Lock()
@@ -170,6 +184,8 @@ type fakeProcessor struct {
 	books []string
 	// noted is the line of an event of the future the message "told" (P154).
 	noted string
+	// papers are the files the turn "made".
+	papers []codeanswers.ChatPaper
 	// onCall runs inside ProcessChatTurn and may block.
 	onCall func(ctx context.Context, userID uuid.UUID, req agent.ChatRequest)
 
@@ -187,7 +203,7 @@ func (p *fakeProcessor) ProcessChatTurn(ctx context.Context, userID uuid.UUID, r
 	if p.onCall != nil {
 		p.onCall(ctx, userID, req)
 	}
-	return agent.ChatTurn{Answer: p.answer, Proposals: p.proposals, Books: p.books, Noted: p.noted}, p.err
+	return agent.ChatTurn{Answer: p.answer, Proposals: p.proposals, Books: p.books, Noted: p.noted, Papers: p.papers}, p.err
 }
 
 // fakeDesk is the proposal desk: it holds the open proposals per user.

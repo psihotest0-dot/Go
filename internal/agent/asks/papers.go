@@ -27,6 +27,10 @@ var (
 
 	mailVerb = regexp.MustCompile(`(?i)(?:^|\P{L})(?:прати|пратиш|изпрати|изпратиш|препрати|препратиш|send|forward|e-?mail\s+(?:it|this|them))(?:\P{L}|$)`)
 	mailWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:e-?mail|(?:и-?)?мейл\p{L}*|имайл\p{L}*|майл\p{L}*|електронна(?:та)?\s+поща|пощата|gmail|джимейл\p{L}*)(?:\P{L}|$)`)
+	// givesVerb hands over a file that is there: "дай ми файла", "качи ми го"; "дай ми файл с …" is still to be written.
+	givesVerb    = regexp.MustCompile(`(?i)(?:^|\P{L})(?:дай|дадеш|качи|качиш|give|upload)\s+(?:(?:ми|me)\s+)?(?:го|я|ги|(?:файл|документ)(?:а|ът|ите|овете)|` + paperKind + `-(?:а|ът)|the\s+(?:file|document)|it)(?:\P{L}|$)`)
+	telegramWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:телеграм\p{L}*|telegram|на\s+телефона)(?:\P{L}|$)`)
+	itWord       = regexp.MustCompile(`(?i)(?:^|\P{L})(?:го|я|ги|това|it|this|them)(?:\P{L}|$)`)
 	// mailAddress is where a letter goes.
 	mailAddress = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+`)
 	// ofLater: the letter is something to remember, not to send now.
@@ -54,6 +58,21 @@ func ToChangeIt(message string) bool { return !notForPaper(message) && changedIt
 func ToMail(message string) bool {
 	return !notForPaper(message) && mailVerb.MatchString(message) && (mailWord.MatchString(message) || mailAddress.MatchString(message))
 }
+
+// ToHandOver tells whether a message may ask for a file to be given to the person here or in Telegram, not by e-mail:
+// "прати ми договора", "изпрати го в Телеграм", "дай ми файла". Whether a file is meant at all is for the caller to see.
+func ToHandOver(message string) bool {
+	return !notForPaper(message) && !ToMail(message) && (mailVerb.MatchString(message) || givesVerb.MatchString(message))
+}
+
+// SaysTelegram tells whether a message names Telegram, or the phone, as the place.
+func SaysTelegram(message string) bool { return telegramWord.MatchString(message) }
+
+// SaysPaper tells whether a message names a document, a file or a kind of them.
+func SaysPaper(message string) bool { return paperThing.MatchString(message) }
+
+// SaysIt tells whether a message has a word for what was just spoken of.
+func SaysIt(message string) bool { return itWord.MatchString(message) }
 
 // notForPaper: a question about the way, a link, a program or something for later.
 func notForPaper(message string) bool {

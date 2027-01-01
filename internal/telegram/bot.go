@@ -310,6 +310,9 @@ func Run(ctx context.Context, token string, allowedChatIDs []int64, orch *agent.
 			// So is the report of a task the server walked in the background (package taskrun).
 			orch.SetOutsideNotifier(bot.Notify)
 			defer orch.SetOutsideNotifier(nil)
+			// And the documents asked for in the app with "прати ми го в Telegram" (papers.go).
+			orch.SetPaperSender(bot.SendPaper)
+			defer orch.SetPaperSender(nil)
 			bot.Start(ctx)
 			return
 		}
@@ -726,7 +729,7 @@ func (b *Bot) answerTurn(ctx context.Context, chatID int64, userID uuid.UUID, co
 		return
 	}
 	answer := turn.Answer
-	if strings.TrimSpace(answer) == "" && len(turn.Proposals) == 0 {
+	if strings.TrimSpace(answer) == "" && len(turn.Proposals) == 0 && len(turn.Papers) == 0 {
 		// Telegram rejects an empty message.
 		b.sendReply(chatID, "Не успях да формулирам отговор. Опитай отново.")
 		return
@@ -744,6 +747,7 @@ func (b *Bot) answerTurn(ctx context.Context, chatID int64, userID uuid.UUID, co
 		}
 		b.sendAnswerWith(chatID, text, markup)
 	}
+	b.sendPapers(chatID, turn.Papers)
 	if len(turn.Proposals) > 0 {
 		b.sendProposals(chatID, turn.Proposals)
 	}
@@ -1139,7 +1143,7 @@ func (b *Bot) sendPiece(chatID int64, piece string, markup any) delivery {
 	msg := tgbotapi.NewMessage(chatID, formatted)
 	msg.ParseMode = tgbotapi.ModeHTML
 	msg.ReplyMarkup = markup
-	sent, err := b.deliver(msg)
+	sent, err := b.deliver(chatID, msg)
 	switch {
 	case err == nil:
 		b.noteSent(chatID, sent, markup)
@@ -1169,14 +1173,14 @@ const (
 
 // deliver sends a message, and again when Telegram surely did not take it: it asked to wait (429), or no
 // connection to it was made. After any other failure the message may have arrived, and it is not repeated.
-func (b *Bot) deliver(msg tgbotapi.MessageConfig) (tgbotapi.Message, error) {
+func (b *Bot) deliver(chatID int64, msg tgbotapi.Chattable) (tgbotapi.Message, error) {
 	for try := 1; ; try++ {
 		sent, err := b.sender.Send(msg)
 		wait, again := retryWait(err, try)
 		if !again || try == sendTries {
 			return sent, err
 		}
-		slog.Warn("Telegram did not take a message; sending it again", slog.Any("error", err), slog.Int64("chat_id", msg.ChatID),
+		slog.Warn("Telegram did not take a message; sending it again", slog.Any("error", err), slog.Int64("chat_id", chatID),
 			slog.Duration("wait", wait))
 		b.pause(wait)
 	}
@@ -1223,7 +1227,7 @@ func (b *Bot) sendWith(chatID int64, text string, markup any) delivery {
 	}
 	msg := tgbotapi.NewMessage(chatID, text)
 	msg.ReplyMarkup = markup
-	sent, err := b.deliver(msg)
+	sent, err := b.deliver(chatID, msg)
 	if err != nil {
 		slog.Error("Failed to send telegram reply", slog.Any("error", err), slog.Int64("chat_id", chatID))
 		return delivery{lost: true}

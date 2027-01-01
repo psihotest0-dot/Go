@@ -272,6 +272,10 @@
 - `ForPaper(message)` — tells whether a message may ask for a document to be made or changed: "направи го на PDF", "махни страница 3", "слей двата файла", "завърти документа".
 - `ToChangeIt(message)` — tells whether a message may ask for a change of the document that was just spoken of, without naming one.
 - `ToMail(message)` — tells whether a message may ask for something to be sent by e-mail: "прати го по имейл".
+- `ToHandOver(message)` — tells whether a message may ask for a file to be given to the person here or in Telegram, not by e-mail: "прати ми договора", "изпрати го в Телеграм", "дай ми файла".
+- `SaysTelegram(message)` — tells whether a message names Telegram, or the phone, as the place.
+- `SaysPaper(message)` — tells whether a message names a document, a file or a kind of them.
+- `SaysIt(message)` — tells whether a message has a word for what was just spoken of.
 - `notForPaper(message)` — a question about the way, a link, a program or something for later.
 - `MailAddresses(message)` — the addresses written in a message, with a comma between them.
 
@@ -889,6 +893,20 @@
 - `Answers.memoryOverviewAnswer(ctx, userID, message)` — the answer of the code to "какви спомени имаш за мен?", or "".
 - `memoryOverviewText(mems)` — lists the memories, the most important first and of the same importance the newest first (mems come newest first, GetMemories).
 
+## [internal/agent/codeanswers/paper_chat.go](../internal/agent/codeanswers/paper_chat.go)
+
+- **`ChatPaper`** — a file to send to the person in the chat.
+- **`paperTrayKey`** — where the tray of a turn stands in its context.
+- **`paperTray`** — holds the files of one turn.
+- `WithPaperTray(ctx)` — ctx for a turn whose documents are sent to the chat after its answer; taken gives them.
+- `PapersGoToChat(ctx)` — tells whether the documents of this turn are sent to the chat after its answer.
+- `intoTray(ctx, name, path)` — puts a file in the tray of the turn, once; false when the turn has none.
+- `PaperNotSent(name, err)` — what the person is told when the file name did not get to the chat.
+- `Answers.handPaper(ctx, userID, name, path)` — sends the file name at path to the chat: after the answer in a turn of the bot, at once in the app.
+- `wantsPaperInChat(ctx, message)` — tells whether a message asks for a file to be sent to the person in Telegram: in the app it has to say so, in the chat itself "прати ми го" is enough.
+- `speaksOfSending(message, before, things)` — tells whether "прати ми го" or "прати ми договора" is about one of the things: most of what is asked to be sent ("прати ми виц") is no file.
+- `goesAsItIs(wish, picked, job)` — tells whether the one thing that is meant is a file that can be sent without a change: the PDF a picture or a list would become is made only when a kind is asked for.
+
 ## [internal/agent/codeanswers/papers.go](../internal/agent/codeanswers/papers.go)
 
 - **`PaperMaker`** — makes documents (paperwork.Tool).
@@ -898,17 +916,18 @@
 - `Answers.paperOfYes(ctx, userID, history, file)` — makes the document that was asked for together with a file, once the person said yes to the file: "напиши писмо … и го запази като pdf" kept only the text (the live try of 2026-12-31).
 - **`paperSource`** — something the person may mean.
 - **`paperWish`** — what a message asks for, as the model read it.
-- `Answers.paperAnswer(ctx, in)` — makes, changes or mails the documents a message asks for; "" leaves it to the model.
+- `Answers.paperAnswer(ctx, in)` — makes, changes, sends or mails the documents a message asks for; "" leaves it to the model.
 - `Answers.paper(ctx, in, attached)` — paperAnswer with the files attached to the conversation.
 - `Answers.paperSources(ctx, in, attached)` — the things the person may mean: the words of the answer before, the file that waits for a yes, the attached files, then the documents and the files of the folder, the newest first.
-- `Answers.readPaperWish(ctx, message, before, things)` — asks the local model what a message wants done, and with which of the things.
+- `Answers.readPaperWish(ctx, message, before, things, give)` — asks the local model what a message wants done, and with which of the things.
 - `paperMeant(message, before, things, picked)` — mends what the model picked for a message that names nothing, "запази го като Word": the document or the file the answer before names, else the words of that answer.
 - `namedIn(name, text)` — tells whether a word of a file's name stands in text, in any form.
 - `notOfWord(r)`
 - `Answers.askShortly(ctx, messages, schema, tokens, out)` — asks the local model for a small JSON of the shape schema and reads it into out.
 - **`paperJob`** — what is to be made of the things that are meant.
 - `paperJobOf(wish, picked)` — decides what kind the new document is and whether one is needed.
-- `Answers.doPaper(ctx, in, attached, wish, picked, mail)` — makes the document a message asks for, when a new one is needed, and opens a letter with it when mail is asked for.
+- **`paperWay`** — where a document goes besides its folder: into a letter, or to the chat of the person.
+- `Answers.doPaper(ctx, in, attached, wish, picked, way)` — makes the document a message asks for, when a new one is needed, and sends it the way that is asked for.
 - `Answers.paperPath(ctx, in, attached, p, temp)` — where the thing p can be read by the program; why is what the person is told when it cannot.
 - `Answers.paperTextOf(ctx, answer)` — the part of an answer that belongs in a document, without what she says around it; all of it when the model does not tell.
 - `choosePages(part, message, wish)` — puts in part the pages a message asks for; ok is false when they cannot be told, for a document that is said to be changed and is not is worse than a question.
@@ -1955,6 +1974,12 @@
 - `turnState.wantsPaper()` — that ending, "" for none.
 - `DefaultToolRegistry.paperOf(ctx, userID, result, asked, name)` — adds to the result of a write what came of the document that is wanted of the file: asked is the name the model gave it, name the one it is kept under.
 - `DefaultToolRegistry.withPaper(ctx, userID, asked, name)` — finishes the result of a write: with the document that is wanted of the file, else with the name it is kept under when that is not the one the model gave (sayTheName).
+
+## [internal/agent/paper_send.go](../internal/agent/paper_send.go)
+
+- **`PaperSender`** — sends the file name at path to a Telegram chat that is linked to the person.
+- `Orchestrator.SetPaperSender(s)` — sets who sends the documents; nil stops it.
+- `Orchestrator.sendPaper(ctx, userID, name, path)` — sends a file to the Telegram chat of the person, for "прати ми го в Telegram" in the app.
 
 ## [internal/agent/part_notes.go](../internal/agent/part_notes.go)
 
@@ -5469,7 +5494,7 @@
 - `Bot.sendPieces(chatID, pieces, markup)` — sends the pieces in order, with the keyboard under the last one.
 - `nonEmpty(pieces)` — keeps the pieces with more than white space.
 - `Bot.sendPiece(chatID, piece, markup)` — sends one piece of an answer, with the keyboard under it (nil: none).
-- `Bot.deliver(msg)` — sends a message, and again when Telegram surely did not take it: it asked to wait (429), or no connection to it was made.
+- `Bot.deliver(chatID, msg)` — sends a message, and again when Telegram surely did not take it: it asked to wait (429), or no connection to it was made.
 - `retryWait(err, try)` — tells whether the message that failed with err surely did not arrive, and how long to wait before it is sent again.
 - `tooLong(err)` — reports whether Telegram answered "message is too long".
 - `refusedMarkup(err)` — reports whether Telegram answered "can't parse entities": the HTML of a message was not accepted, and the same text without a parse mode would be.
@@ -5515,6 +5540,12 @@
 - `splitReply(text, limit)` — cuts an answer into pieces of at most limit UTF-16 code units (Telegram's measure: P82, the analysis of 2026-12-03 - counted in characters, a piece with many emoji passed the 4096 of Telegram and was refused), at a blank line if it can, else at a line end, else at a space.
 - `insideFence(text)` — reports whether a code block is still open at the end of text: an odd number of lines that begin with a fence.
 - `cutPoint(runes, room)` — where to cut runes\[:room]: after the last blank line, else the last line end, else the last space, else at room.
+
+## [internal/telegram/papers.go](../internal/telegram/papers.go)
+
+- `Bot.sendPapers(chatID, papers)` — sends the files of a turn after its answer; one that did not arrive is told.
+- `Bot.sendPaper(chatID, name, path)` — sends the file at path under the name.
+- `Bot.SendPaper(ctx, userID, chatID, name, path)` — sends a file asked for in the app to the chat of the person, with the checks of Mirror: the chat is allowed and linked to them. agent.PaperSender.
 
 ## [internal/telegram/rating.go](../internal/telegram/rating.go)
 

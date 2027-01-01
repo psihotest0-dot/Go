@@ -66,6 +66,8 @@ func TestTheTextOfTheModelBecomesTheDocumentThatWasAsked(t *testing.T) {
 	assert.Contains(t, result["message"], `The document "план.docx" is made`)
 	assert.FileExists(t, filepath.Join(store.DocumentsPath(user), "план.docx"))
 
+	assert.NotContains(t, result["message"], "arrives in this chat")
+
 	result = write("", "отчет.pdf")
 	assert.Equal(t, "отчет.md", result["name"])
 	assert.Equal(t, "отчет.pdf", result["document"], "the model named the kind itself")
@@ -77,4 +79,25 @@ func TestTheTextOfTheModelBecomesTheDocumentThatWasAsked(t *testing.T) {
 	result = write(".pdf", "второ.md")
 	assert.NotContains(t, result, "document")
 	assert.Contains(t, result["message"], "could NOT be made")
+}
+
+func TestTheDocumentOfTheModelGoesToTheChatToo(t *testing.T) {
+	store, err := userfiles.Open(t.TempDir(), userfiles.Limits{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	reg := &DefaultToolRegistry{files: store, papers: &codeanswers.PaperDesk{Maker: paperPress{}, Files: store}}
+	turn := &turnState{}
+	turn.setPaperKind(".docx")
+	ctx, papers := codeanswers.WithPaperTray(context.WithValue(context.Background(), turnKey{}, turn))
+	result, err := reg.executeWriteFile(ctx, uuid.New(), map[string]interface{}{"name": "план.md", "content": "# План"})
+	require.NoError(t, err)
+	assert.Contains(t, result.(map[string]interface{})["message"], "arrives in this chat")
+	require.Len(t, papers(), 1)
+	assert.Equal(t, "план.docx", papers()[0].Name)
+	assert.FileExists(t, papers()[0].Path)
+}
+
+func TestNoBotNoChat(t *testing.T) {
+	o := &Orchestrator{}
+	assert.ErrorIs(t, o.sendPaper(context.Background(), uuid.New(), "a.pdf", "a.pdf"), codeanswers.ErrNoChat)
 }

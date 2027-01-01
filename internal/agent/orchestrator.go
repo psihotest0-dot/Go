@@ -69,6 +69,8 @@ type Orchestrator struct {
 	// outside tells the other channel of a shared conversation what the server did on its own (the
 	// report of a task it walked, a reminder); see NotifyOutside.
 	outside atomic.Pointer[OutsideNotifier]
+	// paperSender sends a document to the Telegram chat of a person (paper_send.go); nil while the bot is not there.
+	paperSender atomic.Pointer[PaperSender]
 	// pendingOutside holds such texts while nobody is set to send them (outside_queue.go).
 	pendingOutside outsideQueue
 	// budgets are the token limits requests are built with; the zero value
@@ -476,6 +478,8 @@ type ChatTurn struct {
 	// Noted is the line "📅 Запомних: …" when the message told an event of the future that was
 	// kept (P154); "" for none.
 	Noted string
+	// Papers are the files to send after the answer: the documents made in the turn, or one that was asked for (P202).
+	Papers []codeanswers.ChatPaper
 }
 
 // ProcessChat executes the chat pipeline without HTTP dependencies and returns
@@ -504,6 +508,7 @@ func (o *Orchestrator) ProcessChatTurn(ctx context.Context, userID uuid.UUID, re
 	}
 	defer unlock()
 
+	ctx, papers := codeanswers.WithPaperTray(ctx)
 	// The answer is made whole and given back; it is not repeated in Telegram, where it goes anyway.
 	res, err := o.runTurn(ctx, userID, turnRun{req: req})
 	if err != nil {
@@ -512,5 +517,5 @@ func (o *Orchestrator) ProcessChatTurn(ctx context.Context, userID uuid.UUID, re
 		}
 		return ChatTurn{}, err
 	}
-	return ChatTurn{Answer: res.reply, Proposals: res.turn.madeProposals(), Books: res.books, Noted: res.noted}, nil
+	return ChatTurn{Answer: res.reply, Proposals: res.turn.madeProposals(), Books: res.books, Noted: res.noted, Papers: papers()}, nil
 }

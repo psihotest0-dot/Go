@@ -45,3 +45,21 @@ func TestToMail(t *testing.T) {
 	assert.Equal(t, "a.b@example.com,c@example.org", MailAddresses("прати го на a.b@example.com и c@example.org."))
 	assert.Empty(t, MailAddresses("прати го на @мен"))
 }
+
+func TestToHandOver(t *testing.T) {
+	for _, m := range []string{
+		"Прати ми го", "прати ми договора", "Изпрати го в Телеграм", "Дай ми файла", "качи ми го", "Може ли да ми пратиш документа?", "send me the file",
+	} {
+		assert.True(t, ToHandOver(m), m)
+	}
+	for _, m := range []string{
+		"Прати го по имейл", "Прати договора на ivan@example.com", "Дай ми съвет", "Дай ми файл с 5 идеи", "Как да пратя файл?",
+		"Напомни ми да пратя договора", "Пратих го вчера", "Дай ми документация за Go",
+	} {
+		assert.False(t, ToHandOver(m), m)
+	}
+	assert.True(t, SaysTelegram("прати ми го в телеграма"))
+	assert.True(t, SaysTelegram("Прати ми го на телефона"))
+	assert.False(t, SaysTelegram("прати ми го"))
+	assert.Equal(t, "Word", ForOfficeFile("Прати ми Word документ с план за градината"))
+}

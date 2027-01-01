@@ -23,6 +23,7 @@ import (
 
 // WithPapers lets documents be made: by the answers of the code, and of what the model writes.
 func (o *Orchestrator) WithPapers(desk *codeanswers.PaperDesk) *Orchestrator {
+	desk.ToChat = o.sendPaper
 	o.papers = desk
 	if r, ok := o.tools.(*DefaultToolRegistry); ok {
 		r.papers = desk
@@ -141,7 +142,11 @@ func (r *DefaultToolRegistry) paperOf(ctx context.Context, userID uuid.UUID, res
 		return true
 	}
 	result["document"], result["document_path"] = document, path
-	result["message"] = fmt.Sprintf("The document %q is made and stands in the folder „Документи“; its text is also kept as %q. Tell the user the name of the document and that folder.%s", document, name, codeanswers.PaperNotes(made, nil))
+	sent := ""
+	if codeanswers.PapersGoToChat(ctx) {
+		sent = " The document itself arrives in this chat right after your answer: say so."
+	}
+	result["message"] = fmt.Sprintf("The document %q is made and stands in the folder „Документи“; its text is also kept as %q. Tell the user the name of the document and that folder.%s%s", document, name, sent, codeanswers.PaperNotes(made, nil))
 	return true
 }
 
