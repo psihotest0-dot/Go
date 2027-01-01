@@ -13,6 +13,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
@@ -151,16 +152,16 @@ func (o *Orchestrator) thinkAheadFor(ctx context.Context, message string) string
 	if err != nil {
 		slog.WarnContext(ctx, "could not read whether the message tells a plan; no thought ahead", "err", err)
 		metrics.ThinkAhead.WithLabelValues(thinkAheadFailed).Inc()
-		wayFrom(ctx).failed(stepThinkAhead, start)
+		passport.From(ctx).Failed(passport.StepThinkAhead, start)
 		return ""
 	}
 	if !plan {
 		metrics.ThinkAhead.WithLabelValues(thinkAheadNo).Inc()
-		wayFrom(ctx).no(stepThinkAhead, start)
+		passport.From(ctx).No(passport.StepThinkAhead, start)
 		return ""
 	}
 	metrics.ThinkAhead.WithLabelValues(thinkAheadYes).Inc()
-	wayFrom(ctx).mark(stepThinkAhead, wayUsed, "", 0, start)
+	passport.From(ctx).Mark(passport.StepThinkAhead, passport.Used, "", 0, start)
 	slog.InfoContext(ctx, "Lili thinks ahead of his plan (P157)", "ms", time.Since(start).Milliseconds())
 	return thinkAheadNote
 }

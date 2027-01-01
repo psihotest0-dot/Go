@@ -378,7 +378,7 @@ func (o *Orchestrator) withGivenCalls(ctx context.Context, messages []openai.Cha
 		budget := o.limits().toolBudget(append(slices.Clone(messages), asked), active)
 		done = append([]openai.ChatCompletionMessage{asked}, o.executeToolCalls(ctx, calls, budget)...)
 		turn.keepGivenMessages(done)
-		wayFrom(ctx).forced(turn.givenTool())
+		noteForced(ctx, turn.givenTool())
 		sayStatus(ctx, statusThinkingOver)
 	} else {
 		// A retry of the turn: the results are in its messages again, so the same call is a repeat.

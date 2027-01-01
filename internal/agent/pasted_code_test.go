@@ -8,6 +8,8 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go-monolith/internal/agent/passport"
 )
 
 // Which part of a message is the code, and whether its words command a run.
@@ -132,7 +134,7 @@ func TestPastedCodeIsRunOnlyOnACommand(t *testing.T) {
 	assert.Contains(t, note, "(kod.py, line 2: `return 1 / n`)")
 	assert.Equal(t, "пусни го\n"+code+"print('what can you do')", withoutClosingNote(note), "the note is none of his words")
 	_, rec, _ := passportOf(t, e, "p1")
-	assert.Equal(t, "ran", stepOf(t, rec, stepCodeRun).What)
+	assert.Equal(t, "ran", stepOf(t, rec, passport.StepCodeRun).What)
 
 	// The line is not hers to write, and a run that was not is no longer told of.
 	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Пуснах го и работи.\n\n▶️ Пуснах кода ти в затворено място: свърши без грешка.")}

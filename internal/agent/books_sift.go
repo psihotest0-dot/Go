@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/bookmap"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -152,21 +153,21 @@ func (o *Orchestrator) booksSiftFor(ctx context.Context, userID uuid.UUID, messa
 	if err != nil {
 		slog.WarnContext(ctx, "the ideas of the books could not be sifted; no books", "err", err)
 		metrics.BooksLift.WithLabelValues(booksLiftFailed).Inc()
-		wayFrom(ctx).failed(stepBooksSift, siftStart)
-		wayFrom(ctx).failed(stepBooksLift, start)
+		passport.From(ctx).Failed(passport.StepBooksSift, siftStart)
+		passport.From(ctx).Failed(passport.StepBooksLift, start)
 		return "", true
 	}
 	slog.InfoContext(ctx, "the ideas of the books sifted", "candidates", len(ideas), "fit", len(fit), "ms", time.Since(siftStart).Milliseconds())
 	if len(fit) == 0 {
 		metrics.BooksLift.WithLabelValues(booksLiftUnfit).Inc()
-		wayFrom(ctx).mark(stepBooksSift, wayNo, "none_fits", len(ideas), siftStart)
-		wayFrom(ctx).mark(stepBooksLift, wayNo, "none_fits", 0, start)
+		passport.From(ctx).Mark(passport.StepBooksSift, passport.No, "none_fits", len(ideas), siftStart)
+		passport.From(ctx).Mark(passport.StepBooksLift, passport.No, "none_fits", 0, start)
 		return "", true
 	}
-	wayFrom(ctx).mark(stepBooksSift, wayUsed, "", len(ideas), siftStart)
+	passport.From(ctx).Mark(passport.StepBooksSift, passport.Used, "", len(ideas), siftStart)
 	if note = o.liftRules(ctx, userID, fit, d.Sections, turn, start); note == "" {
 		metrics.BooksLift.WithLabelValues(booksLiftEmpty).Inc()
-		wayFrom(ctx).mark(stepBooksLift, wayNo, "nothing_found", 0, start)
+		passport.From(ctx).Mark(passport.StepBooksLift, passport.No, "nothing_found", 0, start)
 	}
 	return note, true
 }

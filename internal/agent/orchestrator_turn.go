@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/db"
 )
 
@@ -74,9 +75,9 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 	// The choice of the model, for all three: without it in Telegram TELEGRAM_LLM=local did
 	// nothing (the code review of 2026-11-27).
 	ctx = WithLLMChoice(ctx, req.UsePaid)
-	// The passport of the answer (turn_way.go): the time of the turn is counted from here.
+	// The passport of the answer (package passport): the time of the turn is counted from here.
 	ctx, way := o.startWay(ctx)
-	way.fact(factTelegram, run.stream == nil)
+	way.Fact(passport.FactTelegram, run.stream == nil)
 	if run.stream == nil {
 		ctx = o.restFiles(ctx, userID, req.SessionID, req.Content)
 	}
@@ -93,7 +94,7 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 	var books []string
 	var noted string
 	keep := func(content string, toolCalls []openai.ToolCall) {
-		way.written()
+		way.Written()
 		storeCtx, cancel := context.WithTimeout(context.Background(), persistTimeout)
 		defer cancel()
 		reply = sanitizeAssistantText(content)
@@ -108,7 +109,7 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 			noted = o.noteFutureEvent(userID, req.SessionID, prep.userMessageID, req.Content, reply, time.Now())
 			prep.turn.setNoted(noted)
 			if noted != "" {
-				way.used(stepFutureKeep, "")
+				way.Used(passport.StepFutureKeep, "")
 			}
 			o.keepWay(answerID, way, prep.turn)
 			return

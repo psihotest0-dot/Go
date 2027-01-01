@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 )
@@ -17,8 +18,14 @@ import (
 // kind of message his was. The kinds are those the gate of the books reads (booksLiftKinds, booksLiftOther), so
 // every mark is a true example next to what was read (table answer_mistakes, migration 62).
 
+// mistakeChoice is something he can choose in the card, with its name.
+type mistakeChoice struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
 // mistakeKinds are what can be wrong with an answer, as he sees them. An id is kept in the database.
-var mistakeKinds = []shownFact{
+var mistakeKinds = []mistakeChoice{
 	{"misread", "Не ме разбра"},
 	{"false", "Грешно или измислено"},
 	{"not_done", "Не направи каквото поисках"},
@@ -32,25 +39,25 @@ var mistakeKinds = []shownFact{
 // shownMistake is what the card of an answer needs to mark it: the choices, what the server took his message
 // for ("" when it did not read it), and the mark there is.
 type shownMistake struct {
-	What     string      `json:"what"`
-	Kind     string      `json:"kind"`
-	ReadKind string      `json:"read_kind"`
-	Whats    []shownFact `json:"whats"`
-	Kinds    []shownFact `json:"kinds"`
+	What     string          `json:"what"`
+	Kind     string          `json:"kind"`
+	ReadKind string          `json:"read_kind"`
+	Whats    []mistakeChoice `json:"whats"`
+	Kinds    []mistakeChoice `json:"kinds"`
 }
 
-func showMistake(m db.Mistake, rec wayRecord) shownMistake {
+func showMistake(m db.Mistake, rec passport.Record) shownMistake {
 	out := shownMistake{What: m.What, Kind: m.Kind, ReadKind: readKind(rec), Whats: mistakeKinds}
 	for _, kind := range slices.Concat(booksLiftKinds, booksLiftOther) {
-		out.Kinds = append(out.Kinds, shownFact{ID: kind, Title: wayTitle(factKind + kind)})
+		out.Kinds = append(out.Kinds, mistakeChoice{ID: kind, Title: passport.Title(passport.FactKind + kind)})
 	}
 	return out
 }
 
 // readKind is the kind of the message the passport of its answer keeps, "" for none.
-func readKind(rec wayRecord) string {
+func readKind(rec passport.Record) string {
 	for _, f := range rec.Facts {
-		if kind, ok := strings.CutPrefix(f, factKind); ok {
+		if kind, ok := strings.CutPrefix(f, passport.FactKind); ok {
 			return kind
 		}
 	}
@@ -80,7 +87,7 @@ func (o *Orchestrator) HandleMistake(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBody(w, r, &req) {
 		return
 	}
-	if req.What != "" && !slices.ContainsFunc(mistakeKinds, func(k shownFact) bool { return k.ID == req.What }) ||
+	if req.What != "" && !slices.ContainsFunc(mistakeKinds, func(k mistakeChoice) bool { return k.ID == req.What }) ||
 		req.Kind != "" && !slices.Contains(booksLiftKinds, req.Kind) && !slices.Contains(booksLiftOther, req.Kind) {
 		http.Error(w, "unknown what or kind", http.StatusBadRequest)
 		return

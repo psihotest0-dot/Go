@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/agent/places"
 )
 
@@ -160,10 +161,10 @@ func nearestPlaces(ctx context.Context, r places.Ranker, what, question string, 
 	order, ranked, err := places.Nearest(ctx, r, question, blocks)
 	if err != nil {
 		slog.WarnContext(ctx, "the parts of a long text could not be ranked; the words of the question decide", "err", err)
-		wayFrom(ctx).failed(stepPlaces, start)
+		passport.From(ctx).Failed(passport.StepPlaces, start)
 		return order
 	}
-	wayFrom(ctx).mark(stepPlaces, wayUsed, what, len(blocks), start)
+	passport.From(ctx).Mark(passport.StepPlaces, passport.Used, what, len(blocks), start)
 	slog.InfoContext(ctx, "the place of a question in a long text", "text", what, "parts", len(blocks), "ranked", ranked, "ms", time.Since(start).Milliseconds())
 	return order
 }

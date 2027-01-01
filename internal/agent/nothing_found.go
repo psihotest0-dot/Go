@@ -9,6 +9,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/codeanswers"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/metrics"
 )
 
@@ -142,7 +143,7 @@ func (o *Orchestrator) nothingFoundAnswer(ctx context.Context) string {
 		o.dropWaiting(ctx)
 	}
 	metrics.BooksMiss.WithLabelValues(what).Inc()
-	wayFrom(ctx).mark(stepBooksMiss, wayUsed, what, 0, time.Time{})
+	passport.From(ctx).Mark(passport.StepBooksMiss, passport.Used, what, 0, time.Time{})
 	slog.InfoContext(ctx, "neither the books nor the internet have it; the code says so", "result", what)
 	turn.leaveOutSources()
 	return text

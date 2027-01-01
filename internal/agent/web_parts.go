@@ -12,6 +12,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/textutil"
 )
 
@@ -123,18 +124,18 @@ func (o *Orchestrator) silentPartsNote(ctx context.Context, found string) string
 	if found == "" || !asksForSeveral(message) || o.llmClient == nil || o.clientFor(ctx) != o.llmClient || turnFrom(ctx).isBooksAndWeb() {
 		return ""
 	}
-	way, start := wayFrom(ctx), time.Now()
+	way, start := passport.From(ctx), time.Now()
 	silent, err := o.silentParts(ctx, message, found)
 	if err != nil {
 		slog.WarnContext(ctx, "could not ask which parts of the question the results answer; the answer is written without it", "err", err)
-		way.failed(stepWebParts, start)
+		way.Failed(passport.StepWebParts, start)
 		return ""
 	}
 	if len(silent) == 0 {
-		way.no(stepWebParts, start)
+		way.No(passport.StepWebParts, start)
 		return ""
 	}
-	way.mark(stepWebParts, wayUsed, "", len(silent), start)
+	way.Mark(passport.StepWebParts, passport.Used, "", len(silent), start)
 	return fmt.Sprintf(webSilentNote, named(silent))
 }
 

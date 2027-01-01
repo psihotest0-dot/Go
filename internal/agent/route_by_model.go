@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/db"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
@@ -184,7 +185,7 @@ func (o *Orchestrator) routeTurn(ctx context.Context, message string, last *db.M
 	message = strings.TrimSpace(withoutClosingNote(message))
 	if !routeCandidate(message, last) {
 		turn.setRouted("")
-		wayFrom(ctx).no(stepRoute, time.Time{})
+		passport.From(ctx).No(passport.StepRoute, time.Time{})
 		return
 	}
 	prev := ""
@@ -196,12 +197,12 @@ func (o *Orchestrator) routeTurn(ctx context.Context, message string, last *db.M
 	if err != nil {
 		slog.WarnContext(ctx, "could not read the road of the message; the words decide", "err", err)
 		metrics.RouteByModel.WithLabelValues(routeFailed).Inc()
-		wayFrom(ctx).failed(stepRoute, start)
+		passport.From(ctx).Failed(passport.StepRoute, start)
 		return
 	}
 	metrics.RouteByModel.WithLabelValues(route).Inc()
 	slog.InfoContext(ctx, "the local model chose the road of the message (P171)", "route", route, "ms", time.Since(start).Milliseconds())
-	wayFrom(ctx).mark(stepRoute, wayUsed, route, 0, start)
+	passport.From(ctx).Mark(passport.StepRoute, passport.Used, route, 0, start)
 	turn.setRouted(routeTools[route])
 	if route == routeBooks {
 		turn.setSentToBooks()
@@ -229,7 +230,7 @@ func (o *Orchestrator) asksOfNamedBook(ctx context.Context, userID uuid.UUID, me
 	if len(named) == 0 {
 		return false
 	}
-	wayFrom(ctx).mark(stepRoute, wayUsed, routeNamedBook, len(named), start)
+	passport.From(ctx).Mark(passport.StepRoute, passport.Used, routeNamedBook, len(named), start)
 	return true
 }
 

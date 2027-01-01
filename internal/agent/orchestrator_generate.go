@@ -15,6 +15,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/llm"
 	"go-monolith/metrics"
 )
@@ -335,7 +336,7 @@ func (o *Orchestrator) streamPastSilence(ctx context.Context, req openai.ChatCom
 			return result, err
 		}
 		slog.WarnContext(ctx, "the stream broke before it showed anything; asking again", "error", err)
-		wayFrom(ctx).used(stepRescue, "broken")
+		passport.From(ctx).Used(passport.StepRescue, "broken")
 		metrics.LLMBrokenStreams.WithLabelValues("retried").Inc()
 		result, err = o.streamOnce(ctx, req, tracked)
 		if errors.Is(err, llm.ErrBrokenChunk) {
@@ -349,7 +350,7 @@ func (o *Orchestrator) streamPastSilence(ctx context.Context, req openai.ChatCom
 	// 6-14 s). After a third the cut call is left to the usual handling of arguments that are not JSON.
 	if errors.Is(err, errRunawayCall) && ctx.Err() == nil && sanitizeAssistantText(result.content) == "" {
 		slog.WarnContext(ctx, "the arguments of a tool call ran away; asking again", "max_runes", maxQueryArgsRunes)
-		wayFrom(ctx).used(stepRescue, "runaway")
+		passport.From(ctx).Used(passport.StepRescue, "runaway")
 		metrics.LLMRunawayCalls.WithLabelValues("retried").Inc()
 		result, err = o.streamOnce(ctx, req, tracked)
 		if errors.Is(err, errRunawayCall) && ctx.Err() == nil && sanitizeAssistantText(result.content) == "" {
@@ -364,7 +365,7 @@ func (o *Orchestrator) streamPastSilence(ctx context.Context, req openai.ChatCom
 			slog.WarnContext(ctx, "the model went silent after part of its answer; the part is kept",
 				"silent_after", silentStreamTimeout, "kept_bytes", len(result.content))
 			metrics.LLMSilentStreams.WithLabelValues("kept_partial").Inc()
-			wayFrom(ctx).used(stepRescue, "kept_partial")
+			passport.From(ctx).Used(passport.StepRescue, "kept_partial")
 			result.toolCalls = nil
 			return result, nil
 		}
@@ -373,7 +374,7 @@ func (o *Orchestrator) streamPastSilence(ctx context.Context, req openai.ChatCom
 			metrics.LLMSilentStreams.WithLabelValues("failed").Inc()
 			return result, err
 		}
-		wayFrom(ctx).used(stepRescue, "silent")
+		passport.From(ctx).Used(passport.StepRescue, "silent")
 		if again {
 			slog.WarnContext(ctx, "the model went silent again; asking with thinking on")
 			metrics.LLMSilentStreams.WithLabelValues("thinking_on").Inc()
@@ -703,7 +704,7 @@ func (o *Orchestrator) runRounds(
 		// The analysis has its document and its books in the note of the message (analyze.go), and so has a
 		// question about the whole of a file (attachment_whole.go): nothing is forced for them.
 		choice.decide()
-		wayFrom(ctx).forced(choice.first)
+		noteForced(ctx, choice.first)
 	}
 	forced, thenForced := choice.first, choice.then
 	// A question to the books: whether any passage of its search is on the subject is checked after

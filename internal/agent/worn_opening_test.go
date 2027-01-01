@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
 	"go-monolith/metrics"
@@ -96,12 +97,12 @@ const (
 )
 
 // openingTurn streams an answer in a turn whose last answers began with "Това е" twice.
-func openingTurn(t *testing.T, ctx context.Context, mock *llm.MockLLM, history []openai.ChatCompletionMessage) (content, streamed string, way *turnWay) {
+func openingTurn(t *testing.T, ctx context.Context, mock *llm.MockLLM, history []openai.ChatCompletionMessage) (content, streamed string, way *passport.Way) {
 	t.Helper()
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{}).WithVariedOpenings()
 	ctx, turn := withTurn(ctx, "s")
 	turn.setWornOpenings(wornIn(history))
-	ctx, way = withWay(ctx)
+	ctx, way = passport.Start(ctx)
 	var b strings.Builder
 	content, _, err := o.generateResponse(ctx, append(history, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: "Уча немски"}), nil,
 		func(delta, _ string) error { b.WriteString(delta); return nil })
@@ -134,9 +135,9 @@ func TestTheThirdAnswerWithTheSameBeginningIsAskedAgain(t *testing.T) {
 	assert.Equal(t, first[:len(first)-1], second[:len(second)-1])
 	assert.Equal(t, asked+1, counterValue(t, metrics.WornOpenings.WithLabelValues("asked_again")))
 	assert.Equal(t, same, counterValue(t, metrics.WornOpenings.WithLabelValues("same_again")))
-	assert.Equal(t, wayUsed, way.steps[stepOpening].State)
-	require.Len(t, way.rec.Rounds, 2)
-	assert.Equal(t, "opening", way.rec.Rounds[0].End)
+	assert.Equal(t, passport.Used, way.Steps()[passport.StepOpening].State)
+	require.Len(t, way.Rounds(), 2)
+	assert.Equal(t, "opening", way.Rounds()[0].End)
 }
 
 // The second answer stays, whatever it begins with: he does not wait for a third.
@@ -190,9 +191,9 @@ func TestAWornBeginningFromEndToEnd(t *testing.T) {
 			}
 			o.WithPassports(nil)
 			model.StreamScript = [][]openai.ChatCompletionStreamResponse{pieces(wornText), pieces(freshText)}
-			want, state := wornText, wayOff
+			want, state := wornText, passport.Off
 			if on {
-				want, state = freshText, wayUsed
+				want, state = freshText, passport.Used
 			}
 
 			liftChat(t, o, e, "curious", "Ще сготвя супа")
@@ -201,7 +202,7 @@ func TestAWornBeginningFromEndToEnd(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, want, stored[0].Content)
 			_, rec, _ := passportOf(t, e, "curious")
-			assert.Equal(t, state, stepOf(t, rec, stepOpening).State)
+			assert.Equal(t, state, stepOf(t, rec, passport.StepOpening).State)
 		})
 	}
 }

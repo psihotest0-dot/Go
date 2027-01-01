@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/coderun"
 )
 
@@ -37,7 +38,7 @@ func TestWhatTheAnswerCorrectsIsRun(t *testing.T) {
 	assert.Contains(t, lastUserOf(t, model), "write the whole corrected program in one ```python block")
 	assert.True(t, strings.HasSuffix(storedAnswer(t, e, "m1"), fixedLine), "it is kept with the answer")
 	_, rec, _ := passportOf(t, e, "m1")
-	assert.Equal(t, "ran", stepOf(t, rec, stepMended).What)
+	assert.Equal(t, "ran", stepOf(t, rec, passport.StepMended).What)
 
 	// Nothing corrected, or his own code said again.
 	for _, answer := range []string{"Дели на нула.", "Ето го:\n```python\n" + divides + "```", "Виж `f(1)`.\n```\nначало\n```"} {

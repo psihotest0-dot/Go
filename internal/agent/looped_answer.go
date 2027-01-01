@@ -11,6 +11,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/metrics"
 )
 
@@ -115,7 +116,7 @@ func (o *Orchestrator) streamWithRescue(ctx context.Context, req openai.ChatComp
 		result, err = o.askOtherOpening(ctx, req, result.content, onDelta)
 	}
 	for try := 1; errors.Is(err, errLoopedAnswer) && ctx.Err() == nil; try++ {
-		wayFrom(ctx).used(stepRescue, "looped")
+		passport.From(ctx).Used(passport.StepRescue, "looped")
 		result.toolCalls = nil
 		if try > loopTries {
 			slog.WarnContext(ctx, "the answer repeats itself again; what stood before is kept", "bytes", len(result.content))

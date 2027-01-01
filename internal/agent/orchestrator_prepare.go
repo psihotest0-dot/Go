@@ -12,6 +12,7 @@ import (
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/codeanswers"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/api"
 	"go-monolith/internal/future"
 	"go-monolith/internal/reminders"
@@ -50,7 +51,7 @@ type turnPrep struct {
 	chat      chatContext
 	memoryIDs []string
 	turn      *turnState
-	way       *turnWay
+	way       *passport.Way
 
 	// askAbout is the event of his whose day has passed and that the closing note asks about.
 	askAbout *future.Event
@@ -94,7 +95,7 @@ func (p *turnPrep) note(text string) { p.chat.History = withNoteOnLastUser(p.cha
 // A failure means that no model call was made; the caller reports it its own way (an HTTP
 // error before the stream starts, or a returned error).
 func (o *Orchestrator) prepareTurn(ctx context.Context, userID uuid.UUID, req ChatRequest, regenerate bool) (preparedTurn, error) {
-	p := &turnPrep{o: o, ctx: ctx, userID: userID, req: req, regenerate: regenerate, way: wayFrom(ctx)}
+	p := &turnPrep{o: o, ctx: ctx, userID: userID, req: req, regenerate: regenerate, way: passport.From(ctx)}
 	if err := p.load(); err != nil {
 		return preparedTurn{}, err
 	}
@@ -129,14 +130,14 @@ func (p *turnPrep) load() (err error) {
 		}
 	}
 
-	p.way.fact(factRegen, p.regenerate)
-	p.way.count(stepFiles, len(p.files.files))
-	p.way.count(stepRules, len(p.chat.Rules)+len(p.chat.StyleNotes))
-	p.way.count(stepProfile, len(p.chat.TopMemories))
-	p.way.count(stepMemories, len(p.chat.Memories))
-	p.way.count(stepDiary, len(p.chat.Diary))
+	p.way.Fact(passport.FactRegen, p.regenerate)
+	p.way.Count(passport.StepFiles, len(p.files.files))
+	p.way.Count(passport.StepRules, len(p.chat.Rules)+len(p.chat.StyleNotes))
+	p.way.Count(passport.StepProfile, len(p.chat.TopMemories))
+	p.way.Count(passport.StepMemories, len(p.chat.Memories))
+	p.way.Count(passport.StepDiary, len(p.chat.Diary))
 	if p.chat.Character != nil {
-		p.way.used(stepCharacter, p.chat.Character.Name)
+		p.way.Used(passport.StepCharacter, p.chat.Character.Name)
 	}
 	return nil
 }
@@ -159,14 +160,11 @@ func (p *turnPrep) addNotes() {
 	// "Опитай отново": what the reply it replaces said (note_again.go).
 	p.chat = withAgainNote(p.chat, p.req.Replaced)
 
-	// The notes above are seen in the request to the model (turnWay.notes); without one the step had
+	// The notes above are seen in the request to the model (passport.Way.Notes); without one the step had
 	// nothing to do.
-	for _, s := range waySteps {
-		switch s.id {
-		case stepTimeGap, stepFutureAsk, stepTaskPlan, stepClosing:
-			if s.on == nil || s.on(p.o) {
-				p.way.no(s.id, time.Time{})
-			}
+	for _, s := range []passport.StepID{passport.StepTimeGap, passport.StepFutureAsk, passport.StepTaskPlan, passport.StepClosing} {
+		if p.o.stepOn(s) {
+			p.way.No(s, time.Time{})
 		}
 	}
 }
@@ -252,26 +250,26 @@ func (p *turnPrep) answerByCode() {
 		})
 		p.turn.setStatusAnswer(text)
 		p.turn.setCodeAnswer(name)
-		p.way.no(stepCodeAnswer, time.Time{})
+		p.way.No(passport.StepCodeAnswer, time.Time{})
 	}
 }
 
 // answeredByPaid notes that an answer of the code is the work of the paid model.
 func (p *turnPrep) answeredByPaid(task string) {
 	metrics.ChatRoutes.WithLabelValues("paid", task).Inc()
-	p.way.used(stepPaidModel, task)
+	p.way.Used(passport.StepPaidModel, task)
 	p.turn.setAnsweredBy(answeredBy{Provider: "deepseek", Model: p.o.paidName})
 }
 
 // keepFacts keeps what is known of the turn before its road is chosen.
 func (p *turnPrep) keepFacts() {
-	p.way.fact(factTask, p.statusPlan != nil)
-	p.way.fact(factBook, p.chat.HasBook)
-	p.way.fact(factExplain, p.turn.explaining())
-	p.way.fact(factMore, p.turn.asksMoreOfBook())
-	p.way.fact(factLight, isLightTalk(p.req.Content))
+	p.way.Fact(passport.FactTask, p.statusPlan != nil)
+	p.way.Fact(passport.FactBook, p.chat.HasBook)
+	p.way.Fact(passport.FactExplain, p.turn.explaining())
+	p.way.Fact(passport.FactMore, p.turn.asksMoreOfBook())
+	p.way.Fact(passport.FactLight, isLightTalk(p.req.Content))
 	if p.req.Mode != "" {
-		p.way.used(stepMode, p.req.Mode)
+		p.way.Used(passport.StepMode, p.req.Mode)
 	}
 	// The event is asked about only when the model answers; a message the code answers leaves it
 	// for the next one.
@@ -390,7 +388,7 @@ func (p *turnPrep) finish() (preparedTurn, error) {
 	p.chat.History = withoutRunLines(withoutConfirmLines(p.chat.History))
 	if p.o.curiousReplies {
 		p.chat.Curious = true
-		p.way.used(stepStockPhrases, "")
+		p.way.Used(passport.StepStockPhrases, "")
 		p.chat.History = withoutStockPhrases(p.chat.History)
 	}
 	windowKey := summaryKey(p.userID, p.req.SessionID)
@@ -404,11 +402,11 @@ func (p *turnPrep) finish() (preparedTurn, error) {
 	// the window does not use (summary.go, withGap).
 	summary, gap := p.o.summaryAndGap(p.ctx, p.userID, p.req.SessionID, p.chat.windowStart(len(history)), p.chat.Since)
 	summary = overDays(summary, reminders.DayOf(promptClock(), reminders.Location()))
-	p.way.count(stepHistory, len(history))
+	p.way.Count(passport.StepHistory, len(history))
 	if summary != "" {
-		p.way.count(stepSummary, 1)
+		p.way.Count(passport.StepSummary, 1)
 	} else {
-		p.way.count(stepSummary, 0)
+		p.way.Count(passport.StepSummary, 0)
 	}
 	p.chat.RollingSum = withGap(summary, gap, p.historyTokens-historyTokensOf(history))
 	// search_memories looks there too: an empty search outweighed the summary in the prompt.
@@ -442,6 +440,6 @@ func (p *turnPrep) finish() (preparedTurn, error) {
 		"pruned_to":      len(messages),
 	})
 
-	p.way.ready()
+	p.way.Ready()
 	return preparedTurn{ctx: p.ctx, turn: p.turn, messages: messages, tools: p.tools, sources: p.chat.Sources}, nil
 }

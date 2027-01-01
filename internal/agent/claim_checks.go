@@ -12,6 +12,7 @@ import (
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/metrics"
 )
 
@@ -288,10 +289,10 @@ func (o *Orchestrator) checkAnswer(ctx context.Context, f answerFacts) string {
 			slog.WarnContext(ctx, c.logMsg, "check", c.name,
 				"answer_runes", utf8.RuneCountInString(f.content), "tools_called", len(f.executed))
 			metrics.UserFileOps.WithLabelValues(c.op, c.result).Inc()
-			wayFrom(ctx).used(stepCheck, c.name)
+			passport.From(ctx).Used(passport.StepCheck, c.name)
 			return note
 		}
 	}
-	wayFrom(ctx).no(stepCheck, time.Time{})
+	passport.From(ctx).No(passport.StepCheck, time.Time{})
 	return ""
 }

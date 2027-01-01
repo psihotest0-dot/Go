@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/llm"
 	"go-monolith/metrics"
 )
@@ -27,11 +28,11 @@ const (
 	goodAnswer  = "Цетиризин е лекарство срещу алергии."
 )
 
-func loopTurn(t *testing.T, mock *llm.MockLLM, message string) (content, streamed string, way *turnWay, err error) {
+func loopTurn(t *testing.T, mock *llm.MockLLM, message string) (content, streamed string, way *passport.Way, err error) {
 	t.Helper()
 	o := newGroupOrchestrator(mock, &fakeToolRegistry{})
 	ctx, _ := withTurn(t.Context(), "s")
-	ctx, way = withWay(ctx)
+	ctx, way = passport.Start(ctx)
 	var b strings.Builder
 	content, _, err = o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, nil,
 		func(delta, _ string) error { b.WriteString(delta); return nil })
@@ -53,9 +54,9 @@ func TestAnAnswerThatRepeatsItselfIsWrittenAgain(t *testing.T) {
 	assert.Zero(t, mock.Requests[0].FrequencyPenalty)
 	assert.InDelta(t, loopPenalty, mock.Requests[1].FrequencyPenalty, 0)
 	assert.Equal(t, before+1, counterValue(t, metrics.LLMLoopedAnswers.WithLabelValues("retried")))
-	assert.Equal(t, wayStepState{ID: stepRescue, State: wayUsed, What: "looped"}, way.steps[stepRescue])
-	require.Len(t, way.rec.Rounds, 2)
-	assert.Equal(t, "looped", way.rec.Rounds[0].End)
+	assert.Equal(t, passport.StepState{ID: passport.StepRescue, State: passport.Used, What: "looped"}, way.Steps()[passport.StepRescue])
+	require.Len(t, way.Rounds(), 2)
+	assert.Equal(t, "looped", way.Rounds()[0].End)
 }
 
 // When every try loops, what stood before the loop is the answer; with nothing before it the turn fails.

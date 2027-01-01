@@ -14,6 +14,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/api"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -216,7 +217,7 @@ func (t *turnState) takeBookSearch() (passages []bookPassage, earlier int, searc
 // with its offer of the internet, or, with toWeb, next is the tool of the next round. Both are "" when the
 // model is to answer: some passage is on the subject, or the check failed.
 func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string, toWeb bool) (text, next string, decided bool) {
-	way, start := wayFrom(ctx), time.Now()
+	way, start := passport.From(ctx), time.Now()
 	passages, earlier, searched := turnFrom(ctx).takeBookSearch()
 	if !searched {
 		return "", "", false
@@ -225,12 +226,12 @@ func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string, toWe
 	// answer - so the model answers from them, and no "nothing in the books" is said.
 	if len(passages) == 0 && earlier > 0 {
 		metrics.BooksMiss.WithLabelValues(booksMissEarlier).Inc()
-		way.no(stepBooksMiss, start)
+		way.No(passport.StepBooksMiss, start)
 		return "", "", true
 	}
 	if len(passages) > 0 && turnFrom(ctx).sureOfBooks() {
 		metrics.BooksMiss.WithLabelValues(booksMissFound).Inc()
-		way.no(stepBooksMiss, start)
+		way.No(passport.StepBooksMiss, start)
 		return "", "", true
 	}
 	subject, result := "", booksMissEmpty
@@ -240,14 +241,14 @@ func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string, toWe
 		if err != nil {
 			slog.WarnContext(ctx, "could not check whether the passages are on the subject; the model answers", "err", err)
 			metrics.BooksMiss.WithLabelValues(booksMissFailed).Inc()
-			way.failed(stepBooksMiss, start)
+			way.Failed(passport.StepBooksMiss, start)
 			return "", "", true
 		}
 		// Any number, even one outside the list, keeps the answer of the model: only an empty list
 		// says that nothing is on the subject.
 		if len(verdict.About) > 0 {
 			metrics.BooksMiss.WithLabelValues(booksMissFound).Inc()
-			way.no(stepBooksMiss, start)
+			way.No(passport.StepBooksMiss, start)
 			return "", "", true
 		}
 		subject, result = verdict.Subject, booksMissOffered
@@ -255,12 +256,12 @@ func (o *Orchestrator) booksMissAnswer(ctx context.Context, message string, toWe
 	if toWeb {
 		metrics.BooksMiss.WithLabelValues(booksMissWeb).Inc()
 		slog.InfoContext(ctx, "the books have nothing on the subject; the internet is searched", "passages", len(passages))
-		way.mark(stepBooksMiss, wayUsed, "web_search", len(passages), start)
+		way.Mark(passport.StepBooksMiss, passport.Used, "web_search", len(passages), start)
 		return "", "web_search", true
 	}
 	metrics.BooksMiss.WithLabelValues(result).Inc()
 	slog.InfoContext(ctx, "the books have nothing on the subject; the internet is offered", "passages", len(passages))
-	way.mark(stepBooksMiss, wayUsed, "", len(passages), start)
+	way.Mark(passport.StepBooksMiss, passport.Used, "", len(passages), start)
 	o.dropWaiting(ctx)
 	return booksMissText(subject, passages), "", true
 }

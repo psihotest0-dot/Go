@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/coderun"
 )
 
@@ -159,8 +160,8 @@ func TestNewCodeIsRunAfterTheAnswer(t *testing.T) {
 	assert.Contains(t, note, ownWillRun)
 	assert.Equal(t, ask, strings.TrimSpace(withoutClosingNote(note)))
 	_, rec, _ := passportOf(t, e, "w1")
-	assert.Equal(t, "will_run", stepOf(t, rec, stepCodeRun).What)
-	assert.Equal(t, "ran", stepOf(t, rec, stepMended).What)
+	assert.Equal(t, "will_run", stepOf(t, rec, passport.StepCodeRun).What)
+	assert.Equal(t, "ran", stepOf(t, rec, passport.StepMended).What)
 	say("w1", "поправи го", "Добре.")
 	assert.Contains(t, lastUserOf(t, model), mendedBeforeStart+", and he read this line under it: ▶️ Пуснах новия си код")
 

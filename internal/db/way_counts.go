@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// The counts of the map of the tools (P182, package agent, tool_map.go): what the passports of the
+// The counts of the map of the tools (P182, package passport, map.go): what the passports of the
 // answers (answer_ways.go) say about every tool, answer of the code and step, and what the record of
 // the tools (messages.tool_log) says about the answers older than the passports. Only reads.
 

@@ -11,6 +11,7 @@ import (
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/agent/codeanswers"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/llm"
 	"go-monolith/metrics"
 )
@@ -102,7 +103,7 @@ func (o *Orchestrator) generateGuarded(
 	if asksToRemoveIt(lastUserContent(finalMessages)) {
 		finalMessages = withNoteOnLastUser(finalMessages, removeNothingNote)
 	}
-	turn, way := turnFrom(ctx), wayFrom(ctx)
+	turn, way := turnFrom(ctx), passport.From(ctx)
 	asked := o.withRemovalNote(finalMessages)
 	content, executed, err := o.generateRounds(ctx, asked, tools, onDelta)
 	if err != nil {
@@ -145,7 +146,7 @@ func (o *Orchestrator) generateGuarded(
 			reports++
 		}
 	}
-	way.count(stepReports, reports)
+	way.Count(passport.StepReports, reports)
 	// What waits for his yes, last: the next "да" is for it (codeanswers/proposal_yes.go, P176).
 	confirm := codeanswers.ConfirmLine(turn.madeProposals())
 	for _, line := range []string{note, report, copies, unread, ran, mended, inFolder, gone, confirm, turn.billWaitsLine()} {

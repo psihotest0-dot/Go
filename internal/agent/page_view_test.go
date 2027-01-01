@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/agent/places"
 )
 
@@ -51,10 +52,10 @@ func longArticle() string {
 	return b.String()
 }
 
-func fetchedPage(t *testing.T, o *Orchestrator, message string, budget int) (string, *turnWay) {
+func fetchedPage(t *testing.T, o *Orchestrator, message string, budget int) (string, *passport.Way) {
 	t.Helper()
 	ctx, _ := withTurn(WithCurrentQuery(context.Background(), message), "s")
-	ctx, way := withWay(ctx)
+	ctx, way := passport.Start(ctx)
 	out := o.executeToolCalls(ctx, []openai.ToolCall{givenCall(0, "web_fetch", map[string]interface{}{"url": pageOne})}, budget)
 	require.Len(t, out, 1)
 	assert.LessOrEqual(t, estimateTokens(out[0].Content), budget)
@@ -77,7 +78,7 @@ func TestALongPageShowsWhatIsAskedAbout(t *testing.T) {
 	assert.True(t, isJSONObject(strings.TrimSuffix(got, pagePartsNote)), "the result is whole")
 	assert.Contains(t, got, `"title":"Attention"`)
 	assert.Greater(t, estimateTokens(got), 3300, "the room is used")
-	assert.Equal(t, wayUsed, way.steps[stepPlaces].State)
+	assert.Equal(t, passport.Used, way.Steps()[passport.StepPlaces].State)
 
 	got, _ = fetchedPage(t, o, "А какво пише в последния раздел на страницата?", 4000)
 	assert.Contains(t, got, "Copyright of the last line")
@@ -108,7 +109,7 @@ func TestWithoutTheRerankerTheWordsFindThePlace(t *testing.T) {
 		got, way := fetchedPage(t, o, "На колко P100 GPUs е обучен?", 4000)
 		assert.Contains(t, got, "Training took 3.5 days", name)
 		if r != nil {
-			assert.Equal(t, wayFailed, way.steps[stepPlaces].State)
+			assert.Equal(t, passport.Failed, way.Steps()[passport.StepPlaces].State)
 		}
 		got, _ = fetchedPage(t, o, "Кой е измислил телефона?", 4000)
 		assert.True(t, strings.HasSuffix(got, pageCutNote), "%s: nothing tells where, so the beginning", name)

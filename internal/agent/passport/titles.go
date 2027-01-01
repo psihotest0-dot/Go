@@ -1,9 +1,9 @@
-package agent
+package passport
 
-// The names of what a step chose, as the person sees them on the map of an answer (turn_way.go): the
+// The names of what a step chose, as the person sees them on the map of an answer (passport.go): the
 // answers of the code, the checks, the tools, the buttons, the roads and the kinds of a note.
 // turn_way_test.go fails when a new one has no name here.
-var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credentials
+var titles = map[string]string{ //nolint:gosec // names of steps, no credentials
 	// The answers of the code (codeanswers/codeanswers.go).
 	"future_remove":      "маха запомнено събитие",
 	"future_remove_ask":  "пита дали да махне събитие",
@@ -68,27 +68,27 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"save_style_note":  "бележка за тона",
 	"web_search":       "търсене в интернет",
 	"web_fetch":        "четене на страница",
-	filesStubTool:      "нейните файлове", // also ModeFiles
+	"files":            "нейните файлове", // also ModeFiles
 	"list_files":       "списък на файловете ѝ",
 	"read_file":        "четене на неин файл",
 	"write_file":       "запис на файл",
 	"append_file":      "дописване във файл",
 	"save_page":        "запис на страница",
-	planStubTool:       "отваря план на задача",
-	planSetTool:        "съставя план",
-	planUpdateTool:     "отбелязва стъпка от плана",
-	unknownToolLabel:   "непознат инструмент",
+	"plan":             "отваря план на задача",
+	"plan_set":         "съставя план",
+	"plan_update":      "отбелязва стъпка от плана",
+	unknownTool:        "непознат инструмент",
 
 	// The buttons (turn_mode.go) and the roads the local model chooses (route_by_model.go).
-	ModeBooks:   "книгите",
-	ModeWeb:     "интернет",
-	ModeLibrary: "библиотеката",
-	ModeMemory:  "паметта",
-	ModeStyle:   "как да говорим",
-	ModeAnalyze: "анализ",
-	routeNone:   "никъде – просто отговаря",
+	"books":   "книгите",
+	"web":     "интернет",
+	"library": "библиотеката",
+	"memory":  "паметта",
+	"style":   "как да говорим",
+	"analyze": "анализ",
+	"none":    "никъде – просто отговаря",
 
-	// The kinds of a note (wayNotes) and of a choice.
+	// The kinds of a note (Notes) and of a choice.
 	"when":           "кога е казано",
 	"day":            "какво е казано в един ден",
 	"talk":           "какво е казано в разговора, който е назован",
@@ -111,8 +111,8 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"judged_no":      "моделът каза, че не пасва",
 
 	// Neither the books nor the internet have it (nothing_found.go).
-	booksMissWebEmpty:  "и в интернет няма нищо – казва го кодът",
-	booksMissWebFailed: "и търсенето в интернет не успя – казва го кодът",
+	"web_empty":  "и в интернет няма нищо – казва го кодът",
+	"web_failed": "и търсенето в интернет не успя – казва го кодът",
 
 	// How attached code went (attachment_run.go).
 	"ran":           "пуснат е",
@@ -137,41 +137,41 @@ var wayTitles = map[string]string{ //nolint:gosec // names of steps, no credenti
 	"explain":         "обяснение от книгите",
 	"explain_health":  "обяснение за здраве",
 	"explain_local":   "обяснението остава тук",
-	paidCode:          "код",
-	paidWeb:           "отговор от интернет",
-	paidAnalysis:      "закачен документ",
+	"code_task":       "код",
+	"web_task":        "отговор от интернет",
+	"analysis_task":   "закачен документ",
 	"books_web_local": "книги и интернет остават тук",
 	"default":         "остава тук, както обикновено",
 
 	// What a message is about, with a file attached (attachment_turn.go).
-	aboutDocument: "за закачения файл",
-	aboutOther:    "за друго",
+	"document": "за закачения файл",
+	"other":    "за друго",
 
 	// The facts of a turn.
-	factFiles:    "за закачения файл",
-	factTask:     "задача в разговора",
-	factBook:     "закачена книга",
-	factMore:     "иска още от книгата",
-	factLight:    "лек разговор",
-	factAgain:    "отговорът е поискан втори път",
-	factRegen:    "„Опитай отново“",
-	factTelegram: "от Телеграм",
+	FactFiles:    "за закачения файл",
+	FactTask:     "задача в разговора",
+	FactBook:     "закачена книга",
+	FactMore:     "иска още от книгата",
+	FactLight:    "лек разговор",
+	FactAgain:    "отговорът е поискан втори път",
+	FactRegen:    "„Опитай отново“",
+	FactTelegram: "от Телеграм",
 
 	// The kind the gate of the books read in the message (books_lift.go).
-	factKind + "heavy_feeling": "чувство, което му тежи",
-	factKind + "life_problem":  "проблем в живота му",
-	factKind + "health":        "здравето му",
-	factKind + "knowledge":     "въпрос за знание",
-	factKind + "passing_mood":  "моментно настроение",
-	factKind + "his_day":       "как минава денят му",
-	factKind + "look_or_do":    "нещо да се види или свърши",
-	factKind + "assistant":     "за работата с Лили",
-	factKind + "small_talk":    "поздрав, благодарност или шега",
+	FactKind + "heavy_feeling": "чувство, което му тежи",
+	FactKind + "life_problem":  "проблем в живота му",
+	FactKind + "health":        "здравето му",
+	FactKind + "knowledge":     "въпрос за знание",
+	FactKind + "passing_mood":  "моментно настроение",
+	FactKind + "his_day":       "как минава денят му",
+	FactKind + "look_or_do":    "нещо да се види или свърши",
+	FactKind + "assistant":     "за работата с Лили",
+	FactKind + "small_talk":    "поздрав, благодарност или шега",
 }
 
-// wayTitle is the name of what, or what itself when it has none.
-func wayTitle(what string) string {
-	if title, ok := wayTitles[what]; ok {
+// Title is the name of what, or what itself when it has none.
+func Title(what string) string {
+	if title, ok := titles[what]; ok {
 		return title
 	}
 	return what

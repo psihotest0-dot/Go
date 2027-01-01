@@ -12,6 +12,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
 )
@@ -140,16 +141,16 @@ func (o *Orchestrator) readToneWish(ctx context.Context, message string, turn *t
 	if err != nil {
 		slog.WarnContext(ctx, "could not read whether the message says how she should talk; no note is proposed", "err", err)
 		metrics.ToneNotes.WithLabelValues(toneFailed).Inc()
-		wayFrom(ctx).failed(stepToneWish, start)
+		passport.From(ctx).Failed(passport.StepToneWish, start)
 		return
 	}
 	if !wish {
 		metrics.ToneNotes.WithLabelValues(toneNo).Inc()
-		wayFrom(ctx).no(stepToneWish, start)
+		passport.From(ctx).No(passport.StepToneWish, start)
 		return
 	}
 	metrics.ToneNotes.WithLabelValues(toneYes).Inc()
-	wayFrom(ctx).mark(stepToneWish, wayUsed, "", 0, start)
+	passport.From(ctx).Mark(passport.StepToneWish, passport.Used, "", 0, start)
 	slog.InfoContext(ctx, "the message says how she should talk; a note is proposed", "ms", time.Since(start).Milliseconds())
 	turn.setToneWish()
 }

@@ -11,6 +11,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/coderun"
 	"go-monolith/internal/program"
 	"go-monolith/metrics"
@@ -148,22 +149,22 @@ func (o *Orchestrator) runMended(ctx context.Context, turn *turnState, answer st
 	if tried.own {
 		return o.runWritten(ctx, tried, answer)
 	}
-	way, start := wayFrom(ctx), time.Now()
+	way, start := passport.From(ctx), time.Now()
 	blocks, wanted := codeBlocks(answer), mendWords.MatchString(tried.words)
 	m := mendedOf(tried.files, append(slices.Clone(tried.hers), blocks...))
 	if m == nil && wanted {
-		way.mark(stepMended, wayNo, "no_version", 0, start)
+		way.Mark(passport.StepMended, passport.No, "no_version", 0, start)
 		return mendedNotThere
 	}
 	if m == nil || len(blocks) == 0 || m.same(tried.ran) {
-		way.no(stepMended, start)
+		way.No(passport.StepMended, start)
 		return ""
 	}
 	sayStatus(ctx, statusRunningMended)
 	report, err := o.codeRuns.Again(ctx, m.files, tried.main, tried.words, tried.check, tried.report, func(text string) { sayStatus(ctx, text) })
 	if err != nil {
 		slog.WarnContext(ctx, "the code corrected in the answer did not run", "err", err)
-		way.failed(stepMended, start)
+		way.Failed(passport.StepMended, start)
 		metrics.CodeRuns.WithLabelValues("mended_failed").Inc()
 		if wanted {
 			return mendedNoPlace
@@ -171,7 +172,7 @@ func (o *Orchestrator) runMended(ctx context.Context, turn *turnState, answer st
 		return ""
 	}
 	report.Called, report.PutTogether = "и "+m.called(tried.called, ""), len(m.parts) > 0
-	way.mark(stepMended, wayUsed, "ran", 0, start)
+	way.Mark(passport.StepMended, passport.Used, "ran", 0, start)
 	metrics.CodeRuns.WithLabelValues("mended").Inc()
 	if tried.mended != nil && report.SameEnd(tried.mended) {
 		return "" // the line of her earlier correction says it already

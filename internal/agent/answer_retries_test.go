@@ -12,17 +12,18 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/agent/claims"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/proposals"
 	"go-monolith/metrics"
 )
 
 // askedAgain runs one turn over the script and returns what is kept, the calls, the text on the screen and the passport.
-func askedAgain(t *testing.T, mock *llm.MockLLM, reg ToolRegistry, message string, stopAt string) (string, []openai.ToolCall, string, *turnWay, error) {
+func askedAgain(t *testing.T, mock *llm.MockLLM, reg ToolRegistry, message string, stopAt string) (string, []openai.ToolCall, string, *passport.Way, error) {
 	t.Helper()
 	o := newGroupOrchestrator(mock, reg)
 	ctx, _ := withTurn(t.Context(), "s")
-	ctx, way := withWay(ctx)
+	ctx, way := passport.Start(ctx)
 	var screen strings.Builder
 	content, calls, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}, o.turnTools(),
 		func(delta, _ string) error {
@@ -37,11 +38,11 @@ func askedAgain(t *testing.T, mock *llm.MockLLM, reg ToolRegistry, message strin
 
 // The rows are looked at in this order, and the passport shows each: a new one is put here on purpose.
 func TestTheOrderOfTheRetries(t *testing.T) {
-	steps := make([]wayStepID, 0, len(answerRetries))
+	steps := make([]passport.StepID, 0, len(answerRetries))
 	for _, r := range answerRetries {
 		steps = append(steps, r.step)
 	}
-	assert.Equal(t, []wayStepID{stepRetryOld, stepRetryFiles, stepRetryLookup, stepRetryMemory, stepRetryNumbers}, steps)
+	assert.Equal(t, []passport.StepID{passport.StepRetryOld, passport.StepRetryFiles, passport.StepRetryLookup, passport.StepRetryMemory, passport.StepRetryNumbers}, steps)
 }
 
 // An answer with two false claims is asked again for the first row, and the memory row, which is only for
@@ -61,9 +62,9 @@ func TestAnAnswerWithTwoClaimsIsAskedForTheFirst(t *testing.T) {
 	assert.True(t, strings.HasPrefix(content, "Запомних го, а в книгите няма нищо."))
 	assert.Contains(t, screen, lookupPlaces[claims.InLibrary].notice)
 	assert.NotContains(t, screen, memoryClaimNotice)
-	assert.Equal(t, wayUsed, way.steps[stepRetryLookup].State)
-	for _, step := range []wayStepID{stepRetryFiles, stepRetryMemory, stepRetryNumbers} {
-		assert.Equal(t, wayNo, way.steps[step].State, step)
+	assert.Equal(t, passport.Used, way.Steps()[passport.StepRetryLookup].State)
+	for _, step := range []passport.StepID{passport.StepRetryFiles, passport.StepRetryMemory, passport.StepRetryNumbers} {
+		assert.Equal(t, passport.No, way.Steps()[step].State, step)
 	}
 }
 
@@ -120,7 +121,7 @@ func TestASecondRequestThatFailsLeavesTheFirstAnswer(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(content, museumInvented), content)
 	assert.Equal(t, []string{"web_search"}, toolCallNames(calls))
-	assert.Contains(t, way.steps, stepCheck)
+	assert.Contains(t, way.Steps(), passport.StepCheck)
 
 	const claimed = "Готово, записах списъка във файла пазар.txt."
 	mock = &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{{textChunk(claimed)}}, StreamErrors: []error{nil, down}}
@@ -150,7 +151,7 @@ func TestATurnStoppedAtItsSecondAnswerIsStopped(t *testing.T) {
 // What each reason asks for: the counter and the request, looked at without a run.
 func TestWhatIsAskedAgain(t *testing.T) {
 	o := newGroupOrchestrator(&llm.MockLLM{}, &fakeToolRegistry{})
-	look := func(message, answer string, turn *turnState) (*secondTry, wayStepID) {
+	look := func(message, answer string, turn *turnState) (*secondTry, passport.StepID) {
 		messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: message}}
 		a := givenAnswer{content: answer, messages: messages, asked: o.withRemovalNote(messages), tools: o.turnTools(), turn: turn}
 		for _, r := range answerRetries {
@@ -162,12 +163,12 @@ func TestWhatIsAskedAgain(t *testing.T) {
 	}
 	for _, c := range []struct {
 		message, answer, op string
-		step                wayStepID
+		step                passport.StepID
 	}{
-		{"Запиши във файл пазар.txt: мляко", "Готово, записах списъка във файла пазар.txt.", "claim", stepRetryFiles},
-		{"Направи ми файл с 5 идеи за вечеря", "Разбира се! Ще подготвя файла и ще ти кажа, когато е готов.", "stall", stepRetryFiles},
-		{"Тема OCR", "Търсих в библиотеката ти, но няма нищо.", "lookup_library", stepRetryLookup},
-		{"Между другото, алергичен съм към пеницилин", "Запомних го — без пеницилин за теб.", "memory_claim", stepRetryMemory},
+		{"Запиши във файл пазар.txt: мляко", "Готово, записах списъка във файла пазар.txt.", "claim", passport.StepRetryFiles},
+		{"Направи ми файл с 5 идеи за вечеря", "Разбира се! Ще подготвя файла и ще ти кажа, когато е готов.", "stall", passport.StepRetryFiles},
+		{"Тема OCR", "Търсих в библиотеката ти, но няма нищо.", "lookup_library", passport.StepRetryLookup},
+		{"Между другото, алергичен съм към пеницилин", "Запомних го — без пеницилин за теб.", "memory_claim", passport.StepRetryMemory},
 	} {
 		_, turn := withTurn(t.Context(), "s")
 		again, step := look(c.message, c.answer, turn)

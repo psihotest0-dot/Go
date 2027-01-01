@@ -14,6 +14,7 @@ import (
 
 	"go-monolith/internal/agent/asks"
 	"go-monolith/internal/agent/claims"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/llm"
 	"go-monolith/metrics"
@@ -456,17 +457,17 @@ func (s *taskStream) Recv() (openai.ChatCompletionStreamResponse, error) {
 func (o *Orchestrator) answerTask(ctx context.Context, task *paidTask, messages []openai.ChatCompletionMessage, tools []openai.Tool, onDelta deltaFunc) (string, []openai.ToolCall, error) {
 	client := &taskClient{LLMClient: o.llmClient, paid: o.paid, task: task}
 	content, executed, err := o.generateGuarded(context.WithValue(ctx, llmClientKey{}, client), messages, tools, onDelta)
-	way, turn := wayFrom(ctx), turnFrom(ctx)
+	way, turn := passport.From(ctx), turnFrom(ctx)
 	switch {
 	case !client.byPaid:
 		metrics.ChatRoutes.WithLabelValues("local", "fallback").Inc()
-		way.mark(stepPaidModel, wayFailed, task.kind, 0, time.Time{})
+		way.Mark(passport.StepPaidModel, passport.Failed, task.kind, 0, time.Time{})
 		turn.setAnsweredBy(answeredBy{Provider: "local"})
 	case err != nil:
 		metrics.ChatRoutes.WithLabelValues("paid_failed", task.kind).Inc()
 	default:
 		metrics.ChatRoutes.WithLabelValues("paid", task.kind).Inc()
-		way.used(stepPaidModel, task.kind)
+		way.Used(passport.StepPaidModel, task.kind)
 		turn.setAnsweredBy(answeredBy{Provider: "deepseek", Model: o.paidName})
 	}
 	return content, executed, err

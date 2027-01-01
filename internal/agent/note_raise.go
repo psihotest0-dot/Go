@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/db"
 	"go-monolith/internal/textutil"
 	"go-monolith/metrics"
@@ -235,13 +236,13 @@ func raiseCueFor(memories []db.GetRaisableMemoriesRow, message string) (raiseCue
 // now. The memory is kept as raised at once - the note goes only into a turn the model answers -
 // and waits until he mentions it (reopenRaised). A failure is only logged: no note.
 func (o *Orchestrator) raiseNoteFor(ctx context.Context, userID uuid.UUID, message string, now time.Time) string {
-	way, start := wayFrom(ctx), time.Now()
-	way.no(stepRaise, time.Time{})
+	way, start := passport.From(ctx), time.Now()
+	way.No(passport.StepRaise, time.Time{})
 	message = strings.TrimSpace(withoutClosingNote(message))
 	lastRaise, err := o.db.Queries.GetLastMemoryRaise(ctx, userID)
 	if err != nil {
 		slog.WarnContext(ctx, "could not read when a memory was last raised; no note", "err", err)
-		way.failed(stepRaise, start)
+		way.Failed(passport.StepRaise, start)
 		metrics.MemoryRaise.WithLabelValues("failed").Inc()
 		return ""
 	}
@@ -253,7 +254,7 @@ func (o *Orchestrator) raiseNoteFor(ctx context.Context, userID uuid.UUID, messa
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "could not read the light memories to raise; no note", "err", err)
-		way.failed(stepRaise, start)
+		way.Failed(passport.StepRaise, start)
 		metrics.MemoryRaise.WithLabelValues("failed").Inc()
 		return ""
 	}
@@ -264,23 +265,23 @@ func (o *Orchestrator) raiseNoteFor(ctx context.Context, userID uuid.UUID, messa
 	fits, err := o.raiseFits(ctx, c.content, message)
 	if err != nil {
 		slog.WarnContext(ctx, "could not ask whether his message touches a thing of his; no note", "memory_id", c.id, "err", err)
-		way.failed(stepRaise, start)
+		way.Failed(passport.StepRaise, start)
 		metrics.MemoryRaise.WithLabelValues("failed").Inc()
 		return ""
 	}
 	if !fits {
 		metrics.MemoryRaise.WithLabelValues("judged_no").Inc()
-		way.mark(stepRaise, wayNo, "judged_no", 0, start)
+		way.Mark(passport.StepRaise, passport.No, "judged_no", 0, start)
 		return ""
 	}
 	if err := o.db.Queries.MarkMemoryRaised(ctx, db.MarkMemoryRaisedParams{RaisedAt: now, ID: c.id, UserID: userID}); err != nil {
 		slog.WarnContext(ctx, "could not keep a memory as raised; no note, so that it never loops", "memory_id", c.id, "err", err)
-		way.failed(stepRaise, start)
+		way.Failed(passport.StepRaise, start)
 		metrics.MemoryRaise.WithLabelValues("failed").Inc()
 		return ""
 	}
 	metrics.MemoryRaise.WithLabelValues("noted").Inc()
-	way.mark(stepRaise, wayUsed, "", 0, start)
+	way.Mark(passport.StepRaise, passport.Used, "", 0, start)
 	slog.InfoContext(ctx, "Lili links his message to a light thing of his (P155)", "memory_id", c.id, "ms", time.Since(start).Milliseconds())
 	return raiseNote(c.content)
 }

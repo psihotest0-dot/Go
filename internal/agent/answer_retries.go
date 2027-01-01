@@ -8,6 +8,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/metrics"
 )
 
@@ -24,7 +25,7 @@ import (
 // second answer follows. What is returned, and stored, is the second answer alone, so that the history
 // does not keep the false claim.
 //
-// A new reason is a new row here, a step in turn_way.go and the words of its note in wayNotes there.
+// A new reason is a new row here, a step in passport/steps.go and the words of its note in passport.Notes there.
 
 // givenAnswer is what the rows look at: an answer, the calls behind it and what the turn was asked with.
 type givenAnswer struct {
@@ -57,22 +58,22 @@ type secondTry struct {
 // answerRetry is one reason to ask again: look returns nil for an answer that needs nothing, or when the
 // tools that would do the thing are not on offer (the check of the answer then puts its line under it).
 type answerRetry struct {
-	step wayStepID
+	step passport.StepID
 	look func(o *Orchestrator, a givenAnswer) *secondTry
 }
 
 // answerRetries are the reasons, in the order they are looked at.
 var answerRetries = []answerRetry{
 	// Most of it is an old answer of hers (copied_answer.go): first, for what it says was done is old too.
-	{step: stepRetryOld, look: (*Orchestrator).oldAnswerAgain},
+	{step: passport.StepRetryOld, look: (*Orchestrator).oldAnswerAgain},
 	// "Записах го" and no file tool called, or the work promised for later (guard_files.go).
-	{step: stepRetryFiles, look: (*Orchestrator).fileNotWritten},
+	{step: passport.StepRetryFiles, look: (*Orchestrator).fileNotWritten},
 	// "Търсих в библиотеката…" and no tool called (guard_lookup.go).
-	{step: stepRetryLookup, look: (*Orchestrator).placeNotLookedAt},
+	{step: passport.StepRetryLookup, look: (*Orchestrator).placeNotLookedAt},
 	// "Запомних го" and create_memory not called (claim_memory.go).
-	{step: stepRetryMemory, look: (*Orchestrator).memoryNotSaved},
+	{step: passport.StepRetryMemory, look: (*Orchestrator).memoryNotSaved},
 	// "Билетът е около 12 евро" and no price in the results (guard_numbers.go).
-	{step: stepRetryNumbers, look: (*Orchestrator).numbersNotFound},
+	{step: passport.StepRetryNumbers, look: (*Orchestrator).numbersNotFound},
 }
 
 // retryAnswer takes the answer through answerRetries and returns the one that is kept, with the calls of
@@ -85,8 +86,8 @@ func (o *Orchestrator) retryAnswer(ctx context.Context, a givenAnswer, onDelta d
 				return a.content, a.executed, err
 			}
 		}
-		// A retry is seen by its note (turnWay.notes); an answer without one was fine.
-		wayFrom(ctx).no(r.step, time.Time{})
+		// A retry is seen by its note (passport.Way.Notes); an answer without one was fine.
+		passport.From(ctx).No(r.step, time.Time{})
 	}
 	return a.content, a.executed, nil
 }

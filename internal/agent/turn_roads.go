@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/passport"
 )
 
 // turnRoad is one thing the server can do for a plain message before the model reads it: read a page, find
@@ -129,18 +130,18 @@ var turnRoads = []turnRoad{
 		return p.askAbout == nil && !p.reproach && p.past == "" && p.justTalk()
 	}, func(p *turnPrep) {
 		if p.o.curiousReplies {
-			p.way.no(stepCurious, time.Time{})
+			p.way.No(passport.StepCurious, time.Time{})
 		}
 		p.noteIfAny(p.o.curiousNote(p.req.Content, p.chat.History, p.turn))
 	}},
 	// In a talk she must not copy the sentences of her old answers (copied_sentences.go, P179).
 	{"her own old sentences", func(p *turnPrep) bool { return p.nothingFound() && p.justTalk() }, func(p *turnPrep) {
-		p.way.no(stepCopied, time.Time{})
+		p.way.No(passport.StepCopied, time.Time{})
 		p.turn.setOwnSentences(ownSentences(p.req.Content, p.chat.History))
 	}},
 	// Nor begin as two of her last five answers did (worn_opening.go).
 	{"a worn beginning", func(p *turnPrep) bool { return p.o.variedOpenings && p.nothingFound() && p.justTalk() }, func(p *turnPrep) {
-		p.way.no(stepOpening, time.Time{})
+		p.way.No(passport.StepOpening, time.Time{})
 		p.turn.setWornOpenings(wornIn(p.chat.History))
 	}},
 }
@@ -148,14 +149,14 @@ var turnRoads = []turnRoad{
 // takeRoads leads a plain message - no button, no answer of the code - along the roads.
 func (p *turnPrep) takeRoads() {
 	p.ofFile = len(p.files.files) > 0
-	p.way.no(stepArchive, time.Time{})
-	p.way.no(stepAboutHim, time.Time{})
+	p.way.No(passport.StepArchive, time.Time{})
+	p.way.No(passport.StepAboutHim, time.Time{})
 	for _, road := range turnRoads {
 		if road.open == nil || road.open(p) {
 			road.take(p)
 		}
 	}
-	p.way.fact(factFiles, p.ofFile)
+	p.way.Fact(passport.FactFiles, p.ofFile)
 }
 
 func (p *turnPrep) noTask() bool { return p.statusPlan == nil }
@@ -238,7 +239,7 @@ func (p *turnPrep) readMadeUp() {
 }
 
 func (p *turnPrep) followMemory() {
-	p.way.no(stepMemoryMore, time.Time{})
+	p.way.No(passport.StepMemoryMore, time.Time{})
 	if asksToRemember(p.req.Content) {
 		p.turn.setTold()
 	}
@@ -252,7 +253,7 @@ func (p *turnPrep) followMemory() {
 
 func (p *turnPrep) listAhead() {
 	if p.o.reminders != nil {
-		p.way.no(stepAgenda, time.Time{})
+		p.way.No(passport.StepAgenda, time.Time{})
 	}
 	if p.agenda = p.o.agendaNote(p.ctx, p.userID, p.req.Content); p.agenda != "" {
 		p.note(strings.TrimSpace(p.agenda))
@@ -262,7 +263,7 @@ func (p *turnPrep) listAhead() {
 }
 
 func (p *turnPrep) countTime() {
-	p.way.no(stepCounted, time.Time{})
+	p.way.No(passport.StepCounted, time.Time{})
 	note, whole := countedNote(p.req.Content, promptClock())
 	if note == "" {
 		return
@@ -331,9 +332,9 @@ func (p *turnPrep) noteOfFiles() {
 }
 
 func (p *turnPrep) noteRelation() {
-	for _, s := range []wayStepID{stepRelationLevel, stepRelationThinks, stepReproach} {
-		if (s == stepRelationLevel && !p.o.relationCharacters) || (s != stepRelationLevel && p.o.relationThoughts) {
-			p.way.no(s, time.Time{})
+	for _, s := range []passport.StepID{passport.StepRelationLevel, passport.StepRelationThinks, passport.StepReproach} {
+		if (s == passport.StepRelationLevel && !p.o.relationCharacters) || (s != passport.StepRelationLevel && p.o.relationThoughts) {
+			p.way.No(s, time.Time{})
 		}
 	}
 	for _, note := range p.o.relationNotes(p.ctx, p.userID, p.req.SessionID, p.req.Content, p.chat, p.turn) {

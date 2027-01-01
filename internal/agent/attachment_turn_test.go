@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/reminders"
 	"go-monolith/internal/userfiles"
@@ -112,12 +113,12 @@ func TestAFileTakesOnlyTheMessagesAboutIt(t *testing.T) {
 		question      bool
 		what, state   string
 	}{
-		{name: "something else", message: "Ще сготвя супа", answer: map[string]any{"about": aboutOther}, question: true, what: aboutOther, state: wayUsed},
-		{name: "the file", message: "А спирачките колко са?", answer: map[string]any{"about": aboutDocument}, what: aboutDocument, state: wayUsed},
-		{name: "nobody knows", message: "Ще сготвя супа", state: wayFailed},
-		{name: "just attached", message: "Скъпо ли е?", answer: map[string]any{"about": aboutDocument}, fresh: true, what: aboutDocument, state: wayUsed},
-		{name: "something else right after the upload", message: "Ще сготвя супа", answer: map[string]any{"about": aboutOther}, fresh: true, question: true, what: aboutOther, state: wayUsed},
-		{name: "a greeting", message: "Здравей, как си?", answer: map[string]any{"about": aboutDocument}, question: true, what: aboutOther, state: wayUsed},
+		{name: "something else", message: "Ще сготвя супа", answer: map[string]any{"about": aboutOther}, question: true, what: aboutOther, state: passport.Used},
+		{name: "the file", message: "А спирачките колко са?", answer: map[string]any{"about": aboutDocument}, what: aboutDocument, state: passport.Used},
+		{name: "nobody knows", message: "Ще сготвя супа", state: passport.Failed},
+		{name: "just attached", message: "Скъпо ли е?", answer: map[string]any{"about": aboutDocument}, fresh: true, what: aboutDocument, state: passport.Used},
+		{name: "something else right after the upload", message: "Ще сготвя супа", answer: map[string]any{"about": aboutOther}, fresh: true, question: true, what: aboutOther, state: passport.Used},
+		{name: "a greeting", message: "Здравей, как си?", answer: map[string]any{"about": aboutDocument}, question: true, what: aboutOther, state: passport.Used},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, model, o := curiousEnv(t, true, "Добре.", "Супер.")
@@ -134,14 +135,14 @@ func TestAFileTakesOnlyTheMessagesAboutIt(t *testing.T) {
 			liftChat(t, o, e, "curious", c.message)
 
 			_, rec, _ := passportOf(t, e, "curious")
-			got := stepOf(t, rec, stepOfFile)
+			got := stepOf(t, rec, passport.StepOfFile)
 			assert.Equal(t, c.state, got.State)
 			assert.Equal(t, c.what, got.What)
-			assert.Equal(t, c.question, stepOf(t, rec, stepCurious).State == wayUsed, "the question at the end")
+			assert.Equal(t, c.question, stepOf(t, rec, passport.StepCurious).State == passport.Used, "the question at the end")
 			if c.question {
-				assert.NotContains(t, rec.Facts, factFiles)
+				assert.NotContains(t, rec.Facts, passport.FactFiles)
 			} else {
-				assert.Contains(t, rec.Facts, factFiles)
+				assert.Contains(t, rec.Facts, passport.FactFiles)
 			}
 			assert.Contains(t, systemPromptOf(t, model), "ceni.pdf", "the file stays in the prompt")
 			said := liftLastUser(t, model)
@@ -159,8 +160,8 @@ func TestWithNoFileNothingIsAsked(t *testing.T) {
 	liftChat(t, o, e, "curious", "Ще сготвя супа")
 
 	_, rec, _ := passportOf(t, e, "curious")
-	assert.Equal(t, waySkipped, stepOf(t, rec, stepOfFile).State)
-	assert.NotContains(t, rec.Facts, factFiles)
+	assert.Equal(t, passport.Skipped, stepOf(t, rec, passport.StepOfFile).State)
+	assert.NotContains(t, rec.Facts, passport.FactFiles)
 	assert.Nil(t, model.LastSchema)
 }
 
@@ -215,23 +216,23 @@ func TestTheNoteAboutTheFileIsNotHisWords(t *testing.T) {
 func TestNextToAFileEveryRoadIsAsWithNoFile(t *testing.T) {
 	yes := map[string]any{"route": routeNone, "plan": true, "how_to_talk": true, "books": true, "sections": []string{"psychology"}, "subject_bg": "самота", "subject_en": "loneliness", "fits": true}
 	for _, c := range []struct {
-		road    wayStepID
+		road    passport.StepID
 		message string
 	}{
-		{stepToneWish, "Не ми давай съвети, когато съм уморен"},
-		{stepRoute, "Какво мислиш за новата ми работа?"},
-		{stepBooksLift, liftSad},
-		{stepRaise, "Ще сготвя супа"},
-		{stepRelationLevel, liftSad},
-		{stepCurious, liftSad},
-		{stepCopied, liftSad},
-		{stepMemoryMore, liftSad},
-		{stepAgenda, liftSad},
-		{stepThinkAhead, "Утре сутринта тръгвам с колата за Виена"},
-		{stepNothingToAdd, "Добави и яйца в списъка за пазаруване"},
+		{passport.StepToneWish, "Не ми давай съвети, когато съм уморен"},
+		{passport.StepRoute, "Какво мислиш за новата ми работа?"},
+		{passport.StepBooksLift, liftSad},
+		{passport.StepRaise, "Ще сготвя супа"},
+		{passport.StepRelationLevel, liftSad},
+		{passport.StepCurious, liftSad},
+		{passport.StepCopied, liftSad},
+		{passport.StepMemoryMore, liftSad},
+		{passport.StepAgenda, liftSad},
+		{passport.StepThinkAhead, "Утре сутринта тръгвам с колата за Виена"},
+		{passport.StepNothingToAdd, "Добави и яйца в списъка за пазаруване"},
 	} {
 		t.Run(string(c.road), func(t *testing.T) {
-			passport := func(t *testing.T, about string) (wayRecord, []wayStepState) {
+			stored := func(t *testing.T, about string) (passport.Record, []passport.StepState) {
 				e, model, o := curiousEnv(t, true, "Добре.", "Супер.")
 				store, err := userfiles.Open(t.TempDir(), userfiles.Limits{})
 				require.NoError(t, err)
@@ -250,9 +251,9 @@ func TestNextToAFileEveryRoadIsAsWithNoFile(t *testing.T) {
 				model.Response = liftModel(t, said).Response
 				liftChat(t, o, e, "curious", c.message)
 				_, rec, _ := passportOf(t, e, "curious")
-				var steps []wayStepState
+				var steps []passport.StepState
 				for _, s := range rec.Steps {
-					if s.ID != stepOfFile && s.ID != stepFiles {
+					if s.ID != passport.StepOfFile && s.ID != passport.StepFiles {
 						s.MS = 0
 						steps = append(steps, s)
 					}
@@ -260,21 +261,21 @@ func TestNextToAFileEveryRoadIsAsWithNoFile(t *testing.T) {
 				return rec, steps
 			}
 
-			var roads []wayStepState
+			var roads []passport.StepState
 			t.Run("no file", func(t *testing.T) {
-				rec, steps := passport(t, "")
+				rec, steps := stored(t, "")
 				roads = steps
-				assert.NotContains(t, []string{waySkipped, wayOff}, stepOf(t, rec, c.road).State, "the road is looked at")
+				assert.NotContains(t, []string{passport.Skipped, passport.Off}, stepOf(t, rec, c.road).State, "the road is looked at")
 			})
 			t.Run("about something else", func(t *testing.T) {
-				rec, steps := passport(t, aboutOther)
-				assert.Equal(t, aboutOther, stepOf(t, rec, stepOfFile).What)
+				rec, steps := stored(t, aboutOther)
+				assert.Equal(t, aboutOther, stepOf(t, rec, passport.StepOfFile).What)
 				assert.Equal(t, roads, steps)
 			})
 			t.Run("about the file", func(t *testing.T) {
-				rec, _ := passport(t, aboutDocument)
-				assert.Equal(t, aboutDocument, stepOf(t, rec, stepOfFile).What)
-				assert.Equal(t, waySkipped, stepOf(t, rec, c.road).State, "the file takes the message")
+				rec, _ := stored(t, aboutDocument)
+				assert.Equal(t, aboutDocument, stepOf(t, rec, passport.StepOfFile).What)
+				assert.Equal(t, passport.Skipped, stepOf(t, rec, c.road).State, "the file takes the message")
 			})
 		})
 	}
@@ -319,7 +320,7 @@ func TestWhatIsSaidOfTheFileNextToAMessage(t *testing.T) {
 			assert.NotContains(t, said, justAttachedStart)
 			assert.Equal(t, c.whole, strings.Contains(said, "so it was read in parts"))
 			_, rec, _ := passportOf(t, e, "curious")
-			assert.Equal(t, c.what, stepOf(t, rec, stepOfFile).What)
+			assert.Equal(t, c.what, stepOf(t, rec, passport.StepOfFile).What)
 			assert.Equal(t, c.read, slices.ContainsFunc(model.Requests[0].Messages, func(m openai.ChatCompletionMessage) bool {
 				return m.Role == openai.ChatMessageRoleTool
 			}))

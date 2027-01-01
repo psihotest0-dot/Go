@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/attachments"
 )
 
@@ -264,7 +265,7 @@ func TestThePartsOfALongDocumentHaveItsBeginningOnce(t *testing.T) {
 	e := newAttachmentEnv(t)
 	e.attach(t, e.userID, "s", "dogovor.txt", contractText())
 	ctx, _ := e.turn("s")
-	ctx, way := withWay(ctx)
+	ctx, way := passport.Start(ctx)
 	for question, has := range map[string]string{"Колко дни отпуск имам?": "28 работни дни", "Какъв е този трудов договор?": "Чл. 1."} {
 		res, err := e.reg.ExecuteTool(ctx, readAttachmentTool, map[string]interface{}{"name": "dogovor.txt", questionArg: question})
 		require.NoError(t, err)
@@ -273,5 +274,5 @@ func TestThePartsOfALongDocumentHaveItsBeginningOnce(t *testing.T) {
 		assert.Contains(t, string(raw), has, question)
 		assert.Equal(t, 1, strings.Count(string(raw), `"content":"ТРУДОВ ДОГОВОР`), question)
 	}
-	assert.Equal(t, "attachment", way.steps[stepPlaces].What)
+	assert.Equal(t, "attachment", way.Steps()[passport.StepPlaces].What)
 }

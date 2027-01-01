@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/agent/places"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/textutil"
@@ -262,7 +263,7 @@ func (o *Orchestrator) takenByFile(ctx context.Context, userID uuid.UUID, sessio
 		if err != nil {
 			slog.WarnContext(ctx, "could not read whether the message is about the attached file; it is taken for one about it", "err", err)
 			metrics.AboutAttached.WithLabelValues(aboutFailed).Inc()
-			wayFrom(ctx).failed(stepOfFile, start)
+			passport.From(ctx).Failed(passport.StepOfFile, start)
 			return true
 		}
 		metrics.AboutAttached.WithLabelValues(said).Inc()
@@ -273,7 +274,7 @@ func (o *Orchestrator) takenByFile(ctx context.Context, userID uuid.UUID, sessio
 			turn.setRouted("")
 		}
 	}
-	wayFrom(ctx).mark(stepOfFile, wayUsed, about, 0, start)
+	passport.From(ctx).Mark(passport.StepOfFile, passport.Used, about, 0, start)
 	return about == aboutDocument
 }
 

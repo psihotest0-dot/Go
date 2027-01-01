@@ -8,7 +8,7 @@ import (
 
 // SwitchedOn names the settings an answer of the assistant can depend on: every switch that is on
 // (each bool of Config, so a new one is never forgotten) and the few choices that change what is
-// said. It goes into the passport of an answer (internal/agent/turn_way.go): no address, no folder,
+// said. It goes into the passport of an answer (internal/agent/passport): no address, no folder,
 // no key.
 func (c *Config) SwitchedOn() []string {
 	var out []string

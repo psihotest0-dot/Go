@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/ingest"
 	"go-monolith/internal/retrieval"
 	"go-monolith/internal/textutil"
@@ -103,7 +104,7 @@ func (r *DefaultToolRegistry) bestPassages(ctx context.Context, query string, po
 	if err != nil {
 		slog.WarnContext(ctx, "the passages of the library could not be reranked; the order of the search", "error", err)
 		metrics.LibraryRerank.WithLabelValues(libraryRerankFailed).Inc()
-		wayFrom(ctx).failed(stepLibraryRerank, start)
+		passport.From(ctx).Failed(passport.StepLibraryRerank, start)
 		if oneBook {
 			return pool[:min(limit, len(pool))]
 		}
@@ -130,7 +131,7 @@ func (r *DefaultToolRegistry) bestPassages(ctx context.Context, query string, po
 		ofBook = limit
 	}
 	metrics.LibraryRerank.WithLabelValues(libraryRerankDone).Inc()
-	wayFrom(ctx).mark(stepLibraryRerank, wayUsed, "", len(pool), start)
+	passport.From(ctx).Mark(passport.StepLibraryRerank, passport.Used, "", len(pool), start)
 	slog.InfoContext(ctx, "the passages of the library reranked", "candidates", len(pool), "ms", time.Since(start).Milliseconds())
 	return fewOfEach(best, ofBook, limit)
 }

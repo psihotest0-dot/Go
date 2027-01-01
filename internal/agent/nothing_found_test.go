@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/agent/codeanswers"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/api"
 	"go-monolith/internal/llm"
 )
@@ -67,7 +68,7 @@ func TestNothingInTheBooksAndNothingInTheInternetIsSaidByTheCode(t *testing.T) {
 			tools := &booksThenWeb{books: cookbookPassages(), web: c.web}
 			o := &Orchestrator{llmClient: model, tools: tools}
 			before := booksMissCount(c.result)
-			ctx, way := withWay(context.Background())
+			ctx, way := passport.Start(context.Background())
 			ctx, turn := withTurn(ctx, "s")
 			turn.setRouted(searchDocumentsTool)
 			turn.setSentToBooks()
@@ -83,8 +84,8 @@ func TestNothingInTheBooksAndNothingInTheInternetIsSaidByTheCode(t *testing.T) {
 			assert.Len(t, model.Requests, 2, "the model writes nothing")
 			assert.Empty(t, turn.foundSources(), "no book is named under it")
 			assert.EqualValues(t, 1, booksMissCount(c.result)-before)
-			assert.Equal(t, c.result, way.steps[stepBooksMiss].What)
-			assert.Equal(t, wayUsed, way.steps[stepBooksMiss].State)
+			assert.Equal(t, c.result, way.Steps()[passport.StepBooksMiss].What)
+			assert.Equal(t, passport.Used, way.Steps()[passport.StepBooksMiss].State)
 		})
 	}
 }

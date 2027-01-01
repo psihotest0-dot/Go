@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/coderun"
 	"go-monolith/internal/program"
 	"go-monolith/metrics"
@@ -183,10 +184,10 @@ func (p *turnPrep) promiseOwnRun() {
 
 // runWritten runs the code an answer wrote, for a message that asked for that, and gives the line for under it.
 func (o *Orchestrator) runWritten(ctx context.Context, tried *triedCode, answer string) string {
-	way, start := wayFrom(ctx), time.Now()
+	way, start := passport.From(ctx), time.Now()
 	blocks := codeBlocks(answer)
 	if len(blocks) == 0 {
-		way.mark(stepMended, wayNo, "no_version", 0, start)
+		way.Mark(passport.StepMended, passport.No, "no_version", 0, start)
 		return ownNotThere
 	}
 	say := func(text string) { sayStatus(ctx, text) }
@@ -195,13 +196,13 @@ func (o *Orchestrator) runWritten(ctx context.Context, tried *triedCode, answer 
 	report, err := o.codeRuns.Try(ctx, append(files, program.File{Name: tried.main, Text: coderun.Together(blocks)}), tried.main, tried.words, false, say)
 	if err != nil {
 		slog.WarnContext(ctx, "the code written in the answer did not run", "err", err)
-		way.failed(stepMended, start)
+		way.Failed(passport.StepMended, start)
 		metrics.CodeRuns.WithLabelValues("written_failed").Inc()
 		return ownNoPlace
 	}
 	report.Called = newCalled
 	report.SayOutput()
-	way.mark(stepMended, wayUsed, "ran", 0, start)
+	way.Mark(passport.StepMended, passport.Used, "ran", 0, start)
 	metrics.CodeRuns.WithLabelValues("written").Inc()
 	return report.Line()
 }

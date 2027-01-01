@@ -152,7 +152,7 @@ type Orchestrator struct {
 	// variedOpenings: an answer that begins as two of her last five did is asked for again
 	// (VARIED_OPENINGS_ENABLED, worn_opening.go).
 	variedOpenings bool
-	// version is the code and the settings the passports of the answers name (turn_way_store.go,
+	// version is the code and the settings the passports of the answers name (turn_way.go,
 	// P174); nil: no passports are kept.
 	version *db.CodeVersion
 	// future keeps the events of the person's future and futureReader reads them in a message

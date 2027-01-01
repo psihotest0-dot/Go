@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/userfiles"
 )
 
@@ -56,9 +57,9 @@ func TestAMadeUpTextIsWrittenAtOnce(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "Фарът светеше.", strings.TrimSpace(text))
 			_, rec, _ := passportOf(t, e, "curious")
-			assert.Equal(t, c.noted, slices.ContainsFunc(rec.Steps, func(s wayStepState) bool { return s.ID == stepMadeUp && s.State == wayUsed }))
-			assert.False(t, slices.ContainsFunc(rec.Steps, func(s wayStepState) bool {
-				return s.ID == stepRoute && (s.State == wayUsed || s.State == wayFailed)
+			assert.Equal(t, c.noted, slices.ContainsFunc(rec.Steps, func(s passport.StepState) bool { return s.ID == passport.StepMadeUp && s.State == passport.Used }))
+			assert.False(t, slices.ContainsFunc(rec.Steps, func(s passport.StepState) bool {
+				return s.ID == passport.StepRoute && (s.State == passport.Used || s.State == passport.Failed)
 			}), "the road is known: the model is not asked for one")
 		})
 	}

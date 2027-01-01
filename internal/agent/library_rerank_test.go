@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/ingest"
 	"go-monolith/internal/retrieval"
 	"go-monolith/metrics"
@@ -40,13 +41,13 @@ func TestTheModelChoosesThePassagesOfTheLibrary(t *testing.T) {
 	rank := &fakeReranker{score: []string{"пети", "втори"}}
 	r := (&DefaultToolRegistry{}).WithLibraryRerank(rank)
 	done := counterValue(t, metrics.LibraryRerank.WithLabelValues(libraryRerankDone))
-	ctx, way := withWay(context.Background())
+	ctx, way := passport.Start(context.Background())
 
 	got := r.bestPassages(ctx, strings.Repeat("в", 700), pool, retrieval.BookNames{}, 4, false)
 	assert.Equal(t, []string{"пети", "втори", "първи", "трети"}, texts(got))
 	assert.InDelta(t, 1, counterValue(t, metrics.LibraryRerank.WithLabelValues(libraryRerankDone))-done, 0)
-	assert.Equal(t, wayUsed, way.steps[stepLibraryRerank].State)
-	assert.Equal(t, len(pool), way.steps[stepLibraryRerank].N)
+	assert.Equal(t, passport.Used, way.Steps()[passport.StepLibraryRerank].State)
+	assert.Equal(t, len(pool), way.Steps()[passport.StepLibraryRerank].N)
 	// It reads the name of the book with the passage, and a question that is not too long.
 	assert.Equal(t, "Книга: a.pdf\nпърви", rank.docs[0])
 	assert.Len(t, []rune(rank.query), libraryRerankQueryRunes)
@@ -167,10 +168,10 @@ func TestTheOrderOfTheSearchStaysWhenTheModelFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			failed := counterValue(t, metrics.LibraryRerank.WithLabelValues(libraryRerankFailed))
 			r := (&DefaultToolRegistry{}).WithLibraryRerank(rank)
-			ctx, way := withWay(context.Background())
+			ctx, way := passport.Start(context.Background())
 			assert.Equal(t, []string{"първи", "втори", "четвърти"}, texts(r.bestPassages(ctx, "в", pool, retrieval.BookNames{}, 3, false)))
 			assert.Equal(t, []string{"първи", "втори", "трети"}, texts(r.bestPassages(context.Background(), "в", pool, retrieval.BookNames{}, 3, true)))
-			assert.Equal(t, wayFailed, way.steps[stepLibraryRerank].State)
+			assert.Equal(t, passport.Failed, way.Steps()[passport.StepLibraryRerank].State)
 			assert.InDelta(t, 2, counterValue(t, metrics.LibraryRerank.WithLabelValues(libraryRerankFailed))-failed, 0)
 		})
 	}

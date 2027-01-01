@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// The passport of an answer (P174 part 3, migration 57): written by package agent (turn_way.go).
+// The passport of an answer (P174 part 3, migration 57): written by package agent (turn_way.go, package passport).
 
 // CodeVersion is the code and the settings answers are given with.
 type CodeVersion struct {

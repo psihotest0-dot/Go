@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go-monolith/internal/agent/passport"
 )
 
 // diaryText is a file of 700 lines, too long for one reading.
@@ -33,7 +35,7 @@ func TestReadFileFindsThePlace(t *testing.T) {
 	_, err = store.Create(e.userID, "малък.md", "ключът е у Петър")
 	require.NoError(t, err)
 	ctx, turn := e.turn("s")
-	ctx, way := withWay(ctx)
+	ctx, way := passport.Start(ctx)
 	find := func(name, what string) map[string]interface{} {
 		t.Helper()
 		res, err := e.callFile(t, ctx, readFileTool, map[string]interface{}{"name": name, "find": what})
@@ -57,7 +59,7 @@ func TestReadFileFindsThePlace(t *testing.T) {
 	assert.Contains(t, contents(res), "240 евро")
 	assert.Contains(t, contents(res), "Ден 349:", "with what is around it")
 	assert.NotContains(t, contents(res), "Ден 1:", "only the parts: he knows his own file")
-	assert.Equal(t, "file", way.steps[stepPlaces].What)
+	assert.Equal(t, "file", way.Steps()[passport.StepPlaces].What)
 	assert.Contains(t, res["message"], "NOT the whole file")
 	assert.True(t, turn.has(sourceUserFiles))
 	assert.LessOrEqual(t, len(contents(res)), 2*maxFilePartsBytes)

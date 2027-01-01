@@ -11,6 +11,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/coderun"
 	"go-monolith/internal/program"
@@ -145,7 +146,7 @@ func (c *codeToTry) which(message string, hers []string) {
 
 // ends keeps how it went.
 func (c *codeToTry) ends(ctx context.Context, p *turnPrep, state, what string, r *codeRun) *codeRun {
-	p.way.mark(stepCodeRun, state, what, 0, c.start)
+	p.way.Mark(passport.StepCodeRun, state, what, 0, c.start)
 	metrics.CodeRuns.WithLabelValues(what).Inc()
 	slog.InfoContext(ctx, "code of the person", "pasted", c.pasted, "result", what, "asked_to_run", c.asked, "ms", time.Since(c.start).Milliseconds())
 	return r
@@ -191,7 +192,7 @@ func (o *Orchestrator) runAttached(ctx context.Context, p *turnPrep, button bool
 	}
 	c.called = "„" + file.Name + "“"
 	if !coderun.Runnable(codeName(file.Name)) {
-		return c.ends(ctx, p, wayNo, "not_python", c.not("only Python files (.py) can be run here, and "+file.Name+" is not one.", "тук мога да пускам само файлове на Python (.py)."))
+		return c.ends(ctx, p, passport.No, "not_python", c.not("only Python files (.py) can be run here, and "+file.Name+" is not one.", "тук мога да пускам само файлове на Python (.py)."))
 	}
 	if c.asked || hersWords.MatchString(message) {
 		c.which(message, mendedSince(p.chat.History, p.chat.HistoryAt, file.CreatedAt))
@@ -213,7 +214,7 @@ func (o *Orchestrator) runPastedCode(ctx context.Context, p *turnPrep) *codeRun 
 		c.which(p.pasted.words, p.pasted.hers)
 	}
 	if p.pasted.other != "" {
-		return c.ends(ctx, p, wayNo, "not_python", c.not("only Python can be run here, and it is "+p.pasted.other+".", "тук мога да пускам само Python."))
+		return c.ends(ctx, p, passport.No, "not_python", c.not("only Python can be run here, and it is "+p.pasted.other+".", "тук мога да пускам само Python."))
 	}
 	var files []program.File
 	if len(p.attached) > 0 {
@@ -251,7 +252,7 @@ func programFiles(all []attachments.File) []program.File {
 // tryCode runs main among files in the closed place, and what she corrected in it before.
 func (o *Orchestrator) tryCode(ctx context.Context, p *turnPrep, c *codeToTry, files []program.File, main string) *codeRun {
 	if !o.codeRuns.Ready(ctx) {
-		return c.ends(ctx, p, wayFailed, "no_place", c.not("the closed place where code is run is not started on this computer (Docker).", "затвореното място, в което пускам код, не е включено (Docker)."))
+		return c.ends(ctx, p, passport.Failed, "no_place", c.not("the closed place where code is run is not started on this computer (Docker).", "затвореното място, в което пускам код, не е включено (Docker)."))
 	}
 	if !c.pasted {
 		c.called = "„" + main + "“"
@@ -262,7 +263,7 @@ func (o *Orchestrator) tryCode(ctx context.Context, p *turnPrep, c *codeToTry, f
 	if c.onlyHers {
 		if mended == nil {
 			c.called = mendedCalled
-			return c.ends(ctx, p, wayNo, "no_version", c.not("none of your last answers holds a corrected version of it that could be run.", "в последните ми отговори няма такъв, който да мога да сложа в твоя."))
+			return c.ends(ctx, p, passport.No, "no_version", c.not("none of your last answers holds a corrected version of it that could be run.", "в последните ми отговори няма такъв, който да мога да сложа в твоя."))
 		}
 		first, tried.ran, c.called = mended.files, mended.files, mended.called(c.called, "")
 	}
@@ -275,7 +276,7 @@ func (o *Orchestrator) tryCode(ctx context.Context, p *turnPrep, c *codeToTry, f
 	report, err := o.codeRuns.Try(ctx, first, main, c.words, c.check, say)
 	if err != nil {
 		slog.WarnContext(ctx, "the code of the person did not run", "err", err)
-		return c.ends(ctx, p, wayFailed, "not_started", c.not("the closed place did not start it this time.", "затвореното място не тръгна този път. Напиши „пусни го“ и ще опитам пак."))
+		return c.ends(ctx, p, passport.Failed, "not_started", c.not("the closed place did not start it this time.", "затвореното място не тръгна този път. Напиши „пусни го“ и ще опитам пак."))
 	}
 	report.Called, report.PutTogether, tried.report = c.called, c.onlyHers && len(mended.parts) > 0, report
 	lines := []string{report.Line()}
@@ -294,7 +295,7 @@ func (o *Orchestrator) tryCode(ctx context.Context, p *turnPrep, c *codeToTry, f
 		tried = nil // nor what the answer corrects in it
 	}
 	line := strings.Join(slices.DeleteFunc(lines, func(l string) bool { return l == "" }), "\n\n")
-	return c.ends(ctx, p, wayUsed, "ran", &codeRun{note: codeRunNote(report, second, c, p.hidden, first, c.button || p.turn.isAnalysis()), line: line, tried: tried})
+	return c.ends(ctx, p, passport.Used, "ran", &codeRun{note: codeRunNote(report, second, c, p.hidden, first, c.button || p.turn.isAnalysis()), line: line, tried: tried})
 }
 
 // codeRunNote is what the model reads of a run. second is that of what she corrected before, nil for none.

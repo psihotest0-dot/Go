@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/llm"
 )
 
@@ -199,7 +200,7 @@ func TestTheTurnKnowsItWasAnsweredAgain(t *testing.T) {
 		}
 		o := newGroupOrchestrator(mock, &fakeToolRegistry{result: webResult(text)})
 		ctx, turn := withTurn(t.Context(), "s")
-		ctx, way := withWay(ctx)
+		ctx, way := passport.Start(ctx)
 
 		_, _, err := o.generateResponse(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: museumQuestion}}, o.turnTools(), nil)
 
@@ -207,10 +208,10 @@ func TestTheTurnKnowsItWasAnsweredAgain(t *testing.T) {
 		assert.Equal(t, second != "", turn.wasAskedAgain())
 		if second == "" {
 			assert.Equal(t, museumInvented, turn.lastRoundWords())
-			assert.Equal(t, wayNo, way.steps[stepRetryNumbers].State)
+			assert.Equal(t, passport.No, way.Steps()[passport.StepRetryNumbers].State)
 		} else {
 			assert.Equal(t, second, turn.lastRoundWords())
-			assert.Equal(t, wayUsed, way.steps[stepRetryNumbers].State)
+			assert.Equal(t, passport.Used, way.Steps()[passport.StepRetryNumbers].State)
 		}
 	}
 }

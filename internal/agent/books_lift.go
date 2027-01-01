@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/api"
 	"go-monolith/internal/bookmap"
 	"go-monolith/internal/db"
@@ -436,11 +437,11 @@ func (o *Orchestrator) liftPassages(ctx context.Context, message string, en, bg 
 	if err != nil {
 		slog.WarnContext(ctx, "the passages could not be reranked; the order of the search", "err", err)
 		metrics.BooksLiftRerank.WithLabelValues(booksRerankFailed).Inc()
-		wayFrom(ctx).failed(stepBooksRerank, start)
+		passport.From(ctx).Failed(passport.StepBooksRerank, start)
 		return pickLiftPassages(en, bg, sections, category)
 	}
 	metrics.BooksLiftRerank.WithLabelValues(booksRerankDone).Inc()
-	wayFrom(ctx).mark(stepBooksRerank, wayUsed, "", len(pool), start)
+	passport.From(ctx).Mark(passport.StepBooksRerank, passport.Used, "", len(pool), start)
 	slog.InfoContext(ctx, "the passages of the books reranked", "candidates", len(pool), "ms", time.Since(start).Milliseconds())
 	return pickRanked(pool, scores)
 }
@@ -488,14 +489,14 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 	if err != nil {
 		slog.WarnContext(ctx, "could not read whether the books fit the message; no books", "err", err)
 		metrics.BooksLift.WithLabelValues(booksLiftFailed).Inc()
-		wayFrom(ctx).failed(stepBooksLift, start)
+		passport.From(ctx).Failed(passport.StepBooksLift, start)
 		return ""
 	}
 	turn.setKind(d.Kind)
-	wayFrom(ctx).fact(factKind+d.Kind, true)
+	passport.From(ctx).Fact(passport.FactKind+d.Kind, true)
 	if !slices.Contains(booksLiftKinds, d.Kind) || (d.EN == "" && d.BG == "") {
 		metrics.BooksLift.WithLabelValues(booksLiftNo).Inc()
-		wayFrom(ctx).no(stepBooksLift, start)
+		passport.From(ctx).No(passport.StepBooksLift, start)
 		return ""
 	}
 	if booksLiftByMap(d.Sections) {
@@ -530,7 +531,7 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 	if err := errors.Join(enErr, bgErr); err != nil {
 		slog.WarnContext(ctx, "the books could not be searched for the message", "err", err)
 		metrics.BooksLift.WithLabelValues(booksLiftFailed).Inc()
-		wayFrom(ctx).failed(stepBooksLift, start)
+		passport.From(ctx).Failed(passport.StepBooksLift, start)
 		return ""
 	}
 	if filesErr != nil {
@@ -544,7 +545,7 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 	passages := o.liftPassages(ctx, message, en, bg, d.Sections, category)
 	if len(passages) == 0 {
 		metrics.BooksLift.WithLabelValues(booksLiftEmpty).Inc()
-		wayFrom(ctx).mark(stepBooksLift, wayNo, "nothing_found", 0, start)
+		passport.From(ctx).Mark(passport.StepBooksLift, passport.No, "nothing_found", 0, start)
 		return ""
 	}
 	found := make([]api.SourceInfo, 0, len(passages))
@@ -554,7 +555,7 @@ func (o *Orchestrator) booksLiftFor(ctx context.Context, userID uuid.UUID, messa
 	turn.markExternal(sourceSearchDocuments)
 	turn.addSources(found)
 	metrics.BooksLift.WithLabelValues(booksLiftAdded).Inc()
-	wayFrom(ctx).mark(stepBooksLift, wayUsed, "passages", len(passages), start)
+	passport.From(ctx).Mark(passport.StepBooksLift, passport.Used, "passages", len(passages), start)
 	slog.InfoContext(ctx, "passages of the books next to the message", "passages", len(passages),
 		"sections", d.Sections, "ms", time.Since(start).Milliseconds())
 	return booksLiftText(passages, slices.Contains(d.Sections, "medicine"))
@@ -613,7 +614,7 @@ func (o *Orchestrator) liftRules(ctx context.Context, userID uuid.UUID, rules []
 	turn.markExternal(sourceSearchDocuments)
 	turn.addSources(found)
 	metrics.BooksLift.WithLabelValues(booksLiftMap).Inc()
-	wayFrom(ctx).mark(stepBooksLift, wayUsed, "map", len(kept), start)
+	passport.From(ctx).Mark(passport.StepBooksLift, passport.Used, "map", len(kept), start)
 	slog.InfoContext(ctx, "ideas of the library map next to the message", "rules", len(kept),
 		"sections", sections, "ms", time.Since(start).Milliseconds())
 	return booksLiftMapText(kept)

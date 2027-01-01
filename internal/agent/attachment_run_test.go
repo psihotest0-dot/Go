@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/coderun"
 	"go-monolith/internal/program"
@@ -86,8 +87,8 @@ func TestAttachedCodeIsRunAndTheAnswerReadsIt(t *testing.T) {
 	assert.Equal(t, "провери кода за грешки", strings.TrimSpace(withoutClosingNote(note)), "the note is none of his words")
 	assert.True(t, strings.HasSuffix(strings.TrimSpace(out), "Делиш на нула.\n\n▶️ Пуснах „smetka.py“ в затворено място: спря с грешка на ред 2: `ZeroDivisionError: division by zero`"), out)
 	_, rec, _ := passportOf(t, e, "r1")
-	assert.Equal(t, wayUsed, stepOf(t, rec, stepCodeRun).State)
-	assert.Equal(t, "ran", stepOf(t, rec, stepCodeRun).What)
+	assert.Equal(t, passport.Used, stepOf(t, rec, passport.StepCodeRun).State)
+	assert.Equal(t, "ran", stepOf(t, rec, passport.StepCodeRun).What)
 
 	// In the next prompt her answer is without the line, and "пуснах го" about the run before is no false claim.
 	model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Когато го пуснах, гръмна на ред 2.")}
@@ -180,7 +181,7 @@ func TestWhatIsRunAndWhatIsNot(t *testing.T) {
 				assert.NotContains(t, out, "ℹ️")
 			}
 			_, rec, _ := passportOf(t, e, "r3")
-			assert.Equal(t, c.what, stepOf(t, rec, stepCodeRun).What)
+			assert.Equal(t, c.what, stepOf(t, rec, passport.StepCodeRun).What)
 		})
 	}
 }

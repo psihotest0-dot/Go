@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	openai "github.com/sashabaranov/go-openai"
@@ -25,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go-monolith/internal/agent/codeanswers"
+	"go-monolith/internal/agent/passport"
 	"go-monolith/internal/api"
 	"go-monolith/internal/db"
 	"go-monolith/internal/llm"
@@ -66,16 +66,13 @@ func literal(e ast.Expr) string {
 
 var noteOpening = regexp.MustCompile(`^\s*\[(?:Note for|For the|Plan of)[^\]]{10}`)
 
-// A note next to the message changes the answer: one that is not in wayNotes would be a step the
+// A note next to the message changes the answer: one that is not in passport.Notes would be a step the
 // passport (and the map drawn from it) does not know of.
 func TestEveryNoteForTheModelHasItsStep(t *testing.T) {
 	seen := map[string]bool{}
 	notes := 0
 	for _, dir := range []string{".", "codeanswers", "../taskplan"} {
 		for name, f := range sourceFiles(t, dir) {
-			if name == "turn_way.go" {
-				continue
-			}
 			ast.Inspect(f, func(n ast.Node) bool {
 				e, ok := n.(ast.Expr)
 				if !ok {
@@ -86,59 +83,59 @@ func TestEveryNoteForTheModelHasItsStep(t *testing.T) {
 					return true
 				}
 				notes++
-				steps := map[wayStepID]bool{}
-				for _, w := range wayNotes {
-					if strings.Contains(text, w.mark) {
-						steps[w.step] = true
-						seen[w.mark] = true
+				steps := map[passport.StepID]bool{}
+				for _, w := range passport.Notes {
+					if strings.Contains(text, w.Mark) {
+						steps[w.Step] = true
+						seen[w.Mark] = true
 					}
 				}
-				assert.Len(t, steps, 1, "%s: a note for the model needs one step in waySteps and wayNotes (turn_way.go): %.120q", name, text)
+				assert.Len(t, steps, 1, "%s: a note for the model needs one step in passport.Steps and passport.Notes (passport/steps.go): %.120q", name, text)
 				return false
 			})
 		}
 	}
 	assert.GreaterOrEqual(t, notes, 25, "the test finds the notes")
-	for _, w := range wayNotes {
-		assert.True(t, seen[w.mark], "no note says %q any more", w.mark)
+	for _, w := range passport.Notes {
+		assert.True(t, seen[w.Mark], "no note says %q any more", w.Mark)
 	}
 }
 
 // featureSteps ties every feature of the Orchestrator (a method With…) to the steps it adds. "" says
 // that it adds none.
-var featureSteps = map[string]wayStepID{
-	"WithAttachments":        stepFiles,
-	"WithBills":              stepCodeAnswer,
-	"WithBooksLift":          stepBooksLift,
-	"WithBooksLiftRerank":    stepBooksRerank,
-	"WithBooksSift":          stepBooksSift,
-	"WithBot":                stepCodeAnswer,
-	"WithCodeProjects":       stepCodeAnswer,
-	"WithCodeRuns":           stepCodeRun,
-	"WithCuriousReplies":     stepCurious,
-	"WithDiary":              stepDiary,
-	"WithDistillationStatus": stepCodeAnswer,
-	"WithExplainCloud":       stepPaidModel,
-	"WithExplainHealth":      stepPaidModel,
-	"WithFileTools":          stepTools,
-	"WithFuture":             stepFutureAsk,
-	"WithLetters":            stepCodeAnswer,
-	"WithMemoryRaise":        stepRaise,
-	"WithPaidModel":          stepPaidModel,
-	"WithPaidTasks":          stepPaidModel,
-	"WithPapers":             stepPaperKind,
+var featureSteps = map[string]passport.StepID{
+	"WithAttachments":        passport.StepFiles,
+	"WithBills":              passport.StepCodeAnswer,
+	"WithBooksLift":          passport.StepBooksLift,
+	"WithBooksLiftRerank":    passport.StepBooksRerank,
+	"WithBooksSift":          passport.StepBooksSift,
+	"WithBot":                passport.StepCodeAnswer,
+	"WithCodeProjects":       passport.StepCodeAnswer,
+	"WithCodeRuns":           passport.StepCodeRun,
+	"WithCuriousReplies":     passport.StepCurious,
+	"WithDiary":              passport.StepDiary,
+	"WithDistillationStatus": passport.StepCodeAnswer,
+	"WithExplainCloud":       passport.StepPaidModel,
+	"WithExplainHealth":      passport.StepPaidModel,
+	"WithFileTools":          passport.StepTools,
+	"WithFuture":             passport.StepFutureAsk,
+	"WithLetters":            passport.StepCodeAnswer,
+	"WithMemoryRaise":        passport.StepRaise,
+	"WithPaidModel":          passport.StepPaidModel,
+	"WithPaidTasks":          passport.StepPaidModel,
+	"WithPapers":             passport.StepPaperKind,
 	"WithPassports":          "", // this
-	"WithPlaceRank":          stepPlaces,
-	"WithRelationCharacters": stepCharacter,
-	"WithRelationLevels":     stepRelationLevel,
-	"WithRelationThoughts":   stepRelationThinks,
-	"WithReminders":          stepCodeAnswer,
-	"WithRouteByModel":       stepRoute,
-	"WithTaskPlans":          stepTaskPlan,
-	"WithTaskRun":            stepCodeAnswer,
-	"WithThinkAhead":         stepThinkAhead,
-	"WithToneNotes":          stepToneWish,
-	"WithVariedOpenings":     stepOpening,
+	"WithPlaceRank":          passport.StepPlaces,
+	"WithRelationCharacters": passport.StepCharacter,
+	"WithRelationLevels":     passport.StepRelationLevel,
+	"WithRelationThoughts":   passport.StepRelationThinks,
+	"WithReminders":          passport.StepCodeAnswer,
+	"WithRouteByModel":       passport.StepRoute,
+	"WithTaskPlans":          passport.StepTaskPlan,
+	"WithTaskRun":            passport.StepCodeAnswer,
+	"WithThinkAhead":         passport.StepThinkAhead,
+	"WithToneNotes":          passport.StepToneWish,
+	"WithVariedOpenings":     passport.StepOpening,
 }
 
 func TestEveryFeatureHasItsStep(t *testing.T) {
@@ -158,9 +155,9 @@ func TestEveryFeatureHasItsStep(t *testing.T) {
 			}
 			found[fn.Name.Name] = true
 			step, ok := featureSteps[fn.Name.Name]
-			assert.True(t, ok, "%s: give the new feature a step in waySteps (turn_way.go) and name it here, or say it has none", fn.Name.Name)
+			assert.True(t, ok, "%s: give the new feature a step in passport.Steps (passport/steps.go) and name it here, or say it has none", fn.Name.Name)
 			if step != "" {
-				assert.True(t, slices.ContainsFunc(waySteps, func(s wayStep) bool { return s.id == step }), "%s", step)
+				assert.True(t, slices.ContainsFunc(passport.Steps, func(s passport.Step) bool { return s.ID == step }), "%s", step)
 			}
 		}
 	}
@@ -168,23 +165,23 @@ func TestEveryFeatureHasItsStep(t *testing.T) {
 }
 
 // questionSteps ties each file that asks the local model something aside from the answer to its step.
-var questionSteps = map[string]wayStepID{
-	"analyze.go":                  stepAnalysis,
-	"attachment_turn.go":          stepOfFile,
-	"books_lift.go":               stepBooksLift,
-	"books_miss.go":               stepBooksMiss,
-	"books_sift.go":               stepBooksSift,
-	"note_raise.go":               stepRaise,
-	"route_by_model.go":           stepRoute,
-	"think_ahead.go":              stepThinkAhead,
-	"tone_note.go":                stepToneWish,
-	"web_parts.go":                stepWebParts,
-	"summary.go":                  stepSummary, // written after the answer, read by the next
-	"codeanswers/research.go":     "",          // a task of the server, outside a turn
-	"codeanswers/sources.go":      "",          // the same
-	"codeanswers/library_save.go": "",          // the answer of the code is the step
-	"codeanswers/papers.go":       "",          // the same
-	"codeanswers/project.go":      "",          // the same; codeanswers/program.go asks through its askJSON
+var questionSteps = map[string]passport.StepID{
+	"analyze.go":                  passport.StepAnalysis,
+	"attachment_turn.go":          passport.StepOfFile,
+	"books_lift.go":               passport.StepBooksLift,
+	"books_miss.go":               passport.StepBooksMiss,
+	"books_sift.go":               passport.StepBooksSift,
+	"note_raise.go":               passport.StepRaise,
+	"route_by_model.go":           passport.StepRoute,
+	"think_ahead.go":              passport.StepThinkAhead,
+	"tone_note.go":                passport.StepToneWish,
+	"web_parts.go":                passport.StepWebParts,
+	"summary.go":                  passport.StepSummary, // written after the answer, read by the next
+	"codeanswers/research.go":     "",                   // a task of the server, outside a turn
+	"codeanswers/sources.go":      "",                   // the same
+	"codeanswers/library_save.go": "",                   // the answer of the code is the step
+	"codeanswers/papers.go":       "",                   // the same
+	"codeanswers/project.go":      "",                   // the same; codeanswers/program.go asks through its askJSON
 }
 
 func TestEveryQuestionToTheLocalModelHasItsStep(t *testing.T) {
@@ -203,69 +200,47 @@ func TestEveryQuestionToTheLocalModelHasItsStep(t *testing.T) {
 		require.NoError(t, err)
 		if asks.Match(src) {
 			n++
-			assert.Contains(t, questionSteps, name, "give the new question to the model a step in waySteps (turn_way.go) and name it here")
+			assert.Contains(t, questionSteps, name, "give the new question to the model a step in passport.Steps (passport/steps.go) and name it here")
 		}
 	}
 	assert.Equal(t, len(questionSteps), n)
 }
 
-// Every step named in the code is in the list once, has names to show, and is marked somewhere: by
-// its note or by the code of the step.
-func TestTheListOfStepsIsWhole(t *testing.T) {
-	names := map[string]wayStepID{} // the constants
-	for _, d := range sourceFiles(t, ".")["turn_way.go"].Decls {
-		g, ok := d.(*ast.GenDecl)
-		if !ok || g.Tok != token.CONST {
-			continue
-		}
-		for _, s := range g.Specs {
-			v := s.(*ast.ValueSpec)
-			if id, ok := v.Type.(*ast.Ident); ok && id.Name == "wayStepID" {
-				names[v.Names[0].Name] = wayStepID(literal(v.Values[0]))
+// Every step is marked somewhere: by its note or by the code of the step. Its switch in stepSwitches is no mark.
+func TestEveryStepIsMarked(t *testing.T) {
+	constants := map[passport.StepID]string{}
+	for _, d := range sourceFiles(t, "passport")["steps.go"].Decls {
+		if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.CONST {
+			for _, s := range g.Specs {
+				v := s.(*ast.ValueSpec)
+				constants[passport.StepID(literal(v.Values[0]))] = v.Names[0].Name
 			}
 		}
 	}
-	require.Len(t, names, len(waySteps))
-	listed := map[wayStepID]bool{}
-	for _, s := range waySteps {
-		assert.False(t, listed[s.id], "%s twice", s.id)
-		listed[s.id] = true
-		assert.NotEmpty(t, s.title, s.id)
-		assert.NotEmpty(t, wayPartTitles[s.part], s.id)
-	}
-	var src bytes.Buffer
+	src := ""
 	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)
 	for _, name := range files {
 		if !strings.HasSuffix(name, "_test.go") && name != "turn_way.go" {
 			b, err := os.ReadFile(name)
 			require.NoError(t, err)
-			src.Write(b)
+			src += string(b)
 		}
 	}
-	for name, id := range names {
-		assert.True(t, listed[id], "%s is not in waySteps", name)
-		byNote := slices.ContainsFunc(wayNotes, func(n wayNote) bool { return n.step == id })
-		marked := regexp.MustCompile(`\b` + name + `\b`).Match(src.Bytes())
-		// The tools and the forced tool are marked by the methods of turnWay.
-		if id == stepTools || id == stepForcedTool {
+	for _, s := range passport.Steps {
+		id := s.ID
+		byNote := slices.ContainsFunc(passport.Notes, func(n passport.Note) bool { return n.Step == id })
+		marked := regexp.MustCompile(`passport\.` + constants[id] + `\b`).MatchString(src)
+		// The tools and the forced tool are marked by the methods of passport.Way.
+		if id == passport.StepTools || id == passport.StepForcedTool {
 			continue
 		}
-		assert.True(t, byNote || marked, "%s is never marked", name)
+		assert.True(t, byNote || marked, "%s is never marked", id)
 	}
-	// The parts come one after the other: the map is drawn in this order.
-	var parts []string
-	for _, s := range waySteps {
-		if len(parts) == 0 || parts[len(parts)-1] != s.part {
-			assert.NotContains(t, parts, s.part, "the steps of a part stand together")
-			parts = append(parts, s.part)
-		}
-	}
-	assert.Len(t, parts, len(wayPartTitles))
 }
 
 // What a step chose has a name for the person: a new answer of the code, check, tool, button, road or
-// kind of a note needs one in wayTitles.
+// kind of a note needs one in titles.
 func TestEveryChoiceHasAName(t *testing.T) {
 	choices := codeanswers.Names()
 	for _, c := range answerChecks {
@@ -278,15 +253,15 @@ func TestEveryChoiceHasAName(t *testing.T) {
 	for route := range routeTools {
 		choices = append(choices, route)
 	}
-	for _, n := range wayNotes {
-		if n.what != "" {
-			choices = append(choices, n.what)
+	for _, n := range passport.Notes {
+		if n.What != "" {
+			choices = append(choices, n.What)
 		}
 	}
-	choices = append(choices, factFiles, factTask, factBook, factExplain, factMore, factLight, factAgain, factRegen, factTelegram,
-		booksMissWebEmpty, booksMissWebFailed)
+	choices = append(choices, passport.FactFiles, passport.FactTask, passport.FactBook, passport.FactExplain, passport.FactMore, passport.FactLight, passport.FactAgain, passport.FactRegen, passport.FactTelegram,
+		booksMissWebEmpty, booksMissWebFailed, aboutDocument, aboutOther)
 	for _, kind := range slices.Concat(booksLiftKinds, booksLiftOther) {
-		choices = append(choices, factKind+kind)
+		choices = append(choices, passport.FactKind+kind)
 	}
 	for kind := range paidTaskTools {
 		choices = append(choices, kind)
@@ -294,8 +269,8 @@ func TestEveryChoiceHasAName(t *testing.T) {
 	// The reasons of the router and of a rescue, read from the source.
 	for name, pattern := range map[string]string{
 		"model_routing.go":         `return (?:true|false), "([a-z_]+)"`,
-		"orchestrator_generate.go": `used\(stepRescue, "([a-z_]+)"\)`,
-		"attachment_run.go":        `c\.ends\(ctx, p, way\w+, "([a-z_]+)"`,
+		"orchestrator_generate.go": `Used\(passport\.StepRescue, "([a-z_]+)"\)`,
+		"attachment_run.go":        `c\.ends\(ctx, p, passport\.\w+, "([a-z_]+)"`,
 	} {
 		src, err := os.ReadFile(name)
 		require.NoError(t, err)
@@ -306,100 +281,33 @@ func TestEveryChoiceHasAName(t *testing.T) {
 		}
 	}
 	for _, c := range choices {
-		assert.NotEqual(t, c, wayTitle(c), "%q has no name in wayTitles", c)
+		assert.NotEqual(t, c, passport.Title(c), "%q has no name in titles", c)
 	}
-	assert.Equal(t, "нещо_ново", wayTitle("нещо_ново"))
+	assert.Equal(t, "нещо_ново", passport.Title("нещо_ново"))
 }
 
-func TestMarkingAStep(t *testing.T) {
-	_, w := withWay(context.Background())
-	started := time.Now().Add(-50 * time.Millisecond)
-	w.mark(stepBooksLift, wayUsed, "passages", 3, started)
-	w.used(stepBooksLift, "") // its note in the request
-	w.no(stepBooksLift, time.Time{})
-	s := w.steps[stepBooksLift]
-	assert.Equal(t, wayUsed, s.State, "a step that did its work stays so")
-	assert.Equal(t, "passages", s.What)
-	assert.Equal(t, 3, s.N)
-	assert.GreaterOrEqual(t, s.MS, int64(50))
-
-	w.no(stepCurious, time.Time{})
-	w.used(stepCurious, "question")
-	assert.Equal(t, wayStepState{ID: stepCurious, State: wayUsed, What: "question"}, w.steps[stepCurious])
-	w.count(stepMemories, 0)
-	assert.Equal(t, wayNo, w.steps[stepMemories].State)
-}
-
-func TestWithoutAPassportNothingHappens(t *testing.T) {
-	var w *turnWay
-	w.used(stepTools, "x")
-	w.no(stepTools, time.Now())
-	w.failed(stepTools, time.Now())
-	w.count(stepTools, 1)
-	w.fact(factLight, true)
-	w.ready()
-	w.written()
-	w.forced("web_search")
-	w.notes([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: "а"}}, false)
-	w.round(wayRound{}, "m", time.Now())
-	w.tool("web_search", toolResultOK, time.Now())
-	assert.Nil(t, w.finish(nil, nil))
+func TestWithoutAPassportNothingIsWatched(t *testing.T) {
 	var s *streamSeen
 	s.chunk(textChunk("а"))
 	s.done(streamResult{}, nil)
-	assert.Nil(t, wayFrom(context.Background()))
 	(&Orchestrator{}).keepWay(uuid.New(), nil, nil)
 }
 
-func TestAModelIsNamedWithoutItsFolders(t *testing.T) {
-	assert.Equal(t, "gemma.gguf", modelLabel(`C:\Users\someone\models\gemma.gguf`))
-	assert.Equal(t, "gemma.gguf", modelLabel("/home/someone/gemma.gguf"))
-	assert.Equal(t, "Gemma-4", modelLabel("Gemma-4"))
-	assert.Len(t, modelLabel(strings.Repeat("я", 200)), 160)
-}
-
-func TestTheVersionChangesWithTheSettings(t *testing.T) {
-	a, b := codeVersion([]string{"A", "B"}), codeVersion([]string{"A"})
-	assert.Equal(t, a.ID, codeVersion([]string{"A", "B"}).ID)
-	assert.NotEqual(t, a.ID, b.ID)
-	c := a
-	c.Commit = "another"
-	assert.NotEqual(t, a.ID, withVersionID(c).ID)
-	c = a
-	c.Uncommitted = !a.Uncommitted
-	assert.NotEqual(t, a.ID, withVersionID(c).ID)
-}
-
-func TestAnUnknownStepOfAnOldPassportIsShownByItsID(t *testing.T) {
-	out := showWay(db.CodeVersion{}, time.Now(), wayRecord{Steps: []wayStepState{{ID: stepFiles, State: wayNo}, {ID: "long_gone", State: wayUsed}}})
-	require.Len(t, out.Parts, 2)
-	assert.Equal(t, "Прикачени файлове", out.Parts[0].Steps[0].Title)
-	assert.Equal(t, "long_gone", out.Parts[1].Steps[0].Title)
-
-	out = showWay(db.CodeVersion{}, time.Now(), wayRecord{Facts: []string{factLight}, Tools: []wayTool{{Name: "web_search", Result: toolResultOK, MS: 3}},
-		Steps: []wayStepState{{ID: stepCodeAnswer, State: wayUsed, What: "help"}}})
-	assert.Equal(t, "какво може", out.Parts[0].Steps[0].WhatTitle)
-	raw, err := json.Marshal(out)
-	require.NoError(t, err)
-	assert.Contains(t, string(raw), `"facts":[{"id":"light_talk","title":"лек разговор"}]`)
-	assert.Contains(t, string(raw), `"tools":[{"name":"web_search","result":"ok","ms":3,"title":"търсене в интернет"}]`)
-}
-
 // passportOf is the stored passport of the newest answer of a conversation, with the raw text.
-func passportOf(t *testing.T, e *attachmentEnv, session string) (uuid.UUID, wayRecord, string) {
+func passportOf(t *testing.T, e *attachmentEnv, session string) (uuid.UUID, passport.Record, string) {
 	t.Helper()
 	id, err := e.db.NewestAnswer(context.Background(), e.userID, session)
 	require.NoError(t, err)
 	stored, err := e.db.AnswerWay(context.Background(), e.userID, id)
 	require.NoError(t, err)
-	var rec wayRecord
+	var rec passport.Record
 	require.NoError(t, json.Unmarshal(stored.Way, &rec))
 	return id, rec, string(stored.Way)
 }
 
-func stepOf(t *testing.T, rec wayRecord, id wayStepID) wayStepState {
+func stepOf(t *testing.T, rec passport.Record, id passport.StepID) passport.StepState {
 	t.Helper()
-	i := slices.IndexFunc(rec.Steps, func(s wayStepState) bool { return s.ID == id })
+	i := slices.IndexFunc(rec.Steps, func(s passport.StepState) bool { return s.ID == id })
 	require.GreaterOrEqual(t, i, 0, id)
 	return rec.Steps[i]
 }
@@ -417,19 +325,19 @@ func TestThePassportOfATalk(t *testing.T) {
 	liftChat(t, o, e, "curious", "Ще сготвя супа")
 
 	_, rec, raw := passportOf(t, e, "curious")
-	require.Len(t, rec.Steps, len(waySteps), "every step, also those not taken")
-	for i, s := range waySteps {
-		assert.Equal(t, s.id, rec.Steps[i].ID, "in the order of the path")
+	require.Len(t, rec.Steps, len(passport.Steps), "every step, also those not taken")
+	for i, s := range passport.Steps {
+		assert.Equal(t, s.ID, rec.Steps[i].ID, "in the order of the path")
 	}
-	assert.Equal(t, wayStepState{ID: stepCurious, State: wayUsed, What: "question"}, stepOf(t, rec, stepCurious))
-	assert.Equal(t, wayOff, stepOf(t, rec, stepClosing).State, "the old dose is off with the livelier replies")
-	assert.Equal(t, wayUsed, stepOf(t, rec, stepStockPhrases).State)
-	assert.Equal(t, wayNo, stepOf(t, rec, stepCodeAnswer).State)
-	assert.Equal(t, waySkipped, stepOf(t, rec, stepTools).State)
-	assert.Equal(t, wayOff, stepOf(t, rec, stepBooksLift).State)
-	assert.Equal(t, wayNo, stepOf(t, rec, stepArchive).State)
-	assert.Equal(t, 5, stepOf(t, rec, stepHistory).N)
-	assert.Equal(t, wayNo, stepOf(t, rec, stepCheck).State)
+	assert.Equal(t, passport.StepState{ID: passport.StepCurious, State: passport.Used, What: "question"}, stepOf(t, rec, passport.StepCurious))
+	assert.Equal(t, passport.Off, stepOf(t, rec, passport.StepClosing).State, "the old dose is off with the livelier replies")
+	assert.Equal(t, passport.Used, stepOf(t, rec, passport.StepStockPhrases).State)
+	assert.Equal(t, passport.No, stepOf(t, rec, passport.StepCodeAnswer).State)
+	assert.Equal(t, passport.Skipped, stepOf(t, rec, passport.StepTools).State)
+	assert.Equal(t, passport.Off, stepOf(t, rec, passport.StepBooksLift).State)
+	assert.Equal(t, passport.No, stepOf(t, rec, passport.StepArchive).State)
+	assert.Equal(t, 5, stepOf(t, rec, passport.StepHistory).N)
+	assert.Equal(t, passport.No, stepOf(t, rec, passport.StepCheck).State)
 	assert.Equal(t, "gemma.gguf", rec.Model)
 	require.Len(t, rec.Rounds, 1)
 	assert.Equal(t, 900, rec.Rounds[0].TokensIn)
@@ -448,7 +356,7 @@ func TestThePassportOfATalk(t *testing.T) {
 // The kind the gate of the books read is kept whatever became of the books: a "no" said nothing of it.
 func TestThePassportKeepsTheKindOfTheMessage(t *testing.T) {
 	e := liftEnv(t)
-	for kind, state := range map[string]string{"heavy_feeling": wayUsed, "his_day": wayNo, "no_such_kind": wayFailed} {
+	for kind, state := range map[string]string{"heavy_feeling": passport.Used, "his_day": passport.No, "no_such_kind": passport.Failed} {
 		model := liftModel(t, booksLiftDecision{Kind: kind, Sections: []string{"psychology"}, BG: "самота и тъга", EN: "loneliness and sadness"})
 		model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Тук съм.")}
 		o := orchestratorWith(t, e, model).WithBooksLift().WithPassports(nil)
@@ -456,8 +364,8 @@ func TestThePassportKeepsTheKindOfTheMessage(t *testing.T) {
 		liftChat(t, o, e, kind, liftSad)
 
 		_, rec, _ := passportOf(t, e, kind)
-		assert.Equal(t, state, stepOf(t, rec, stepBooksLift).State, kind)
-		assert.Equal(t, state != wayFailed, slices.Contains(rec.Facts, factKind+kind), "%s: %v", kind, rec.Facts)
+		assert.Equal(t, state, stepOf(t, rec, passport.StepBooksLift).State, kind)
+		assert.Equal(t, state != passport.Failed, slices.Contains(rec.Facts, passport.FactKind+kind), "%s: %v", kind, rec.Facts)
 	}
 }
 
@@ -471,10 +379,10 @@ func TestThePassportOfAnAnswerOfTheCode(t *testing.T) {
 	require.Empty(t, model.Requests)
 	_, rec, _ := passportOf(t, e, "curious")
 	assert.Equal(t, "help", rec.Code)
-	assert.Equal(t, wayStepState{ID: stepCodeAnswer, State: wayUsed, What: "help"}, stepOf(t, rec, stepCodeAnswer))
+	assert.Equal(t, passport.StepState{ID: passport.StepCodeAnswer, State: passport.Used, What: "help"}, stepOf(t, rec, passport.StepCodeAnswer))
 	assert.Empty(t, rec.Rounds)
 	assert.Zero(t, rec.FirstTextMS)
-	assert.Equal(t, waySkipped, stepOf(t, rec, stepCheck).State)
+	assert.Equal(t, passport.Skipped, stepOf(t, rec, passport.StepCheck).State)
 }
 
 // A forced tool, its call and the rounds; then a regeneration, which takes the old passport away.
@@ -489,11 +397,11 @@ func TestThePassportOfAToolAndOfARegeneration(t *testing.T) {
 
 	old, rec, raw := passportOf(t, e, "curious")
 	assert.Equal(t, "create_memory", rec.Tool)
-	assert.Equal(t, "create_memory", stepOf(t, rec, stepForcedTool).What)
+	assert.Equal(t, "create_memory", stepOf(t, rec, passport.StepForcedTool).What)
 	require.Len(t, rec.Tools, 1)
 	assert.Equal(t, "create_memory", rec.Tools[0].Name)
 	assert.NotEmpty(t, rec.Tools[0].Result)
-	assert.Equal(t, 1, stepOf(t, rec, stepTools).N)
+	assert.Equal(t, 1, stepOf(t, rec, passport.StepTools).N)
 	require.Len(t, rec.Rounds, 2)
 	assert.True(t, rec.Rounds[0].Must)
 	assert.Equal(t, []string{"create_memory"}, rec.Rounds[0].Calls)
@@ -508,7 +416,7 @@ func TestThePassportOfAToolAndOfARegeneration(t *testing.T) {
 
 	fresh, rec, _ := passportOf(t, e, "curious")
 	assert.NotEqual(t, old, fresh)
-	assert.Contains(t, rec.Facts, factRegen)
+	assert.Contains(t, rec.Facts, passport.FactRegen)
 	_, err := e.db.AnswerWay(context.Background(), e.userID, old)
 	assert.ErrorIs(t, err, db.ErrNoWay)
 	var n int
@@ -530,10 +438,10 @@ func TestThePassportOfATurnAskedAgainAndRescued(t *testing.T) {
 	liftChat(t, o, e, "curious", "Обичам супа с тиква")
 
 	_, rec, _ := passportOf(t, e, "curious")
-	assert.Equal(t, "broken", stepOf(t, rec, stepRescue).What)
-	assert.Equal(t, wayUsed, stepOf(t, rec, stepRetryMemory).State)
-	assert.Equal(t, wayNo, stepOf(t, rec, stepRetryLookup).State)
-	assert.Contains(t, rec.Facts, factAgain)
+	assert.Equal(t, "broken", stepOf(t, rec, passport.StepRescue).What)
+	assert.Equal(t, passport.Used, stepOf(t, rec, passport.StepRetryMemory).State)
+	assert.Equal(t, passport.No, stepOf(t, rec, passport.StepRetryLookup).State)
+	assert.Contains(t, rec.Facts, passport.FactAgain)
 	assert.Equal(t, "error", rec.Rounds[0].End)
 	require.Len(t, rec.Rounds, 4)
 }
@@ -571,14 +479,14 @@ func TestReadingAPassport(t *testing.T) {
 	w := get(e.userID, id.String())
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var out struct {
-		Version db.CodeVersion `json:"version"`
-		Parts   []shownPart    `json:"parts"`
-		WholeMS *int64         `json:"whole_ms"`
-		Steps   []any          `json:"steps"`
+		Version db.CodeVersion       `json:"version"`
+		Parts   []passport.ShownPart `json:"parts"`
+		WholeMS *int64               `json:"whole_ms"`
+		Steps   []any                `json:"steps"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
 	assert.Equal(t, []string{"CuriousRepliesEnabled"}, out.Version.Settings)
-	assert.Len(t, out.Parts, len(wayPartTitles))
+	assert.Len(t, out.Parts, len(passport.PartTitles))
 	assert.Equal(t, "Какво знае, преди да отговори", out.Parts[0].Title)
 	assert.NotNil(t, out.WholeMS)
 	assert.Empty(t, out.Steps, "the steps are in their parts, once")
@@ -586,7 +494,7 @@ func TestReadingAPassport(t *testing.T) {
 	for _, p := range out.Parts {
 		n += len(p.Steps)
 	}
-	assert.Equal(t, len(waySteps), n)
+	assert.Equal(t, len(passport.Steps), n)
 
 	assert.Equal(t, http.StatusNotFound, get(uuid.New(), id.String()).Code, "somebody else's answer")
 	assert.Equal(t, http.StatusNotFound, get(e.userID, uuid.NewString()).Code)
@@ -600,7 +508,7 @@ func TestMarkingAMistake(t *testing.T) {
 	o.WithPassports(nil)
 	liftChat(t, o, e, "curious", "Ще сготвя супа")
 	id, rec, _ := passportOf(t, e, "curious")
-	rec.Facts = append(rec.Facts, factKind+"small_talk")
+	rec.Facts = append(rec.Facts, passport.FactKind+"small_talk")
 	way, err := json.Marshal(rec)
 	require.NoError(t, err)
 	require.NoError(t, e.db.KeepAnswerWay(context.Background(), id, *o.version, way))
@@ -626,10 +534,10 @@ func TestMarkingAMistake(t *testing.T) {
 	c := card()
 	assert.Equal(t, "small_talk", c.ReadKind)
 	assert.Empty(t, c.What+c.Kind)
-	assert.Contains(t, c.Whats, shownFact{"misread", "Не ме разбра"})
+	assert.Contains(t, c.Whats, mistakeChoice{"misread", "Не ме разбра"})
 	assert.Len(t, c.Kinds, len(booksLiftKinds)+len(booksLiftOther))
 	for _, k := range c.Kinds {
-		assert.NotEqual(t, factKind+k.ID, k.Title, "a kind without a name")
+		assert.NotEqual(t, passport.FactKind+k.ID, k.Title, "a kind without a name")
 	}
 
 	mark := id.String() + "/mistake"
@@ -653,12 +561,12 @@ func TestMarkingAMistake(t *testing.T) {
 }
 
 func TestTheRoadsThatFailedAreKept(t *testing.T) {
-	ctx, w := withWay(context.Background())
+	ctx, w := passport.Start(context.Background())
 	o := &Orchestrator{} // no local model
 	assert.Empty(t, o.thinkAheadFor(ctx, "Утре ще ходя на планина"))
 	o.routeTurn(ctx, "Какво е стоицизъм?", nil, &turnState{})
-	assert.Equal(t, wayFailed, w.steps[stepThinkAhead].State)
-	assert.Contains(t, []string{wayFailed, wayNo}, w.steps[stepRoute].State)
+	assert.Equal(t, passport.Failed, w.Steps()[passport.StepThinkAhead].State)
+	assert.Contains(t, []string{passport.Failed, passport.No}, w.Steps()[passport.StepRoute].State)
 
 	s := newStreamSeen(ctx, o, openai.ChatCompletionRequest{ToolChoice: "required", Tools: make([]openai.Tool, 1)})
 	s.done(streamResult{}, errSilentStream)
@@ -666,10 +574,10 @@ func TestTheRoadsThatFailedAreKept(t *testing.T) {
 	s.done(streamResult{toolCalls: []openai.ToolCall{{Function: openai.FunctionCall{Name: "измислен"}}}}, errRunawayCall)
 	s = newStreamSeen(ctx, o, openai.ChatCompletionRequest{})
 	s.done(streamResult{}, errors.New("x"))
-	require.Len(t, w.rec.Rounds, 3)
-	assert.True(t, w.rec.Rounds[0].Must)
-	assert.Equal(t, "silent", w.rec.Rounds[0].End)
-	assert.Equal(t, "runaway", w.rec.Rounds[1].End)
-	assert.Equal(t, []string{unknownToolLabel}, w.rec.Rounds[1].Calls, "a name the model made up is not kept")
-	assert.Equal(t, "error", w.rec.Rounds[2].End)
+	require.Len(t, w.Rounds(), 3)
+	assert.True(t, w.Rounds()[0].Must)
+	assert.Equal(t, "silent", w.Rounds()[0].End)
+	assert.Equal(t, "runaway", w.Rounds()[1].End)
+	assert.Equal(t, []string{unknownToolLabel}, w.Rounds()[1].Calls, "a name the model made up is not kept")
+	assert.Equal(t, "error", w.Rounds()[2].End)
 }

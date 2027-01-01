@@ -379,7 +379,7 @@ def exam_sources(run_dir):
     # noted ahead (2026-12-22, 14:28).
     for f in [*agent.glob("*.go"), *answers.glob("*.go"), sender / "runner.go"]:
         # The passport of an answer (turn_way*.go) only measures times.
-        if f.name.endswith("_test.go") or f.name in ("outside_queue.go", "session_lock.go", "turn_way.go", "turn_way_store.go"):
+        if f.name.endswith("_test.go") or f.name in ("outside_queue.go", "session_lock.go", "turn_way.go"):
             continue
         src = f.read_text(encoding="utf-8")
         # A moment of the conversation, not the measuring of a time.

@@ -10,6 +10,7 @@ import (
 
 	openai "github.com/sashabaranov/go-openai"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/metrics"
 )
 
@@ -219,7 +220,7 @@ func (f *copyFilter) report(ctx context.Context) {
 	}
 	slog.InfoContext(ctx, "sentences of an old answer were taken out of the new one", "sentences", n)
 	metrics.CopiedSentences.Add(float64(n))
-	wayFrom(ctx).count(stepCopied, n)
+	passport.From(ctx).Count(passport.StepCopied, n)
 }
 
 func (t *turnState) setOwnSentences(old []string) {

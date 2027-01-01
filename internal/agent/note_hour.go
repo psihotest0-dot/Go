@@ -18,7 +18,7 @@ import (
 //
 // The day stays in the prompt: it changes once a day, and the weekday is what the model counts from.
 //
-// It is in every request, as the date is, so it is no step of the passport (turn_way.go) and does not open
+// It is in every request, as the date is, so it is no step of the passport (package passport) and does not open
 // like the notes that are. A message with the note of a pause, or with the hours the code counted for it
 // (note_counted.go), has the time to the minute in it already.
 const hourNoteStart = "\n\n[Time now, not from the user: about "

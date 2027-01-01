@@ -156,6 +156,7 @@
 
 ## [internal/agent/answer_mistake.go](../internal/agent/answer_mistake.go)
 
+- **`mistakeChoice`** — something he can choose in the card, with its name.
 - **`shownMistake`** — what the card of an answer needs to mark it: the choices, what the server took his message for ("" when it did not read it), and the mark there is.
 - `showMistake(m, rec)`
 - `readKind(rec)` — the kind of the message the passport of its answer keeps, "" for none.
@@ -2056,6 +2057,70 @@
 - `withPlace(result, p)` — adds the place of a passage to what the model reads of it.
 - `tellPlaces(out, results)` — explains the places in the result of a tool, when there are any.
 
+## [internal/agent/passport/map.go](../internal/agent/passport/map.go)
+
+- **`mapState`** — what the review says of an entry.
+- **`mapNote`** — what is known by hand of an entry of the map.
+- `mapNote.state()` — follows from the rest, so it cannot say another thing than they do.
+- **`MapEntry`** — one line of the map as the client gets it.
+- **`MapGroup`** — a part of the map.
+- **`Map`** — what GET /ways/map returns.
+- **`jobOfTheMap`** — a thing Lili does by herself, outside an answer: its count is read from the record of the messages the server wrote (older) or from the table the job keeps (kept).
+- **`Server`** — what the map asks of the running server: the names of the answers of the code in their order, the tools a turn can offer, and whether an entry is switched on.
+- `BuildMap(days, c, server)` — puts the counts next to what is known by hand.
+- `mapEntryOf(server, kind, id, title)` — an entry with what is known by hand and no counts.
+- `MapEntry.count(kept, older)` — puts the uses on the entry: counted in the passports, and older than them.
+- `whenOf(t)` — t for the client, nil for no time.
+- `numbersOf(by)`
+
+## [internal/agent/passport/passport.go](../internal/agent/passport/passport.go)
+
+- **`Record`** — the passport as it is stored.
+- **`StepState`** — what a step did in a turn.
+- **`Round`** — one request to the model that writes the answer.
+- **`Tool`** — one call of a tool.
+- **`Way`** — collects the passport while the turn runs.
+- **`key`** — keeps in the context of a turn the passport that is being collected.
+- `Start(ctx)` — starts the passport of a turn.
+- `From(ctx)` — the passport of the turn, nil outside one.
+- `Way.Mark(id, state, what, n, since)` — keeps what a step did. since is when it began (the zero time: not measured).
+- `Way.Used(id, what)` — marks a step that did its work, No one that had nothing to do, and Failed one that could not.
+- `Way.No(id, since)`
+- `Way.Failed(id, since)`
+- `Way.Count(id, n)` — marks a step by how many things it gave: used, or no for none.
+- `Way.Fact(name, is)` — keeps a thing of the turn that decides which roads are open.
+- `Way.Ready()` — marks the end of the preparation: the model is asked next.
+- `Way.Written()` — marks the end of the answer: it is whole and is kept next.
+- `Way.Forced(tool)` — keeps the tool the code forced in the first round of the turn (a retry has its own step), by its label.
+- `Way.Notes(messages, curious)` — marks the steps whose notes the request to the model carries: found in the last message of the person as it is sent, so a note is known however it came there.
+- `Way.Round(r, model, firstText)` — keeps one request to the model; firstText is when its first word came (zero: it wrote none).
+- `Way.Tool(name, result, since)` — keeps one call of a tool, by its label.
+- `modelLabel(model)` — the name of a model without the folders of a file: llama-server may name a model by its path, which holds the name of the person's computer account.
+- `Way.Finish(code, on)` — the passport of the finished turn: every step of the path with its state. code names the code that answered; on tells whether a step is switched on.
+- `Way.Steps()` — and Rounds are what was kept so far.
+- `Way.Rounds()`
+
+## [internal/agent/passport/show.go](../internal/agent/passport/show.go)
+
+- `VersionOf(settings)` — the version of the running program: the commit go build stamped into it and the settings.
+- `withVersionID(v)` — gives v the hash of the rest of it.
+- **`ShownStep`** — a step as the client gets it: with its names.
+- **`shownFact`** — a fact of the turn with its name.
+- **`ShownTool`** — a call of a tool with its name.
+- **`ShownPart`** — a part of the path with its steps.
+- **`Shown`** — what GET /messages/{id}/way returns.
+- `Show(v, at, rec)` — puts the steps of a record in their parts, with the names of today.
+
+## [internal/agent/passport/steps.go](../internal/agent/passport/steps.go)
+
+- **`StepID`** — names a step; it is kept in the database, so an id is never given another meaning.
+- **`Step`** — one step of the path.
+- **`Note`** — ties a note next to the message to its step: Mark is a piece of its fixed text.
+
+## [internal/agent/passport/titles.go](../internal/agent/passport/titles.go)
+
+- `Title(what)` — the name of what, or what itself when it has none.
+
 ## [internal/agent/past_day.go](../internal/agent/past_day.go)
 
 - `asksWhatHeDid(message)` — tells whether a message asks what he, or the two of them, did or said.
@@ -2454,32 +2519,11 @@
 - `turnState.addToolLog(line)` — records a line of the turn's record; an empty line is not one.
 - `turnState.storedToolLog()` — the record of the turn as it is stored with the answer: "" when no tool did anything, which is itself a fact the history shows (see toolLogNote).
 
-## [internal/agent/tool_map.go](../internal/agent/tool_map.go)
-
-- **`mapState`** — what the review says of an entry.
-- **`mapNote`** — what is known by hand of an entry of the map.
-- `mapNote.state()` — follows from the rest, so it cannot say another thing than they do.
-- **`mapEntry`** — one line of the map as the client gets it.
-- **`mapGroup`** — a part of the map.
-- **`shownMap`** — what GET /ways/map returns.
-- **`jobOfTheMap`** — a thing Lili does by herself, outside an answer: its count is read from the record of the messages the server wrote (older) or from the table the job keeps (kept).
-- `Orchestrator.buildMap(days, c)` — puts the counts next to what is known by hand.
-- `mapEntryOf(o, kind, id, title)` — an entry with what is known by hand and no counts.
-- `mapEntry.count(kept, older)` — puts the uses on the entry: counted in the passports, and older than them.
-- `whenOf(t)` — t for the client, nil for no time.
-- `numbersOf(by)`
-- `Orchestrator.toolsOnOffer()` — the tools a turn of this server can offer: always, once their stub is called, or with a link in the message.
-- `numberParam(r, name, def, least, most)` — the number the request gives under name, or def without one; ok is false for one that is not between least and most.
-- `Orchestrator.HandleToolMap(w, r)` — returns the map of the tools with the counts of the user.
-- **`shownLine`** — an answer in the list of GET /ways.
-- `Orchestrator.HandleWays(w, r)` — returns the newest answers of the user that have a passport: all of them, or those of one entry of the map (?kind=tool&id=web\_search).
-- `sendJSON(w, r, v)`
-
 ## [internal/agent/tool_metrics.go](../internal/agent/tool_metrics.go)
 
 - `toolLabel(name)` — the label a call of name is counted under.
 - `countToolCall(name, result)`
-- `noteToolCall(ctx, name, result, since)` — counts a call and keeps it in the passport of the turn (turn\_way.go).
+- `noteToolCall(ctx, name, result, since)` — counts a call and keeps it in the passport of the turn (package passport).
 - `init()`
 
 ## [internal/agent/tool_plan.go](../internal/agent/tool_plan.go)
@@ -2609,56 +2653,30 @@
 
 ## [internal/agent/turn_way.go](../internal/agent/turn_way.go)
 
-- **`wayStepID`** — names a step; it is kept in the database, so an id is never given another meaning.
-- **`wayStep`** — one step of the path.
-- **`wayNote`** — ties a note next to the message to its step: mark is a piece of its fixed text.
-- **`wayRecord`** — the passport as it is stored.
-- **`wayStepState`** — what a step did in a turn.
-- **`wayRound`** — one request to the model that writes the answer.
-- **`wayTool`** — one call of a tool.
-- **`turnWay`** — collects the passport while the turn runs.
-- **`wayKey`** — keeps in the context of a turn the passport that is being collected.
-- `withWay(ctx)` — starts the passport of a turn.
-- `wayFrom(ctx)` — the passport of the turn, nil outside one.
-- `turnWay.mark(id, state, what, n, since)` — keeps what a step did. since is when it began (the zero time: not measured).
-- `turnWay.used(id, what)` — marks a step that did its work, no one that had nothing to do, and failed one that could not.
-- `turnWay.no(id, since)`
-- `turnWay.failed(id, since)`
-- `turnWay.count(id, n)` — marks a step by how many things it gave: used, or no for none.
-- `turnWay.fact(name, is)` — keeps a thing of the turn that decides which roads are open.
-- `turnWay.ready()` — marks the end of the preparation: the model is asked next.
-- `turnWay.written()` — marks the end of the answer: it is whole and is kept next.
-- `turnWay.forced(tool)` — keeps the tool the code forced in the first round of the turn (a retry has its own step).
-- `turnWay.notes(messages, curious)` — marks the steps whose notes the request to the model carries: found in the last message of the person as it is sent, so a note is known however it came there.
-- `turnWay.round(r, model, firstText)` — keeps one request to the model; firstText is when its first word came (zero: it wrote none).
-- `turnWay.tool(name, result, since)` — keeps one call of a tool.
-- `modelLabel(model)` — the name of a model without the folders of a file: llama-server may name a model by its path, which holds the name of the person's computer account.
-- `turnWay.finish(o, turn)` — the passport of the finished turn: every step of the path with its state.
-
-## [internal/agent/turn_way_store.go](../internal/agent/turn_way_store.go)
-
-- `Orchestrator.WithPassports(settings)` — keeps the passport of every answer (turn\_way.go). settings are the switched-on settings of the server (config.SwitchedOn); with the commit of the build they name the version.
-- `codeVersion(settings)` — the version of the running program: the commit go build stamped into it and the settings.
-- `withVersionID(v)` — gives v the hash of the rest of it.
+- `Orchestrator.stepOn(id)` — tells whether a step is switched on in this server.
+- `Orchestrator.entryOn(kind, id)` — stepOn for an entry of the map of the tools.
+- `Orchestrator.WithPassports(settings)` — keeps the passport of every answer (package passport). settings are the switched-on settings of the server (config.SwitchedOn); with the commit of the build they name the version.
 - `Orchestrator.startWay(ctx)` — starts the passport of a turn when they are kept; else the turn has none (nil).
 - `Orchestrator.keepWay(answerID, way, turn)` — writes the passport of a stored answer (uuid.Nil: it was not stored).
 - **`streamSeen`** — watches one request to the model for the passport of the turn.
 - `newStreamSeen(ctx, o, req)` — begins with the request; nil when the turn has no passport.
 - `streamSeen.chunk(resp)` — looks at a piece of the stream.
 - `streamSeen.done(result, err)` — keeps the round.
-- **`shownStep`** — a step as the client gets it: with its names.
-- **`shownFact`** — a fact of the turn with its name.
-- **`shownTool`** — a call of a tool with its name.
-- **`shownPart`** — a part of the path with its steps.
+- `noteForced(ctx, tool)` — keeps the tool the code forced in the first round of a turn, "" for none.
+
+## [internal/agent/turn_way_routes.go](../internal/agent/turn_way_routes.go)
+
+- `Orchestrator.RegisterWayRoutes(mux)` — adds the passport of an answer and the map of the tools to a mux whose requests already carry the user:
 - **`shownWay`** — what GET /messages/{id}/way returns.
-- `showWay(v, at, rec)` — puts the steps of a record in their parts, with the names of today.
-- `Orchestrator.RegisterWayRoutes(mux)` — adds the passport of an answer and the map of the tools (tool\_map.go) to a mux whose requests already carry the user:
 - `Orchestrator.passport(ctx, userID, id)` — reads the passport of an answer of the user, with the record in it; db.ErrNoWay for none.
 - `Orchestrator.HandleAnswerWay(w, r)` — returns the passport of an answer of the user.
-
-## [internal/agent/turn_way_titles.go](../internal/agent/turn_way_titles.go)
-
-- `wayTitle(what)` — the name of what, or what itself when it has none.
+- `Orchestrator.buildMap(days, c)` — the map of the tools of this server with the counts.
+- `Orchestrator.toolsOnOffer()` — the tools a turn of this server can offer: always, once their stub is called, or with a link in the message.
+- `numberParam(r, name, def, least, most)` — the number the request gives under name, or def without one; ok is false for one that is not between least and most.
+- `Orchestrator.HandleToolMap(w, r)` — returns the map of the tools with the counts of the user.
+- **`shownLine`** — an answer in the list of GET /ways.
+- `Orchestrator.HandleWays(w, r)` — returns the newest answers of the user that have a passport: all of them, or those of one entry of the map (?kind=tool&id=web\_search).
+- `sendJSON(w, r, v)`
 
 ## [internal/agent/web_fetch_local.go](../internal/agent/web_fetch_local.go)
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"go-monolith/internal/agent/passport"
 	"go-monolith/metrics"
 )
 
@@ -56,10 +57,10 @@ func countToolCall(name, result string) {
 	metrics.ToolCalls.WithLabelValues(toolLabel(name), result).Inc()
 }
 
-// noteToolCall counts a call and keeps it in the passport of the turn (turn_way.go).
+// noteToolCall counts a call and keeps it in the passport of the turn (package passport).
 func noteToolCall(ctx context.Context, name, result string, since time.Time) {
 	countToolCall(name, result)
-	wayFrom(ctx).tool(name, result, since)
+	passport.From(ctx).Tool(toolLabel(name), result, since)
 }
 
 func init() {
