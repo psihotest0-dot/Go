@@ -245,12 +245,15 @@ var answerChecks = []answerCheck{
 	},
 	{
 		// "Около 12 евро" after a search that gave no price, still there in the second answer or where it
-		// could not be asked for again (guard_numbers.go).
+		// could not be asked for again, and "180 градуса" that no passage of the books says (guard_numbers.go).
 		name: "numbers", op: "numbers", result: "corrected",
-		logMsg: "the answer gives a number the results from the internet do not hold; a correction is added",
+		logMsg: "the answer gives a number that is not in what was read; a correction is added",
 		note: func(_ context.Context, _ *Orchestrator, f answerFacts) string {
 			if numbers := numbersOfTheWeb(f.turn, f.content, f.executed).Unfounded; len(numbers) > 0 {
 				return fmt.Sprintf(numbersCorrection, named(numbers))
+			}
+			if numbers := numbersOfTheBooks(f.turn, f.content, f.executed).Unfounded; len(numbers) > 0 {
+				return fmt.Sprintf(bookNumbersCorrection, named(numbers))
 			}
 			return ""
 		},

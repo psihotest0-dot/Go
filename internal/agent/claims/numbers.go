@@ -21,6 +21,9 @@ type Evidence struct {
 	// Context is the rest of what the model read (the conversation, the memories, the notes): a number
 	// counts only as the same kind of thing, or the "12" of a rule of the prompt would back "12 евро".
 	Context string
+	// Passages are what the books gave. Eight of them hold some number of any size, so here too it counts only
+	// as the same kind: the 80 of a table of minutes became "печи на 80 градуса" (2027-01-02).
+	Passages string
 }
 
 // numberKind is what a number in an answer stands for: a sum, a percent, degrees, an hour, how often
@@ -76,6 +79,8 @@ var (
 	everyHour = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:stündlich|hourly|every\s+hour|jede\s+stunde|(?:на\s+)?всеки\s+час)`)
 	everyHalf = regexp.MustCompile(`(?i)halbstündlich|half[\s-]?hour|halbe\s+stunde|половин\s+час`)
 
+	// ownExample: "напр. 0,5%" is an example of the answer, not what a book says.
+	ownExample = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:напр\.|например|да речем|e\.g\.)[\s,:]+(?:` + oneNumber + `)`)
 	// formula is a piece of LaTeX: the "0.9$" of "$\beta_1 = 0.9$" is no money.
 	formula = regexp.MustCompile(`\$[^$\n]*\\[^$\n]*\$|\$\s*\p{L}\w*(?:\s*\([^$\n)]*\))?\s*[=<>≈][^$\n]*\$`)
 	// dateOrLink: the numbers of a date and of an address back nothing: with "2026-12-21" next to
@@ -115,10 +120,14 @@ type Checked struct {
 func Numbers(answer string, from Evidence) Checked {
 	var out Checked
 	answer = formula.ReplaceAllString(answer, " ")
+	if from.Passages != "" {
+		answer = ownExample.ReplaceAllString(answer, " ")
+	}
 	numbers := saidNumbers(answer)
 	if len(numbers) == 0 {
 		return out
 	}
+	passages := saidNumbers(from.Passages)
 	results, context := valuesOf(dateOrLink.ReplaceAllString(from.Results, " ")), saidNumbers(from.Context)
 	var founded []float64
 	var left []said
@@ -131,7 +140,8 @@ func Numbers(answer string, from Evidence) Checked {
 		if n.kind == money && slices.Contains(n.values, 1) {
 			continue // "0,92 евро за 1 долар": the measure of a rate
 		}
-		if n.founded(from.Results, results) || slices.ContainsFunc(context, n.same) {
+		if n.founded(from.Results, results) || slices.ContainsFunc(context, n.same) || slices.ContainsFunc(passages, n.same) ||
+			n.converted(passages, from.Passages) {
 			founded = append(founded, n.values...)
 			add(&out.Held, n.text)
 		} else {
@@ -306,6 +316,20 @@ func (n said) same(o said) bool {
 	return slices.ContainsFunc(n.values, func(v float64) bool {
 		return slices.ContainsFunc(o.values, func(e float64) bool { return near(v, e) })
 	})
+}
+
+// converted tells whether the passages say the number in another measure: degrees of Fahrenheit, a percent
+// as a share of one (0.05).
+func (n said) converted(passages []said, text string) bool {
+	switch {
+	case n.kind == degrees && fahrenheit.MatchString(text):
+		return slices.ContainsFunc(passages, func(p said) bool {
+			return p.kind == degrees && slices.ContainsFunc(p.values, func(e float64) bool { return near(n.values[0], math.Abs(e-32)*5/9) })
+		})
+	case n.kind == percent:
+		return slices.ContainsFunc(valuesOf(text), func(e float64) bool { return e < 1 && math.Abs(n.values[0]-100*e) < 1e-6 })
+	}
+	return false
 }
 
 // valuesOf are all the numbers of a text, in all their readings.

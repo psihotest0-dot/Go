@@ -89,3 +89,20 @@ func TestNumbersToSayInstead(t *testing.T) {
 
 	assert.Empty(t, Numbers("Струва 649 евро.", results).Others, "nothing is invented")
 }
+
+// What a book gives backs only a number of the same kind, as it is or in another measure.
+func TestNumbersOfThePassagesOfBooks(t *testing.T) {
+	for _, c := range []struct {
+		name, answer, passages string
+		unfounded              []string
+	}{
+		{"minutes are no degrees", "Постна мусака се пече на 80 градуса.", "минути: Постна мусака — 70 80 100", []string{"80 градуса"}},
+		{"the same", "Пече се на 250-270°C.", "температурата е между 250 и 270 градуса", nil},
+		{"Fahrenheit", "Нормалната е 37 °C.", "The normal one is 98.6 °F.", nil},
+		{"a share", "При 5% от случаите.", "with a probability of 0.05", nil},
+		{"an example of hers", "Искаш отстояние (напр. 0,5% или повече).", "a minimum distance beyond the level", nil},
+		{"counted", "Една е 15 евро, две са 30 евро.", "Едната струва 15 евро.", nil},
+	} {
+		assert.Equal(t, c.unfounded, Numbers(c.answer, Evidence{Passages: c.passages}).Unfounded, c.name)
+	}
+}

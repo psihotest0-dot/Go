@@ -676,6 +676,7 @@
 - `said.hourIn(results, values)` — tells whether the results hold the hour: "20:15", "20.15 Uhr", "8:15 PM", and for a whole one the number alone ("9–18 Uhr").
 - `oftenIn(minutes, results, values)` — tells whether the results say that a thing goes every so many minutes, in a number, in a word ("stündlich") or by their hours (06:15, 07:15).
 - `said.same(o)` — tells whether another text says the same thing: the same kind and the same number.
+- `said.converted(passages, text)` — tells whether the passages say the number in another measure: degrees of Fahrenheit, a percent as a share of one (0.05).
 - `valuesOf(text)` — all the numbers of a text, in all their readings.
 - `scaled(number, scale)` — what a written number may be, with its "хиляди" or "милиона": "577.026" is 577026 in German and 577.026 in English.
 - `scaleOf(word)`
@@ -1556,6 +1557,9 @@
 - `turnState.whatWasRead()` — returns the messages of the last request of the turn and all the results of its tools.
 - `readTheWeb(calls)` — tells whether one of the calls is of a tool that reads the internet.
 - `numbersOfTheWeb(turn, content, executed)` — the numbers of an answer from the internet, looked for in what the model read; none for a turn that read nothing from the internet.
+- `numbersOfTheBooks(turn, content, executed)` — the numbers of an answer from the library, looked for in what the model read; none for a turn that got no passage of a book, or read the internet too (numbersOfTheWeb looks at that one).
+- `textOfPassages(result)` — the text of the passages in a result of search\_documents, without the scores, the ids and the pages, whose numbers back nothing; "" for the result of another tool, or with no passage.
+- `numbersIn(content, messages, results, passages)` — looks for the numbers of an answer in the results of the tools, in the passages of the books and in the rest of what was read.
 - `named(texts)` — writes the first few of the texts, each in quotes.
 - `Orchestrator.numbersNotFound(a)` — the answer gives a number the internet did not (see the top of this file).
 

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,6 +30,9 @@ import (
 // for the price of the new PlayStation). Only the numbers are named, not the words around them: the note is
 // no place for the text of a page. What is kept is the second answer; when it has such a number too, a line
 // under it says so (answerChecks, "numbers").
+//
+// An answer from the passages of the library is looked at too (2027-01-02), and only gets the line: what the
+// books do not say may be true from elsewhere, so it is not asked again, but it is no number of a book.
 
 const (
 	// numbersNote is added after the results, for the model only, when the turn is asked again: the
@@ -44,6 +48,8 @@ const (
 	numbersNotice = "\n\n⚠️ Това го няма в намереното в интернет: %s. Отговарям пак само с каквото пише там.\n\n"
 	// numbersCorrection is the line under an answer that still has such a number.
 	numbersCorrection = "⚠️ Това го няма в намереното в интернет: %s. Провери го, преди да разчиташ на него."
+	// bookNumbersCorrection is the line under an answer from the books with a number the passages do not hold.
+	bookNumbersCorrection = "⚠️ Това го няма в откъсите от книгите, които прочетох: %s. Провери го, преди да разчиташ на него."
 	// webSearchNote ends the results of a search, right before the answer: what the results do not say
 	// has often no number that the code could look for ("днес няма мачове", the degrees of today for Sunday).
 	webSearchNote = "Note for the answer: these are the results of the search the person needed; it is made, do not offer to make it. " +
@@ -97,13 +103,62 @@ func numbersOfTheWeb(turn *turnState, content string, executed []openai.ToolCall
 	if len(results) == 0 {
 		return claims.Checked{}
 	}
+	return numbersIn(content, messages, results, "")
+}
+
+// numbersOfTheBooks are the numbers of an answer from the library, looked for in what the model read; none
+// for a turn that got no passage of a book, or read the internet too (numbersOfTheWeb looks at that one).
+func numbersOfTheBooks(turn *turnState, content string, executed []openai.ToolCall) claims.Checked {
+	if readTheWeb(executed) || !calledTool(executed, searchDocumentsTool) {
+		return claims.Checked{}
+	}
+	messages, results := turn.whatWasRead()
+	var others, passages []string
+	for _, r := range results {
+		if text := textOfPassages(r); text != "" {
+			passages = append(passages, text)
+		} else {
+			others = append(others, r)
+		}
+	}
+	if len(passages) == 0 {
+		return claims.Checked{}
+	}
+	return numbersIn(content, messages, others, strings.Join(passages, "\n"))
+}
+
+// textOfPassages is the text of the passages in a result of search_documents, without the scores, the ids and
+// the pages, whose numbers back nothing; "" for the result of another tool, or with no passage.
+func textOfPassages(result string) string {
+	var found struct {
+		Results []struct {
+			File    string `json:"file_name"`
+			Content string `json:"content"`
+		} `json:"results"`
+	}
+	// The decoder stops at the end of the JSON: a note for the model may follow it.
+	if json.NewDecoder(strings.NewReader(result)).Decode(&found) != nil {
+		return ""
+	}
+	var texts []string
+	for _, r := range found.Results {
+		if r.File != "" && r.Content != "" {
+			texts = append(texts, r.Content)
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+// numbersIn looks for the numbers of an answer in the results of the tools, in the passages of the books and
+// in the rest of what was read.
+func numbersIn(content string, messages []openai.ChatCompletionMessage, results []string, passages string) claims.Checked {
 	var context strings.Builder
 	for _, m := range messages {
 		if m.Role != openai.ChatMessageRoleTool {
 			context.WriteString(m.Content + "\n")
 		}
 	}
-	return claims.Numbers(content, claims.Evidence{Results: jsonSigns.Replace(strings.Join(results, "\n")), Context: context.String()})
+	return claims.Numbers(content, claims.Evidence{Results: jsonSigns.Replace(strings.Join(results, "\n")), Context: context.String(), Passages: passages})
 }
 
 // named writes the first few of the texts, each in quotes.

@@ -83,7 +83,7 @@ func TestANumberWithASourceIsNotAskedAgain(t *testing.T) {
 	for _, c := range []struct{ name, question, tool, text, answer string }{
 		{"in the results", museumQuestion, "web_search", "Erwachsene 12,00 EUR", museumInvented},
 		{"what the person said", "Потърси в интернет какъв музей има за 12 евро", "web_search", "Das Museum ist geschlossen.", museumInvented},
-		{"from the books", "Какво пише в книгите за цената на билета?", searchDocumentsTool, "Нищо за билети.", museumInvented},
+		{"the books gave no passage", "Какво пише в книгите за цената на билета?", searchDocumentsTool, "Нищо за билети.", museumInvented},
 	} {
 		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
 			{toolCallChunk(0, "call_1", c.tool, `{"query":"x"}`)}, {textChunk(c.answer)},
@@ -92,6 +92,31 @@ func TestANumberWithASourceIsNotAskedAgain(t *testing.T) {
 		content, _, _ := lookupTurn(t, mock, &fakeToolRegistry{result: webResult(c.text)}, allTurnTools, c.question)
 
 		assert.Equal(t, c.answer, content, c.name)
+		assert.Len(t, mock.Requests, 2, c.name)
+	}
+}
+
+// A number that no passage of the books holds gets a line, and nothing is asked again. The page, the score and
+// the id of a passage back nothing.
+func TestANumberTheBooksDoNotHoldGetsALine(t *testing.T) {
+	const question = "На колко градуса се пече мусаката според книгите?"
+	line := fmt.Sprintf(bookNumbersCorrection, "„180 градуса“")
+	for _, c := range []struct{ name, passage, answer, want string }{
+		{"not there", "Печете до златисто.", "Пече се на 180 градуса.", "Пече се на 180 градуса.\n\n" + line},
+		{"there, of another thing", "Печете 180 минути.", "Пече се на 180 градуса.", "Пече се на 180 градуса.\n\n" + line},
+		{"there", "Печете на 180° до златисто.", "Пече се на 180 градуса.", "Пече се на 180 градуса."},
+		{"no number", "Печете до златисто.", "Пише само да се пече до златисто.", "Пише само да се пече до златисто."},
+	} {
+		mock := &llm.MockLLM{StreamScript: [][]openai.ChatCompletionStreamResponse{
+			{toolCallChunk(0, "call_1", searchDocumentsTool, `{"query":"мусака"}`)}, {textChunk(c.answer)},
+		}}
+		reg := &fakeToolRegistry{result: map[string]any{"status": "success", "note": "p. 180", "results": []map[string]any{
+			{"id": "180", "file_name": "601 рецепти", "content": c.passage, "score": 180, placeKey: "стр. 180"},
+		}}}
+
+		content, _, _ := lookupTurn(t, mock, reg, allTurnTools, question)
+
+		assert.Equal(t, c.want, content, c.name)
 		assert.Len(t, mock.Requests, 2, c.name)
 	}
 }
