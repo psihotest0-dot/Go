@@ -1,5 +1,5 @@
 // Package paperwork makes and changes documents - PDF, Word, ODT, RTF - with IvodQuiet, the windowless part of the
-// person's own program Ивод PDF (P202, 2026-12-31). The program takes one job as JSON and gives one answer; it never
+// person's own program Ивод Офис (P202, 2026-12-31). The program takes one job as JSON and gives one answer; it never
 // writes over a file and never touches the one it reads.
 //
 // Which files are meant is decided elsewhere (agent/codeanswers/papers.go); where they are kept is userfiles.
@@ -96,7 +96,7 @@ func New(exe string) (*Tool, error) {
 // Make makes the new file to from parts, in their order; its kind is that of its name. maxBytes, when not 0, is
 // the size the pictures of a PDF are made smaller for.
 func (t *Tool) Make(ctx context.Context, parts []Part, to string, maxBytes int64) (Made, error) {
-	// A folder of its own: Ивод PDF clears the temporary files of other programs when it starts.
+	// A folder of its own: Ивод Офис clears the temporary files of other programs when it starts.
 	dir, err := os.MkdirTemp("", "lili-paper-")
 	if err != nil {
 		return Made{}, fmt.Errorf("paperwork: no temporary folder: %w", err)

@@ -679,7 +679,7 @@ func whyNoPaper(ctx context.Context, err error) string {
 	var refusal *paperwork.Refusal
 	switch {
 	case errors.As(err, &refusal) && refusal.Why == paperwork.WhyPassword:
-		return "Документът е с парола и не мога да го отворя. Не ми я пиши тук, защото ще остане в разговора: отвори го в Ивод PDF, запази копие без парола и ми дай копието."
+		return "Документът е с парола и не мога да го отворя. Не ми я пиши тук, защото ще остане в разговора: отвори го в Ивод Офис, запази копие без парола и ми дай копието."
 	case errors.As(err, &refusal):
 		slog.WarnContext(ctx, "a document was refused", "why", refusal.Why, "message", refusal.Message)
 		return "Документът не стана: " + strings.TrimSpace(refusal.Message) + " Нищо не е променено."

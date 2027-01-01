@@ -148,7 +148,7 @@ type Config struct {
 	// FilesDir (FILES_DIR) is the folder of those files, an absolute path outside any
 	// folder that is synchronised to the cloud. Default: Lili-files in the home folder.
 	FilesDir string
-	// PaperworkExe (PAPERWORK_EXE) is the full path of IvodQuiet.exe, the windowless part of Ивод PDF, with which
+	// PaperworkExe (PAPERWORK_EXE) is the full path of IvodQuiet.exe, the windowless part of Ивод Офис, with which
 	// documents are made and changed and a letter with them is opened (internal/paperwork, P202). Empty: off.
 	PaperworkExe string
 	// WaybackEnabled (WAYBACK_ENABLED) lets web_fetch and save_page
