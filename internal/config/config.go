@@ -151,6 +151,10 @@ type Config struct {
 	// PaperworkExe (PAPERWORK_EXE) is the full path of IvodQuiet.exe, the windowless part of Ивод Офис, with which
 	// documents are made and changed and a letter with them is opened (internal/paperwork, P202). Empty: off.
 	PaperworkExe string
+	// MailUser (MAIL_USER) is the Gmail address letters are sent from, MailPassword (MAIL_APP_PASSWORD) its app password -
+	// never the one of the account - and MailServer (MAIL_SERVER) another server, "host:port" with TLS from the start.
+	// Without the first two a letter is only opened in the browser (internal/letters).
+	MailUser, MailPassword, MailServer string
 	// WaybackEnabled (WAYBACK_ENABLED) lets web_fetch and save_page
 	// and add_to_library read a link that is gone, refuses a program or does not answer from its
 	// newest copy in the Wayback Machine of the Internet Archive (internal/agent/web_wayback.go). Off by
@@ -367,6 +371,10 @@ func (c *Config) Validate() (warnings []string, err error) {
 		warnings = append(warnings, "DEEPSEEK_OCR_ENABLED=true is ignored: PAID_LLM_ENABLED is not true, the pictures are read by Tesseract alone")
 	}
 
+	if (c.MailUser == "") != (c.MailPassword == "") {
+		warnings = append(warnings, "MAIL_USER and MAIL_APP_PASSWORD are needed together: letters are only opened in the browser")
+	}
+
 	if c.LLMBackgroundSlots > c.LLMSlots {
 		warnings = append(warnings, fmt.Sprintf("LLM_BACKGROUND_SLOTS=%d is more than LLM_SLOTS=%d: the background work gets all %d", c.LLMBackgroundSlots, c.LLMSlots, c.LLMSlots))
 	}
@@ -546,6 +554,9 @@ func Load() *Config {
 		EnableDistillation:    distillation,
 		FilesDir:              filesDir(),
 		PaperworkExe:          strings.TrimSpace(os.Getenv("PAPERWORK_EXE")),
+		MailUser:              strings.TrimSpace(os.Getenv("MAIL_USER")),
+		MailPassword:          strings.TrimSpace(os.Getenv("MAIL_APP_PASSWORD")),
+		MailServer:            strings.TrimSpace(os.Getenv("MAIL_SERVER")),
 		WaybackEnabled:        boolEnv("WAYBACK_ENABLED", false),
 		TaskPlanEnabled:       boolEnv("TASK_PLAN_ENABLED", false),
 		DigestEnabled:         boolEnv("DIGEST_ENABLED", false),

@@ -169,11 +169,11 @@ var (
 	// listNumbers are the numbers of the rows of a list.
 	listNumbers = regexp.MustCompile(`(?m)^\s*\d+[.)]\s+`)
 	// perOne: "на 1 км", "л/100 км", "за 1 бр." are units and not results.
-	perOne   = regexp.MustCompile(`(?:/|(?:^|\P{L})(?:на|за|per)\s)\s*(?:1|100|1000)(?:\s|\p{L}|$)`)
-	yearSaid = regexp.MustCompile(`(?:^|\D)(20\d{2})(?:\D|$)`)
-	letters  = regexp.MustCompile(`[^\p{L}\d€]+`)
-	totals   = regexp.MustCompile(`(?i)общо`)
-	sumPlace = regexp.MustCompile(`\[(\d+)\]`)
+	perOne     = regexp.MustCompile(`(?:/|(?:^|\P{L})(?:на|за|per)\s)\s*(?:1|100|1000)(?:\s|\p{L}|$)`)
+	yearSaid   = regexp.MustCompile(`(?:^|\D)(20\d{2})(?:\D|$)`)
+	notALetter = regexp.MustCompile(`[^\p{L}\d€]+`)
+	totals     = regexp.MustCompile(`(?i)общо`)
+	sumPlace   = regexp.MustCompile(`\[(\d+)\]`)
 	// shortMoney is "7,5 €".
 	shortMoney = regexp.MustCompile(`(,\d)(\s?(?:€|евро|лв))`)
 )
@@ -235,7 +235,7 @@ func (g guess) result(words string) (get, why string) {
 	get, all := place(g.Get, amount)
 	get = shortMoney.ReplaceAllString(get, "${1}0$2")
 	plain := func(s string) string {
-		return strings.TrimSpace(strings.ToLower(letters.ReplaceAllString(s, " ")))
+		return strings.TrimSpace(strings.ToLower(notALetter.ReplaceAllString(s, " ")))
 	}
 	switch {
 	case !all:

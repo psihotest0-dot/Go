@@ -122,6 +122,7 @@ var featureSteps = map[string]wayStepID{
 	"WithExplainHealth":      stepPaidModel,
 	"WithFileTools":          stepTools,
 	"WithFuture":             stepFutureAsk,
+	"WithLetters":            stepCodeAnswer,
 	"WithMemoryRaise":        stepRaise,
 	"WithPaidModel":          stepPaidModel,
 	"WithPaidTasks":          stepPaidModel,

@@ -29,6 +29,7 @@
 - `server.makeLili()` — makes the services a turn of the conversation needs, her tools and the orchestrator.
 - `server.openFiles()` — gives her the files and the pages: the folder of the user, the links for the library, the internet.
 - `server.openPapers(store)` — lets her make documents - PDF, Word - and letters with them, when the program for it is there (P202).
+- `server.openLetters()` — lets her send letters after a yes, when there is an address and a password for it.
 - `server.openLoops(ctx)` — makes the loops of the server; each part after it starts its own.
 - `server.withBooks()` — switches on what the books do in the conversation.
 - `server.withTalk()` — switches on what makes the talk hers: tone, thoughts, the relationship, the diary.
@@ -272,6 +273,9 @@
 - `ForPaper(message)` — tells whether a message may ask for a document to be made or changed: "направи го на PDF", "махни страница 3", "слей двата файла", "завърти документа".
 - `ToChangeIt(message)` — tells whether a message may ask for a change of the document that was just spoken of, without naming one.
 - `ToMail(message)` — tells whether a message may ask for something to be sent by e-mail: "прати го по имейл".
+- `ToLetter(message)` — tells whether a message may ask for a letter to be sent, also one that is still to be written.
+- `ToOwnMail(message)` — tells whether the letter a message asks for is to go to the person.
+- `SaysSubject(message)` — tells whether a message speaks of the subject of a letter.
 - `ToHandOver(message)` — tells whether a message may ask for a file to be given to the person here or in Telegram, not by e-mail: "прати ми договора", "изпрати го в Телеграм", "дай ми файла".
 - `ToMerge(message)` — tells whether a message asks for several files to become one.
 - `SaysTelegram(message)` — tells whether a message names Telegram, or the phone, as the place.
@@ -280,6 +284,7 @@
 - `SaysThem(message)` — tells whether a message speaks of several things by a pronoun.
 - `notForPaper(message)` — a question about the way, a link, a program or something for later.
 - `MailAddresses(message)` — the addresses written in a message, with a comma between them.
+- `WithoutMailAddresses(message)` — a message without the addresses written in it: a word of one is no word of the message.
 
 ## [internal/agent/asks/the_end.go](../internal/agent/asks/the_end.go)
 
@@ -812,6 +817,31 @@
 - `Answers.helpAnswerFor(message)` — the answer of the code to the message, "" when the model answers it.
 - `Answers.helpText()` — the list of what is on now, with what to write for each.
 
+## [internal/agent/codeanswers/letter.go](../internal/agent/codeanswers/letter.go)
+
+- **`LetterStore`** — keeps the letter that waits for a yes (\*letters.Store).
+- **`LetterDesk`** — keeps the letters and sends them.
+- `WithoutLetterLine(answer)` — an answer without that line: the model reads its old answers without it, so that it does not write one of its own.
+- **`letterWords`** — what the local model reads of a message about a letter.
+- `Answers.readLetter(ctx, prompt, message)` — asks the local model for the words of a letter.
+- `Answers.letterAnswer(ctx, in)` — for a message right under a letter that waits: a yes sends it, a no drops it, an address or a wish for other words changes it.
+- `Answers.changeLetter(ctx, in, l)` — puts another address, subject or text in a letter that waits; "" when the message asks for none.
+- `Answers.addressIn(message)` — the address a message gives: one that stands in it, else the person's own for "прати ми го"; "" for none.
+- `Answers.proposeLetter(ctx, in, files, words)` — shows a letter with the files and the text words, or with what the message wants to be said in it.
+- `letterTooBig(l)` — says that the files do not go into a letter, and what can be done.
+- `Answers.letterText(ctx, message, l, words)` — the subject and the text of a new letter: words, what the message wants to be said, or a line about the files.
+- `Answers.letterOfWords(ctx, in)` — a letter with nothing but what the message wants to be said: "прати имейл на …, че ще закъснея"; "" when it asks for none.
+- `Answers.keepLetter(ctx, in, l)` — keeps l as the letter that waits for a yes, and shows it.
+- `letterFiles(l)` — the names of the files of a letter, as they are said.
+- `letterShown(l)` — the whole letter, as it will go, with the line that asks for the yes.
+- `letterAsk(l)` — the last line of a letter that is shown.
+- `Answers.sendLetter(ctx, in, l)` — sends the letter the person said yes to, once.
+- `letterNotSent(l, err)` — says why a letter did not go, and whether it still waits.
+- `Answers.letterFilesChanged(ctx, in, l)` — the files of the letter after "добави и договора" or "махни офертата"; changed is false for a message about something else.
+- `letterFilesNamed(message, things)` — the documents a message names before it says what is to stand in the letter: the model read "Прати договора на … и му кажи, че ще го подпиша" as a letter still to be written, and the contract was left out (2027-01-01).
+- `letterSure(message)` — tells whether a message under a letter is about it for sure: the model took "напиши го на английски" now for that, now for something else.
+- `closestNamed(message, things)` — leaves out a thing when all the words of message that name it name another one too, and that one is named by more: "бизнес плана" is "Бизнес план пекарна.docx", not also "план.md".
+
 ## [internal/agent/codeanswers/library_books.go](../internal/agent/codeanswers/library_books.go)
 
 - `setOf(words)`
@@ -927,6 +957,7 @@
 - `namedIn(name, text)` — tells whether a word of a file's name stands in text, in any form.
 - `notOfWord(r)`
 - `Answers.askShortly(ctx, messages, schema, tokens, out)` — asks the local model for a small JSON of the shape schema and reads it into out.
+- `Answers.askWithin(ctx, limit, messages, schema, tokens, out)` — askShortly with its own time.
 - **`paperJob`** — what is to be made of the things that are meant.
 - `paperJobOf(wish, picked)` — decides what kind the new document is and whether one is needed.
 - **`paperWay`** — where a document goes besides its folder: into a letter, or to the chat of the person.
@@ -944,7 +975,7 @@
 - `PaperNotes(made, notes)` — the lines on what of the source is not in a new document, after notes; "" for none.
 - `sizeNote(was, is, limit)` — tells how much smaller a document became.
 - `sizeText(n)` — a size as it is said: "340 KB", "1,2 MB".
-- `Answers.mailPapers(ctx, message, files)` — opens a letter with the files and tells what is left to the person.
+- `Answers.mailPapers(ctx, in, files, words)` — shows a letter with the files for a yes, when she can send one herself; else it opens one in the browser and tells what is left to the person.
 - `mailSubject(files)` — the subject of a letter with the files: their names without the endings, each once.
 - `Answers.noSuchPaper(userID, things)` — says that the document is not there, and how one gets here.
 - `besidesPaperNote(message)` — names what else a message asks for.
@@ -1672,7 +1703,7 @@
 - `wantsQuestion(history)` — tells whether her last curiousQuietReplies replies in history exist and none of them holds a question.
 - `Orchestrator.curiousNote(message, history, turn)` — the note that asks for a question at the end of the reply to message, "" for none. history is the conversation as it is stored (before withoutStockPhrases).
 - `withoutStock(reply)` — a reply of hers without the stock phrases.
-- `withoutConfirmLines(history)` — a copy of history whose replies of hers are without the line that asks for a yes to a proposal.
+- `withoutConfirmLines(history)` — a copy of history whose replies of hers are without the line that asks for a yes to a proposal or a letter.
 - `withoutStockPhrases(history)` — a copy of history whose replies of hers are without the stock phrases; the person's messages stay as they are.
 
 ## [internal/agent/note_future.go](../internal/agent/note_future.go)
@@ -1969,11 +2000,13 @@
 ## [internal/agent/paper_kind.go](../internal/agent/paper_kind.go)
 
 - `Orchestrator.WithPapers(desk)` — lets documents be made: by the answers of the code, and of what the model writes.
+- `Orchestrator.WithLetters(desk)` — lets her send letters, each after a yes.
 - `paperKindOf(message)` — the ending of the document a message wants the text it asks for to be, "" for none: by the name of the file ("… и го запази като план.docx") or of the program ("Word документ").
 - `paperEnding(name)` — the ending of name when a document of that kind can be made of a text, "" for another.
 - `Orchestrator.paperKind()` — paperKindOf when documents can be made, else nil.
 - `paperKindNote(ending)` — what the model is told when the text it is to write is wanted as such a document.
 - `withoutPaperKindNote(content)`
+- `Orchestrator.noteOfMail()` — the one of the two that is true now.
 - `withoutMailNote(content)`
 - `turnState.setPaperKind(ending)` — records the document the text of the turn is to become.
 - `turnState.wantsPaper()` — that ending, "" for none.
@@ -3623,7 +3656,7 @@
 - `WritableSessionID(id)` — ValidSessionID for a conversation that may get new messages: not one kept for the memory analysis ("deleted:") or archived ("archived:").
 - **`ArchivedSession`** — says what ArchiveSession did.
 - `Database.ArchiveSession(ctx, userID, sessionID, name)` — puts a conversation of a user in the archive instead of deleting it (P107): its messages and rolling summary move to a new session id "archived:\<uuid>" and archived\_sessions keeps the row the app lists, with the name the app showed.
-- `deleteSessionProject(ctx, tx, userID, sessionID)` — takes the project of code attached to a conversation (internal/codeproject) with it.
+- `deleteSessionProject(ctx, tx, userID, sessionID)` — takes the project of code attached to a conversation (internal/codeproject) and its letters (internal/letters) with it.
 - `archiveName(name)` — the name of a conversation as the archive keeps it: on one line, without control characters, at most MaxArchiveNameRunes.
 - **`DeletedSession`** — says what DeleteSession removed.
 - `Database.DeleteSession(ctx, userID, sessionID)` — removes a chat session of a user: its messages, the rolling summary, the agent traces, the attached files and the pinned book, in one transaction.
@@ -4375,6 +4408,33 @@
 - **`relationDayMark`** — a day read as the rule of a step down sees it.
 - `relationLower(level, since, day, last)` — the rule of a step down (the owner, 2026-12-20): above level 1, at least relationLowerDays days on the level up to the day read (so at most one step a week, and never right after a step up), and among the last days read on the level (at most relationLowerDays of them) at least relationLowerHurt hurt ones and more hurt than warm.
 - `RelationDaysWorker.relationThoughtsOfDay(ctx, userID, dayText)` — runs the judge and the writer over a day: hurt is the judge's verdict, kept only while the switch is on; a failed judge leaves the day unread (err), a failed writer only leaves it without thoughts.
+
+## [internal/letters/send.go](../internal/letters/send.go)
+
+- **`Mailer`** — sends letters from one address.
+- `NewMailer(from, password, server)` — sends from the address from through server ("host:port"). password is an app password; Google shows it in four groups, and the spaces are not part of it.
+- `Mailer.From()` — the address the letters are sent from.
+- `Mailer.Check(ctx)` — signs in and out again, and sends nothing.
+- `Mailer.signIn(ctx)` — connects to the server and signs in; the time of ctx is the time of the whole connection.
+- `refused(err)` — tells whether an error is an answer of the server that will be the same next time.
+- `Mailer.Send(ctx, l)` — sends l.
+- `Mailer.write(l, to, now)` — the letter as the server takes it, with its files read and compared with what the person was shown.
+- `addPart(parts, header, data)` — adds one part of a letter, in base64.
+
+## [internal/letters/store.go](../internal/letters/store.go)
+
+- **`Letter`** — a letter as it is shown and sent.
+- **`File`** — a file that goes with a letter.
+- `Letter.Size()` — how much the files of the letter are together.
+- `FileAt(name, path)` — the file at path, to go with a letter under name.
+- `sumOf(data)`
+- **`Store`** — keeps the letters in PostgreSQL (migration 66).
+- `NewStore(d)` — returns the letters stored in d.
+- `Store.Propose(ctx, userID, session, l)` — keeps l as the letter that waits for a yes in the conversation, in the place of an earlier one, under a new number.
+- `Store.Proposed(ctx, userID, session)` — the letter that waits in the conversation, nil for none.
+- `Store.Drop(ctx, userID, id)` — forgets a letter that waits.
+- `Store.Take(ctx, userID, id)` — takes a letter that waits for sending; false when another yes has taken it.
+- `Store.Finish(ctx, userID, id, status)` — records how the sending of a taken letter ended: Sent, Unsure or Waits.
 
 ## [internal/llm/away.go](../internal/llm/away.go)
 

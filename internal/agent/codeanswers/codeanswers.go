@@ -44,6 +44,8 @@ type Answers struct {
 	Runner   TaskRunWaker
 	// Papers makes documents and letters with them, nil when it is off (papers.go).
 	Papers *PaperDesk
+	// Letters sends the letters after a yes, nil when she cannot: they are then opened in the browser (letter.go).
+	Letters *LetterDesk
 	// PaperKind is the ending of the document a message wants its text to be, "" for none (agent/paper_kind.go).
 	PaperKind func(message string) string
 	// Rank is the second model of the search in the library, nil without it (whence_sure.go).
@@ -128,6 +130,11 @@ var codeAnswers = []codeAnswer{
 	// server walks, which would take the yes as one for itself.
 	{"memory_forget", func(a *Answers, ctx context.Context, in Input) string {
 		return a.memoryForgetAnswer(ctx, in.UserID, in.SessionID, in.Message, in.History)
+	}},
+	// The yes, the no or a change right under a letter that is shown (letter.go). Before every other yes: the line of
+	// the letter was the last one.
+	{"letter", func(a *Answers, ctx context.Context, in Input) string {
+		return a.letterAnswer(ctx, in)
 	}},
 	// A yes after a reminder or a report the server wrote while a proposal waited: the code asks
 	// again which question it is for (waiting.go).

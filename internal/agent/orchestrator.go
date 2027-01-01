@@ -160,6 +160,8 @@ type Orchestrator struct {
 	bot codeanswers.BotReporter
 	// papers makes documents and letters with them (codeanswers/papers.go); nil means off.
 	papers *codeanswers.PaperDesk
+	// letters sends the letters after a yes (codeanswers/letter.go); nil: they are opened in the browser.
+	letters *codeanswers.LetterDesk
 	// reminders: the reminders of the chat (codeanswers/reminder.go); nil means off.
 	reminders *codeanswers.ReminderDesk
 	// bills: the answers of the code about the bills (codeanswers/bill.go); nil means off.

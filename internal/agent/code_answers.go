@@ -34,6 +34,7 @@ func (o *Orchestrator) codeAnswers() *codeanswers.Answers {
 		Future:           o.future,
 		Proposals:        proposalDeskOf(o.tools),
 		Papers:           o.papers,
+		Letters:          o.letters,
 		PaperKind:        o.paperKind(),
 		RunPlans:         o.runPlans,
 		Runner:           o.runner,
@@ -199,4 +200,4 @@ func (t *turnState) codeAnswerName() string {
 // the bill is kept in its own table, and a memory of it repeats it, goes stale once its day has
 // passed and contradicts a change ("час за зъболекар в 9:00" and "в 10:30" were both active
 // memories while the reminder said 10:30; the owner, 2026-12-06: no such memories).
-var notForMemory = map[string]bool{"reminder": true, "bill": true, "future_remove": true, "proposal_yes": true}
+var notForMemory = map[string]bool{"reminder": true, "bill": true, "future_remove": true, "proposal_yes": true, "letter": true}

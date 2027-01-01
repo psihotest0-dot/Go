@@ -37,6 +37,11 @@ var (
 		`(?:в|във|на|като)\s+(?:един|едно|общ)(?:\s+общ)?(?:\s+(?:файл|документ|` + paperKind + `)|\s*(?:[.,!?]|$))|(?:in|into|as)\s+one(?:\s+(?:file|document|` + paperKind + `)|\s*(?:[.,!?]|$)))(?:\P{L}|$)`)
 	// mailAddress is where a letter goes.
 	mailAddress = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+`)
+	// writesMail with an address is an order for a letter too: "напиши имейл на …, че …".
+	writesMail = regexp.MustCompile(`(?i)(?:^|\P{L})(?:напиши|напишеш|пиши|пусни|пуснеш|драсни|write)(?:\P{L}|$)`)
+	// ownMail: the letter is for the person: "прати ми го по имейл", "на мен", "на моя мейл".
+	ownMail     = regexp.MustCompile(`(?i)(?:^|\P{L})(?:(?:из)?прат(?:и|иш)\s+ми|ми\s+(?:(?:го|я|ги)\s+)?(?:из)?прат(?:и|иш)|(?:на|до)\s+(?:мен|мене|себе\s+си)|(?:моя|моят|личния\s+ми)\s+(?:[еиeэ]-?)?м[еа][йи]л|(?:м[еа][йи]ла|поща(?:та)?)\s+ми|(?:send|mail|email)\s+me|to\s+me|my\s+(?:e-?mail|mail))(?:\P{L}|$)`)
+	saysSubject = regexp.MustCompile(`(?i)(?:^|\P{L})(?:тема(?:та)?|относно|заглавие(?:то)?|subject)(?:\P{L}|$)`)
 	// ofLater: the letter is something to remember, not to send now.
 	ofLater = regexp.MustCompile(`(?i)^\s*(?:(?:моля(?:\s+те)?|лили)[,\s]+)*(?:напомни|запомни|remind|remember)(?:\P{L}|$)`)
 )
@@ -62,6 +67,17 @@ func ToChangeIt(message string) bool { return !notForPaper(message) && changedIt
 func ToMail(message string) bool {
 	return !notForPaper(message) && mailVerb.MatchString(message) && (mailWord.MatchString(message) || mailAddress.MatchString(message))
 }
+
+// ToLetter tells whether a message may ask for a letter to be sent, also one that is still to be written.
+func ToLetter(message string) bool {
+	return ToMail(message) || !notForPaper(message) && writesMail.MatchString(message) && mailAddress.MatchString(message)
+}
+
+// ToOwnMail tells whether the letter a message asks for is to go to the person.
+func ToOwnMail(message string) bool { return ownMail.MatchString(message) }
+
+// SaysSubject tells whether a message speaks of the subject of a letter.
+func SaysSubject(message string) bool { return saysSubject.MatchString(message) }
 
 // ToHandOver tells whether a message may ask for a file to be given to the person here or in Telegram, not by e-mail:
 // "прати ми договора", "изпрати го в Телеграм", "дай ми файла". Whether a file is meant at all is for the caller to see.
@@ -92,4 +108,9 @@ func notForPaper(message string) bool {
 // MailAddresses are the addresses written in a message, with a comma between them.
 func MailAddresses(message string) string {
 	return strings.Join(mailAddress.FindAllString(message, -1), ",")
+}
+
+// WithoutMailAddresses is a message without the addresses written in it: a word of one is no word of the message.
+func WithoutMailAddresses(message string) string {
+	return mailAddress.ReplaceAllString(message, " ")
 }

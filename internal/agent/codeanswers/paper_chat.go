@@ -163,7 +163,7 @@ func (a *Answers) sendApart(ctx context.Context, in Input, wish paperWish, picke
 	switch {
 	case len(files) == 0:
 	case way.mail:
-		told = append(told, a.mailPapers(ctx, in.Message, files))
+		told = append(told, a.mailPapers(ctx, in, files, way.words))
 	default:
 		lines := make([]string, len(files))
 		for i, f := range files {

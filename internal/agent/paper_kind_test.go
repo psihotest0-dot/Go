@@ -44,6 +44,7 @@ func TestPaperKindOf(t *testing.T) {
 		assert.Equal(t, want, paperKindOf(message), message)
 		assert.Equal(t, message, withoutClosingNote(message+"\n\n"+paperKindNote(".pdf")), "the note is not his words")
 		assert.Equal(t, message, withoutClosingNote(message+"\n\n"+mailNote))
+		assert.Equal(t, message, withoutClosingNote(message+"\n\n"+letterNote))
 	}
 }
 

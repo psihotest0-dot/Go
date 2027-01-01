@@ -40,7 +40,7 @@ var turnRoads = []turnRoad{
 	{"what is kept, and as what", (*turnPrep).mayWriteFile, (*turnPrep).noteWhatIsKept},
 	// "Напиши писмо до … и го прати по имейл": what there was to send the code has sent (codeanswers/papers.go).
 	{"mail of what is not written", func(p *turnPrep) bool { return p.o.papers != nil && asks.ToMail(withoutClosingNote(p.req.Content)) }, func(p *turnPrep) {
-		p.note(mailNote)
+		p.note(p.o.noteOfMail())
 	}},
 	{"nothing to add to", func(p *turnPrep) bool {
 		return p.mayWriteFile() && p.turn.appendTo() == "" && addsToNothing(p.req.Content, p.chat.History)

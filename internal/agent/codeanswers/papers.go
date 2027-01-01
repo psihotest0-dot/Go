@@ -211,10 +211,14 @@ func (a *Answers) paperAnswer(ctx context.Context, in Input) string {
 // paper is paperAnswer with the files attached to the conversation.
 func (a *Answers) paper(ctx context.Context, in Input, attached attachedFiles) string {
 	message := strings.TrimSpace(in.Message)
-	if a.Papers == nil || a.LLM == nil || message == "" || utf8.RuneCountInString(message) > paperMaxRunes {
+	if a.Papers == nil || a.LLM == nil || message == "" || utf8.RuneCountInString(message) > letterMaxRunes {
 		return ""
 	}
-	mail, give := asks.ToMail(message), wantsPaperInChat(ctx, message)
+	letter := a.Letters != nil && asks.ToLetter(message) // she sends it herself (letter.go)
+	if !letter && utf8.RuneCountInString(message) > paperMaxRunes {
+		return ""
+	}
+	mail, give := letter || asks.ToMail(message), wantsPaperInChat(ctx, message)
 	asked := mail || asks.ForPaper(message) || give && asks.SaysPaper(message)
 	if !asked && !give && !asks.ToChangeIt(message) {
 		return ""
@@ -239,11 +243,32 @@ func (a *Answers) paper(ctx context.Context, in Input, attached attachedFiles) s
 		return a.noSuchPaper(in.UserID, things)
 	}
 	picked = paperMeant(message, before, things, picked)
+	if letter && (len(picked) == 0 || wish.What != paperOfFiles || picked[0].where == paperText && !asks.SaysIt(message)) {
+		if named := letterFilesNamed(message, things); len(named) > 0 {
+			wish.What, picked = paperOfFiles, named
+		}
+	}
+	if letter {
+		picked = closestNamed(message, picked)
+	}
 	// "Може ли писмото да е на PDF?" was "new" with the right file picked.
 	if len(picked) == 0 || wish.What != paperOfFiles && (wish.What != paperNew || picked[0].where == paperText) {
+		if letter && paperEndings[wish.To] == "" {
+			return a.letterOfWords(ctx, in)
+		}
 		return ""
 	}
-	return a.doPaper(ctx, in, attached, wish, picked, paperWay{mail: mail, chat: give}) + besidesPaperNote(message)
+	// "Прати имейл на …, че ще закъснея" is not about the words of the answer before.
+	if letter && len(picked) == 1 && picked[0].where == paperText && !asks.SaysIt(message) {
+		if text := a.letterOfWords(ctx, in); text != "" {
+			return text
+		}
+	}
+	text := a.doPaper(ctx, in, attached, wish, picked, paperWay{mail: mail, chat: give})
+	if letter && letterSays.MatchString(message) {
+		return text // what else it says is in the letter
+	}
+	return text + besidesPaperNote(message)
 }
 
 // paperSources are the things the person may mean: the words of the answer before, the file that waits for a yes, the
@@ -366,7 +391,12 @@ func notOfWord(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 
 // askShortly asks the local model for a small JSON of the shape schema and reads it into out.
 func (a *Answers) askShortly(ctx context.Context, messages []openai.ChatCompletionMessage, schema json.RawMessage, tokens int, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, paperTimeout)
+	return a.askWithin(ctx, paperTimeout, messages, schema, tokens, out)
+}
+
+// askWithin is askShortly with its own time.
+func (a *Answers) askWithin(ctx context.Context, limit time.Duration, messages []openai.ChatCompletionMessage, schema json.RawMessage, tokens int, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	resp, err := a.LLM.ChatWithJSONSchema(ctx, openai.ChatCompletionRequest{
 		Messages: messages,
@@ -426,10 +456,22 @@ func paperJobOf(wish paperWish, picked []paperSource) paperJob {
 }
 
 // paperWay is where a document goes besides its folder: into a letter, or to the chat of the person.
-type paperWay struct{ mail, chat bool }
+type paperWay struct {
+	mail, chat bool
+	// words are the text of a letter she sends herself: those of an answer are no file then.
+	words string
+}
 
 // doPaper makes the document a message asks for, when a new one is needed, and sends it the way that is asked for.
 func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles, wish paperWish, picked []paperSource, way paperWay) string {
+	if way.mail && a.Letters != nil && paperEndings[wish.To] == "" {
+		if i := slices.IndexFunc(picked, func(p paperSource) bool { return p.where == paperText }); i >= 0 {
+			way.words = a.paperTextOf(ctx, answerBefore(in.History))
+			if picked = slices.Delete(slices.Clone(picked), i, i+1); len(picked) == 0 {
+				return a.proposeLetter(ctx, in, nil, way.words)
+			}
+		}
+	}
 	job := paperJobOf(wish, picked)
 	if way.chat && goesAsItIs(wish, picked, job) {
 		job.change = false
@@ -466,7 +508,7 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 		return a.handPaper(ctx, in.UserID, picked[0].name, parts[0].File)
 	}
 	if !job.change {
-		return a.mailPapers(ctx, in.Message, []ChatPaper{{Name: picked[0].name, Path: parts[0].File}})
+		return a.mailPapers(ctx, in, []ChatPaper{{Name: picked[0].name, Path: parts[0].File}}, way.words)
 	}
 	if !choosePages(&parts[0], in.Message, wish) {
 		return "Не разбрах точно кои страници. Напиши ми ги с номера, например „2“ или „3-5“. Нищо не е променено."
@@ -491,7 +533,7 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 	text := paperMadeText(name, path, made, job.notes)
 	switch {
 	case way.mail:
-		text += "\n\n" + a.mailPapers(ctx, in.Message, []ChatPaper{{Name: name, Path: path}})
+		text += "\n\n" + a.mailPapers(ctx, in, []ChatPaper{{Name: name, Path: path}}, way.words)
 	case way.chat && !PapersGoToChat(ctx): // what is made in a turn of the bot goes by itself
 		text += "\n\n" + a.handPaper(ctx, in.UserID, name, path)
 	}
@@ -767,9 +809,13 @@ func sizeText(n int64) string {
 	return strings.Replace(fmt.Sprintf("%.1f MB", float64(n)/(1<<20)), ".", ",", 1)
 }
 
-// mailPapers opens a letter with the files and tells what is left to the person.
-func (a *Answers) mailPapers(ctx context.Context, message string, files []ChatPaper) string {
-	address := asks.MailAddresses(message)
+// mailPapers shows a letter with the files for a yes, when she can send one herself; else it opens one in the browser
+// and tells what is left to the person.
+func (a *Answers) mailPapers(ctx context.Context, in Input, files []ChatPaper, words string) string {
+	if a.Letters != nil {
+		return a.proposeLetter(ctx, in, files, words)
+	}
+	address := asks.MailAddresses(in.Message)
 	var names, paths []string
 	for _, f := range files {
 		names, paths = append(names, "„"+f.Name+"“"), append(paths, f.Path)

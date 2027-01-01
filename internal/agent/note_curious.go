@@ -129,12 +129,12 @@ func withoutStock(reply string) string {
 }
 
 // withoutConfirmLines is a copy of history whose replies of hers are without the line that asks for a yes
-// to a proposal.
+// to a proposal or a letter.
 func withoutConfirmLines(history []openai.ChatCompletionMessage) []openai.ChatCompletionMessage {
 	out := slices.Clone(history)
 	for i := range out {
 		if out[i].Role == openai.ChatMessageRoleAssistant {
-			out[i].Content = codeanswers.WithoutProjectLine(codeanswers.WithoutConfirmLine(out[i].Content))
+			out[i].Content = codeanswers.WithoutLetterLine(codeanswers.WithoutProjectLine(codeanswers.WithoutConfirmLine(out[i].Content)))
 		}
 	}
 	return out

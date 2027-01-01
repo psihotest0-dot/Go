@@ -40,6 +40,7 @@ import (
 	"go-monolith/internal/future"
 	"go-monolith/internal/ingest"
 	"go-monolith/internal/jobs"
+	"go-monolith/internal/letters"
 	"go-monolith/internal/llm"
 	"go-monolith/internal/logfile"
 	"go-monolith/internal/oracle"
@@ -458,6 +459,31 @@ func (s *server) openPapers(store *userfiles.Store) {
 	s.attachmentService.WithOriginals(store)
 	s.orchestrator.WithPapers(&codeanswers.PaperDesk{Maker: tool, Files: store})
 	s.logger.Info("documents are made and changed (P202)", slog.String("program", s.cfg.PaperworkExe))
+	s.openLetters()
+}
+
+// openLetters lets her send letters after a yes, when there is an address and a password for it. That the password is
+// taken is looked at once, without sending anything: the log says it before the first letter does.
+func (s *server) openLetters() {
+	if s.cfg.MailUser == "" || s.cfg.MailPassword == "" {
+		return
+	}
+	mailer, err := letters.NewMailer(s.cfg.MailUser, s.cfg.MailPassword, s.cfg.MailServer)
+	if err != nil {
+		s.logger.Error("no letters are sent", slog.Any("error", err))
+		return
+	}
+	s.orchestrator.WithLetters(&codeanswers.LetterDesk{Store: letters.NewStore(s.database), Send: mailer.Send, From: mailer.From()})
+	s.logger.Info("letters are sent after a yes")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := mailer.Check(ctx); err != nil {
+			s.logger.Error("the mail server does not let us in; letters will not go", slog.Any("error", err))
+			return
+		}
+		s.logger.Info("the mail server takes the password")
+	}()
 }
 
 // openLoops makes the loops of the server; each part after it starts its own.

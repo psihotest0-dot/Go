@@ -99,10 +99,14 @@ func (d *Database) ArchiveSession(ctx context.Context, userID uuid.UUID, session
 	return res, nil
 }
 
-// deleteSessionProject takes the project of code attached to a conversation (internal/codeproject) with it.
+// deleteSessionProject takes the project of code attached to a conversation (internal/codeproject) and its letters
+// (internal/letters) with it.
 func deleteSessionProject(ctx context.Context, tx *sql.Tx, userID uuid.UUID, sessionID string) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM code_projects WHERE user_id = $1 AND session_id = $2", userID, sessionID); err != nil {
 		return fmt.Errorf("take the project away: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM letters WHERE user_id = $1 AND session_id = $2", userID, sessionID); err != nil {
+		return fmt.Errorf("take the letters away: %w", err)
 	}
 	return nil
 }

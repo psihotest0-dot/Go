@@ -31,6 +31,12 @@ func (o *Orchestrator) WithPapers(desk *codeanswers.PaperDesk) *Orchestrator {
 	return o
 }
 
+// WithLetters lets her send letters, each after a yes.
+func (o *Orchestrator) WithLetters(desk *codeanswers.LetterDesk) *Orchestrator {
+	o.letters = desk
+	return o
+}
+
 // paperKindOf is the ending of the document a message wants the text it asks for to be, "" for none: by the name of the
 // file ("… и го запази като план.docx") or of the program ("Word документ").
 func paperKindOf(message string) string {
@@ -90,8 +96,20 @@ func withoutPaperKindNote(content string) string {
 const mailNote = "[Note for the assistant, not written by the user: you cannot send e-mail in this answer and nothing is sent. Do what else the message asks. " +
 	"Then say that a letter with it opens on the computer when the user writes „прати го по имейл“, and that the user presses Send. Never say that you sent it.]"
 
+// letterNote is mailNote when she sends the letters herself.
+const letterNote = "[Note for the assistant, not written by the user: you cannot send e-mail in this answer and nothing is sent. Do what else the message asks. " +
+	"Then say that the letter is shown for a last look when the user writes „прати го по имейл на“ with the address, and goes after „да“. Never say that you sent it.]"
+
+// noteOfMail is the one of the two that is true now.
+func (o *Orchestrator) noteOfMail() string {
+	if o.letters != nil {
+		return letterNote
+	}
+	return mailNote
+}
+
 func withoutMailNote(content string) string {
-	return strings.Replace(content, "\n\n"+mailNote, "", 1)
+	return strings.Replace(strings.Replace(content, "\n\n"+mailNote, "", 1), "\n\n"+letterNote, "", 1)
 }
 
 // setPaperKind records the document the text of the turn is to become.

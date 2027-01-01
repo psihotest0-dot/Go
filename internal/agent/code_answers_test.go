@@ -38,7 +38,7 @@ func TestTheAnswersOfTheCodeGetAllThatIsOn(t *testing.T) {
 		booksRerank: fixedScores{},
 		runPlans:    &taskplan.Store{}, runner: noWaker{}, paid: &llm.MockLLM{}, version: &db.CodeVersion{},
 		distillation: func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return nil, nil }, codeRuns: &coderun.Runner{},
-		projects: &codeproject.Store{}, projectModel: &llm.MockLLM{}, papers: &codeanswers.PaperDesk{},
+		projects: &codeproject.Store{}, projectModel: &llm.MockLLM{}, papers: &codeanswers.PaperDesk{}, letters: &codeanswers.LetterDesk{},
 	}
 	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithToneNotes().WithRelationLevels().WithReminders(nil, nil, nil)
 	on := reflect.ValueOf(*o.codeAnswers())
