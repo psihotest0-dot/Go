@@ -91,6 +91,24 @@ func TestOnlyTheTaskGoesOut(t *testing.T) {
 	assert.EqualValues(t, float32(paidCodeTemperature), paid.Requests[0].Temperature)
 }
 
+// The paid model is the woman of his level too, and still gets nothing of his.
+func TestATaskGoesOutWithTheCharacterOfTheLevel(t *testing.T) {
+	e := newAttachmentEnv(t)
+	paid := say("облак")
+	o := paidOrchestrator(t, e, say("локално"), paid).WithRelationCharacters()
+	setRelationLevel(t, e, e.userID, 3)
+	const message = "добави и проверка за празен списък"
+	personalTalk(t, e, "s", message)
+
+	takeTurn(t, o, e, context.Background(), ChatRequest{SessionID: "s", Content: message})
+
+	require.Len(t, paid.Requests, 1)
+	system := paid.Requests[0].Messages[0].Content
+	assert.Contains(t, system, relationCharacterFor(3).Intro)
+	assert.NotContains(t, system, "his closest friend and a little more")
+	assert.NotContains(t, everything(t, paid.Requests[0]), "Тайнавода")
+}
+
 // Which message is which task, with all the switches on and the talk of personalTalk before it.
 func TestWhichTurnsAreTasks(t *testing.T) {
 	e := newAttachmentEnv(t)

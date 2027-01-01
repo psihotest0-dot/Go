@@ -23,6 +23,7 @@ func TestEachLevelHasItsCharacter(t *testing.T) {
 	old := characterPrompt(t, nil)
 	assert.Contains(t, old, "his closest friend and a little more")
 	assert.Contains(t, old, noJealousy)
+	assert.Equal(t, 1, strings.Count(old, inDangerRule), "the help when he does not want to live is there without the characters too")
 	seen := map[string]bool{}
 	for level := 1; level <= 4; level++ {
 		p := characterPrompt(t, relationCharacterFor(level))

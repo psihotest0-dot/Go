@@ -31,7 +31,8 @@ import (
 //
 // Only the task goes out: the message, the notes the server put next to it for the task (how the code ran, the
 // document in parts), the attached files it is about, the code of the last messages without the words around it,
-// and what the tools found. The profile, the memories, the diary, how the two talk, the summary and the
+// and what the tools found, with the character of her level (relation_character.go), which is the same text for
+// everybody. The profile, the memories, the diary, how the two talk, the summary and the
 // conversation stay at home, and so do the tools that read or write them. The request the turn was built with is
 // kept for the local model, which takes over when the paid one refuses (the limit of the day, no network), from
 // that request to the end of the turn.
@@ -125,7 +126,7 @@ func (p *turnPrep) paidTask(messages []openai.ChatCompletionMessage) *paidTask {
 	if kind == "" || len(messages) == 0 || messages[len(messages)-1].Role != openai.ChatMessageRoleUser {
 		return nil
 	}
-	system, err := buildSystemPrompt(chatContext{Curious: p.chat.Curious, Attachments: p.filesOfTask(kind)})
+	system, err := buildSystemPrompt(chatContext{Curious: p.chat.Curious, Character: p.chat.Character, Attachments: p.filesOfTask(kind)})
 	if err != nil {
 		slog.WarnContext(p.ctx, "the task for the paid model could not be written, the local one answers", "err", err)
 		return nil
