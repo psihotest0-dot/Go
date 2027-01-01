@@ -34,6 +34,7 @@ func TestToChangeIt(t *testing.T) {
 func TestToMail(t *testing.T) {
 	for _, m := range []string{
 		"Прати го по имейл", "Изпрати файла на ivan@example.com", "може ли да ми го пратиш на мейла", "прати документа по майл", "Send it by email",
+		"Изпрати ги по емайл", "прати го на емейл", "прати ми го по е-мейл", "Прати го по маила", "изпрати договора по имеил",
 	} {
 		assert.True(t, ToMail(m), m)
 	}
@@ -62,4 +63,13 @@ func TestToHandOver(t *testing.T) {
 	assert.True(t, SaysTelegram("Прати ми го на телефона"))
 	assert.False(t, SaysTelegram("прати ми го"))
 	assert.Equal(t, "Word", ForOfficeFile("Прати ми Word документ с план за градината"))
+}
+
+func TestToMerge(t *testing.T) {
+	for _, m := range []string{"Слей ги и ми ги прати", "прати ми ги в един файл", "Събери ги в PDF", "направи ги на един общ PDF", "прати ги в едно.", "merge them", "send them as one file"} {
+		assert.True(t, ToMerge(m), m)
+	}
+	for _, m := range []string{"Прати ги по имейл", "Изпрати ми двата файла", "прати ми още един", "прати ги в едно писмо", "изпрати ги в един имейл", "send them in one email"} {
+		assert.False(t, ToMerge(m), m)
+	}
 }

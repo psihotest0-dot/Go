@@ -49,7 +49,7 @@ type Made struct {
 	WasSigned bool `json:"was_signed"`
 	// Unread is the number of scanned pages with no text that could be read.
 	Unread int `json:"unread"`
-	// Copied: the file is in the clipboard (Mail).
+	// Copied: the files are in the clipboard (Mail).
 	Copied bool `json:"copied"`
 }
 
@@ -105,10 +105,14 @@ func (t *Tool) Make(ctx context.Context, parts []Part, to string, maxBytes int64
 	return t.run(ctx, job{Do: "make", Parts: parts, To: to, MaxBytes: maxBytes}, dir)
 }
 
-// Mail opens a new letter in the browser of this computer, with file in the clipboard for it. It is the person who
+// Mail opens a new letter in the browser of this computer, with files in the clipboard for it. It is the person who
 // sends the letter; address may be empty.
-func (t *Tool) Mail(ctx context.Context, file, address, subject string) (Made, error) {
-	return t.run(ctx, job{Do: "mail", Parts: []Part{{File: file}}, Address: address, Subject: subject}, "")
+func (t *Tool) Mail(ctx context.Context, files []string, address, subject string) (Made, error) {
+	parts := make([]Part, len(files))
+	for i, file := range files {
+		parts[i].File = file
+	}
+	return t.run(ctx, job{Do: "mail", Parts: parts, Address: address, Subject: subject}, "")
 }
 
 // run gives the program one job; temp, when not empty, is its folder for temporary files.

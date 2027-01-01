@@ -273,9 +273,11 @@
 - `ToChangeIt(message)` — tells whether a message may ask for a change of the document that was just spoken of, without naming one.
 - `ToMail(message)` — tells whether a message may ask for something to be sent by e-mail: "прати го по имейл".
 - `ToHandOver(message)` — tells whether a message may ask for a file to be given to the person here or in Telegram, not by e-mail: "прати ми договора", "изпрати го в Телеграм", "дай ми файла".
+- `ToMerge(message)` — tells whether a message asks for several files to become one.
 - `SaysTelegram(message)` — tells whether a message names Telegram, or the phone, as the place.
 - `SaysPaper(message)` — tells whether a message names a document, a file or a kind of them.
 - `SaysIt(message)` — tells whether a message has a word for what was just spoken of.
+- `SaysThem(message)` — tells whether a message speaks of several things by a pronoun.
 - `notForPaper(message)` — a question about the way, a link, a program or something for later.
 - `MailAddresses(message)` — the addresses written in a message, with a comma between them.
 
@@ -906,6 +908,7 @@
 - `wantsPaperInChat(ctx, message)` — tells whether a message asks for a file to be sent to the person in Telegram: in the app it has to say so, in the chat itself "прати ми го" is enough.
 - `speaksOfSending(message, before, things)` — tells whether "прати ми го" or "прати ми договора" is about one of the things: most of what is asked to be sent ("прати ми виц") is no file.
 - `goesAsItIs(wish, picked, job)` — tells whether the one thing that is meant is a file that can be sent without a change: the PDF a picture or a list would become is made only when a kind is asked for.
+- `Answers.sendApart(ctx, in, wish, picked, parts, way)` — sends several things, each as a file of its own; parts are where they can be read.
 
 ## [internal/agent/codeanswers/papers.go](../internal/agent/codeanswers/papers.go)
 
@@ -933,6 +936,7 @@
 - `choosePages(part, message, wish)` — puts in part the pages a message asks for; ok is false when they cannot be told, for a document that is said to be changed and is not is worse than a question.
 - `pagesSaid(said)` — a list of pages as the program reads it, "" for all; ok is false for words that are no pages.
 - `smallerThan(message, was)` — the size a document of was bytes is to be made smaller than: the one the message says, else half of what it is, and never more than a letter holds.
+- `papersTold(message, before, things)` — the files "ги" means when the answer before names several: the model added a third one with a name like theirs, and it would have gone into the letter (2027-01-01). nil when the message names one itself.
 - `paperName(message, wish, picked)` — the name of the new document without its ending: the one the message gives, else the one of its source.
 - `withoutEnding(name)`
 - `whyNoPaper(ctx, err)` — says why no document was made.
@@ -940,7 +944,8 @@
 - `PaperNotes(made, notes)` — the lines on what of the source is not in a new document, after notes; "" for none.
 - `sizeNote(was, is, limit)` — tells how much smaller a document became.
 - `sizeText(n)` — a size as it is said: "340 KB", "1,2 MB".
-- `Answers.mailPaper(ctx, message, name, path)` — opens a letter with the file name at path and tells what is left to the person.
+- `Answers.mailPapers(ctx, message, files)` — opens a letter with the files and tells what is left to the person.
+- `mailSubject(files)` — the subject of a letter with the files: their names without the endings, each once.
 - `Answers.noSuchPaper(userID, things)` — says that the document is not there, and how one gets here.
 - `besidesPaperNote(message)` — names what else a message asks for.
 
@@ -4690,7 +4695,7 @@
 - **`Tool`** — the program on this computer.
 - `New(exe)` — finds the program at exe.
 - `Tool.Make(ctx, parts, to, maxBytes)` — makes the new file to from parts, in their order; its kind is that of its name. maxBytes, when not 0, is the size the pictures of a PDF are made smaller for.
-- `Tool.Mail(ctx, file, address, subject)` — opens a new letter in the browser of this computer, with file in the clipboard for it.
+- `Tool.Mail(ctx, files, address, subject)` — opens a new letter in the browser of this computer, with files in the clipboard for it.
 - `Tool.run(ctx, j, temp)` — gives the program one job; temp, when not empty, is its folder for temporary files.
 - `environment(all, temp)` — all without what the program does not need, with its temporary files in temp when it is given.
 

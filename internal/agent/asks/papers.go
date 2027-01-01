@@ -26,11 +26,15 @@ var (
 	pageRemoved  = regexp.MustCompile(`(?i)(?:^|\P{L})` + paperRemoval + `(?:\P{L}.{0,60}?)??\P{L}(?:страниц\p{L}*|pages?)(?:\P{L}|$)`)
 
 	mailVerb = regexp.MustCompile(`(?i)(?:^|\P{L})(?:прати|пратиш|изпрати|изпратиш|препрати|препратиш|send|forward|e-?mail\s+(?:it|this|them))(?:\P{L}|$)`)
-	mailWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:e-?mail|(?:и-?)?мейл\p{L}*|имайл\p{L}*|майл\p{L}*|електронна(?:та)?\s+поща|пощата|gmail|джимейл\p{L}*)(?:\P{L}|$)`)
+	mailWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:e-?mail|(?:[еиeэ]-?)?м[еа][йи]л\p{L}*|електронна(?:та)?\s+поща|пощата|gmail|джимейл\p{L}*)(?:\P{L}|$)`)
 	// givesVerb hands over a file that is there: "дай ми файла", "качи ми го"; "дай ми файл с …" is still to be written.
 	givesVerb    = regexp.MustCompile(`(?i)(?:^|\P{L})(?:дай|дадеш|качи|качиш|give|upload)\s+(?:(?:ми|me)\s+)?(?:го|я|ги|(?:файл|документ)(?:а|ът|ите|овете)|` + paperKind + `-(?:а|ът)|the\s+(?:file|document)|it)(?:\P{L}|$)`)
 	telegramWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:телеграм\p{L}*|telegram|на\s+телефона)(?:\P{L}|$)`)
 	itWord       = regexp.MustCompile(`(?i)(?:^|\P{L})(?:го|я|ги|това|it|this|them)(?:\P{L}|$)`)
+	themWord     = regexp.MustCompile(`(?i)(?:^|\P{L})(?:ги|them)(?:\P{L}|$)`)
+	// mergeWord makes one document of several: "прати ги", also "в едно писмо", is every file by itself.
+	mergeWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:слей|слееш|слееме|слети|обедини|обединиш|съедини|съединиш|събери|събереш|merge|combine|join|` +
+		`(?:в|във|на|като)\s+(?:един|едно|общ)(?:\s+общ)?(?:\s+(?:файл|документ|` + paperKind + `)|\s*(?:[.,!?]|$))|(?:in|into|as)\s+one(?:\s+(?:file|document|` + paperKind + `)|\s*(?:[.,!?]|$)))(?:\P{L}|$)`)
 	// mailAddress is where a letter goes.
 	mailAddress = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+`)
 	// ofLater: the letter is something to remember, not to send now.
@@ -65,6 +69,9 @@ func ToHandOver(message string) bool {
 	return !notForPaper(message) && !ToMail(message) && (mailVerb.MatchString(message) || givesVerb.MatchString(message))
 }
 
+// ToMerge tells whether a message asks for several files to become one.
+func ToMerge(message string) bool { return mergeWord.MatchString(message) }
+
 // SaysTelegram tells whether a message names Telegram, or the phone, as the place.
 func SaysTelegram(message string) bool { return telegramWord.MatchString(message) }
 
@@ -73,6 +80,9 @@ func SaysPaper(message string) bool { return paperThing.MatchString(message) }
 
 // SaysIt tells whether a message has a word for what was just spoken of.
 func SaysIt(message string) bool { return itWord.MatchString(message) }
+
+// SaysThem tells whether a message speaks of several things by a pronoun.
+func SaysThem(message string) bool { return themWord.MatchString(message) }
 
 // notForPaper: a question about the way, a link, a program or something for later.
 func notForPaper(message string) bool {

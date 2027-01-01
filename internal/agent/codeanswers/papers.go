@@ -58,7 +58,7 @@ const (
 // PaperMaker makes documents (paperwork.Tool).
 type PaperMaker interface {
 	Make(ctx context.Context, parts []paperwork.Part, to string, maxBytes int64) (paperwork.Made, error)
-	Mail(ctx context.Context, file, address, subject string) (paperwork.Made, error)
+	Mail(ctx context.Context, files []string, address, subject string) (paperwork.Made, error)
 }
 
 // PaperDesk is what makes the documents and where they are kept.
@@ -318,6 +318,9 @@ func (a *Answers) readPaperWish(ctx context.Context, message, before string, thi
 // the answer before names, else the words of that answer. It picked "Мотивационно писмо.docx" for a recipe, since that
 // is a Word file (2026-12-31).
 func paperMeant(message, before string, things, picked []paperSource) []paperSource {
+	if told := papersTold(message, before, things); len(picked) > 0 && len(told) > 1 {
+		return told
+	}
 	if len(picked) != 1 || picked[0].where == paperAttached || slices.ContainsFunc(things, func(t paperSource) bool { return t.where != paperText && namedIn(t.name, message) }) {
 		return picked
 	}
@@ -437,13 +440,15 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 	if !job.change && way == (paperWay{}) {
 		return fmt.Sprintf("„%s“ вече е такъв документ и няма какво да променям. Мога да го направя на PDF, Word, ODT или RTF, да махна или завъртя страници, да го слея с друг, да го смаля или да го пратя по имейл.", picked[0].name)
 	}
+	// "Прати ги" is each of them by itself; they became one PDF nobody asked for (2027-01-01).
+	apart := len(picked) > 1 && way != (paperWay{}) && !wish.Smaller && !asks.ToMerge(in.Message)
 	temp, err := os.MkdirTemp("", "lili-source-")
 	if err != nil {
 		slog.ErrorContext(ctx, "no temporary folder for a document", "err", err)
 		return paperFailed
 	}
 	defer os.RemoveAll(temp)
-	if job.change {
+	if job.change && !apart {
 		a.say(ctx, "Правя документа…")
 	}
 	parts := make([]paperwork.Part, len(picked))
@@ -454,11 +459,14 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 		}
 		parts[i] = paperwork.Part{File: path}
 	}
+	if apart {
+		return a.sendApart(ctx, in, wish, picked, parts, way)
+	}
 	if !job.change && way.chat {
 		return a.handPaper(ctx, in.UserID, picked[0].name, parts[0].File)
 	}
 	if !job.change {
-		return a.mailPaper(ctx, in.Message, picked[0].name, parts[0].File)
+		return a.mailPapers(ctx, in.Message, []ChatPaper{{Name: picked[0].name, Path: parts[0].File}})
 	}
 	if !choosePages(&parts[0], in.Message, wish) {
 		return "Не разбрах точно кои страници. Напиши ми ги с номера, например „2“ или „3-5“. Нищо не е променено."
@@ -483,7 +491,7 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 	text := paperMadeText(name, path, made, job.notes)
 	switch {
 	case way.mail:
-		text += "\n\n" + a.mailPaper(ctx, in.Message, name, path)
+		text += "\n\n" + a.mailPapers(ctx, in.Message, []ChatPaper{{Name: name, Path: path}})
 	case way.chat && !PapersGoToChat(ctx): // what is made in a turn of the bot goes by itself
 		text += "\n\n" + a.handPaper(ctx, in.UserID, name, path)
 	}
@@ -650,6 +658,25 @@ func smallerThan(message string, was int64) int64 {
 	return mailPictures
 }
 
+// papersTold are the files "ги" means when the answer before names several: the model added a third one with a name like
+// theirs, and it would have gone into the letter (2027-01-01). nil when the message names one itself.
+func papersTold(message, before string, things []paperSource) []paperSource {
+	if !asks.SaysThem(message) {
+		return nil
+	}
+	var told []paperSource
+	for _, t := range things {
+		switch {
+		case t.where == paperText:
+		case namedIn(t.name, message):
+			return nil
+		case strings.Contains(before, "„"+t.name+"“"):
+			told = append(told, t)
+		}
+	}
+	return told
+}
+
 // paperName is the name of the new document without its ending: the one the message gives, else the one of its source.
 func paperName(message string, wish paperWish, picked []paperSource) string {
 	name := strings.TrimSpace(wish.Name)
@@ -740,29 +767,58 @@ func sizeText(n int64) string {
 	return strings.Replace(fmt.Sprintf("%.1f MB", float64(n)/(1<<20)), ".", ",", 1)
 }
 
-// mailPaper opens a letter with the file name at path and tells what is left to the person.
-func (a *Answers) mailPaper(ctx context.Context, message, name, path string) string {
+// mailPapers opens a letter with the files and tells what is left to the person.
+func (a *Answers) mailPapers(ctx context.Context, message string, files []ChatPaper) string {
 	address := asks.MailAddresses(message)
-	made, err := a.Papers.Maker.Mail(ctx, path, address, withoutEnding(name))
+	var names, paths []string
+	for _, f := range files {
+		names, paths = append(names, "„"+f.Name+"“"), append(paths, f.Path)
+	}
+	several := len(files) > 1
+	made, err := a.Papers.Maker.Mail(ctx, paths, address, mailSubject(files))
 	if err != nil {
 		metrics.UserFileOps.WithLabelValues("mail", "refused").Inc()
 		slog.ErrorContext(ctx, "a letter could not be opened", "err", err)
-		return "Писмото не успях да отворя. Файлът е тук и можеш да го закачиш сам: " + path
+		if several {
+			return "Писмото не успях да отворя. Файловете са тук и можеш да ги закачиш сам:\n" + strings.Join(paths, "\n")
+		}
+		return "Писмото не успях да отворя. Файлът е тук и можеш да го закачиш сам: " + paths[0]
 	}
 	metrics.UserFileOps.WithLabelValues("mail", "opened").Inc()
 	text := "✉️ Отворих ново писмо в Gmail в браузъра на компютъра, до " + address + "."
 	if address == "" {
 		text = "✉️ Отворих ново писмо в Gmail в браузъра на компютъра. До кого е, попълни ти."
 	}
-	if made.Copied {
-		text += fmt.Sprintf(" „%s“ е копиран: щракни в текста на писмото, натисни Ctrl+V и после „Изпрати“.", name)
-	} else {
-		text += " Не успях да копирам файла, затова го закачи с кламера и натисни „Изпрати“. Той е тук: " + path
+	switch {
+	case made.Copied && several:
+		text += " Копирани са " + strings.Join(names, ", ") + ": щракни в текста на писмото, натисни Ctrl+V и после „Изпрати“."
+	case made.Copied:
+		text += " " + names[0] + " е копиран: щракни в текста на писмото, натисни Ctrl+V и после „Изпрати“."
+	case several:
+		text += " Не успях да копирам файловете, затова ги закачи с кламера и натисни „Изпрати“. Те са тук:\n" + strings.Join(paths, "\n")
+	default:
+		text += " Не успях да копирам файла, затова го закачи с кламера и натисни „Изпрати“. Той е тук: " + paths[0]
 	}
-	if made.Bytes > mailHolds {
+	if made.Bytes > mailHolds && several {
+		text += fmt.Sprintf("\nОбщо са %s, а в писмо влизат до 25 MB. Прати ги в отделни писма.", sizeText(made.Bytes))
+	} else if made.Bytes > mailHolds {
 		text += fmt.Sprintf("\nФайлът е %s, а в писмо влизат до 25 MB. Кажи „смали го“ и ще пробвам да го сваля.", sizeText(made.Bytes))
 	}
 	return text
+}
+
+// mailSubject is the subject of a letter with the files: their names without the endings, each once.
+func mailSubject(files []ChatPaper) string {
+	var names []string
+	for _, f := range files {
+		if name := withoutEnding(f.Name); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) > 2 {
+		return names[0] + " и още"
+	}
+	return strings.Join(names, " и ")
 }
 
 // noSuchPaper says that the document is not there, and how one gets here.

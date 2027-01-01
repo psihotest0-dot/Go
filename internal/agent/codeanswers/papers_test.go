@@ -50,6 +50,7 @@ type paperMill struct {
 	made    paperwork.Made
 	err     error
 	mailed  string
+	letter  []string
 	address string
 	subject string
 }
@@ -69,8 +70,12 @@ func (m *paperMill) Make(_ context.Context, parts []paperwork.Part, to string, m
 	return m.made, os.WriteFile(to, []byte("made"), 0o600)
 }
 
-func (m *paperMill) Mail(_ context.Context, file, address, subject string) (paperwork.Made, error) {
-	m.mailed, m.address, m.subject = filepath.Base(file), address, subject
+func (m *paperMill) Mail(_ context.Context, files []string, address, subject string) (paperwork.Made, error) {
+	m.letter = nil
+	for _, file := range files {
+		m.letter = append(m.letter, filepath.Base(file))
+	}
+	m.mailed, m.address, m.subject = m.letter[0], address, subject
 	return paperwork.Made{Copied: true}, m.err
 }
 
@@ -379,4 +384,57 @@ func TestFromTheAppItIsSentOnlyWhenTelegramIsNamed(t *testing.T) {
 	out = askPaper(a, user, nil, recipeAnswer, "Прати ми договора в Telegram")
 	assert.Contains(t, out, "над 50 MB")
 	assert.NotContains(t, out, "Пратих")
+}
+
+func TestSeveralFilesAreSentEachByItself(t *testing.T) {
+	const before = "✅ Готово: „Договор за наем.pdf“ (2 страници, 1 MB)."
+	wish := paperWish{What: "files", Files: "1,2", To: "same", Turn: "no"}
+
+	a, mill, _, user := paperRoom(t, wish) // the two are as new as each other: either may be the first
+	out, papers := inChat(a, user, nil, before, "Изпрати ги по емайл")
+	assert.ElementsMatch(t, []string{"Договор за наем.pdf", "план.pdf"}, mill.letter, "a text goes as a PDF")
+	assert.Contains(t, mill.subject, " и ")
+	assert.Contains(t, out, "✅ Готово: „план.pdf“")
+	assert.Contains(t, out, "Копирани са „")
+	assert.Equal(t, []string{"план.pdf"}, papers, "what is made in a turn of the bot goes there too")
+
+	a, mill, _, user = paperRoom(t, wish)
+	out, papers = inChat(a, user, nil, before, "Прати ми ги")
+	assert.ElementsMatch(t, []string{"Договор за наем.pdf", "план.md"}, papers)
+	assert.Empty(t, mill.to, "nothing is put together")
+	assert.Contains(t, out, "📎 Пращам ти „Договор за наем.pdf“ в Telegram.")
+	assert.Contains(t, out, "📎 Пращам ти „план.md“ в Telegram.")
+
+	_, papers = inChat(a, user, nil, before, "Слей ги и ми ги прати")
+	require.Len(t, papers, 1)
+	assert.Contains(t, papers[0], " и ")
+
+	wish.To = "word"
+	a, _, _, user = paperRoom(t, wish)
+	out, papers = inChat(a, user, nil, before, "Прати ми ги на Word")
+	assert.ElementsMatch(t, []string{"Договор за наем.docx", "план.docx"}, papers, "each once")
+	assert.NotContains(t, out, "📎")
+
+	a, mill, _, user = paperRoom(t, wish)
+	mill.err = errors.New("fell")
+	out, papers = inChat(a, user, nil, before, "Прати ми ги на Word")
+	assert.Empty(t, papers)
+	assert.Contains(t, out, "„Договор за наем.pdf“: Не успях")
+	assert.Contains(t, out, "„план.md“: Не успях")
+}
+
+func TestTheSubjectOfALetterSaysEachNameOnce(t *testing.T) {
+	files := []ChatPaper{{Name: "сметки.pdf"}, {Name: "сметки.docx"}, {Name: "план.pdf"}, {Name: "писмо.pdf"}}
+	assert.Equal(t, "сметки", mailSubject(files[:2]))
+	assert.Equal(t, "сметки и план", mailSubject(files[:3]))
+	assert.Equal(t, "сметки и още", mailSubject(files))
+}
+
+func TestThemAreTheFilesOfTheAnswerBefore(t *testing.T) {
+	things := []paperSource{{name: "(no name)", where: paperText}, {name: "Договор 2.pdf", where: paperDocument}, {name: "Договор.pdf", where: paperDocument}, {name: "План.docx", where: paperDocument}}
+	const before = "📎 Пращам ти „Договор.pdf“ в Telegram.\n📎 Пращам ти „План.docx“ в Telegram."
+	assert.Equal(t, things[2:], paperMeant("Изпрати ги по емайл", before, things, things[1:]))
+	assert.Equal(t, things[1:], paperMeant("Изпрати ги по емайл", "📎 Пращам ти „Договор.pdf“ в Telegram.", things, things[1:]), "one file is not them")
+	assert.Empty(t, paperMeant("Изпрати ги по емайл", before, things, nil), "nothing was asked for")
+	assert.Equal(t, things[1:3], paperMeant("Изпрати ги, но без плана", before, things, things[1:3]), "a file is named")
 }

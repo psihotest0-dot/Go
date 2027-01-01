@@ -63,21 +63,21 @@ func TestAJobIsGivenAndItsAnswerRead(t *testing.T) {
 }
 
 func TestALetterKeepsTheOrdinaryTemporaryFolder(t *testing.T) {
-	made, err := itself(t).Mail(context.Background(), `C:\a.pdf`, "x@example.com", "План")
+	made, err := itself(t).Mail(context.Background(), []string{`C:\a.pdf`, `C:\b.docx`}, "x@example.com", "План")
 
 	require.NoError(t, err)
 	assert.True(t, made.Copied)
-	assert.JSONEq(t, `{"do":"mail","parts":[{"file":"C:\\a.pdf"}],"address":"x@example.com","subject":"План"}`, made.Lost[0])
+	assert.JSONEq(t, `{"do":"mail","parts":[{"file":"C:\\a.pdf"},{"file":"C:\\b.docx"}],"address":"x@example.com","subject":"План"}`, made.Lost[0])
 	assert.NotContains(t, made.Lost[1], "lili-paper-", "the browser it opens outlives the job")
 }
 
 func TestARefusalSaysWhyAndAFallIsAnError(t *testing.T) {
-	_, err := itself(t).Mail(context.Background(), "a", "", "refuse")
+	_, err := itself(t).Mail(context.Background(), []string{"a"}, "", "refuse")
 	var refusal *Refusal
 	require.ErrorAs(t, err, &refusal)
 	assert.Equal(t, Refusal{Why: "pages", Message: "Документът има 2 страници."}, *refusal)
 
-	_, err = itself(t).Mail(context.Background(), "a", "", "nothing")
+	_, err = itself(t).Mail(context.Background(), []string{"a"}, "", "nothing")
 	require.Error(t, err)
 	assert.NotErrorAs(t, err, &refusal)
 	assert.Contains(t, err.Error(), "it fell")

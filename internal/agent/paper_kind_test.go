@@ -26,7 +26,7 @@ func (p paperPress) Make(_ context.Context, _ []paperwork.Part, to string, _ int
 	return paperwork.Made{Bytes: 4}, os.WriteFile(to, []byte("made"), 0o600)
 }
 
-func (p paperPress) Mail(context.Context, string, string, string) (paperwork.Made, error) {
+func (p paperPress) Mail(context.Context, []string, string, string) (paperwork.Made, error) {
 	return paperwork.Made{}, p.err
 }
 

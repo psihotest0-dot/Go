@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/paperwork"
 	"go-monolith/internal/userfiles"
 	"go-monolith/metrics"
 )
@@ -126,4 +127,49 @@ func goesAsItIs(wish paperWish, picked []paperSource, job paperJob) bool {
 		return false
 	}
 	return picked[0].where != paperText && (picked[0].where != paperAttached || userfiles.IsDocument(picked[0].name))
+}
+
+// sendApart sends several things, each as a file of its own; parts are where they can be read. One that has to be made into a
+// document first and could not be is told, and the others go.
+func (a *Answers) sendApart(ctx context.Context, in Input, wish paperWish, picked []paperSource, parts []paperwork.Part, way paperWay) string {
+	var told []string
+	var files []ChatPaper
+	for i, p := range picked {
+		one, named := picked[i:i+1], wish
+		if p.where != paperText {
+			named.Name = "" // one name is not for all of them
+		}
+		job := paperJobOf(wish, one)
+		if !job.change || way.chat && goesAsItIs(wish, one, job) {
+			files = append(files, ChatPaper{Name: p.name, Path: parts[i].File})
+			continue
+		}
+		a.say(ctx, "Правя документа…")
+		name, path, made, err := a.Papers.Document(ctx, in.UserID, parts[i:i+1], paperName(in.Message, named, one), job.ending, 0)
+		if err != nil {
+			why := whyNoPaper(ctx, err)
+			if p.name != "" {
+				why = "„" + p.name + "“: " + why
+			}
+			told = append(told, why)
+			continue
+		}
+		told = append(told, paperMadeText(name, path, made, job.notes))
+		if way.chat && PapersGoToChat(ctx) {
+			continue // what is made in a turn of the bot goes by itself
+		}
+		files = append(files, ChatPaper{Name: name, Path: path})
+	}
+	switch {
+	case len(files) == 0:
+	case way.mail:
+		told = append(told, a.mailPapers(ctx, in.Message, files))
+	default:
+		lines := make([]string, len(files))
+		for i, f := range files {
+			lines[i] = a.handPaper(ctx, in.UserID, f.Name, f.Path)
+		}
+		told = append(told, strings.Join(lines, "\n"))
+	}
+	return strings.Join(told, "\n\n")
 }
