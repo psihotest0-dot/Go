@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 			os.Exit(2)
 		}
 		// What it got comes back as what was lost.
-		out, _ := json.Marshal(map[string]any{"ok": true, "pages": 3, "bytes": 7, "copied": j.Do == "mail",
+		out, _ := json.Marshal(map[string]any{"ok": true, "pages": 3, "bytes": 7, "copied": j.Do == "mail" || j.Do == "copy",
 			"lost": []string{string(in), os.Getenv("TMP"), os.Getenv("LILI_TEST_KEY")}})
 		_, _ = os.Stdout.Write(out)
 		os.Exit(0)
@@ -69,6 +69,14 @@ func TestALetterKeepsTheOrdinaryTemporaryFolder(t *testing.T) {
 	assert.True(t, made.Copied)
 	assert.JSONEq(t, `{"do":"mail","parts":[{"file":"C:\\a.pdf"},{"file":"C:\\b.docx"}],"address":"x@example.com","subject":"План"}`, made.Lost[0])
 	assert.NotContains(t, made.Lost[1], "lili-paper-", "the browser it opens outlives the job")
+}
+
+func TestFilesAreCopied(t *testing.T) {
+	made, err := itself(t).Copy(context.Background(), []string{`C:\a.pdf`, `C:\b.docx`})
+
+	require.NoError(t, err)
+	assert.True(t, made.Copied)
+	assert.JSONEq(t, `{"do":"copy","parts":[{"file":"C:\\a.pdf"},{"file":"C:\\b.docx"}]}`, made.Lost[0])
 }
 
 func TestARefusalSaysWhyAndAFallIsAnError(t *testing.T) {

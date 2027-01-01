@@ -40,6 +40,37 @@ func TestANewDocumentNeverTakesANameThatIsThere(t *testing.T) {
 	}
 }
 
+func TestAFileForTheClipboardHasItsOwnName(t *testing.T) {
+	store, user := documentStore(t)
+	kept := func(name, text string) Named {
+		id := uuid.New()
+		require.NoError(t, store.KeepOriginal(user, id, name, []byte(text)))
+		path, err := store.PathOfOriginal(user, id)
+		require.NoError(t, err)
+		return Named{Name: name, Path: path}
+	}
+	_, ready, err := store.NewDocument(user, "План", ".pdf")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(ready, []byte("plan"), 0o600))
+
+	paths, err := store.ForPasting(user, []Named{kept("Оферта.pdf", "one"), {Name: "План.pdf", Path: ready}, kept("Оферта.pdf", "two")})
+	require.NoError(t, err)
+	assert.Equal(t, ready, paths[1], "a document that has its name stays where it is")
+	assert.Equal(t, []string{"Оферта.pdf", "Оферта 2.pdf"}, []string{filepath.Base(paths[0]), filepath.Base(paths[2])})
+	text, err := os.ReadFile(paths[2])
+	require.NoError(t, err)
+	assert.Equal(t, "two", string(text))
+
+	again, err := store.ForPasting(user, []Named{kept("скан.jpg", "three")})
+	require.NoError(t, err)
+	assert.FileExists(t, again[0])
+	assert.NoFileExists(t, paths[0], "the copies of the time before are gone")
+	assert.FileExists(t, ready)
+
+	_, err = store.ForPasting(user, []Named{{Name: "няма.pdf", Path: filepath.Join(t.TempDir(), "x.pdf")}})
+	assert.Error(t, err)
+}
+
 func TestTheDocumentsAreListedApartFromTheFiles(t *testing.T) {
 	store, user := documentStore(t)
 	none, err := store.Documents(user)

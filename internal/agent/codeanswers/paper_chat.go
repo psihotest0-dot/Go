@@ -140,7 +140,7 @@ func (a *Answers) sendApart(ctx context.Context, in Input, wish paperWish, picke
 			named.Name = "" // one name is not for all of them
 		}
 		job := paperJobOf(wish, one)
-		if !job.change || way.chat && goesAsItIs(wish, one, job) {
+		if !job.change || (way.chat || way.copied) && goesAsItIs(wish, one, job) {
 			files = append(files, ChatPaper{Name: p.name, Path: parts[i].File})
 			continue
 		}
@@ -163,7 +163,9 @@ func (a *Answers) sendApart(ctx context.Context, in Input, wish paperWish, picke
 	switch {
 	case len(files) == 0:
 	case way.mail:
-		told = append(told, a.mailPapers(ctx, in, files, way.words))
+		told = append(told, a.mailPapers(ctx, in, files, way))
+	case way.copied:
+		told = append(told, a.copyPapers(ctx, in.UserID, files))
 	default:
 		lines := make([]string, len(files))
 		for i, f := range files {

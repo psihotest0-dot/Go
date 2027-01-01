@@ -26,6 +26,8 @@ const (
 	DocumentsDir = "Документи"
 	// originalsDir holds the attached documents, each under the number of its attachment.
 	originalsDir = ".attached"
+	// pasteDir holds the files of the clipboard whose own name is another one; they are replaced with every copy.
+	pasteDir = ".clipboard"
 	// maxOriginals and originalsAge bound them; the oldest go first.
 	maxOriginals = 40
 	originalsAge = 30 * 24 * time.Hour
@@ -143,17 +145,24 @@ func (s *Store) NewDocument(userID uuid.UUID, stem, ending string) (name, path s
 	if err := user.Mkdir(DocumentsDir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", "", fmt.Errorf("userfiles: failed to make the folder of the documents: %w", err)
 	}
-	stem = documentStem(stem)
+	if name, err = freeName(user, DocumentsDir, documentStem(stem), ending); err != nil {
+		return "", "", err
+	}
+	return name, filepath.Join(s.base.Name(), userID.String(), DocumentsDir, name), nil
+}
+
+// freeName is stem with ending, and a number when the folder dir of root has such a file.
+func freeName(root *os.Root, dir, stem, ending string) (string, error) {
 	for n := 1; n <= maxSameName; n++ {
-		name = stem + ending
+		name := stem + ending
 		if n > 1 {
 			name = fmt.Sprintf("%s %d%s", stem, n, ending)
 		}
-		if _, err := user.Lstat(filepath.Join(DocumentsDir, name)); errors.Is(err, fs.ErrNotExist) {
-			return name, filepath.Join(s.base.Name(), userID.String(), DocumentsDir, name), nil
+		if _, err := root.Lstat(filepath.Join(dir, name)); errors.Is(err, fs.ErrNotExist) {
+			return name, nil
 		}
 	}
-	return "", "", ErrTooManyFiles
+	return "", ErrTooManyFiles
 }
 
 // documentStem is a name a document can have, without its ending.
@@ -166,6 +175,52 @@ func documentStem(name string) string {
 		return "документ"
 	}
 	return name
+}
+
+// Named is a file at Path that the person knows as Name.
+type Named struct{ Name, Path string }
+
+// ForPasting are the paths of files for the clipboard, each under the name the person knows: what is pasted is called
+// as its file, and an attached document is kept under a number. Only such a one is copied, in place of those of the
+// time before.
+func (s *Store) ForPasting(userID uuid.UUID, files []Named) ([]string, error) {
+	unlock := s.lock(userID)
+	defer unlock()
+	user, err := s.userRoot(userID)
+	if err != nil {
+		return nil, err
+	}
+	defer user.Close()
+	if err := user.Mkdir(pasteDir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return nil, fmt.Errorf("userfiles: failed to make the folder of the clipboard: %w", err)
+	}
+	old, err := newestIn(user, pasteDir, func(string) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range old {
+		_ = user.Remove(filepath.Join(pasteDir, o.Name)) // one that is being read now goes the next time
+	}
+	paths := make([]string, len(files))
+	for i, f := range files {
+		if paths[i] = f.Path; filepath.Base(f.Path) == f.Name {
+			continue
+		}
+		data, err := os.ReadFile(f.Path)
+		if err != nil {
+			return nil, fmt.Errorf("userfiles: failed to read a file for the clipboard: %w", err)
+		}
+		ending := strings.ToLower(filepath.Ext(f.Path))
+		name, err := freeName(user, pasteDir, documentStem(strings.TrimSuffix(f.Name, filepath.Ext(f.Name))), ending)
+		if err != nil {
+			return nil, err
+		}
+		if err := user.WriteFile(filepath.Join(pasteDir, name), data, 0o600); err != nil {
+			return nil, fmt.Errorf("userfiles: failed to keep a file for the clipboard: %w", err)
+		}
+		paths[i] = filepath.Join(s.base.Name(), userID.String(), pasteDir, name)
+	}
+	return paths, nil
 }
 
 // KeepOriginal keeps the document attached as id, in place of an earlier one of that attachment; what is old is removed.

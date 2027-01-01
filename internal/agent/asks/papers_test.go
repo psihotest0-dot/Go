@@ -65,6 +65,21 @@ func TestToHandOver(t *testing.T) {
 	assert.Equal(t, "Word", ForOfficeFile("Прати ми Word документ с план за градината"))
 }
 
+func TestToCopyAndToOpenMail(t *testing.T) {
+	for _, m := range []string{"Копирай ми договора", "копирай го", "Може ли да ми копираш файла?", "Сложи го в клипборда", "copy the document", "Копирай ми файла от папката"} {
+		assert.True(t, ToCopy(m), m)
+	}
+	for _, m := range []string{"Копирай го в нов файл", "копирай договора в папка Данъци", "Как да копирам файл?", "Копирах го вчера", "Прати копие по имейл на ivan@example.com", "copy it into a new file"} {
+		assert.False(t, ToCopy(m), m)
+	}
+	for _, m := range []string{"Отвори го в Gmail", "отвори договора в джимейл", "Може ли да го отвориш в гмейл?", "open it in Gmail", "Отвори ново писмо в Gmail до ivan@example.com с договора"} {
+		assert.True(t, ToOpenMail(m), m)
+	}
+	for _, m := range []string{"Прати го от Gmail", "Отвори бележки.md", "Как да отворя Gmail?", "Отворих го в Gmail"} {
+		assert.False(t, ToOpenMail(m), m)
+	}
+}
+
 func TestToMerge(t *testing.T) {
 	for _, m := range []string{"Слей ги и ми ги прати", "прати ми ги в един файл", "Събери ги в PDF", "направи ги на един общ PDF", "прати ги в едно.", "merge them", "send them as one file"} {
 		assert.True(t, ToMerge(m), m)

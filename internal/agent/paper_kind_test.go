@@ -30,6 +30,10 @@ func (p paperPress) Mail(context.Context, []string, string, string) (paperwork.M
 	return paperwork.Made{}, p.err
 }
 
+func (p paperPress) Copy(context.Context, []string) (paperwork.Made, error) {
+	return paperwork.Made{}, p.err
+}
+
 func TestPaperKindOf(t *testing.T) {
 	for message, want := range map[string]string{
 		"Направи ми Word документ с план за градината":        ".docx",

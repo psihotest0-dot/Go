@@ -51,6 +51,8 @@ type paperMill struct {
 	err     error
 	mailed  string
 	letter  []string
+	copied  []string
+	busy    bool
 	address string
 	subject string
 }
@@ -77,6 +79,14 @@ func (m *paperMill) Mail(_ context.Context, files []string, address, subject str
 	}
 	m.mailed, m.address, m.subject = m.letter[0], address, subject
 	return paperwork.Made{Copied: true}, m.err
+}
+
+func (m *paperMill) Copy(_ context.Context, files []string) (paperwork.Made, error) {
+	m.copied = nil
+	for _, file := range files {
+		m.copied = append(m.copied, filepath.Base(file))
+	}
+	return paperwork.Made{Copied: !m.busy}, m.err
 }
 
 const recipeAnswer = "Ето рецептата, слънце:\n\n# Таратор\n- краставица\n- кисело мляко\n\nИскаш ли копър?"
@@ -286,6 +296,44 @@ func TestThePagesThatGoDecideWhatStays(t *testing.T) {
 	mill.to, model.wish.Without = "", "even"
 	assert.Contains(t, askPaper(a, user, nil, recipeAnswer, "Махни четните страници от договора"), "Напиши ми ги с номера")
 	assert.Empty(t, mill.to, "never a copy that is said to be changed")
+}
+
+func TestAFileIsCopiedUnderTheNameThePersonKnows(t *testing.T) {
+	id := uuid.New()
+	attached := attachedList{{Info: attachments.Info{ID: id, Name: "Оферта.PDF"}, Content: "text"}}
+	a, mill, model, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "same", Turn: "no"})
+	require.NoError(t, a.Papers.Files.KeepOriginal(user, id, "Оферта.PDF", []byte("offer")))
+
+	out := askPaper(a, user, attached, recipeAnswer, "Копирай ми офертата")
+	assert.Equal(t, []string{"Оферта.pdf"}, mill.copied, "not the number it is kept under")
+	assert.Contains(t, out, "📋 Копирах „Оферта.PDF“")
+	assert.Contains(t, out, "Ctrl+V или десен бутон")
+	assert.Empty(t, mill.to, "as it is")
+	assert.Empty(t, mill.mailed)
+	assert.Contains(t, model.asked[0].Messages[0].Content, "копирай ми го")
+
+	mill.copied = nil
+	askPaper(a, user, attached, out, "Копирай го пак")
+	assert.Equal(t, []string{"Оферта.pdf"}, mill.copied)
+
+	model.wish.To = "word"
+	out = askPaper(a, user, attached, recipeAnswer, "Копирай ми офертата като Word")
+	assert.Equal(t, []string{"Оферта.docx"}, mill.copied)
+	assert.Contains(t, out, "✅ Готово: „Оферта.docx“")
+
+	mill.busy, model.wish.To = true, "same"
+	out = askPaper(a, user, attached, recipeAnswer, "Копирай ми офертата")
+	assert.Contains(t, out, "Не успях да копирам „Оферта.PDF“")
+	assert.NotContains(t, out, "📋")
+}
+
+func TestWhatIsNoFileIsNotCopied(t *testing.T) {
+	a, mill, model, user := paperRoom(t, paperWish{What: "files", Files: "2", To: "same", Turn: "no"})
+	for _, m := range []string{"Копирай ми го", "Копирай рецептата", "Копирай договора в нов файл", "Как да копирам договора?"} {
+		assert.Empty(t, askPaper(a, user, nil, recipeAnswer, m), m)
+	}
+	assert.Empty(t, model.asked)
+	assert.Empty(t, mill.copied)
 }
 
 func TestSmallerThan(t *testing.T) {

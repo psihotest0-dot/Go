@@ -35,8 +35,9 @@ import (
 // still to be written ("направи ми Word документ с план за …") is left to the model, and the document is made of its file
 // (agent/paper_kind.go).
 //
-// A letter is only opened, in the browser of the computer the server is on, with the file in the clipboard: it is the
-// person who sends it. A password is never asked for here, for it would stay in the conversation.
+// A letter she sends herself after a yes (letter.go). Without a password for it, and when the person wants it in Gmail, it
+// is only opened, in the browser of the computer the server is on, with the file in the clipboard: it is the person who
+// sends it. "Копирай ми договора" only puts the file there. A password is never asked for here, for it would stay in the conversation.
 
 const (
 	// paperMaxRunes: a longer message has the text itself in it.
@@ -59,6 +60,7 @@ const (
 type PaperMaker interface {
 	Make(ctx context.Context, parts []paperwork.Part, to string, maxBytes int64) (paperwork.Made, error)
 	Mail(ctx context.Context, files []string, address, subject string) (paperwork.Made, error)
+	Copy(ctx context.Context, files []string) (paperwork.Made, error)
 }
 
 // PaperDesk is what makes the documents and where they are kept.
@@ -200,6 +202,9 @@ Answer with "what":
 // by the words they were measured with.
 const paperSends = `, and send one of the things, as it is or changed, to the person in the chat ("прати ми го", "прати ми договора", "дай ми файла")`
 
+// paperCopies is added in the same way when a file may be wanted in the clipboard or in a letter of Gmail.
+const paperCopies = `, and copy one or more of the things, as they are or changed, to the clipboard of the computer or into a new letter in Gmail for the person ("копирай ми го", "копирай ми договора", "отвори го в Gmail")`
+
 // paperAnswer makes, changes, sends or mails the documents a message asks for; "" leaves it to the model.
 func (a *Answers) paperAnswer(ctx context.Context, in Input) string {
 	if a.Attachments == nil {
@@ -214,11 +219,21 @@ func (a *Answers) paper(ctx context.Context, in Input, attached attachedFiles) s
 	if a.Papers == nil || a.LLM == nil || message == "" || utf8.RuneCountInString(message) > letterMaxRunes {
 		return ""
 	}
-	letter := a.Letters != nil && asks.ToLetter(message) // she sends it herself (letter.go)
+	toCopy, open := asks.ToCopy(message), asks.ToOpenMail(message)
+	letter := a.Letters != nil && !open && asks.ToLetter(message) // she sends it herself (letter.go)
 	if !letter && utf8.RuneCountInString(message) > paperMaxRunes {
 		return ""
 	}
-	mail, give := letter || asks.ToMail(message), wantsPaperInChat(ctx, message)
+	mail := letter || !open && asks.ToMail(message)
+	// A file is wanted in the chat, in the clipboard or in a letter of Gmail.
+	sends := ""
+	switch {
+	case open || toCopy:
+		sends = paperCopies
+	case wantsPaperInChat(ctx, message):
+		sends = paperSends
+	}
+	give := sends != ""
 	asked := mail || asks.ForPaper(message) || give && asks.SaysPaper(message)
 	if !asked && !give && !asks.ToChangeIt(message) {
 		return ""
@@ -234,7 +249,7 @@ func (a *Answers) paper(ctx context.Context, in Input, attached attachedFiles) s
 	}) {
 		return ""
 	}
-	wish, picked, err := a.readPaperWish(ctx, message, before, things, give)
+	wish, picked, err := a.readPaperWish(ctx, message, before, things, sends)
 	if err != nil {
 		slog.WarnContext(ctx, "could not tell which document is meant; the model answers", "err", err)
 		return ""
@@ -264,7 +279,7 @@ func (a *Answers) paper(ctx context.Context, in Input, attached attachedFiles) s
 			return text
 		}
 	}
-	text := a.doPaper(ctx, in, attached, wish, picked, paperWay{mail: mail, chat: give})
+	text := a.doPaper(ctx, in, attached, wish, picked, paperWay{mail: mail || open, open: open, copied: toCopy && !open, chat: sends == paperSends})
 	if letter && letterSays.MatchString(message) {
 		return text // what else it says is in the letter
 	}
@@ -307,17 +322,13 @@ func (a *Answers) paperSources(ctx context.Context, in Input, attached attachedF
 }
 
 // readPaperWish asks the local model what a message wants done, and with which of the things.
-func (a *Answers) readPaperWish(ctx context.Context, message, before string, things []paperSource, give bool) (paperWish, []paperSource, error) {
+func (a *Answers) readPaperWish(ctx context.Context, message, before string, things []paperSource, sends string) (paperWish, []paperSource, error) {
 	var list strings.Builder
 	for i, t := range things {
 		fmt.Fprintf(&list, "%d. %s (%s)\n", i+1, t.name, t.where)
 	}
 	if len(things) == 0 {
 		list.WriteString("(none)\n")
-	}
-	sends := ""
-	if give {
-		sends = paperSends
 	}
 	messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: fmt.Sprintf(paperPrompt, sends, list.String())}}
 	if before != "" {
@@ -455,16 +466,18 @@ func paperJobOf(wish paperWish, picked []paperSource) paperJob {
 	return job
 }
 
-// paperWay is where a document goes besides its folder: into a letter, or to the chat of the person.
+// paperWay is where a document goes besides its folder: into a letter, to the chat of the person, or to the clipboard.
 type paperWay struct {
-	mail, chat bool
+	mail, chat, copied bool
+	// open: the letter is opened in Gmail for the person, also when she can send one herself.
+	open bool
 	// words are the text of a letter she sends herself: those of an answer are no file then.
 	words string
 }
 
 // doPaper makes the document a message asks for, when a new one is needed, and sends it the way that is asked for.
 func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles, wish paperWish, picked []paperSource, way paperWay) string {
-	if way.mail && a.Letters != nil && paperEndings[wish.To] == "" {
+	if way.mail && !way.open && a.Letters != nil && paperEndings[wish.To] == "" {
 		if i := slices.IndexFunc(picked, func(p paperSource) bool { return p.where == paperText }); i >= 0 {
 			way.words = a.paperTextOf(ctx, answerBefore(in.History))
 			if picked = slices.Delete(slices.Clone(picked), i, i+1); len(picked) == 0 {
@@ -473,7 +486,7 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 		}
 	}
 	job := paperJobOf(wish, picked)
-	if way.chat && goesAsItIs(wish, picked, job) {
+	if (way.chat || way.copied) && goesAsItIs(wish, picked, job) {
 		job.change = false
 	}
 	if job.pages && len(picked) > 1 {
@@ -507,8 +520,11 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 	if !job.change && way.chat {
 		return a.handPaper(ctx, in.UserID, picked[0].name, parts[0].File)
 	}
+	if !job.change && way.copied {
+		return a.copyPapers(ctx, in.UserID, []ChatPaper{{Name: picked[0].name, Path: parts[0].File}})
+	}
 	if !job.change {
-		return a.mailPapers(ctx, in, []ChatPaper{{Name: picked[0].name, Path: parts[0].File}}, way.words)
+		return a.mailPapers(ctx, in, []ChatPaper{{Name: picked[0].name, Path: parts[0].File}}, way)
 	}
 	if !choosePages(&parts[0], in.Message, wish) {
 		return "Не разбрах точно кои страници. Напиши ми ги с номера, например „2“ или „3-5“. Нищо не е променено."
@@ -533,7 +549,9 @@ func (a *Answers) doPaper(ctx context.Context, in Input, attached attachedFiles,
 	text := paperMadeText(name, path, made, job.notes)
 	switch {
 	case way.mail:
-		text += "\n\n" + a.mailPapers(ctx, in, []ChatPaper{{Name: name, Path: path}}, way.words)
+		text += "\n\n" + a.mailPapers(ctx, in, []ChatPaper{{Name: name, Path: path}}, way)
+	case way.copied:
+		text += "\n\n" + a.copyPapers(ctx, in.UserID, []ChatPaper{{Name: name, Path: path}})
 	case way.chat && !PapersGoToChat(ctx): // what is made in a turn of the bot goes by itself
 		text += "\n\n" + a.handPaper(ctx, in.UserID, name, path)
 	}
@@ -634,7 +652,7 @@ var (
 	// keepsPages: the message says which pages stay, not only which go.
 	keepsPages = regexp.MustCompile(`(?i)(?:^|\P{L})(?:остав\p{L}*|само|извад\p{L}*|отдел\p{L}*|вземи|only|keep|extract)(?:\P{L}|$)`)
 	// paperDone is an answer of this file: its words are no text for a document.
-	paperDone = regexp.MustCompile(`^(?:✅ Готово: „|✉️ |📎 Пра(?:щам|тих) ти „)`)
+	paperDone = regexp.MustCompile(`^(?:✅ Готово: „|✉️ |📎 Пра(?:щам|тих) ти „|📋 Копирах „)`)
 	// givesName: the message says what the new document is to be called, "кръсти го Бюджет 2027", "запази го като план.docx".
 	givesName = regexp.MustCompile(`(?i)(?:^|\P{L})(?:кръсти|наречи|наречен|(?:с|на)\s+име|името?\s+да|да\s+се\s+казва|named?|call(?:ed)?)(?:\P{L}|$)|[\p{L}\p{N}]\.(?:pdf|docx|odt|rtf)(?:\P{L}|$)`)
 	// sizeSaid is "под 5 MB".
@@ -809,16 +827,55 @@ func sizeText(n int64) string {
 	return strings.Replace(fmt.Sprintf("%.1f MB", float64(n)/(1<<20)), ".", ",", 1)
 }
 
-// mailPapers shows a letter with the files for a yes, when she can send one herself; else it opens one in the browser
+// pasteHow is how a copied file is pasted.
+const pasteHow = "натисни Ctrl+V или десен бутон → „Поставяне“"
+
+// forClipboard are the paths of files as they go to the clipboard, under the names the person knows.
+func (a *Answers) forClipboard(ctx context.Context, userID uuid.UUID, files []ChatPaper) []string {
+	named, paths := make([]userfiles.Named, len(files)), make([]string, len(files))
+	for i, f := range files {
+		named[i], paths[i] = userfiles.Named(f), f.Path
+	}
+	fine, err := a.Papers.Files.ForPasting(userID, named)
+	if err != nil {
+		slog.WarnContext(ctx, "the files for the clipboard keep the names they are stored under", "err", err)
+		return paths
+	}
+	return fine
+}
+
+// copyPapers puts the files in the clipboard of the computer.
+func (a *Answers) copyPapers(ctx context.Context, userID uuid.UUID, files []ChatPaper) string {
+	names, paths := make([]string, len(files)), a.forClipboard(ctx, userID, files)
+	for i, f := range files {
+		names[i] = "„" + f.Name + "“"
+	}
+	made, err := a.Papers.Maker.Copy(ctx, paths)
+	if err != nil || !made.Copied {
+		metrics.UserFileOps.WithLabelValues("copy", "refused").Inc()
+		slog.WarnContext(ctx, "files could not be copied", "err", err)
+		return "⚠️ Не успях да копирам " + strings.Join(names, ", ") + ": може друга програма да държи клипборда. Кажи ми да опитам пак или вземи оттук:\n" + strings.Join(paths, "\n")
+	}
+	metrics.UserFileOps.WithLabelValues("copy", "copied").Inc()
+	return "📋 Копирах " + strings.Join(names, ", ") + " на компютъра. Отиди където искаш и " + pasteHow + "."
+}
+
+// mailPapers shows a letter with the files for a yes, when she can send one herself; else, and for way.open, it opens one in the browser
 // and tells what is left to the person.
-func (a *Answers) mailPapers(ctx context.Context, in Input, files []ChatPaper, words string) string {
-	if a.Letters != nil {
-		return a.proposeLetter(ctx, in, files, words)
+func (a *Answers) mailPapers(ctx context.Context, in Input, files []ChatPaper, way paperWay) string {
+	if a.Letters != nil && !way.open {
+		return a.proposeLetter(ctx, in, files, way.words)
 	}
 	address := asks.MailAddresses(in.Message)
-	var names, paths []string
-	for _, f := range files {
-		names, paths = append(names, "„"+f.Name+"“"), append(paths, f.Path)
+	shown := ""
+	if address == "" {
+		if address = a.addressOfWaiting(ctx, in); address != "" {
+			shown = "\nТекстът на писмото не се пренася: копирай го от съобщението ми горе."
+		}
+	}
+	names, paths := make([]string, len(files)), a.forClipboard(ctx, in.UserID, files)
+	for i, f := range files {
+		names[i] = "„" + f.Name + "“"
 	}
 	several := len(files) > 1
 	made, err := a.Papers.Maker.Mail(ctx, paths, address, mailSubject(files))
@@ -837,14 +894,15 @@ func (a *Answers) mailPapers(ctx context.Context, in Input, files []ChatPaper, w
 	}
 	switch {
 	case made.Copied && several:
-		text += " Копирани са " + strings.Join(names, ", ") + ": щракни в текста на писмото, натисни Ctrl+V и после „Изпрати“."
+		text += " Копирани са " + strings.Join(names, ", ") + ": щракни в текста на писмото, " + pasteHow + " и после „Изпрати“."
 	case made.Copied:
-		text += " " + names[0] + " е копиран: щракни в текста на писмото, натисни Ctrl+V и после „Изпрати“."
+		text += " " + names[0] + " е копиран: щракни в текста на писмото, " + pasteHow + " и после „Изпрати“."
 	case several:
 		text += " Не успях да копирам файловете, затова ги закачи с кламера и натисни „Изпрати“. Те са тук:\n" + strings.Join(paths, "\n")
 	default:
 		text += " Не успях да копирам файла, затова го закачи с кламера и натисни „Изпрати“. Той е тук: " + paths[0]
 	}
+	text += shown
 	if made.Bytes > mailHolds && several {
 		text += fmt.Sprintf("\nОбщо са %s, а в писмо влизат до 25 MB. Прати ги в отделни писма.", sizeText(made.Bytes))
 	} else if made.Bytes > mailHolds {

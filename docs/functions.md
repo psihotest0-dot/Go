@@ -277,6 +277,8 @@
 - `ToOwnMail(message)` — tells whether the letter a message asks for is to go to the person.
 - `SaysSubject(message)` — tells whether a message speaks of the subject of a letter.
 - `ToHandOver(message)` — tells whether a message may ask for a file to be given to the person here or in Telegram, not by e-mail: "прати ми договора", "изпрати го в Телеграм", "дай ми файла".
+- `ToCopy(message)` — tells whether a message may ask for a file to be put in the clipboard of the computer: "копирай ми договора".
+- `ToOpenMail(message)` — tells whether a message may ask for a letter to be opened in the browser, for the person to send it: "отвори го в Gmail".
 - `ToMerge(message)` — tells whether a message asks for several files to become one.
 - `SaysTelegram(message)` — tells whether a message names Telegram, or the phone, as the place.
 - `SaysPaper(message)` — tells whether a message names a document, a file or a kind of them.
@@ -827,6 +829,7 @@
 - `Answers.letterAnswer(ctx, in)` — for a message right under a letter that waits: a yes sends it, a no drops it, an address or a wish for other words changes it.
 - `Answers.changeLetter(ctx, in, l)` — puts another address, subject or text in a letter that waits; "" when the message asks for none.
 - `Answers.addressIn(message)` — the address a message gives: one that stands in it, else the person's own for "прати ми го"; "" for none.
+- `Answers.addressOfWaiting(ctx, in)` — where the letter in the last answer goes, for "отвори го в Gmail" right under it; "" for none.
 - `Answers.proposeLetter(ctx, in, files, words)` — shows a letter with the files and the text words, or with what the message wants to be said in it.
 - `letterTooBig(l)` — says that the files do not go into a letter, and what can be done.
 - `Answers.letterText(ctx, message, l, words)` — the subject and the text of a new letter: words, what the message wants to be said, or a line about the files.
@@ -952,7 +955,7 @@
 - `Answers.paperAnswer(ctx, in)` — makes, changes, sends or mails the documents a message asks for; "" leaves it to the model.
 - `Answers.paper(ctx, in, attached)` — paperAnswer with the files attached to the conversation.
 - `Answers.paperSources(ctx, in, attached)` — the things the person may mean: the words of the answer before, the file that waits for a yes, the attached files, then the documents and the files of the folder, the newest first.
-- `Answers.readPaperWish(ctx, message, before, things, give)` — asks the local model what a message wants done, and with which of the things.
+- `Answers.readPaperWish(ctx, message, before, things, sends)` — asks the local model what a message wants done, and with which of the things.
 - `paperMeant(message, before, things, picked)` — mends what the model picked for a message that names nothing, "запази го като Word": the document or the file the answer before names, else the words of that answer.
 - `namedIn(name, text)` — tells whether a word of a file's name stands in text, in any form.
 - `notOfWord(r)`
@@ -960,7 +963,7 @@
 - `Answers.askWithin(ctx, limit, messages, schema, tokens, out)` — askShortly with its own time.
 - **`paperJob`** — what is to be made of the things that are meant.
 - `paperJobOf(wish, picked)` — decides what kind the new document is and whether one is needed.
-- **`paperWay`** — where a document goes besides its folder: into a letter, or to the chat of the person.
+- **`paperWay`** — where a document goes besides its folder: into a letter, to the chat of the person, or to the clipboard.
 - `Answers.doPaper(ctx, in, attached, wish, picked, way)` — makes the document a message asks for, when a new one is needed, and sends it the way that is asked for.
 - `Answers.paperPath(ctx, in, attached, p, temp)` — where the thing p can be read by the program; why is what the person is told when it cannot.
 - `Answers.paperTextOf(ctx, answer)` — the part of an answer that belongs in a document, without what she says around it; all of it when the model does not tell.
@@ -975,7 +978,9 @@
 - `PaperNotes(made, notes)` — the lines on what of the source is not in a new document, after notes; "" for none.
 - `sizeNote(was, is, limit)` — tells how much smaller a document became.
 - `sizeText(n)` — a size as it is said: "340 KB", "1,2 MB".
-- `Answers.mailPapers(ctx, in, files, words)` — shows a letter with the files for a yes, when she can send one herself; else it opens one in the browser and tells what is left to the person.
+- `Answers.forClipboard(ctx, userID, files)` — the paths of files as they go to the clipboard, under the names the person knows.
+- `Answers.copyPapers(ctx, userID, files)` — puts the files in the clipboard of the computer.
+- `Answers.mailPapers(ctx, in, files, way)` — shows a letter with the files for a yes, when she can send one herself; else, and for way.open, it opens one in the browser and tells what is left to the person.
 - `mailSubject(files)` — the subject of a letter with the files: their names without the endings, each once.
 - `Answers.noSuchPaper(userID, things)` — says that the document is not there, and how one gets here.
 - `besidesPaperNote(message)` — names what else a message asks for.
@@ -4756,6 +4761,8 @@
 - `New(exe)` — finds the program at exe.
 - `Tool.Make(ctx, parts, to, maxBytes)` — makes the new file to from parts, in their order; its kind is that of its name. maxBytes, when not 0, is the size the pictures of a PDF are made smaller for.
 - `Tool.Mail(ctx, files, address, subject)` — opens a new letter in the browser of this computer, with files in the clipboard for it.
+- `Tool.Copy(ctx, files)` — puts files in the clipboard of this computer, as the Explorer does: they can be pasted into a letter, a chat or a folder, and have to stay where they are until then.
+- `partsOf(files)` — files as the parts of a job.
 - `Tool.run(ctx, j, temp)` — gives the program one job; temp, when not empty, is its folder for temporary files.
 - `environment(all, temp)` — all without what the program does not need, with its temporary files in temp when it is given.
 
@@ -5701,7 +5708,10 @@
 - `Store.PathOfOriginal(userID, id)` — the path of the document attached as id, ErrNotFound when it is not kept any more.
 - `Store.pathOf(userID, dir, name)` — the path of the plain file name in the folder dir of the person: not one that leads out of it.
 - `Store.NewDocument(userID, stem, ending)` — the name and the path for a new document called stem of the kind ending: a name that is taken gets a number.
+- `freeName(root, dir, stem, ending)` — stem with ending, and a number when the folder dir of root has such a file.
 - `documentStem(name)` — a name a document can have, without its ending.
+- **`Named`** — a file at Path that the person knows as Name.
+- `Store.ForPasting(userID, files)` — the paths of files for the clipboard, each under the name the person knows: what is pasted is called as its file, and an attached document is kept under a number.
 - `Store.KeepOriginal(userID, id, name, data)` — keeps the document attached as id, in place of an earlier one of that attachment; what is old is removed.
 - `Store.DropOriginal(userID, id)` — removes the document attached as id, if it is kept.
 

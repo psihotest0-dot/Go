@@ -32,6 +32,12 @@ var (
 	telegramWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:телеграм\p{L}*|telegram|на\s+телефона)(?:\P{L}|$)`)
 	itWord       = regexp.MustCompile(`(?i)(?:^|\P{L})(?:го|я|ги|това|it|this|them)(?:\P{L}|$)`)
 	themWord     = regexp.MustCompile(`(?i)(?:^|\P{L})(?:ги|them)(?:\P{L}|$)`)
+	// copyVerb puts a file in the clipboard, and copyElsewhere is a copy of another kind: "копирай го в нов файл".
+	copyVerb      = regexp.MustCompile(`(?i)(?:^|\P{L})(?:копирай|копираш|copy)(?:\P{L}|$)|(?:^|\P{L})(?:клипборд\p{L}*|clipboard)(?:\P{L}|$)`)
+	copyElsewhere = regexp.MustCompile(`(?i)(?:^|\P{L})(?:в|във|на|към|под|in|into|to|as)\s+(?:(?:нов\p{L}*|друг\p{L}*|същ\p{L}*|моя\p{L}*|a|the|another|new|my)\s+)*(?:файл\p{L}*|папк\p{L}*|директори\p{L}*|диск\p{L}*|флаш\p{L}*|десктоп\p{L}*|библиотек\p{L}*|бележк\p{L}*|files?|folders?|disks?|drives?|desktop|library|notes?)(?:\P{L}|$)`)
+	// openVerb with gmailWord opens a letter in the browser, for the person to send.
+	openVerb  = regexp.MustCompile(`(?i)(?:^|\P{L})(?:отвори|отвориш|open)(?:\P{L}|$)`)
+	gmailWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:gmail|(?:дж|г)и?мейл\p{L}*)(?:\P{L}|$)`)
 	// mergeWord makes one document of several: "прати ги", also "в едно писмо", is every file by itself.
 	mergeWord = regexp.MustCompile(`(?i)(?:^|\P{L})(?:слей|слееш|слееме|слети|обедини|обединиш|съедини|съединиш|събери|събереш|merge|combine|join|` +
 		`(?:в|във|на|като)\s+(?:един|едно|общ)(?:\s+общ)?(?:\s+(?:файл|документ|` + paperKind + `)|\s*(?:[.,!?]|$))|(?:in|into|as)\s+one(?:\s+(?:file|document|` + paperKind + `)|\s*(?:[.,!?]|$)))(?:\P{L}|$)`)
@@ -83,6 +89,17 @@ func SaysSubject(message string) bool { return saysSubject.MatchString(message) 
 // "прати ми договора", "изпрати го в Телеграм", "дай ми файла". Whether a file is meant at all is for the caller to see.
 func ToHandOver(message string) bool {
 	return !notForPaper(message) && !ToMail(message) && (mailVerb.MatchString(message) || givesVerb.MatchString(message))
+}
+
+// ToCopy tells whether a message may ask for a file to be put in the clipboard of the computer: "копирай ми договора".
+func ToCopy(message string) bool {
+	return !notForPaper(message) && !ToMail(message) && copyVerb.MatchString(message) && !copyElsewhere.MatchString(message)
+}
+
+// ToOpenMail tells whether a message may ask for a letter to be opened in the browser, for the person to send it: "отвори
+// го в Gmail".
+func ToOpenMail(message string) bool {
+	return !notForPaper(message) && openVerb.MatchString(message) && gmailWord.MatchString(message)
 }
 
 // ToMerge tells whether a message asks for several files to become one.

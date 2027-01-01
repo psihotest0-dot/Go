@@ -220,6 +220,26 @@ func TestAFileNamedInAnOrderForALetterIsInIt(t *testing.T) {
 	assert.NotContains(t, c.says("Напиши имейл на ivan@example.com и питай кога ще подпишем договора"), "Файлове")
 }
 
+func TestInGmailTheLetterIsOnlyOpened(t *testing.T) {
+	c := newLetterTalk(t, paperWish{What: "files", Files: "2", To: "same", Turn: "no"})
+	out := c.says("Отвори договора в Gmail")
+	assert.Equal(t, []string{"Договор за наем.pdf"}, c.mill.letter)
+	assert.Contains(t, out, "До кого е, попълни ти.")
+	assert.Nil(t, c.box.waits, "no letter of hers")
+
+	c.said = "Добро утро."
+	c.says("Прати договора на ivan@example.com")
+	require.NotNil(t, c.box.waits)
+	c.mill.letter = nil
+	c.model.wish.Files = "1" // after an answer about a letter its words are no thing to choose
+	out = c.says("Отвори го в Gmail")
+	assert.Equal(t, []string{"Договор за наем.pdf"}, c.mill.letter)
+	assert.Equal(t, "ivan@example.com", c.mill.address)
+	assert.Contains(t, out, "Текстът на писмото не се пренася")
+	c.says("да")
+	assert.Empty(t, c.box.sent, "a yes after it sends nothing")
+}
+
 func TestALetterThatDidNotGo(t *testing.T) {
 	for _, one := range []struct {
 		err   error

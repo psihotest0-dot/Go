@@ -232,6 +232,18 @@ func (a *Answers) addressIn(message string) string {
 	return ""
 }
 
+// addressOfWaiting is where the letter in the last answer goes, for "отвори го в Gmail" right under it; "" for none.
+func (a *Answers) addressOfWaiting(ctx context.Context, in Input) string {
+	if a.Letters == nil || in.Last == nil || !letterLine.MatchString(in.Last.Content) {
+		return ""
+	}
+	l, err := a.Letters.Store.Proposed(ctx, in.UserID, in.SessionID)
+	if err != nil || l == nil {
+		return ""
+	}
+	return l.To
+}
+
 // proposeLetter shows a letter with the files and the text words, or with what the message wants to be said in it.
 func (a *Answers) proposeLetter(ctx context.Context, in Input, files []ChatPaper, words string) string {
 	l := letters.Letter{To: a.addressIn(in.Message), Subject: mailSubject(files)}
