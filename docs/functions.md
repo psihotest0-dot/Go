@@ -1998,6 +1998,8 @@
 - `turnPrep.noteOfTask(text)` — a note that belongs to the task in the message and goes out with it.
 - `turnPrep.paidTask(messages)` — builds the task of the turn whose request is messages, nil when the turn is not for the paid model.
 - `turnPrep.paidKind()` — the task the message is, "" for a turn that stays where routeToPaid sends it.
+- `turnPrep.wantsCodeInFile()` — his message is about a file too, so the paid model may write one.
+- `isFileTool(name)` — a tool of her files that a task may have (paidTaskTools).
 - `turnPrep.isPersonal()` — the turn is about him or about what was said, or it does something else with the message.
 - `Orchestrator.explainKind(t)` — the task of a turn that explains something, "" when the local model does it.
 - `turnPrep.isAboutCode(message)` — tells whether a message is about code: it has some, asks for some, is about an attached file of code, or goes on with the code of the message or the answer before it.
@@ -5817,6 +5819,11 @@
 - `writeStart(root, dir, starter)` — writes, in the folder dir of root, the file that starts a program and the one that keeps its errors.
 - `canBeKept(files)` — tells why the files cannot be the files of a program, nil when they can.
 - `writeProgram(root, files)` — writes the files in a new folder with a temporary name, which it returns.
+
+## [internal/userfiles/rename.go](../internal/userfiles/rename.go)
+
+- `rename(root, from, to)` — root.Rename that waits for whoever looks into the new files.
+- `isHeld(err)` — Windows refused because somebody has the file, or a file of the folder, open.
 
 ## [internal/userfiles/userfiles.go](../internal/userfiles/userfiles.go)
 

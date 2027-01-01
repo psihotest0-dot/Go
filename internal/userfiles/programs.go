@@ -99,7 +99,7 @@ func (s *Store) SaveProgram(userID uuid.UUID, name string, files []program.File)
 		if _, err := root.Lstat(folder); err == nil {
 			continue
 		}
-		if err := root.Rename(aside, folder); err != nil {
+		if err := rename(root, aside, folder); err != nil {
 			_ = root.RemoveAll(aside)
 			return "", "", fmt.Errorf("userfiles: failed to name the folder of a program: %w", err)
 		}

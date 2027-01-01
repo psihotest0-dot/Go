@@ -304,7 +304,7 @@ func replaceAll(root *os.Root, files []program.File, old map[string][]byte) erro
 		temps = append(temps, tmp)
 	}
 	for i, f := range files {
-		err := root.Rename(temps[i], f.Name)
+		err := rename(root, temps[i], f.Name)
 		if err == nil {
 			continue
 		}
@@ -423,7 +423,7 @@ func (s *Store) RestoreProgram(userID uuid.UUID, folder string) (path, version, 
 			slog.Warn("a new file of a change that was undone stays", "error", err)
 		}
 	}
-	if err := root.Rename(version, version+versionBack); err != nil {
+	if err := rename(root, version, version+versionBack); err != nil {
 		return "", "", "", fmt.Errorf("userfiles: failed to mark the version that was put back: %w", err)
 	}
 	if code, err := readCode(root, nil); err == nil {

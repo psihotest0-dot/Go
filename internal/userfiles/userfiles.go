@@ -621,7 +621,7 @@ func (s *Store) Replace(userID uuid.UUID, name, content string) (Info, error) {
 		_ = root.Remove(tmp)
 		return Info{}, err
 	}
-	if err := root.Rename(tmp, name); err != nil {
+	if err := rename(root, tmp, name); err != nil {
 		_ = root.Remove(tmp)
 		return Info{}, fmt.Errorf("userfiles: failed to replace %s: %w", name, err)
 	}
