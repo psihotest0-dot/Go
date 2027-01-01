@@ -13,6 +13,7 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 
 	"go-monolith/internal/agent/asks"
+	"go-monolith/internal/agent/claims"
 	"go-monolith/internal/attachments"
 	"go-monolith/internal/llm"
 	"go-monolith/metrics"
@@ -142,9 +143,13 @@ func (p *turnPrep) paidTask(messages []openai.ChatCompletionMessage) *paidTask {
 		// The others are not about a file, and a note may hold the text of one.
 		person = strings.Join(append([]string{person}, p.taskNotes...), "\n\n")
 	}
+	tools := paidTaskTools[kind]
+	if kind == paidCode && !p.wantsCodeInFile() {
+		tools = slices.DeleteFunc(slices.Clone(tools), isFileTool)
+	}
 	last := messages[len(messages)-1]
 	return &paidTask{
-		kind: kind, tools: paidTaskTools[kind], turnLen: len(messages), asked: last.Content,
+		kind: kind, tools: tools, turnLen: len(messages), asked: last.Content,
 		messages: []openai.ChatCompletionMessage{
 			system,
 			{Role: openai.ChatMessageRoleSystem, Content: note},
@@ -192,6 +197,19 @@ func (p *turnPrep) paidKind() string {
 		return paidLibrary
 	}
 	return ""
+}
+
+// wantsCodeInFile: his message is about a file too, so the paid model may write one. Without this it opened the files on
+// its own for "добави и проверка за …" (2 of 3 on 2027-01-01, with the characters, which put the tool first): once it
+// wrote a file nobody had asked for, once it asked for the list of the files and the rest of the turn went home.
+func (p *turnPrep) wantsCodeInFile() bool {
+	message := strings.TrimSpace(withoutClosingNote(p.req.Content))
+	return claims.MentionsFile(message) || asks.ToSave(message) || asks.ForNewFile(message) || isFileTool(firstToolOf(p.turn, p.tools, message))
+}
+
+// isFileTool: a tool of her files that a task may have (paidTaskTools).
+func isFileTool(name string) bool {
+	return name == filesStubTool || name == writeFileTool || name == appendFileTool
 }
 
 // isPersonal: the turn is about him or about what was said, or it does something else with the message.

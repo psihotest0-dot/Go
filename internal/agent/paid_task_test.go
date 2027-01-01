@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,6 +108,29 @@ func TestATaskGoesOutWithTheCharacterOfTheLevel(t *testing.T) {
 	assert.Contains(t, system, relationCharacterFor(3).Intro)
 	assert.NotContains(t, system, "his closest friend and a little more")
 	assert.NotContains(t, everything(t, paid.Requests[0]), "Тайнавода")
+}
+
+// Code goes into a file only when he speaks of one; the other tools of the task stay.
+func TestThePaidModelWritesCodeIntoAFileOnlyWhenAsked(t *testing.T) {
+	e := newAttachmentEnv(t)
+	o := paidOrchestrator(t, e, say("локално"), say("облак"))
+	personalTalk(t, e, "s", "ок")
+	for message, want := range map[string]bool{
+		"добави и проверка за празен списък":                    false,
+		"напиши ми функция на python, която смята ДДС":          false,
+		"напиши ми скрипт, който брои редове, и го запиши":      true,
+		"добави проверка за празен списък и го запази във файл": true,
+	} {
+		storeTurnMessages(t, e, "s", [2]string{"assistant", herCode}, [2]string{"user", message})
+		prep, err := o.prepareTurn(context.Background(), e.userID, ChatRequest{SessionID: "s", Content: message}, false)
+		require.NoError(t, err)
+		task := prep.turn.paidTask()
+		require.NotNil(t, task, message)
+		assert.Equal(t, paidCode, task.kind, message)
+		assert.Equal(t, want, slices.ContainsFunc(task.tools, isFileTool), message)
+		assert.Contains(t, task.tools, readAttachmentTool, message)
+	}
+	assert.Contains(t, paidTaskTools[paidCode], filesStubTool, "the list itself is not changed")
 }
 
 // Which message is which task, with all the switches on and the talk of personalTalk before it.
