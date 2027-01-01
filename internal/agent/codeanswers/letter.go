@@ -67,6 +67,8 @@ var (
 	letterNo   = regexp.MustCompile(`(?i)^(?:не\s+го\s+(?:пращай|изпращай|праща[йш])|не\s+(?:пращай|изпращай)|(?:откажи|спри|изтрий|махни)\s+(?:го|писмото)|don['’]?t(?:\s+send(?:\s+it)?)?)[\s.!]*$`)
 	// letterSays: the message may tell what is to stand in the letter.
 	letterSays = regexp.MustCompile(`(?i)(?:^|\P{L})(?:напиши|напишеш|пиши|кажи|кажеш|текст\p{L}*|тема(?:та)?|относно|поздрав\p{L}*|обясни|обясниш|попитай|попиташ|помоли|помолиш|благодари\p{L}*|следн\p{L}*|че|write|say|tell|ask|thank|subject|text|that)(?:\P{L}|$)|:\s`)
+	// letterThat begins what is to stand in the letter: "…, че ще закъснея".
+	letterThat = regexp.MustCompile(`(?i)(?:^|\P{L})(?:че|that)(?:\P{L}|$)`)
 	// letterChange: a message under the letter that may ask for another text or subject.
 	letterChange = regexp.MustCompile(`(?i)(?:^|\P{L})(?:тема(?:та)?|текст\p{L}*|напиши|пиши|добави|добавиш|сложи|сложиш|махни|махнеш|премахни|смени|смениш|промени|промениш|поправи|поправиш|подпиши|подпишеш|поздрав\p{L}*|обръщение\p{L}*|завърши|започни|вместо|кажи\s+(?:му|ѝ|им|й)|по-\p{L}+|на\s+(?:английски|български)|subject|text|write|add|remove|change|sign|shorter|longer|in\s+english)(?:\P{L}|$)`)
 	// otherWay: what was written is to be said in another way.
@@ -311,6 +313,16 @@ func (a *Answers) letterText(ctx context.Context, message string, l letters.Lett
 		subject = textutil.Cut(strings.TrimSpace(strings.SplitN(text, "\n", 2)[0]), 60, "…")
 	}
 	return subject, text
+}
+
+// onlySays tells whether an order for a letter names no file and nothing spoken of before it says what is to stand there:
+// the "това" of "Прати ми мейл че това е проба" is of the letter. It was taken for the attached photo, and with none for
+// the answer before, which became the text (2027-01-01).
+func onlySays(message string, things []paperSource) bool {
+	message = asks.WithoutMailAddresses(message)
+	at := letterThat.FindStringIndex(message)
+	return at != nil && !asks.SaysIt(message[:at[0]]) && !asks.SaysPaper(message) &&
+		!slices.ContainsFunc(things, func(t paperSource) bool { return t.where != paperText && namedIn(t.name, message) })
 }
 
 // letterOfWords is a letter with nothing but what the message wants to be said: "прати имейл на …, че ще закъснея"; ""

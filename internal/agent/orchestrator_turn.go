@@ -77,6 +77,9 @@ func (o *Orchestrator) runTurn(ctx context.Context, userID uuid.UUID, run turnRu
 	// The passport of the answer (turn_way.go): the time of the turn is counted from here.
 	ctx, way := o.startWay(ctx)
 	way.fact(factTelegram, run.stream == nil)
+	if run.stream == nil {
+		ctx = o.restFiles(ctx, userID, req.SessionID, req.Content)
+	}
 
 	prep, err := o.startTurn(ctx, userID, run)
 	if err != nil {

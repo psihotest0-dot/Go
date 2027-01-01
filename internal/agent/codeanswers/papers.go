@@ -249,6 +249,11 @@ func (a *Answers) paper(ctx context.Context, in Input, attached attachedFiles) s
 	}) {
 		return ""
 	}
+	if letter && onlySays(message, things) {
+		if text := a.letterOfWords(ctx, in); text != "" {
+			return text
+		}
+	}
 	wish, picked, err := a.readPaperWish(ctx, message, before, things, sends)
 	if err != nil {
 		slog.WarnContext(ctx, "could not tell which document is meant; the model answers", "err", err)

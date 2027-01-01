@@ -207,6 +207,26 @@ func TestALetterOfWordsAlone(t *testing.T) {
 	assert.Contains(t, c.says("Прати го по имейл като PDF"), "Файлове: „")
 }
 
+// 2027-01-01: "това" was taken for the attached photo, and without one for the answer before.
+func TestTheThisOfALetterIsOfItsText(t *testing.T) {
+	c := newLetterTalk(t, paperWish{What: "files", Files: "1", To: "same", Turn: "no"})
+	c.model.words = letterWords{Ask: "letter", Subject: "Проба", Text: "Това е проба."}
+	assert.Contains(t, c.says("Прати ми мейл че това е проба"), "До: me@example.com\nТема: Проба\n\nТова е проба.\n\n✉️")
+
+	things := []paperSource{{name: "(no name)", where: paperText}, {name: "Договор за наем.pdf", where: paperDocument}}
+	for message, want := range map[string]bool{
+		"Прати ми мейл че това е проба":                            true,
+		"Изпрати имейл на ivan@example.com, че ще закъснея":        true,
+		"Прати го на ivan@example.com и кажи, че това е проба":     false,
+		"Прати договора на ivan@example.com, че го чака":           false,
+		"Прати мейл на ivan@example.com, че му пращам договора":    false,
+		"Прати мейл на ivan@example.com, че документите са готови": false,
+		"Прати ми го по мейл":                                      false,
+	} {
+		assert.Equal(t, want, onlySays(message, things), message)
+	}
+}
+
 func TestAFileNamedInAnOrderForALetterIsInIt(t *testing.T) {
 	for _, what := range []string{"new", "none"} {
 		c := newLetterTalk(t, paperWish{What: what, Files: "0", To: "same", Turn: "no"})

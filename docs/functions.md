@@ -364,6 +364,12 @@
 - `budgets.forAttachments(want)` — takes room for want tokens of attached files from the history and the dynamic part of the prompt (a third from the second, the rest from the first), and returns the new budgets and how many tokens it really could take.
 - `Orchestrator.planAttachments(ctx, userID, sessionID, lim)` — looks at the files attached to the session and decides which are shown in full: the newest first, as long as they fit what can be spared.
 
+## [internal/agent/attachment_rest.go](../internal/agent/attachment_rest.go)
+
+- `speaksOfAttached(message, files)` — tells whether a message may be about one of the files: too much is no harm, the local model is then asked as for a new file (attachment\_turn.go).
+- `fileWordRoots(text)` — the beginnings of the long words of a text.
+- `Orchestrator.restFiles(ctx, userID, session, message)` — the context of a turn of Telegram: without the files that rest, when there are such and nobody speaks of them.
+
 ## [internal/agent/attachment_run.go](../internal/agent/attachment_run.go)
 
 - `withoutCodeRunNote(content)`
@@ -833,6 +839,7 @@
 - `Answers.proposeLetter(ctx, in, files, words)` — shows a letter with the files and the text words, or with what the message wants to be said in it.
 - `letterTooBig(l)` — says that the files do not go into a letter, and what can be done.
 - `Answers.letterText(ctx, message, l, words)` — the subject and the text of a new letter: words, what the message wants to be said, or a line about the files.
+- `onlySays(message, things)` — tells whether an order for a letter names no file and nothing spoken of before it says what is to stand there: the "това" of "Прати ми мейл че това е проба" is of the letter.
 - `Answers.letterOfWords(ctx, in)` — a letter with nothing but what the message wants to be said: "прати имейл на …, че ще закъснея"; "" when it asks for none.
 - `Answers.keepLetter(ctx, in, l)` — keeps l as the letter that waits for a yes, and shows it.
 - `letterFiles(l)` — the names of the files of a letter, as they are said.
@@ -3027,6 +3034,12 @@
 - `Service.listHandler(w, r)` — lists the files attached to a conversation.
 - `Service.deleteHandler(w, r)` — takes an attached file away.
 - `writeJSON(w, status, v)`
+
+## [internal/attachments/resting.go](../internal/attachments/resting.go)
+
+- **`restingKey`** — where a context keeps the time before which an attached file rests.
+- `WithoutResting(ctx, before)` — a context in which Files and List leave out what was attached before the given time: to the turn that runs in it the conversation has no such file.
+- `rests(ctx, attached)` — tells whether a file attached at the given time is left out in ctx.
 
 ## [internal/attachments/view.go](../internal/attachments/view.go)
 

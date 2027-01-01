@@ -280,6 +280,9 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, sessionID string) 
 	}
 	out := make([]Info, 0, len(rows))
 	for _, r := range rows {
+		if rests(ctx, r.UpdatedAt) {
+			continue
+		}
 		out = append(out, info(r.ID, r.Name, int(r.Bytes), int(r.LineCount), int(r.Version), r.CreatedAt, r.UpdatedAt))
 	}
 	return out, nil
@@ -296,6 +299,9 @@ func (s *Service) Files(ctx context.Context, userID uuid.UUID, sessionID string)
 	}
 	out := make([]File, 0, len(rows))
 	for _, r := range rows {
+		if rests(ctx, r.UpdatedAt) {
+			continue
+		}
 		out = append(out, File{Info: info(r.ID, r.Name, int(r.Bytes), int(r.LineCount), int(r.Version), r.CreatedAt, r.UpdatedAt), Content: r.Content})
 	}
 	return out, nil
