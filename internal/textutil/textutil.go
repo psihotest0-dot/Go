@@ -70,8 +70,11 @@ func Pieces(line string, maxBytes int) []string {
 	var out []string
 	for len(line) > maxBytes {
 		cut := maxBytes
-		for !utf8.RuneStart(line[cut]) {
+		for cut > maxBytes-utf8.UTFMax && !utf8.RuneStart(line[cut]) {
 			cut--
+		}
+		if cut <= 0 || !utf8.RuneStart(line[cut]) {
+			cut = maxBytes // not valid UTF-8: there is no character to keep whole
 		}
 		if i := strings.LastIndexByte(line[:cut], ' '); i > cut/2 {
 			cut = i

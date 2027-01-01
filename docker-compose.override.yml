@@ -56,6 +56,12 @@ services:
       - shared_preload_libraries=pg_textsearch
       - -c
       - pg_textsearch.memory_limit=256MB
+      # A query slower than half a second goes to the log (docker logs go-db-1), without its
+      # parameters: they hold what the person wrote.
+      - -c
+      - log_min_duration_statement=500
+      - -c
+      - log_parameter_max_length=0
 
   # The database archive OUTSIDE Docker, the way the trading bot does it. Every
   # DB_BACKUP_INTERVAL_SECONDS (default 6 h, the first round at start) it writes a checked dump

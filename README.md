@@ -382,6 +382,16 @@ In PowerShell set the variable with `$env:TEST_DATABASE_URL = "postgres://postgr
 
 `-p 1` matters: `internal/db` runs the migrations down to zero and back up, so the packages that share the test database must not run at the same time. Without `TEST_DATABASE_URL` the database-backed tests skip; the pure unit tests still run. Some of them execute `goose.DownTo(..., 0)` and `DELETE FROM users`, which is exactly why they are fenced off from the live connection string. Some tests also need the embedder (`EMBEDDER_URL`). `go test -race` needs a C compiler and does not work on a stock Windows setup; the CI workflow (`.github/workflows/go.yml`) has a separate job that runs it on Linux. A second workflow, `.github/workflows/vulncheck.yml`, runs `govulncheck` (Linux and Windows) on every push to `main` and every Monday, so a new advisory against the Go version in `go.mod` or a dependency the code calls shows up as a red run without any commit.
 
+**Random input.** The code that reads free text has fuzz tests (`fuzz_test.go` in `internal/textutil`, `bills`, `reminders`, `telegram`, `ingest`, `program`, `agent/asks` and `agent/claims`): they check what must hold for every text, such as no crash, no sum below zero and no lost letters. Their examples run with the ordinary tests; random input is tried by hand, one package at a time, after a change there:
+
+```bash
+go test ./internal/bills -run '^$' -fuzz FuzzMessage -fuzztime 40s
+```
+
+An input that fails is written to `testdata/fuzz/`; mend the code, put the case into an ordinary test and delete the file.
+
+**Slow queries.** PostgreSQL logs every query slower than half a second (`log_min_duration_statement=500` in `docker-compose.override.yml`), without the values of its parameters, because they hold what the person wrote: `docker logs --since 24h go-db-1 2>&1 | grep duration:`.
+
 **Lint.** The `lint` job of the CI runs `golangci-lint` (version pinned there, v2.15.0) with `.golangci.yml`: the standard linters, the usual unchecked `Close`/`Remove`/`Fprint*` allowed, `MaxTokens` allowed (llama-server and DeepSeek read it), and `gosec` as a guard for new code (SQL built from a request, a server without `ReadHeaderTimeout`, `InsecureSkipVerify`, a key-shaped string in the code, a decompression bomb); its rules that only made noise here (G104, G115, G204, G301, G302, G304, G306) are excluded with their reasons in the file, and test files are left out of it. A red `lint` is a red run. Locally it runs in Docker, because the toolchain on Windows has no C compiler:
 
 ```powershell

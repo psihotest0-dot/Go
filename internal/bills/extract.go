@@ -292,6 +292,9 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// amountMost is the largest sum in whole euro: more is a number of something else, and the cents of it may not fit in an int64.
+const amountMost = 1_000_000_000
+
 // parseAmount reads "47,18", "1.234,50", "23.90", "85" into cents.
 func parseAmount(s string) (int64, bool) {
 	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(s), "€"), "EUR"))
@@ -307,7 +310,7 @@ func parseAmount(s string) (int64, bool) {
 	}
 	whole = digitsOnly.ReplaceAllString(whole, "")
 	w, err := strconv.ParseInt(whole, 10, 64)
-	if err != nil {
+	if err != nil || w > amountMost {
 		return 0, false
 	}
 	f, _ := strconv.ParseInt(frac, 10, 64)

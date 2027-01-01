@@ -19,3 +19,11 @@ func TestPieces(t *testing.T) {
 	}
 	assert.Equal(t, strings.Repeat("ъ", 50), strings.Join(Pieces(strings.Repeat("ъ", 50), 1), ""), "a piece holds one character at least")
 }
+
+// A line of bytes that are no characters made the search for the start of one go below zero (found by FuzzCutting, 2027-01-01).
+func TestPiecesOfALineThatIsNotValidUTF8(t *testing.T) {
+	got := Pieces("\x80\x80\x80\x80\x80\x80", 4)
+	if len(got) != 2 || got[0]+got[1] != "\x80\x80\x80\x80\x80\x80" {
+		t.Errorf("Pieces = %q", got)
+	}
+}

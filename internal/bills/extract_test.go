@@ -56,6 +56,8 @@ func TestAmountsAndDatesInTheirShapes(t *testing.T) {
 	}
 	_, ok := parseAmount("abc")
 	assert.False(t, ok)
+	_, ok = parseAmount("922337203685477580") // the cents do not fit in an int64, and the sum came out below zero
+	assert.False(t, ok)
 	d, ok := parseDate("21.05.25")
 	require.True(t, ok)
 	assert.True(t, dateInText(d, "bis zum 21.05.25 auf das Konto"))
