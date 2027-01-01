@@ -42,3 +42,43 @@ func RebuildChunkIndexes(t testing.TB, db Execer) {
 		t.Fatalf("dbtest.RebuildChunkIndexes: %v", err)
 	}
 }
+
+// vectorTables are the tables with an HNSW index.
+var vectorTables = []string{"document_chunks", "memories", "book_map_lines"}
+
+// tidyVectorTables leaves the vector tables a test has emptied as new ones: no dead rows, indexes built again on
+// nothing, and no autovacuum.
+//
+// Why (2027-01-01): autovacuum looks at the test database once a minute. When it came to a table with the dead rows
+// of the tests before while a test was putting its few rows in, the HNSW scan found none or some of them, and the
+// scores of BM25 changed: a search "returned nothing" in one run of the CI in many. With a VACUUM going on all the
+// time it was one test run in three. The live tables are never emptied and filled like this.
+//
+// A table that still has rows (of another user of the test) is left for the last DeleteUser. Like ConnString, it
+// refuses any database without "test" in its name.
+func tidyVectorTables(t testing.TB, db Execer) {
+	t.Helper()
+	ctx := context.Background()
+	for _, table := range vectorTables {
+		var emptied, auto bool
+		err := db.QueryRow(ctx, `SELECT current_database() ILIKE '%test%' AND pg_relation_size($1::regclass) > 0 AND NOT EXISTS (SELECT 1 FROM `+table+`),
+			current_database() ILIKE '%test%' AND NOT COALESCE((SELECT 'autovacuum_enabled=false' = ANY (reloptions) FROM pg_class WHERE oid = $1::regclass), false)`, table).Scan(&emptied, &auto)
+		if err != nil {
+			t.Errorf("dbtest.DeleteUser: look at %s: %v", table, err)
+			return
+		}
+		var statements []string
+		if auto {
+			statements = append(statements, "ALTER TABLE "+table+" SET (autovacuum_enabled = false)")
+		}
+		if emptied {
+			statements = append(statements, "VACUUM "+table, "REINDEX TABLE "+table)
+		}
+		for _, statement := range statements {
+			if _, err := db.Exec(ctx, statement); err != nil {
+				t.Errorf("dbtest.DeleteUser: %s: %v", statement, err)
+				return
+			}
+		}
+	}
+}

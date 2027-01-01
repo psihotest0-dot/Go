@@ -3722,10 +3722,11 @@
 
 - **`Execer`** — satisfied by \*pgxpool.Pool.
 - `RebuildChunkIndexes(t, db)` — builds the indexes of document\_chunks again, the HNSW ones among them.
+- `tidyVectorTables(t, db)` — leaves the vector tables a test has emptied as new ones: no dead rows, indexes built again on nothing, and no autovacuum.
 
 ## [internal/dbtest/users.go](../internal/dbtest/users.go)
 
-- **`TxBeginner`** — satisfied by \*pgxpool.Pool.
+- **`Pool`** — satisfied by \*pgxpool.Pool.
 - `DeleteUser(t, pool, id)` — removes one user created by a test, together with everything that cascades from it.
 
 ## [internal/digest/digest.go](../internal/digest/digest.go)

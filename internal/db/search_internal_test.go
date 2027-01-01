@@ -100,10 +100,13 @@ func TestSearchesSeeTheirOwnChunkTypeBehindManyOfTheOther(t *testing.T) {
 	// pgvector 0.5 keeps the index entries of deleted rows until VACUUM, and they
 	// count against the candidates an index scan returns: after the deletes of an
 	// earlier run (or of the other half of this test) a search could see only dead
-	// rows. Autovacuum does this in production; the test does not wait for it.
+	// rows. Autovacuum does this in production; the test does not wait for it. A graph all
+	// of whose rows are gone may have no way to the next ones (2 of 180 runs on 2027-01-01),
+	// so the indexes are built again.
 	vacuum := func() {
 		_, err := d.SqlDB.ExecContext(ctx, `VACUUM document_chunks`)
 		require.NoError(t, err)
+		dbtest.RebuildChunkIndexes(t, d.Pool)
 	}
 	clear := func() {
 		_, err := d.SqlDB.ExecContext(ctx, `DELETE FROM document_chunks WHERE file_id = $1`, fileID)
