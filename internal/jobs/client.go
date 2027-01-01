@@ -25,6 +25,9 @@ type Options struct {
 	// RelationLevels (RELATION_LEVELS_ENABLED) runs the nightly read of the days of the relationship
 	// (relation_days.go, P163).
 	RelationLevels bool
+	// RelationCharacters (RELATION_CHARACTERS_ENABLED, with RelationLevels): she raises the level herself, up to
+	// the fourth (relation_closer.go).
+	RelationCharacters bool
 	// RelationThoughts (RELATION_THOUGHTS_ENABLED, with RelationLevels) writes her thoughts about him,
 	// her picture of him, and judges whether he hurt her (relation_thoughts.go, P163).
 	RelationThoughts bool
@@ -53,7 +56,7 @@ func NewRiverClient(ctx context.Context, pool *pgxpool.Pool, database *db.Databa
 	river.AddWorker(workers, NewMemoryEmotionWorker(database, llmClient))
 	river.AddWorker(workers, NewBookMomentsWorker(database, llmClient, embedder))
 	river.AddWorker(workers, NewDiaryWorker(database, llmClient))
-	river.AddWorker(workers, NewRelationDaysWorker(database, llmClient).WithThoughts(opts.RelationThoughts))
+	river.AddWorker(workers, NewRelationDaysWorker(database, llmClient).WithThoughts(opts.RelationThoughts).WithCharacters(opts.RelationCharacters))
 
 	driver := riverpgxv5.New(pool)
 	riverClient, err := river.NewClient(driver, &river.Config{

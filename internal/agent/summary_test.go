@@ -179,7 +179,7 @@ var saidMarks = regexp.MustCompile(`(?m)^(- )?\(казано (?:на|до) [^)]*
 // summarise asks for the summary the way a chat turn does and waits for any
 // pass that turn started.
 func (e *summaryEnv) summarise(session string, promptStart time.Time) string {
-	summary, _ := e.o.summaryAndGap(e.ctx, e.userID, session, promptStart)
+	summary, _ := e.o.summaryAndGap(e.ctx, e.userID, session, promptStart, time.Time{})
 	e.o.summaryWG.Wait()
 	return saidMarks.ReplaceAllString(summary, "$1")
 }
@@ -264,7 +264,7 @@ func TestRollingSummarySurvivesARestart(t *testing.T) {
 
 	// A new process: nothing in memory, only the database.
 	restarted := NewOrchestrator(e.db, nil, e.model, nil)
-	summary, _ := restarted.summaryAndGap(e.ctx, e.userID, "sess", e.at(30))
+	summary, _ := restarted.summaryAndGap(e.ctx, e.userID, "sess", e.at(30), time.Time{})
 	restarted.summaryWG.Wait()
 
 	assert.Equal(t, "резюме-текст", saidMarks.ReplaceAllString(summary, ""), "the summary is there from the first turn after the restart")
@@ -311,11 +311,11 @@ func TestRollingSummaryStartsOnePassPerSession(t *testing.T) {
 		e.o.summaryWG.Wait()
 	})
 
-	e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
+	e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10), time.Time{})
 	require.Eventually(t, func() bool { return e.model.calls() == 1 }, 3*time.Second, time.Millisecond)
 
 	// The first pass is still running, held at the gate.
-	e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
+	e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10), time.Time{})
 	require.Never(t, func() bool { return e.model.calls() > 1 }, 200*time.Millisecond, 5*time.Millisecond,
 		"a second pass for the same session started while the first one was running")
 
@@ -360,12 +360,12 @@ func TestTheGapIsGivenUntilTheSummaryHasIt(t *testing.T) {
 		e.o.summaryWG.Wait()
 	})
 
-	summary, gap := e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
+	summary, gap := e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10), time.Time{})
 
 	assert.Equal(t, "", summary)
 	require.Len(t, gap, 10, "#0-#9 left the prompt and the pass is still running")
 	require.Eventually(t, func() bool { return e.model.calls() == 1 }, 3*time.Second, time.Millisecond)
-	_, again := e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
+	_, again := e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10), time.Time{})
 	assert.Len(t, again, 10, "the next turn, while the pass still runs, sees them too")
 	text := withGap(summary, gap, 1000)
 	assert.True(t, strings.HasPrefix(text, gapHeading), text)
@@ -376,7 +376,7 @@ func TestTheGapIsGivenUntilTheSummaryHasIt(t *testing.T) {
 
 	close(gate)
 	e.o.summaryWG.Wait()
-	summary, gap = e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10))
+	summary, gap = e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(10), time.Time{})
 	assert.Equal(t, "резюме-текст", saidMarks.ReplaceAllString(summary, ""))
 	assert.Empty(t, gap, "the summary has them now")
 }
@@ -763,7 +763,7 @@ func TestRollingSummaryIsScopedPerUser(t *testing.T) {
 	t.Cleanup(func() { dbtest.DeleteUser(t, e.db.Pool, other.ID) })
 
 	// Same session id, different owner: nothing of the first user's summary.
-	summary, _ := e.o.summaryAndGap(e.ctx, other.ID, "shared-session", e.at(10))
+	summary, _ := e.o.summaryAndGap(e.ctx, other.ID, "shared-session", e.at(10), time.Time{})
 	e.o.summaryWG.Wait()
 
 	assert.Equal(t, "", summary)
@@ -818,4 +818,22 @@ func TestChatTurnSummarisesTheOldMessagesAndUsesThemNextTurn(t *testing.T) {
 	assert.Contains(t, requests[1].Messages[0].Content, "резюме-текст", "the second turn has it in the system prompt")
 	assert.True(t, strings.Contains(requests[1].Messages[0].Content, "Обобщение на предишни съобщения"))
 	assert.Contains(t, requests[1].Messages[0].Content, ", вчера) резюме-текст", "with how long ago it was said (summary_days.go)")
+}
+
+// A summary of what was said before the last reset of the relationship is put aside, with the messages themselves.
+func TestTheSummaryBeginsAnewAfterAReset(t *testing.T) {
+	e := newSummaryEnv(t)
+	e.addMessages(t, e.userID, "sess", 0, 4)
+	_, err := e.db.SqlDB.ExecContext(e.ctx, `INSERT INTO session_summaries (user_id, session_id, summary, covered_until_message_id, covered_until_at)
+		SELECT user_id, session_id, '- старо', id, created_at FROM messages WHERE user_id = $1 AND created_at = $2`, e.userID, e.at(0))
+	require.NoError(t, err)
+
+	summary, gap := e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(9), e.at(2).Add(time.Millisecond))
+	assert.Empty(t, summary)
+	require.Len(t, gap, 1)
+	assert.Contains(t, gap[0].Content, "[#3]")
+
+	summary, gap = e.o.summaryAndGap(e.ctx, e.userID, "sess", e.at(9), time.Time{})
+	assert.Equal(t, "- старо", summary)
+	assert.Len(t, gap, 3)
 }

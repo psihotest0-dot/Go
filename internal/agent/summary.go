@@ -99,7 +99,10 @@ func (s *summaryRuns) end(key string) {
 // It also gives the gap: the messages that have left the prompt and are not in the
 // summary yet (the pass that folds them in runs in the background, so the turn of the
 // cut and the next ones until it is done would not see them at all).
-func (o *Orchestrator) summaryAndGap(ctx context.Context, userID uuid.UUID, sessionID string, promptStart time.Time) (string, []db.Message) {
+//
+// What was said before since (the last reset of the relationship, zero for none) is in neither: a summary of it is
+// put aside and begins anew.
+func (o *Orchestrator) summaryAndGap(ctx context.Context, userID uuid.UUID, sessionID string, promptStart, since time.Time) (string, []db.Message) {
 	if o.db == nil {
 		return "", nil
 	}
@@ -115,6 +118,10 @@ func (o *Orchestrator) summaryAndGap(ctx context.Context, userID uuid.UUID, sess
 		// The summary is an enhancement: the chat goes on without it.
 		slog.Error("failed to read the rolling summary", "err", err, "session_id", sessionID)
 		return "", nil
+	}
+
+	if covered.Before(since) {
+		summary, covered = "", since
 	}
 
 	if promptStart.IsZero() {

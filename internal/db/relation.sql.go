@@ -13,6 +13,23 @@ import (
 	"github.com/google/uuid"
 )
 
+const countCloserRelationDays = `-- name: CountCloserRelationDays :one
+SELECT count(*) FROM relation_days WHERE user_id = $1 AND day >= $2 AND closer
+`
+
+type CountCloserRelationDaysParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Day    time.Time `json:"day"`
+}
+
+// The evenings from a day on when she said that he had come closer to her (migration 67).
+func (q *Queries) CountCloserRelationDays(ctx context.Context, arg CountCloserRelationDaysParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCloserRelationDays, arg.UserID, arg.Day)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countWarmRelationDays = `-- name: CountWarmRelationDays :one
 SELECT count(*) FROM relation_days
 WHERE user_id = $1 AND day >= $2 AND (compliment OR personal OR warm_moment)
@@ -64,19 +81,22 @@ func (q *Queries) CreateLiliThought(ctx context.Context, arg CreateLiliThoughtPa
 }
 
 const createRelationDay = `-- name: CreateRelationDay :execrows
-INSERT INTO relation_days (user_id, day, messages, compliment, personal, warm_moment, hurt)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO relation_days (user_id, day, messages, compliment, personal, warm_moment, hurt, closer, closer_words, closer_why)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (user_id, day) DO NOTHING
 `
 
 type CreateRelationDayParams struct {
-	UserID     uuid.UUID `json:"user_id"`
-	Day        time.Time `json:"day"`
-	Messages   int32     `json:"messages"`
-	Compliment bool      `json:"compliment"`
-	Personal   bool      `json:"personal"`
-	WarmMoment bool      `json:"warm_moment"`
-	Hurt       bool      `json:"hurt"`
+	UserID      uuid.UUID `json:"user_id"`
+	Day         time.Time `json:"day"`
+	Messages    int32     `json:"messages"`
+	Compliment  bool      `json:"compliment"`
+	Personal    bool      `json:"personal"`
+	WarmMoment  bool      `json:"warm_moment"`
+	Hurt        bool      `json:"hurt"`
+	Closer      bool      `json:"closer"`
+	CloserWords string    `json:"closer_words"`
+	CloserWhy   string    `json:"closer_why"`
 }
 
 func (q *Queries) CreateRelationDay(ctx context.Context, arg CreateRelationDayParams) (int64, error) {
@@ -88,6 +108,9 @@ func (q *Queries) CreateRelationDay(ctx context.Context, arg CreateRelationDayPa
 		arg.Personal,
 		arg.WarmMoment,
 		arg.Hurt,
+		arg.Closer,
+		arg.CloserWords,
+		arg.CloserWhy,
 	)
 	if err != nil {
 		return 0, err
@@ -241,18 +264,19 @@ func (q *Queries) GetRelationLevel(ctx context.Context, userID uuid.UUID) (GetRe
 }
 
 const getRelationPrefs = `-- name: GetRelationPrefs :one
-SELECT reproach, reset_on FROM relation_prefs WHERE user_id = $1
+SELECT reproach, reset_on, reset_at FROM relation_prefs WHERE user_id = $1
 `
 
 type GetRelationPrefsRow struct {
 	Reproach bool         `json:"reproach"`
 	ResetOn  sql.NullTime `json:"reset_on"`
+	ResetAt  sql.NullTime `json:"reset_at"`
 }
 
 func (q *Queries) GetRelationPrefs(ctx context.Context, userID uuid.UUID) (GetRelationPrefsRow, error) {
 	row := q.db.QueryRowContext(ctx, getRelationPrefs, userID)
 	var i GetRelationPrefsRow
-	err := row.Scan(&i.Reproach, &i.ResetOn)
+	err := row.Scan(&i.Reproach, &i.ResetOn, &i.ResetAt)
 	return i, err
 }
 
@@ -301,6 +325,48 @@ func (q *Queries) GetUsersWithRelationDayPending(ctx context.Context, arg GetUse
 			return nil, err
 		}
 		items = append(items, user_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCloserRelationDays = `-- name: ListCloserRelationDays :many
+SELECT day, closer_words, closer_why FROM relation_days
+WHERE user_id = $1 AND closer
+ORDER BY day DESC
+LIMIT $2
+`
+
+type ListCloserRelationDaysParams struct {
+	UserID  uuid.UUID `json:"user_id"`
+	MaxRows int32     `json:"max_rows"`
+}
+
+type ListCloserRelationDaysRow struct {
+	Day         time.Time `json:"day"`
+	CloserWords string    `json:"closer_words"`
+	CloserWhy   string    `json:"closer_why"`
+}
+
+// The same evenings with her reasons, the newest first: he reads them in the app.
+func (q *Queries) ListCloserRelationDays(ctx context.Context, arg ListCloserRelationDaysParams) ([]ListCloserRelationDaysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCloserRelationDays, arg.UserID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCloserRelationDaysRow{}
+	for rows.Next() {
+		var i ListCloserRelationDaysRow
+		if err := rows.Scan(&i.Day, &i.CloserWords, &i.CloserWhy); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -503,9 +569,9 @@ func (q *Queries) SetRelationReproach(ctx context.Context, arg SetRelationReproa
 }
 
 const setRelationResetOn = `-- name: SetRelationResetOn :exec
-INSERT INTO relation_prefs (user_id, reset_on)
-VALUES ($1, $2)
-ON CONFLICT (user_id) DO UPDATE SET reset_on = EXCLUDED.reset_on, updated_at = now()
+INSERT INTO relation_prefs (user_id, reset_on, reset_at)
+VALUES ($1, $2, now())
+ON CONFLICT (user_id) DO UPDATE SET reset_on = EXCLUDED.reset_on, reset_at = EXCLUDED.reset_at, updated_at = now()
 `
 
 type SetRelationResetOnParams struct {

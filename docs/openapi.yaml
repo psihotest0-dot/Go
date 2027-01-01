@@ -3249,7 +3249,7 @@ components:
           format: date-time
     Relation:
       type: object
-      required: [enabled, level, reproach, thoughts]
+      required: [enabled, level, reproach, thoughts, closer]
       properties:
         enabled:
           type: boolean
@@ -3286,6 +3286,22 @@ components:
               text:
                 type: string
                 description: One of her thoughts about him, in English
+        closer:
+          type: array
+          description: The days that brought him closer to her, the newest first (RELATION_CHARACTERS_ENABLED)
+          items:
+            type: object
+            required: [day, words, why]
+            properties:
+              day:
+                type: string
+                format: date
+              words:
+                type: string
+                description: His words that she named as the reason
+              why:
+                type: string
+                description: What they mean to her, in Bulgarian
     DiaryEntry:
       type: object
       required:

@@ -580,7 +580,7 @@ var (
 	// model failed; the day is read again), raised (the level went up one step after the day).
 	RelationDays = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "relation_days_total",
-		Help: "Days of the relationship read by the nightly job, by result (warm, cool, failed, raised).",
+		Help: "Days of the relationship read by the nightly job, by result (warm, cool, closer, hurt, failed, raised, lowered).",
 	}, []string{"event"})
 
 	// RouteByModel counts the candidate messages the local model chose a road for (P171): books,

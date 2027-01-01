@@ -91,6 +91,9 @@ func chatTurn(message string, history []openai.ChatCompletionMessage, tools []op
 // relationNote is the note of the person's level for the last message of c, or "" (level 1, no level
 // yet, or a failure, which is only logged: the turn goes on in the tone she has always had).
 func (o *Orchestrator) relationNote(ctx context.Context, userID uuid.UUID, sessionID string, c chatContext) string {
+	if o.relationCharacters {
+		return "" // the system prompt says it
+	}
 	row, err := o.db.Queries.GetRelationLevel(ctx, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ""

@@ -29,6 +29,16 @@ type RelationDTO struct {
 	Reproach bool                 `json:"reproach"`
 	Picture  *RelationPictureDTO  `json:"picture,omitempty"`
 	Thoughts []RelationThoughtDTO `json:"thoughts"`
+	// Closer are the days that brought the person closer to her, the newest first, with her reasons
+	// (RELATION_CHARACTERS_ENABLED; in Bulgarian); they move the level up.
+	Closer []RelationCloserDTO `json:"closer"`
+}
+
+// RelationCloserDTO is a day that brought him closer: his words and what they mean to her.
+type RelationCloserDTO struct {
+	Day   string `json:"day"`
+	Words string `json:"words"`
+	Why   string `json:"why"`
 }
 
 // RelationPictureDTO is what she thinks of the person as a whole, and the day it was made.
@@ -75,7 +85,7 @@ func (a *API) relationHandler(w http.ResponseWriter, r *http.Request, enabled bo
 		return
 	}
 	ctx := r.Context()
-	out := RelationDTO{Enabled: enabled, Level: 1, Thoughts: []RelationThoughtDTO{}}
+	out := RelationDTO{Enabled: enabled, Level: 1, Thoughts: []RelationThoughtDTO{}, Closer: []RelationCloserDTO{}}
 	level, err := a.db.Queries.GetRelationLevel(ctx, userID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -110,6 +120,14 @@ func (a *API) relationHandler(w http.ResponseWriter, r *http.Request, enabled bo
 	}
 	for _, t := range thoughts {
 		out.Thoughts = append(out.Thoughts, RelationThoughtDTO{Day: t.Day.Format(time.DateOnly), Text: t.Text})
+	}
+	closer, err := a.db.Queries.ListCloserRelationDays(ctx, db.ListCloserRelationDaysParams{UserID: userID, MaxRows: relationThoughtsLimit})
+	if err != nil {
+		writeInternalError(w, r, "failed to read the days that brought him closer", err)
+		return
+	}
+	for _, c := range closer {
+		out.Closer = append(out.Closer, RelationCloserDTO{Day: c.Day.Format(time.DateOnly), Words: c.CloserWords, Why: c.CloserWhy})
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(out); err != nil {

@@ -135,6 +135,9 @@ func (p *turnPrep) load() (err error) {
 	p.way.count(stepProfile, len(p.chat.TopMemories))
 	p.way.count(stepMemories, len(p.chat.Memories))
 	p.way.count(stepDiary, len(p.chat.Diary))
+	if p.chat.Character != nil {
+		p.way.used(stepCharacter, p.chat.Character.Name)
+	}
 	return nil
 }
 
@@ -399,7 +402,7 @@ func (p *turnPrep) finish() (preparedTurn, error) {
 	}
 	// What has left the window and the summary does not have yet goes after it, in the room
 	// the window does not use (summary.go, withGap).
-	summary, gap := p.o.summaryAndGap(p.ctx, p.userID, p.req.SessionID, p.chat.windowStart(len(history)))
+	summary, gap := p.o.summaryAndGap(p.ctx, p.userID, p.req.SessionID, p.chat.windowStart(len(history)), p.chat.Since)
 	summary = overDays(summary, reminders.DayOf(promptClock(), reminders.Location()))
 	p.way.count(stepHistory, len(history))
 	if summary != "" {

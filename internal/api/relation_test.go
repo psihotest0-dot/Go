@@ -45,7 +45,7 @@ func TestTheRelationshipShowsHerThoughtsOfTheUserOnly(t *testing.T) {
 
 	empty := serveRelation(a, userID, http.MethodGet, "/relation", "")
 	require.Equal(t, http.StatusOK, empty.Code)
-	assert.JSONEq(t, `{"enabled": true, "level": 1, "reproach": false, "thoughts": []}`, empty.Body.String(), "nothing yet: level 1, [] not null")
+	assert.JSONEq(t, `{"enabled": true, "level": 1, "reproach": false, "thoughts": [], "closer": []}`, empty.Body.String(), "nothing yet: level 1, [] not null")
 
 	day := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
 	require.NoError(t, database.Queries.EnsureRelationLevel(ctx, db.EnsureRelationLevelParams{UserID: userID, Since: day(1)}))
@@ -64,6 +64,11 @@ func TestTheRelationshipShowsHerThoughtsOfTheUserOnly(t *testing.T) {
 	require.NotNil(t, r.Picture)
 	assert.Equal(t, api.RelationPictureDTO{MadeOn: "2026-12-19", Text: "I value him."}, *r.Picture)
 	require.Len(t, r.Thoughts, 2, "only his")
+	_, err = database.Queries.CreateRelationDay(ctx, db.CreateRelationDayParams{UserID: userID, Day: day(18), Messages: 5, Closer: true, CloserWords: "само на теб", CloserWhy: "Той ми се довери."})
+	require.NoError(t, err)
+	_, err = database.Queries.CreateRelationDay(ctx, db.CreateRelationDayParams{UserID: userID, Day: day(19), Messages: 5})
+	require.NoError(t, err)
+	assert.Equal(t, []api.RelationCloserDTO{{Day: "2026-12-18", Words: "само на теб", Why: "Той ми се довери."}}, getRelation(t, a, userID).Closer, "only the day that brought him closer")
 	assert.Equal(t, "2026-12-19", r.Thoughts[0].Day, "the newest first")
 }
 

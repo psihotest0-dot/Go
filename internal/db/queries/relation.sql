@@ -42,14 +42,25 @@ LIMIT sqlc.arg('max_rows');
 SELECT day FROM relation_days WHERE user_id = $1 ORDER BY day ASC LIMIT 1;
 
 -- name: CreateRelationDay :execrows
-INSERT INTO relation_days (user_id, day, messages, compliment, personal, warm_moment, hurt)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO relation_days (user_id, day, messages, compliment, personal, warm_moment, hurt, closer, closer_words, closer_why)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (user_id, day) DO NOTHING;
 
 -- The warm days of the person from a day on.
 -- name: CountWarmRelationDays :one
 SELECT count(*) FROM relation_days
 WHERE user_id = $1 AND day >= $2 AND (compliment OR personal OR warm_moment);
+
+-- The evenings from a day on when she said that he had come closer to her (migration 67).
+-- name: CountCloserRelationDays :one
+SELECT count(*) FROM relation_days WHERE user_id = $1 AND day >= $2 AND closer;
+
+-- The same evenings with her reasons, the newest first: he reads them in the app.
+-- name: ListCloserRelationDays :many
+SELECT day, closer_words, closer_why FROM relation_days
+WHERE user_id = $1 AND closer
+ORDER BY day DESC
+LIMIT sqlc.arg('max_rows');
 
 -- One step down (migration 55), only from the level the code decided on, never below 1.
 -- name: LowerRelationLevel :execrows
@@ -114,12 +125,12 @@ SELECT made_on, text FROM lili_pictures WHERE user_id = $1 ORDER BY made_on DESC
 -- The reset of the relationship (the owner, 2026-12-20): the level, the days, her thoughts and her
 -- pictures go; the switch stays.
 -- name: SetRelationResetOn :exec
-INSERT INTO relation_prefs (user_id, reset_on)
-VALUES ($1, $2)
-ON CONFLICT (user_id) DO UPDATE SET reset_on = EXCLUDED.reset_on, updated_at = now();
+INSERT INTO relation_prefs (user_id, reset_on, reset_at)
+VALUES ($1, $2, now())
+ON CONFLICT (user_id) DO UPDATE SET reset_on = EXCLUDED.reset_on, reset_at = EXCLUDED.reset_at, updated_at = now();
 
 -- name: GetRelationPrefs :one
-SELECT reproach, reset_on FROM relation_prefs WHERE user_id = $1;
+SELECT reproach, reset_on, reset_at FROM relation_prefs WHERE user_id = $1;
 
 -- name: DeleteRelationLevel :exec
 DELETE FROM relation_levels WHERE user_id = $1;

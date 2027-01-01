@@ -1840,6 +1840,7 @@
 - `shouldSkipRetrieval(query)` — tells that a message is too small to search for: empty, only a courtesy, or under seven characters without a word of a question.
 - `earlierUserMessages(history)` — the person's messages before the one of this turn, the most recent first (at most retrieval.EarlierMessagesForMemories). history is the newest first, and its first message of the person is the one of this turn (it is stored before the turn is prepared; with regenerate the answer being replaced comes before it).
 - `withoutProfileMemories(retrieved, profile)` — returns the retrieved memories that are not among the profile facts.
+- `messagesSince(history, since)` — the messages of history (the newest first) from the moment since on, beginning with one of the person; all of them for a zero since.
 - `Orchestrator.loadContextWithLimits(ctx, userID, req, lim)` — gathers what the prompt of a turn holds (memories, profile, rules, notes, history) within the token budgets given: a turn with attached files has less room for the history and the retrieved context (see planAttachments).
 - `passageSource(res)` — a passage of a book that the search\_documents tool found, as the sources panel shows it: the same "text" or "ocr" type the history gives it, and no score - the hybrid search ranks the passages but measures none of them.
 - `contextSources(memories)` — the sources of the prompt for the memories it carries, in the order they were found, each once.
@@ -2121,6 +2122,13 @@
 - `Words(question)` — the words of a question that can name a place in a text, each once: not the asking itself, nor the words for the page or the file.
 - `set(words)`
 
+## [internal/agent/relation_character.go](../internal/agent/relation_character.go)
+
+- `Orchestrator.WithRelationCharacters()` — gives each level its character (RELATION\_CHARACTERS\_ENABLED, with the levels on).
+- **`relationCharacter`** — what the system prompt says of her at a level, in its four places.
+- `relationCharacterFor(level)` — the character of level; a level out of the four is the nearest one.
+- `Orchestrator.relationStart(ctx, userID)` — the character of the person's level and the moment of the last reset (zero for none): what was said before it does not go to the model.
+
 ## [internal/agent/relation_level.go](../internal/agent/relation_level.go)
 
 - `Orchestrator.WithRelationLevels()` — turns the note of the level on (RELATION\_LEVELS\_ENABLED).
@@ -2225,7 +2233,7 @@
 - **`summaryRuns`** — tracks the sessions that have a summarising pass in flight, so a second turn of the same session does not start a duplicate pass.
 - `summaryRuns.begin(key)` — marks key as running and reports whether it was free.
 - `summaryRuns.end(key)`
-- `Orchestrator.summaryAndGap(ctx, userID, sessionID, promptStart)` — returns the stored summary of the session and, when enough messages are waiting outside both the summary and the prompt, starts a pass in the background that folds them in. promptStart is the time of the oldest message that goes into the prompt; everything before it is the summary's business, regardless of how many messages the prompt reads.
+- `Orchestrator.summaryAndGap(ctx, userID, sessionID, promptStart, since)` — returns the stored summary of the session and, when enough messages are waiting outside both the summary and the prompt, starts a pass in the background that folds them in. promptStart is the time of the oldest message that goes into the prompt; everything before it is the summary's business, regardless of how many messages the prompt reads.
 - `withGap(summary, gap, roomTokens)` — the summary with the gap after it: the messages that left the prompt and are not in the summary yet, oldest first, each shortened, all within roomTokens (the room of the history the prompt does not use: a cut frees 40 % of it, and by the time the window has grown back the summary has them).
 - `historyTokensOf(history)` — the estimated cost of the messages of the history.
 - `Orchestrator.WaitForSummaries(timeout)` — waits until the rolling-summary passes started by chat turns have finished, for at most timeout, and reports whether they all did.
@@ -2892,6 +2900,7 @@
 ## [internal/api/relation.go](../internal/api/relation.go)
 
 - **`RelationDTO`** — the relationship as the app shows it (P163): the level and since when, the switch of the reproaches, her picture of him and her thoughts (in English, as she writes them).
+- **`RelationCloserDTO`** — a day that brought him closer: his words and what they mean to her.
 - **`RelationPictureDTO`** — what she thinks of the person as a whole, and the day it was made.
 - **`RelationThoughtDTO`** — one thought about the person, with its day.
 - `API.RegisterRelationRoutes(mux, enabled)` — adds the endpoints of the relationship to a mux whose requests already carry the user:
@@ -4390,6 +4399,19 @@
 - `ReingestFiles(ctx, database, client, ids)` — runs the ingest of files again from the originals kept in storage, for when the extraction has improved or a model has changed.
 - `uuidArray(ids)` — passes a nil list as SQL NULL ("every file") and a list as an array.
 
+## [internal/jobs/relation_closer.go](../internal/jobs/relation_closer.go)
+
+- `init()`
+- `RelationDaysWorker.WithCharacters(on)` — lets her raise the level herself (RELATION\_CHARACTERS\_ENABLED).
+- `closerPrompt(level)` — asks her at a level whether he came closer today.
+- `closerSchema()`
+- **`closerDay`** — her word on a day.
+- `RelationDaysWorker.closerOfDay(ctx, userID, dayText, msgs)` — asks her whether the day brought him closer; the zero value is a no.
+- `hisWords(words, msgs)` — tells whether words, in parts between "...", stand in his messages; the letters count, not the marks.
+- `onlyWords(s)` — s in small letters, with one space between the words and nothing else.
+- `closerRaise(level, since, day, closer, evenings)` — the rule of a step up: this evening brought him closer, the level has lasted a month, and there are enough such evenings on it.
+- `RelationDaysWorker.countCloser(ctx, userID, since)` — the evenings on the level, for the rule and the log.
+
 ## [internal/jobs/relation_days.go](../internal/jobs/relation_days.go)
 
 - `init()`
@@ -4407,7 +4429,7 @@
 - **`relationSignals`** — what the local model found in a day.
 - `relationSignals.any()`
 - `RelationDaysWorker.readDay(ctx, userID, day)` — reads one day of one person, keeps what it held and raises the level when its time has come.
-- `RelationDaysWorker.maybeRaise(ctx, userID, day)` — raises the level one step when the rule says so.
+- `RelationDaysWorker.maybeRaise(ctx, userID, day, closer)` — raises the level one step when the rule says so.
 - `relationRaise(level, since, day, warm)` — the rule of a step up: below the top, at least relationMinDays days on the level up to the day read (both counted), and at least relationMinWarm warm days among them.
 - `relationDayText(msgs)` — the person's messages of a day as the model reads them, one a line; a long one (a pasted text) is left out, the others cut.
 - `relationSchema()`

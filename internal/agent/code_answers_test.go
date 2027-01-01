@@ -40,7 +40,7 @@ func TestTheAnswersOfTheCodeGetAllThatIsOn(t *testing.T) {
 		distillation: func(context.Context, uuid.UUID, time.Time) ([]jobs.DistillationFile, error) { return nil, nil }, codeRuns: &coderun.Runner{},
 		projects: &codeproject.Store{}, projectModel: &llm.MockLLM{}, papers: &codeanswers.PaperDesk{}, letters: &codeanswers.LetterDesk{},
 	}
-	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithToneNotes().WithRelationLevels().WithReminders(nil, nil, nil)
+	o.WithFileTools().WithDiary().WithRelationThoughts().WithBooksLift().WithMemoryRaise().WithThinkAhead().WithToneNotes().WithRelationLevels().WithRelationCharacters().WithReminders(nil, nil, nil)
 	on := reflect.ValueOf(*o.codeAnswers())
 	for i := range on.NumField() {
 		// These need the turn: prepareTurn gives them (TestASummaryOfABookIsProposedWithoutTheButton, code_project_test.go).

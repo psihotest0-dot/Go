@@ -129,6 +129,7 @@ var featureSteps = map[string]wayStepID{
 	"WithPapers":             stepPaperKind,
 	"WithPassports":          "", // this
 	"WithPlaceRank":          stepPlaces,
+	"WithRelationCharacters": stepCharacter,
 	"WithRelationLevels":     stepRelationLevel,
 	"WithRelationThoughts":   stepRelationThinks,
 	"WithReminders":          stepCodeAnswer,

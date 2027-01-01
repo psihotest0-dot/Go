@@ -22,7 +22,7 @@ import (
 )
 
 // The days of the relationship (P163, the owner on 2026-12-19): Lili's closeness to the person grows
-// by itself, slowly, from what the days held - never because the model decides it, and never because
+// by itself, slowly, from what the days held - never because
 // he says "вече ме обичаш". Once a day, in the night, the local model reads the person's messages of
 // the day before (and the days missed while the server was off) and says whether it held a
 // compliment to her, something personal he shared, or a warm moment; the code keeps the answer
@@ -30,6 +30,8 @@ import (
 // relationMinWarm of them were warm. A pause never lowers it; only days he hurt her do, and only
 // while the person's switch of the reproaches is on (relation_thoughts.go, 2026-12-20). The level is
 // used by agent/relation_level.go: a note next to the message.
+//
+// With the characters of the levels (2027-01-01) she decides on the step up herself: relation_closer.go.
 //
 // His words never leave the machine: the local model reads them in the background slot.
 
@@ -43,8 +45,7 @@ const (
 	// relationMinDays and relationMinWarm are the rule of a step up (the owner's decision).
 	relationMinDays = 7
 	relationMinWarm = 4
-	// relationTopLevel is the highest level the code gives for now: level 4 ("a couple", with her own
-	// notes about him) comes with those notes.
+	// relationTopLevel is the highest level this rule gives; the fourth is hers to give (relation_closer.go).
 	relationTopLevel = 3
 	// relationMaxMessages, relationMaxMessageRunes, relationMessageRunes and relationDayRunes bound what
 	// the model reads: a longer message (a pasted text) is no talk with her.
@@ -85,6 +86,8 @@ type RelationDaysWorker struct {
 	now func() time.Time
 	// thoughts: her thoughts about him, the picture and the reproaches (relation_thoughts.go).
 	thoughts bool
+	// characters: she raises the level herself (relation_closer.go).
+	characters bool
 }
 
 func NewRelationDaysWorker(dbClient *db.Database, llmClient llm.LLMClient) *RelationDaysWorker {
@@ -215,16 +218,23 @@ func (w *RelationDaysWorker) readDay(ctx context.Context, userID uuid.UUID, day 
 	var signals relationSignals
 	var hurt, honest bool
 	var thoughts []string
+	var closer closerDay
 	if text != "" {
 		signals, err = w.ask(ctx, text)
 		if err == nil && w.thoughts {
 			hurt, honest, thoughts, err = w.relationThoughtsOfDay(ctx, userID, text)
+		}
+		if err == nil {
+			closer, err = w.closerOfDay(ctx, userID, text, msgs)
 		}
 		if err != nil {
 			metrics.RelationDays.WithLabelValues(relationFailed).Inc()
 			slog.Warn("relation days: the model failed; the day is read again next time", "user_id", userID, "error", err)
 			return
 		}
+	}
+	if hurt {
+		closer = closerDay{}
 	}
 	// The first day read starts the person on level 1.
 	if err := w.dbClient.Queries.EnsureRelationLevel(ctx, db.EnsureRelationLevelParams{UserID: userID, Since: day.date}); err != nil {
@@ -239,6 +249,8 @@ func (w *RelationDaysWorker) readDay(ctx context.Context, userID uuid.UUID, day 
 		Personal:   signals.Personal,
 		WarmMoment: signals.Warm,
 		Hurt:       hurt,
+
+		Closer: closer.Closer, CloserWords: closer.Words, CloserWhy: closer.Why,
 	})
 	if err != nil {
 		slog.Error("relation days: could not store the day", "user_id", userID, "error", err)
@@ -252,8 +264,11 @@ func (w *RelationDaysWorker) readDay(ctx context.Context, userID uuid.UUID, day 
 	if hurt {
 		metrics.RelationDays.WithLabelValues(relationHurt).Inc()
 	}
+	if closer.Closer {
+		metrics.RelationDays.WithLabelValues(relationCloser).Inc()
+	}
 	slog.Info("relation days: day read", "user_id", userID, "day", day.date.Format(time.DateOnly), "messages", len(msgs),
-		"compliment", signals.Compliment, "personal", signals.Personal, "warm", signals.Warm, "hurt", hurt, "thoughts", len(thoughts))
+		"compliment", signals.Compliment, "personal", signals.Personal, "warm", signals.Warm, "hurt", hurt, "closer", closer.Closer, "thoughts", len(thoughts))
 	// Only the run that stored the day keeps its thoughts: another run of the same day keeps none twice.
 	if stored == 1 && w.thoughts {
 		w.keepThoughts(ctx, userID, day, thoughts)
@@ -262,11 +277,11 @@ func (w *RelationDaysWorker) readDay(ctx context.Context, userID uuid.UUID, day 
 	if honest && w.maybeLower(ctx, userID, day) {
 		return
 	}
-	w.maybeRaise(ctx, userID, day)
+	w.maybeRaise(ctx, userID, day, closer.Closer)
 }
 
 // maybeRaise raises the level one step when the rule says so.
-func (w *RelationDaysWorker) maybeRaise(ctx context.Context, userID uuid.UUID, day relationDay) {
+func (w *RelationDaysWorker) maybeRaise(ctx context.Context, userID uuid.UUID, day relationDay, closer bool) {
 	level, err := w.dbClient.Queries.GetRelationLevel(ctx, userID)
 	if err != nil {
 		slog.Error("relation days: could not read the level", "user_id", userID, "error", err)
@@ -277,7 +292,16 @@ func (w *RelationDaysWorker) maybeRaise(ctx context.Context, userID uuid.UUID, d
 		slog.Error("relation days: could not count the warm days", "user_id", userID, "error", err)
 		return
 	}
-	if !relationRaise(int(level.Level), level.Since, day.date, warm) {
+	raise := relationRaise(int(level.Level), level.Since, day.date, warm)
+	if w.characters {
+		evenings, err := w.countCloser(ctx, userID, level.Since)
+		if err != nil {
+			slog.Error("relation days: could not count the evenings that brought him closer", "user_id", userID, "error", err)
+			return
+		}
+		raise = closerRaise(int(level.Level), level.Since, day.date, closer, evenings)
+	}
+	if !raise {
 		return
 	}
 	// The new level starts the day after the day read: the day of now.

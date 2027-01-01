@@ -98,6 +98,10 @@ type chatContext struct {
 	HasBook bool
 	// Curious chooses the rule of the prompt for livelier replies (note_curious.go, P173).
 	Curious bool
+	// Character is her character at the level of the relationship; nil: the one she has always had.
+	Character *relationCharacter
+	// Since is the last reset of the relationship: nothing said before it goes to the model; zero for none.
+	Since time.Time
 	// HourBelow: the hour stands under the person's message, the prompt has only the day (note_hour.go).
 	HourBelow bool
 }

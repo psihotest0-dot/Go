@@ -44,6 +44,7 @@ func buildSystemPrompt(ctx chatContext) (openai.ChatCompletionMessage, error) {
 		"RelevantMemories": ctx.Memories,
 		"Attachments":      ctx.Attachments,
 		"Curious":          ctx.Curious,
+		"Character":        ctx.Character,
 	})
 	if err != nil {
 		return openai.ChatCompletionMessage{}, err

@@ -136,6 +136,9 @@ type Orchestrator struct {
 	// relationLevels: a chat message no tool takes gets a note of the level of the relationship
 	// (RELATION_LEVELS_ENABLED, relation_level.go, P163).
 	relationLevels bool
+	// relationCharacters: each level has its own character in the system prompt instead of the note
+	// (RELATION_CHARACTERS_ENABLED, relation_character.go).
+	relationCharacters bool
 	// relationThoughts: her thoughts about him and the reproaches by the person's switch
 	// (RELATION_THOUGHTS_ENABLED, relation_thoughts.go, P163).
 	relationThoughts bool

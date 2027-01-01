@@ -330,6 +330,20 @@ func TestLoadRelationLevelsEnabled(t *testing.T) {
 	}
 }
 
+// The characters of the levels need the levels.
+func TestLoadRelationCharactersEnabled(t *testing.T) {
+	for _, c := range []struct {
+		levels, characters string
+		want               bool
+	}{{"", "", false}, {"", "true", false}, {"true", "", false}, {"true", "true", true}} {
+		t.Setenv("RELATION_LEVELS_ENABLED", c.levels)
+		t.Setenv("RELATION_CHARACTERS_ENABLED", c.characters)
+		if got := Load().RelationCharactersEnabled; got != c.want {
+			t.Fatalf("levels %q, characters %q: RelationCharactersEnabled = %v, want %v", c.levels, c.characters, got, c.want)
+		}
+	}
+}
+
 func TestLoadAutoMigrate(t *testing.T) {
 	tests := []struct {
 		name string

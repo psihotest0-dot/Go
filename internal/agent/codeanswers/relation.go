@@ -34,6 +34,9 @@ const relationResetAskHead = "Да нулирам ли връзката ни?"
 // relationResetQuestion is the whole question.
 const relationResetQuestion = relationResetAskHead + " Изтривам нивото на близост, прочетените дни, мислите ми за теб и картината ми за теб — започваме отначало, от ниво 1. Превключвателят на упреците остава, както е. Кажи „да“ или „не“."
 
+// relationResetForgets is added with the characters of the levels: what was said so far does not go to her.
+const relationResetForgets = " Разговора ни дотук вече няма да го чета, за да не продължа в стария тон; ти си го виждаш, а спомените ми за теб остават."
+
 // relationSwitchAnswer answers "включи упреците", "изключи упреците", "нулирай връзката" and the
 // yes or no to the question of the reset; "" for any other message.
 func (a *Answers) relationSwitchAnswer(ctx context.Context, userID uuid.UUID, message string, last *db.Message) string {
@@ -47,6 +50,9 @@ func (a *Answers) relationSwitchAnswer(ctx context.Context, userID uuid.UUID, me
 	case reproachOffWords.MatchString(message):
 		return a.setReproach(ctx, userID, false)
 	case relationResetWords.MatchString(message):
+		if a.RelationCharacters {
+			return relationResetQuestion + relationResetForgets
+		}
 		return relationResetQuestion
 	}
 	if last == nil || !strings.HasPrefix(strings.TrimSpace(last.Content), relationResetAskHead) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -202,6 +203,24 @@ func withoutProfileMemories(retrieved []retrieval.SearchResult, profile []db.Mem
 	return kept
 }
 
+// messagesSince are the messages of history (the newest first) from the moment since on, beginning with one of the
+// person; all of them for a zero since.
+func messagesSince(history []db.Message, since time.Time) []db.Message {
+	if since.IsZero() {
+		return history
+	}
+	n := 0
+	for i, m := range history {
+		if m.CreatedAt.Time.Before(since) {
+			break
+		}
+		if m.Role == "user" {
+			n = i + 1
+		}
+	}
+	return history[:n]
+}
+
 // loadContextWithLimits gathers what the prompt of a turn holds (memories, profile, rules, notes,
 // history) within the token budgets given: a turn with
 // attached files has less room for the history and the retrieved context (see
@@ -238,6 +257,8 @@ func (o *Orchestrator) loadContextWithLimits(ctx context.Context, userID uuid.UU
 		slog.ErrorContext(ctx, "failed to get messages", "err", err)
 		return chatCtx, memoryIDs, err
 	}
+	chatCtx.Character, chatCtx.Since = o.relationStart(ctx, userID)
+	dbMsgs = messagesSince(dbMsgs, chatCtx.Since)
 
 	if !skip {
 		memories, searchErr = o.retrieval.SearchForContext(ctx, userID, req.Content, earlierUserMessages(dbMsgs), 5)

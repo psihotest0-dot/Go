@@ -230,6 +230,11 @@ type Config struct {
 	// step after 7 days on it with 4 warm ones; a chat message no tool takes gets a note of the level
 	// (internal/agent/relation_level.go). Off by default: no day is read and no note is added.
 	RelationLevelsEnabled bool
+	// RelationCharactersEnabled (RELATION_CHARACTERS_ENABLED, only with RELATION_LEVELS_ENABLED): each of the four
+	// levels has its own character in the system prompt (internal/agent/relation_character.go) instead of a note,
+	// and she raises the level herself: at least 30 days on it and 3, 3 and 4 evenings when his words brought him
+	// closer to her (jobs/relation_closer.go). Off by default.
+	RelationCharactersEnabled bool
 	// RelationThoughtsEnabled (RELATION_THOUGHTS_ENABLED, only with RELATION_LEVELS_ENABLED): her own
 	// thoughts about him (P163, 2026-12-20). After a day is read, the local model writes 1-2 of her
 	// thoughts in English and once a week her picture of him; a chat message no tool takes gets
@@ -574,6 +579,8 @@ func Load() *Config {
 		ToneNotesEnabled:      boolEnv("TONE_NOTES_ENABLED", false),
 		RouteByModelEnabled:   boolEnv("ROUTE_BY_MODEL_ENABLED", false),
 		RelationLevelsEnabled: boolEnv("RELATION_LEVELS_ENABLED", false),
+		RelationCharactersEnabled: boolEnv("RELATION_LEVELS_ENABLED", false) &&
+			boolEnv("RELATION_CHARACTERS_ENABLED", false),
 		RelationThoughtsEnabled: boolEnv("RELATION_LEVELS_ENABLED", false) &&
 			boolEnv("RELATION_THOUGHTS_ENABLED", false),
 		MemoryEmotionEnabled: boolEnv("MEMORY_EMOTION_ENABLED", false),

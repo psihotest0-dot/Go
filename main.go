@@ -365,7 +365,7 @@ func (s *server) startJobs(ctx, startupCtx context.Context) error {
 	var err error
 	s.riverClient, err = jobs.NewRiverClient(startupCtx, s.database.Pool, s.database, s.llmClient, s.embedder, s.catMgr,
 		jobs.Options{DistillationNotice: s.distillationNotice, Diary: s.cfg.DiaryEnabled, RelationLevels: s.cfg.RelationLevelsEnabled,
-			RelationThoughts: s.cfg.RelationThoughtsEnabled, MemoryEmotion: s.cfg.MemoryEmotionEnabled,
+			RelationCharacters: s.cfg.RelationCharactersEnabled, RelationThoughts: s.cfg.RelationThoughtsEnabled, MemoryEmotion: s.cfg.MemoryEmotionEnabled,
 			BookMoments: s.cfg.BooksLiftSiftEnabled, CloudOCR: s.cloudOCR.For(ingest.PlaceLibrary)})
 	if err != nil {
 		return fmt.Errorf("failed to create river client: %w", err)
@@ -544,6 +544,10 @@ func (s *server) withTalk() {
 	if s.cfg.RelationLevelsEnabled {
 		s.orchestrator.WithRelationLevels()
 		s.logger.Info("the levels of the relationship: the days are read at night, the level shows in a note (P163)")
+	}
+	if s.cfg.RelationCharactersEnabled {
+		s.orchestrator.WithRelationCharacters()
+		s.logger.Info("each level of the relationship has its own character, and she raises the level herself")
 	}
 	if s.cfg.RelationThoughtsEnabled {
 		s.orchestrator.WithRelationThoughts()

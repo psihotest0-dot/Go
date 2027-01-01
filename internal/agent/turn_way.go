@@ -81,6 +81,7 @@ const (
 	stepStockPhrases   wayStepID = "stock_phrases"
 	stepSummary        wayStepID = "summary"
 	stepHistory        wayStepID = "history"
+	stepCharacter      wayStepID = "character"
 	stepPaidModel      wayStepID = "paid_model"
 	stepImageNote      wayStepID = "image_note"
 	stepRemoveNote     wayStepID = "remove_note"
@@ -174,12 +175,13 @@ var waySteps = []wayStep{
 	{id: stepToneWish, part: partRoad, title: "Молба как да говори", on: func(o *Orchestrator) bool { return o.toneNotes }},
 	{id: stepThinkAhead, part: partTone, title: "Мисли напред за плана му", on: func(o *Orchestrator) bool { return o.thinkAhead }},
 	{id: stepRaise, part: partTone, title: "Връзка с нещо негово", on: func(o *Orchestrator) bool { return o.memoryRaise }},
-	{id: stepRelationLevel, part: partTone, title: "Ниво на връзката", on: func(o *Orchestrator) bool { return o.relationLevels }},
+	{id: stepRelationLevel, part: partTone, title: "Ниво на връзката", on: func(o *Orchestrator) bool { return o.relationLevels && !o.relationCharacters }},
 	{id: stepRelationThinks, part: partTone, title: "Нейните мисли за него", on: func(o *Orchestrator) bool { return o.relationThoughts }},
 	{id: stepReproach, part: partTone, title: "Упрек", on: func(o *Orchestrator) bool { return o.relationThoughts }},
 	{id: stepCurious, part: partTone, title: "Да завърши с въпрос", on: func(o *Orchestrator) bool { return o.curiousReplies }},
 	{id: stepStockPhrases, part: partTone, title: "Старите ѝ отговори без шаблонни фрази", on: func(o *Orchestrator) bool { return o.curiousReplies }},
 	{id: stepSummary, part: partPrompt, title: "Резюме на разговора дотук"},
+	{id: stepCharacter, part: partPrompt, title: "Характер за нивото на връзката", on: func(o *Orchestrator) bool { return o.relationCharacters }},
 	{id: stepHistory, part: partPrompt, title: "Последните съобщения"},
 	{id: stepPaidModel, part: partModel, title: "Облачният модел отговаря", on: func(o *Orchestrator) bool { return o.paid != nil }},
 	{id: stepImageNote, part: partModel, title: "Напомняне, че не вижда снимки"},

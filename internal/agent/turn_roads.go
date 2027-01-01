@@ -332,7 +332,7 @@ func (p *turnPrep) noteOfFiles() {
 
 func (p *turnPrep) noteRelation() {
 	for _, s := range []wayStepID{stepRelationLevel, stepRelationThinks, stepReproach} {
-		if s == stepRelationLevel || p.o.relationThoughts {
+		if (s == stepRelationLevel && !p.o.relationCharacters) || (s != stepRelationLevel && p.o.relationThoughts) {
 			p.way.no(s, time.Time{})
 		}
 	}
