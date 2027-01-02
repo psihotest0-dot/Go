@@ -25,6 +25,11 @@ class Reading(unittest.TestCase):
         self.assertEqual(exam.notes_of("Виж [1] и [тук]"), [], "his own brackets are no notes")
         self.assertEqual(exam.notes_of("x\n\n[Note for the answer, not from the user: brand new thing]"), ["? brand new thing]"])
 
+    def test_the_report_of_the_bills_is_not_sent(self):
+        # 2027-01-02: it was written into the conversation with the real date, and read as the answer to seven messages.
+        # The month is of this computer, as the server's: now() of the database is the clock of the exam.
+        self.assertIn(f"VALUES ('u', '{exam.today()[:7]}-01', 'exam')", exam.back_to("u", exam.local("2026-12-21 09:00")))
+
     def test_a_streamed_answer_is_put_together(self):
         parts = [{"content": "Здра"}, {"content": "вей"}, {"tool_calls": [{"index": 0, "function": {"name": "web_search", "arguments": '{"q'}}]},
                  {"tool_calls": [{"index": 0, "function": {"arguments": '":1}'}}]}]

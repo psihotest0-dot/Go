@@ -638,10 +638,14 @@ def run(args):
 
 
 def back_to(user, at):
-    """The database as it was before a moment: what was said later is not there, nor a summary that knows it."""
+    """The database as it was before a moment: what was said later is not there, nor a summary that knows it. The report of
+    the bills counts as sent: the bills have the clock of this computer (now() of the database is the exam's), and from the
+    1st to the 7th of a month the server wrote it into the conversation, newer than every answer of the exam (2027-01-02:
+    seven answers read as a report)."""
     t = f"to_timestamp({at.timestamp():.3f})"
     return (f"DELETE FROM public.messages WHERE user_id = {quote(user)} AND created_at >= {t};"
-            f"DELETE FROM public.session_summaries WHERE user_id = {quote(user)} AND covered_until_at >= {t};")
+            f"DELETE FROM public.session_summaries WHERE user_id = {quote(user)} AND covered_until_at >= {t};"
+            f"INSERT INTO public.bill_reports (user_id, month, session_id) VALUES ({quote(user)}, {quote(today()[:7] + '-01')}, 'exam') ON CONFLICT DO NOTHING;")
 
 
 # ---------------------------------------------------------------- the bad answers (cases.py)
