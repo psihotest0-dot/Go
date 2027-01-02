@@ -96,6 +96,8 @@ type turnState struct {
 	// those calls once they were run (given_calls.go, P176).
 	given         []openai.ToolCall
 	givenMessages []openai.ChatCompletionMessage
+	// ruleLookup: that call is a search for a rule he did not ask about (rules_lookup.go).
+	ruleLookup bool
 	// toneWish: the message says how she should talk to him; the first round proposes a note of it
 	// (tone_note.go, P176).
 	toneWish bool

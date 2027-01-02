@@ -590,6 +590,13 @@ var (
 		Help: "Candidate messages by the road the local model chose (books, web, library, none, error).",
 	}, []string{"event"})
 
+	// RulesLookup counts the messages the local model was asked about a rule that decides what he tells
+	// (agent/rules_lookup.go): searched, none, again (the talk has it already), failed.
+	RulesLookup = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "rules_lookup_total",
+		Help: "Messages asked about a rule the person may not know, by result (searched, none, again, failed).",
+	}, []string{"event"})
+
 	// AboutAttached counts the messages of a conversation with an attached file the local model was asked
 	// about (P180, attachment_turn.go): document, other, or error (the file took the message).
 	AboutAttached = promauto.NewCounterVec(prometheus.CounterOpts{

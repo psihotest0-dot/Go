@@ -133,6 +133,9 @@ type Orchestrator struct {
 	// books, the internet, the list of the library or nowhere (ROUTE_BY_MODEL_ENABLED,
 	// route_by_model.go, P171).
 	routeByModel bool
+	// rulesCountry: the country whose rules are looked up when he tells of a step they decide, "" for off
+	// (RULES_LOOKUP_ENABLED, rules_lookup.go).
+	rulesCountry string
 	// relationLevels: a chat message no tool takes gets a note of the level of the relationship
 	// (RELATION_LEVELS_ENABLED, relation_level.go, P163).
 	relationLevels bool

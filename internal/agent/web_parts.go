@@ -121,7 +121,7 @@ func (t *turnState) webFound() string {
 // the turn's searches so far. A later search may answer what an earlier one did not.
 func (o *Orchestrator) silentPartsNote(ctx context.Context, found string) string {
 	message := strings.TrimSpace(currentQuery(ctx))
-	if found == "" || !asksForSeveral(message) || o.llmClient == nil || o.clientFor(ctx) != o.llmClient || turnFrom(ctx).isBooksAndWeb() {
+	if found == "" || !asksForSeveral(message) || o.llmClient == nil || o.clientFor(ctx) != o.llmClient || turnFrom(ctx).isBooksAndWeb() || turnFrom(ctx).looksUpRule() {
 		return ""
 	}
 	way, start := passport.From(ctx), time.Now()

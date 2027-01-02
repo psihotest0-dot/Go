@@ -44,6 +44,7 @@ func (o *Orchestrator) codeAnswers() *codeanswers.Answers {
 		DiaryOn:            o.diaryOn,
 		RelationThoughts:   o.relationThoughts,
 		BooksLift:          o.booksLift,
+		RulesLookup:        o.rulesCountry != "",
 		MemoryRaise:        o.memoryRaise,
 		ThinkAhead:         o.thinkAhead,
 		ToneNotes:          o.toneNotes,

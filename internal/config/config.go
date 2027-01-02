@@ -224,6 +224,10 @@ type Config struct {
 	// question goes - the books, the internet, the list of the library or nowhere - and the broad
 	// words of forcedFirstTool step back (P171, internal/agent/route_by_model.go). Off by default.
 	RouteByModelEnabled bool
+	// RulesLookupCountry (RULES_LOOKUP_ENABLED and RULES_LOOKUP_COUNTRY): when he tells of a step that a rule
+	// of this country decides, the rule is searched on the internet before the answer, although he asked
+	// nothing (internal/agent/rules_lookup.go). Empty, the default, is off.
+	RulesLookupCountry string
 	// RelationLevelsEnabled (RELATION_LEVELS_ENABLED): the levels of the relationship (P163). Every
 	// night the local model reads the person's messages of the day before (a compliment to her,
 	// something personal, a warm moment; jobs/relation_days.go) and the code raises the level one
@@ -578,6 +582,7 @@ func Load() *Config {
 		ThinkAheadEnabled:     boolEnv("THINK_AHEAD_ENABLED", false),
 		ToneNotesEnabled:      boolEnv("TONE_NOTES_ENABLED", false),
 		RouteByModelEnabled:   boolEnv("ROUTE_BY_MODEL_ENABLED", false),
+		RulesLookupCountry:    rulesLookupCountry(),
 		RelationLevelsEnabled: boolEnv("RELATION_LEVELS_ENABLED", false),
 		RelationCharactersEnabled: boolEnv("RELATION_LEVELS_ENABLED", false) &&
 			boolEnv("RELATION_CHARACTERS_ENABLED", false),
@@ -611,4 +616,12 @@ func Load() *Config {
 		PaidLLMDailyUSD:        float64(floatEnv("PAID_LLM_DAILY_USD", DefaultPaidLLMDailyUSD, 0.01, 1000)),
 		ChatQuestionEvery:      nonNegativeIntEnv("CHAT_QUESTION_EVERY", DefaultChatQuestionEvery),
 	}
+}
+
+// rulesLookupCountry is the country of RULES_LOOKUP_COUNTRY while RULES_LOOKUP_ENABLED is true, else "".
+func rulesLookupCountry() string {
+	if !boolEnv("RULES_LOOKUP_ENABLED", false) {
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv("RULES_LOOKUP_COUNTRY"))
 }

@@ -14,6 +14,11 @@ func TestTheHelpListNamesTheBooksAndTheNews(t *testing.T) {
 	assert.Contains(t, (&Answers{}).helpText(), "Според книгите и новините")
 }
 
+func TestTheHelpListSaysThatRulesAreLookedUpWhenItIsOn(t *testing.T) {
+	assert.Contains(t, (&Answers{RulesLookup: true}).helpText(), "зависи от правило или срок")
+	assert.NotContains(t, (&Answers{}).helpText(), "зависи от правило или срок")
+}
+
 func TestAsksForHelp(t *testing.T) {
 	yes := []string{
 		"какви инструменти имаш и как да ги извикам?",

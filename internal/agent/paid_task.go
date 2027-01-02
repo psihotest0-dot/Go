@@ -217,7 +217,7 @@ func isFileTool(name string) bool {
 func (p *turnPrep) isPersonal() bool {
 	t := p.turn
 	return p.inTask() || !p.nothingFound() || t.followedMemory() != nil || t.wantsToneNote() || t.appendTo() != "" ||
-		t.linkTool() != "" || t.madeUpAsked() != asks.NoMadeUp || t.asksMoreOfBook()
+		t.linkTool() != "" || t.madeUpAsked() != asks.NoMadeUp || t.asksMoreOfBook() || t.looksUpRule()
 }
 
 // explainKind is the task of a turn that explains something, "" when the local model does it.

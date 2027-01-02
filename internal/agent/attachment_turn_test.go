@@ -214,13 +214,14 @@ func TestTheNoteAboutTheFileIsNotHisWords(t *testing.T) {
 // With a file the message is not about, every road is as with no file at all; none is looked at for a
 // message about the file.
 func TestNextToAFileEveryRoadIsAsWithNoFile(t *testing.T) {
-	yes := map[string]any{"route": routeNone, "plan": true, "how_to_talk": true, "books": true, "sections": []string{"psychology"}, "subject_bg": "самота", "subject_en": "loneliness", "fits": true}
+	yes := map[string]any{"route": routeNone, "plan": true, "how_to_talk": true, "books": true, "sections": []string{"psychology"}, "subject_bg": "самота", "subject_en": "loneliness", "fits": true, "verdict": "no", "query": ""}
 	for _, c := range []struct {
 		road    passport.StepID
 		message string
 	}{
 		{passport.StepToneWish, "Не ми давай съвети, когато съм уморен"},
 		{passport.StepRoute, "Какво мислиш за новата ми работа?"},
+		{passport.StepRulesLookup, contractEnds},
 		{passport.StepBooksLift, liftSad},
 		{passport.StepRaise, "Ще сготвя супа"},
 		{passport.StepRelationLevel, liftSad},
@@ -239,7 +240,7 @@ func TestNextToAFileEveryRoadIsAsWithNoFile(t *testing.T) {
 				t.Cleanup(func() { _ = store.Close() })
 				e.reg.WithFiles(store)
 				o.groups = append(o.groups, filesGroup())
-				o.WithPassports(nil).WithBooksLift().WithThinkAhead().WithMemoryRaise().WithRelationLevels().WithToneNotes().WithRouteByModel()
+				o.WithPassports(nil).WithBooksLift().WithThinkAhead().WithMemoryRaise().WithRelationLevels().WithToneNotes().WithRouteByModel().WithRulesLookup("Österreich")
 				o.WithReminders(reminders.NewStore(e.db), nil, nil)
 				said := maps.Clone(yes)
 				if about != "" {

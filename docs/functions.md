@@ -2265,6 +2265,21 @@
 
 - `asksForRule(message)` — tells whether a message asks for a rule of her answers.
 
+## [internal/agent/rules_lookup.go](../internal/agent/rules_lookup.go)
+
+- `Orchestrator.WithRulesLookup(country)` — turns it on for the country whose rules are his, named in its own language (RULES\_LOOKUP\_ENABLED, RULES\_LOOKUP\_COUNTRY).
+- `init()`
+- `rulesLookupSchema()` — the matter stands before the query, for the query is written from it.
+- `turnPrep.mayHoldRule()` — tells whether the local model is asked about the message: a talk no other road took, with enough words to tell of a step.
+- `turnPrep.lookUpRule()` — asks the local model about the message and lets the code search for the rule it names.
+- `Orchestrator.ruleToLookUp(ctx, message, history)` — the query for the rule that decides what the message tells, "" for none. history ends with the message.
+- `rulesTalk(message, history)` — what the local model reads: his two messages before, her last answer, the message.
+- `lookedUpBefore(query, country, history)` — tells whether an answer of the talk was written after a search for the same: at least half of the words of the query, without the country, stand in the record of its tools.
+- `officialFirst(answer)` — puts the results from official sites before the others, each part in the order of the search: only the first maxWebSearchResults reach the model.
+- `turnState.noteRuleNotFound(done)` — says under the search of the code that it brought nothing, so that she does not calm him from memory.
+- `turnState.setLooksUpRule()`
+- `turnState.looksUpRule()` — the code searches for a rule he did not ask about.
+
 ## [internal/agent/session_lock.go](../internal/agent/session_lock.go)
 
 - **`sessionLocks`** — lets one conversation (a person and a session id) have one turn at a time.
@@ -3589,6 +3604,7 @@
 - `boolEnv(name, def)`
 - `floatEnv(name, def, lo, hi)` — reads a number from lo to hi from the environment.
 - `Load()` — reads the settings from the environment; a value that makes no sense is logged and its default is used.
+- `rulesLookupCountry()` — the country of RULES\_LOOKUP\_COUNTRY while RULES\_LOOKUP\_ENABLED is true, else "".
 
 ## [internal/config/switched_on.go](../internal/config/switched_on.go)
 

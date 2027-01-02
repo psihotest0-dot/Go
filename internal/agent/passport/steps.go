@@ -31,6 +31,7 @@ const (
 	StepCodeAnswer     StepID = "code_answer"
 	StepMode           StepID = "mode"
 	StepRoute          StepID = "route"
+	StepRulesLookup    StepID = "rules_lookup"
 	StepAnalysis       StepID = "analysis"
 	StepWholeFile      StepID = "whole_file"
 	StepCodeRun        StepID = "code_run"
@@ -139,6 +140,7 @@ var Steps = []Step{
 	{ID: StepAgenda, Part: partRoad, Title: "Какво му е записано напред"},
 	{ID: StepCounted, Part: partRoad, Title: "Сметка с дни или часове от кода"},
 	{ID: StepRoute, Part: partRoad, Title: "Моделът избира пътя"},
+	{ID: StepRulesLookup, Part: partRoad, Title: "Сама проверява правило или срок"},
 	{ID: StepAnalysis, Part: partRoad, Title: "Анализ на файл с книгите"},
 	{ID: StepWholeFile, Part: partRoad, Title: "Прочитане на целия файл"},
 	{ID: StepCodeRun, Part: partRoad, Title: "Пускане на код в затворено място"},

@@ -541,6 +541,10 @@ func (s *server) withTalk() {
 		s.orchestrator.WithRouteByModel()
 		s.logger.Info("the local model chooses the road of a question (P171)")
 	}
+	if s.cfg.RulesLookupCountry != "" {
+		s.orchestrator.WithRulesLookup(s.cfg.RulesLookupCountry)
+		s.logger.Info("a rule he may not know is looked up before the answer")
+	}
 	if s.cfg.RelationLevelsEnabled {
 		s.orchestrator.WithRelationLevels()
 		s.logger.Info("the levels of the relationship: the days are read at night, the level shows in a note (P163)")

@@ -377,6 +377,7 @@ func (o *Orchestrator) withGivenCalls(ctx context.Context, messages []openai.Cha
 		asked := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, ToolCalls: calls}
 		budget := o.limits().toolBudget(append(slices.Clone(messages), asked), active)
 		done = append([]openai.ChatCompletionMessage{asked}, o.executeToolCalls(ctx, calls, budget)...)
+		turn.noteRuleNotFound(done)
 		turn.keepGivenMessages(done)
 		noteForced(ctx, turn.givenTool())
 		sayStatus(ctx, statusThinkingOver)

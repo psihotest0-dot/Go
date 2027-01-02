@@ -85,6 +85,10 @@ var turnRoads = []turnRoad{
 		return p.nothingFound() && !p.ofFile && p.noTask() && !p.chat.HasBook && !p.turn.explaining() && !p.turn.asksMoreOfBook() &&
 			!p.chosen() && !leavesLink(p.req.Content)
 	}, (*turnPrep).chooseWhereToLook},
+	// "Местя се напролет, ще трябва да се пререгистрирам": no question, but a rule
+	// decides it, and the code looks it up (rules_lookup.go). Only for a talk no road before this one took; the
+	// ones after it see the search as their tool and add nothing.
+	{"a rule he may not know", (*turnPrep).mayHoldRule, (*turnPrep).lookUpRule},
 	{"the attached files", nil, (*turnPrep).noteOfFiles},
 	// "Провери кода за грешки", "пусни го": attached Python code is run in the closed place, and what happened
 	// stands next to the message (attachment_run.go). After what is said of the files: it is the newest of it.

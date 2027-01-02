@@ -27,6 +27,7 @@ var stepSwitches = map[passport.StepID]func(o *Orchestrator) bool{
 	passport.StepOfFile:         func(o *Orchestrator) bool { return o.attachments != nil },
 	passport.StepAgenda:         func(o *Orchestrator) bool { return o.reminders != nil },
 	passport.StepRoute:          func(o *Orchestrator) bool { return o.routeByModel },
+	passport.StepRulesLookup:    func(o *Orchestrator) bool { return o.rulesCountry != "" },
 	passport.StepCodeRun:        func(o *Orchestrator) bool { return o.codeRuns != nil },
 	passport.StepBooksLift:      func(o *Orchestrator) bool { return o.booksLift },
 	passport.StepBooksSift:      func(o *Orchestrator) bool { return o.booksLift && o.booksSift },

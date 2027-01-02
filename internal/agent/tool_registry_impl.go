@@ -292,6 +292,9 @@ func (r *DefaultToolRegistry) executeWebSearch(ctx context.Context, args map[str
 		return nil, err
 	}
 	if answer, ok := result["result"].(map[string]interface{}); ok {
+		if turnFrom(ctx).looksUpRule() {
+			officialFirst(answer)
+		}
 		result["result"] = trimSearchResult(answer)
 	}
 	turnFrom(ctx).markExternal(sourceWebSearch)
