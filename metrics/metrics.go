@@ -591,10 +591,11 @@ var (
 	}, []string{"event"})
 
 	// RulesLookup counts the messages the local model was asked about a rule that decides what he tells
-	// (agent/rules_lookup.go): searched, none, again (the talk has it already), failed.
+	// (agent/rules_lookup.go): searched, and then not_found when the results do not state it; none, again (the
+	// talk has it already), failed.
 	RulesLookup = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "rules_lookup_total",
-		Help: "Messages asked about a rule the person may not know, by result (searched, none, again, failed).",
+		Help: "Messages asked about a rule the person may not know, by result (searched, not_found, none, again, failed).",
 	}, []string{"event"})
 
 	// AboutAttached counts the messages of a conversation with an attached file the local model was asked

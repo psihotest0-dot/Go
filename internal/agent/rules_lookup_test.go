@@ -21,8 +21,37 @@ import (
 // A step told in passing, with no question in it.
 const contractEnds = "Наемът ми свършва напролет ,ще трябва да се пререгистрирам някъде и после да търся мебели"
 
+// ruleSaid answers both questions of a turn: about the message, and about the words of the results.
 func ruleSaid(verdict, query string) map[string]any {
-	return map[string]any{"verdict": verdict, "matter": "", "query": query}
+	return map[string]any{"verdict": verdict, "matter": "", "query": query, "quote": "Melden Sie sich spätestens drei Monate vor dem Ende, und so weiter"}
+}
+
+// The model writes the fields in this order: with the query first it found a reason to search for everything.
+func TestTheVerdictComesBeforeTheQuery(t *testing.T) {
+	require.True(t, json.Valid(rulesLookupSchema))
+	require.True(t, json.Valid(ruleQuoteSchema))
+	at := func(field string) int { return strings.Index(string(rulesLookupSchema), `"`+field+`": {`) }
+	assert.Greater(t, at("verdict"), 0)
+	assert.Less(t, at("verdict"), at("matter"))
+	assert.Less(t, at("matter"), at("query"))
+}
+
+func TestTheRuleIsInTheResultsWordForWord(t *testing.T) {
+	const found = "Anmeldung\nWer eine Wohnung bezieht, hat sich innerhalb von zwei Wochen nach dem Einzug anzumelden."
+	for quote, stated := range map[string]bool{
+		"Wer eine Wohnung bezieht, hat sich innerhalb von zwei Wochen nach dem Einzug anzumelden.": true,
+		"wer eine Wohnung bezieht hat sich innerhalb von zwei Wochen … (gekürzt)":                  true,
+		"Sie haben drei Monate Zeit.": false,
+		"Wohnung":                     true,
+		"":                            false,
+		" … ":                         false,
+	} {
+		model := liftModel(t, map[string]any{"quote": quote})
+		got, err := (&Orchestrator{llmClient: model}).ruleStated(context.Background(), "registering a flat", found)
+		require.NoError(t, err)
+		assert.Equal(t, stated, got, quote)
+		assert.Equal(t, "The matter: registering a flat\n\nThe results:\n"+found, model.LastRequest.Messages[1].Content)
+	}
 }
 
 // The model reads the talk before the message: alone "по закон трябва да се регистрирам" became a search for a
@@ -50,10 +79,11 @@ func TestTheQueryForARuleComesFromTheTalk(t *testing.T) {
 			model := liftModel(t, c.said)
 			o := (&Orchestrator{llmClient: model}).WithRulesLookup(" Österreich ")
 
-			query, err := o.ruleToLookUp(context.Background(), "По закон трябва да се регистрирам", history)
+			matter, query, err := o.ruleToLookUp(context.Background(), "По закон трябва да се регистрирам", history)
 
 			assert.Equal(t, c.fail, err != nil)
 			assert.Equal(t, c.want, query)
+			assert.Equal(t, c.want, matter, "no matter of its own: the query stands for it")
 			talk := model.LastRequest.Messages
 			assert.Contains(t, talk[0].Content, "He lives in Österreich.")
 			assert.NotContains(t, talk[0].Content, "{country}")
@@ -145,22 +175,24 @@ func TestARuleHeDoesNotAskAboutIsLookedUp(t *testing.T) {
 	assert.Equal(t, passport.Used, stepOf(t, rec, passport.StepRulesLookup).State)
 }
 
-// A search that failed or brought nothing: she is told not to calm him from memory.
+// A search that failed, brought nothing or is about something else: she sees none of it and is told not to calm
+// him from memory.
 func TestARuleThatWasNotFoundIsSaid(t *testing.T) {
 	for name, c := range map[string]struct {
 		status  int
 		results string
-	}{"down": {http.StatusBadGateway, "{}"}, "nothing": {http.StatusOK, `{"results":[]}`}} {
+	}{"down": {http.StatusBadGateway, "{}"}, "nothing": {http.StatusOK, `{"results":[]}`},
+		"something else": {http.StatusOK, `{"results":[{"title":"Jobwechsel","url":"https://a.example","summary":"Drei Monate sind ein guter Puffer, um in Ruhe Bewerbungen zu schreiben."}]}`}} {
 		t.Run(name, func(t *testing.T) {
 			e, queries := rulesEnv(t, c.status, c.results)
 			model := liftModel(t, ruleSaid("yes", "Arbeitsagentur Meldung Frist Österreich"))
 			model.StreamChunks = []openai.ChatCompletionStreamResponse{textChunk("Не успях да проверя.")}
 
-			liftChat(t, orchestratorWith(t, e, model).WithRulesLookup("Österreich"), e, "rule-"+name, contractEnds)
+			liftChat(t, orchestratorWith(t, e, model).WithRulesLookup("Österreich"), e, "rule-"+strings.ReplaceAll(name, " ", "-"), contractEnds)
 
 			assert.Len(t, *queries, 1)
 			messages := model.Requests[0].Messages
-			assert.True(t, strings.HasSuffix(messages[len(messages)-1].Content, rulesNotFoundNote))
+			assert.Equal(t, rulesNotFoundNote, messages[len(messages)-1].Content)
 		})
 	}
 }

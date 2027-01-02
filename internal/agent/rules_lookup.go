@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,18 +53,21 @@ const (
 	rulesMessageRunes = 1200
 	// rulesQueryRunes bounds the matter and the query it writes.
 	rulesQueryRunes = 120
+	// ruleQuoteWords of the quote must stand in the results.
+	ruleQuoteWords = 8
 )
 
 // Results of the question, for metrics.RulesLookup.
 const (
-	rulesSearched = "searched" // a rule decides it: searched
-	rulesNone     = "none"     // nothing to look up
-	rulesAgain    = "again"    // an answer of the talk looked for the same already
-	rulesFailed   = "failed"   // the question failed: the answer is written as before
+	rulesSearched = "searched"  // a rule decides it: searched
+	rulesNone     = "none"      // nothing to look up
+	rulesNotFound = "not_found" // searched, and the results do not state it: she says so
+	rulesAgain    = "again"     // an answer of the talk looked for the same already
+	rulesFailed   = "failed"    // the question failed: the answer is written as before
 )
 
 func init() {
-	for _, e := range []string{rulesSearched, rulesNone, rulesAgain, rulesFailed} {
+	for _, e := range []string{rulesSearched, rulesNotFound, rulesNone, rulesAgain, rulesFailed} {
 		metrics.RulesLookup.WithLabelValues(e)
 	}
 }
@@ -82,26 +86,26 @@ const (
 		"Open with what matters for his own case, warmly and briefly: the deadline or the limit, what he risks, what to do and how, and name the site it is from. Count from what he said whether the deadline is near; when it is, say to do it now. " +
 		"Say only what the results say, and trust an official site over the others. Write nothing that takes the weight off it: not that he has time, that there is no hurry, that he should not press himself or that it is only a formality. " +
 		"When the results are about something else, say plainly that you did not find the rule and which office or site knows it. Do not offer to search."
-	// rulesNotFoundNote stands there when the search failed or brought nothing.
-	rulesNotFoundNote = "Note for the answer: you wanted to check the rule for this and the search did not work. Open with that: you could not check whether there is a deadline or a duty here, such deadlines can be earlier than one thinks, " +
+	// rulesNotFoundNote stands in the place of results that do not state the rule, and of a failed search.
+	rulesNotFoundNote = "Note for the answer: you wanted to check the rule for this and the search did not show it. Open with that: you could not check whether there is a deadline or a duty here, such deadlines can be earlier than one thinks, " +
 		"so he should ask the office these days, and name the office. Then answer the rest of what he says. Give no deadline, right or cost from memory, and do not write that he has time, that there is no hurry or that he can be calm about it."
 )
 
-// rulesLookupSchema: the matter stands before the query, for the query is written from it. Without it the
-// contract that ends became a search for the time of notice, not for the registration he spoke of.
-func rulesLookupSchema() json.RawMessage {
-	raw, _ := json.Marshal(map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"verdict": map[string]any{"type": "string", "enum": []string{"yes", "no"}},
-			"matter":  map[string]any{"type": "string", "maxLength": rulesQueryRunes},
-			"query":   map[string]any{"type": "string", "maxLength": rulesQueryRunes},
-		},
-		"required":             []string{"verdict", "matter", "query"},
-		"additionalProperties": false,
-	})
-	return raw
-}
+// rulesLookupSchema is written out because the order counts: first whether, then the matter, then the query from
+// it. A map would put the fields by their letters, the query before the verdict, and then "само 4 работни дни"
+// was searched too; without the matter a contract that ends became a search for the time of notice.
+var rulesLookupSchema = json.RawMessage(`{"type": "object", "properties": {"verdict": {"type": "string", "enum": ["yes", "no"]}, ` +
+	`"matter": {"type": "string", "maxLength": 120}, "query": {"type": "string", "maxLength": 120}}, ` +
+	`"required": ["verdict", "matter", "query"], "additionalProperties": false}`)
+
+// ruleQuotePrompt asks for the words of the results that state the rule. With results about something else she
+// told a time of notice of her own as if it were found, whatever the note under them said.
+const ruleQuotePrompt = `You check whether the results of an internet search state the rule that decides a matter: a deadline, a duty, a right, a limit, a cost or a risk, as it holds for this very matter.
+Copy into "quote" the exact words of the results that state it, in their own language, one sentence, at most thirty words. Words that only share the subject, that advertise, that give general advice or that are about another matter do not state it. When no words of the results state it, "quote" is an empty string.
+Answer with the JSON only.`
+
+var ruleQuoteSchema = json.RawMessage(`{"type": "object", "properties": {"quote": {"type": "string", "maxLength": 300}}, ` +
+	`"required": ["quote"], "additionalProperties": false}`)
 
 // mayHoldRule tells whether the local model is asked about the message: a talk no other road took, with
 // enough words to tell of a step.
@@ -114,7 +118,7 @@ func (p *turnPrep) mayHoldRule() bool {
 // lookUpRule asks the local model about the message and lets the code search for the rule it names.
 func (p *turnPrep) lookUpRule() {
 	start := time.Now()
-	query, err := p.o.ruleToLookUp(p.ctx, p.req.Content, p.chat.History)
+	matter, query, err := p.o.ruleToLookUp(p.ctx, p.req.Content, p.chat.History)
 	done := func(result string) { metrics.RulesLookup.WithLabelValues(result).Inc() }
 	switch {
 	case err != nil:
@@ -131,48 +135,54 @@ func (p *turnPrep) lookUpRule() {
 		p.way.Mark(passport.StepRulesLookup, passport.Used, "", 1, start)
 		done(rulesSearched)
 		p.turn.setGiven([]openai.ToolCall{givenCall(0, "web_search", map[string]interface{}{"query": query})})
-		p.turn.setLooksUpRule()
+		p.turn.setLooksUpRule(matter)
 	}
 }
 
-// ruleToLookUp is the query for the rule that decides what the message tells, "" for none. history ends with
-// the message.
-func (o *Orchestrator) ruleToLookUp(ctx context.Context, message string, history []openai.ChatCompletionMessage) (string, error) {
+// ruleToLookUp is the matter a rule decides and the query for it, "" for none. history ends with the message.
+func (o *Orchestrator) ruleToLookUp(ctx context.Context, message string, history []openai.ChatCompletionMessage) (matter, query string, err error) {
+	var v struct {
+		Verdict string `json:"verdict"`
+		Matter  string `json:"matter"`
+		Query   string `json:"query"`
+	}
+	prompt := strings.ReplaceAll(rulesLookupPrompt, "{country}", o.rulesCountry)
+	if err := o.askAboutRule(ctx, prompt, rulesTalk(message, history), 120, rulesLookupSchema, &v); err != nil {
+		return "", "", err
+	}
+	query = textutil.Fit(strings.Join(strings.Fields(v.Query), " "), rulesQueryRunes)
+	if v.Verdict != "yes" || query == "" {
+		return "", "", nil
+	}
+	if !strings.Contains(strings.ToLower(query), strings.ToLower(o.rulesCountry)) {
+		query += " " + o.rulesCountry
+	}
+	return cmp.Or(strings.TrimSpace(v.Matter), query), query, nil
+}
+
+// askAboutRule is one short question to the local model; its JSON goes into answer.
+func (o *Orchestrator) askAboutRule(ctx context.Context, prompt, text string, tokens int, schema json.RawMessage, answer any) error {
 	if o.llmClient == nil {
-		return "", errors.New("no local model")
+		return errors.New("no local model")
 	}
 	callCtx, cancel := context.WithTimeout(ctx, rulesLookupTimeout)
 	defer cancel()
 	resp, err := o.llmClient.ChatWithJSONSchema(callCtx, openai.ChatCompletionRequest{
 		Messages: []openai.ChatCompletionMessage{
-			{Role: openai.ChatMessageRoleSystem, Content: strings.ReplaceAll(rulesLookupPrompt, "{country}", o.rulesCountry)},
-			{Role: openai.ChatMessageRoleUser, Content: rulesTalk(message, history)},
+			{Role: openai.ChatMessageRoleSystem, Content: prompt},
+			{Role: openai.ChatMessageRoleUser, Content: text},
 		},
 		//lint:ignore SA1019 llama-server reads max_tokens; max_completion_tokens is OpenAI's own name.
-		MaxTokens:   120,
+		MaxTokens:   tokens,
 		Temperature: 0,
-	}, rulesLookupSchema())
+	}, schema)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if len(resp.Choices) == 0 {
-		return "", errors.New("the model gave no answer")
+		return errors.New("the model gave no answer")
 	}
-	var v struct {
-		Verdict string `json:"verdict"`
-		Query   string `json:"query"`
-	}
-	if err := json.Unmarshal([]byte(textutil.StripCodeFence(resp.Choices[0].Message.Content)), &v); err != nil {
-		return "", err
-	}
-	query := textutil.Fit(strings.Join(strings.Fields(v.Query), " "), rulesQueryRunes)
-	if v.Verdict != "yes" || query == "" {
-		return "", nil
-	}
-	if !strings.Contains(strings.ToLower(query), strings.ToLower(o.rulesCountry)) {
-		query += " " + o.rulesCountry
-	}
-	return query, nil
+	return json.Unmarshal([]byte(textutil.StripCodeFence(resp.Choices[0].Message.Content)), answer)
 }
 
 // rulesTalk is what the local model reads: his two messages before, her last answer, the message.
@@ -249,21 +259,57 @@ func officialFirst(answer map[string]interface{}) {
 	answer["results"] = list
 }
 
-// noteRuleNotFound says under the search of the code that it brought nothing, so that she does not calm him from memory.
-func (t *turnState) noteRuleNotFound(done []openai.ChatCompletionMessage) {
-	if !t.looksUpRule() || t.webOutcome() == webBrought || len(done) == 0 {
+// dropWithoutRule leaves only rulesNotFoundNote of a search of the code that failed, brought nothing or does not
+// state the rule: done are the messages of its call, the result last. When the question about the quote fails,
+// the results stay, with their own note.
+func (o *Orchestrator) dropWithoutRule(ctx context.Context, done []openai.ChatCompletionMessage) {
+	turn := turnFrom(ctx)
+	if !turn.looksUpRule() || len(done) == 0 {
 		return
 	}
-	done[len(done)-1].Content += toolNoteSeparator + rulesNotFoundNote
+	if turn.webOutcome() == webBrought {
+		stated, err := o.ruleStated(ctx, turn.ruleMatter(), turn.webFound())
+		if err != nil {
+			slog.WarnContext(ctx, "could not ask whether the results state the rule; they are given as they are", "err", err)
+			return
+		}
+		if stated {
+			return
+		}
+	}
+	metrics.RulesLookup.WithLabelValues(rulesNotFound).Inc()
+	slog.InfoContext(ctx, "the search for a rule does not state it; the model is told so")
+	done[len(done)-1].Content = rulesNotFoundNote
 }
 
-func (t *turnState) setLooksUpRule() {
+// ruleStated asks the local model for the words of the results that state the rule, and looks whether they are
+// there: their beginning is enough, for it shortens a long sentence.
+func (o *Orchestrator) ruleStated(ctx context.Context, matter, found string) (bool, error) {
+	var v struct {
+		Quote string `json:"quote"`
+	}
+	if err := o.askAboutRule(ctx, ruleQuotePrompt, "The matter: "+matter+"\n\nThe results:\n"+found, 200, ruleQuoteSchema, &v); err != nil {
+		return false, err
+	}
+	words := strings.Fields(plainWords(v.Quote))
+	words = words[:min(len(words), ruleQuoteWords)]
+	return len(words) > 0 && strings.Contains(" "+plainWords(found)+" ", " "+strings.Join(words, " ")+" "), nil
+}
+
+func (t *turnState) setLooksUpRule(matter string) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.ruleLookup = true
+	t.ruleLookup, t.ruleOf = true, matter
+}
+
+// ruleMatter is what the rule is about, in the words of the local model.
+func (t *turnState) ruleMatter() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.ruleOf
 }
 
 // looksUpRule: the code searches for a rule he did not ask about.

@@ -98,6 +98,8 @@ type turnState struct {
 	givenMessages []openai.ChatCompletionMessage
 	// ruleLookup: that call is a search for a rule he did not ask about (rules_lookup.go).
 	ruleLookup bool
+	// ruleOf is what that rule is about.
+	ruleOf string
 	// toneWish: the message says how she should talk to him; the first round proposes a note of it
 	// (tone_note.go, P176).
 	toneWish bool
